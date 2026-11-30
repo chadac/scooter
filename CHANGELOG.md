@@ -55,6 +55,8 @@ content tags and also gain `vX.Y.Z`; the flake is published to
   (#1467); exec connects that time out are retried after 5s, not 130s (#1453);
   cached web-service routes are served while they refresh (#1457).
 - **Sandbox**: `uvx` is available alongside `uv`. (#1445)
+- **remote-agent**: the token-entry page only answers a browser on the same
+  machine, and a submit needs the nonce from the page it served. (#1471)
 - **alb-oidc**: sandbox hosts behind oauth2-proxy can verify sessions when the
   main host uses ALB OIDC. (#1443)
 
