@@ -17,7 +17,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("journalctl --no-pager -n 1")
 
     # Running or degraded, never offline.
-    state = machine.succeed("systemctl is-system-running || true").strip()
+    state = machine.succeed("systemctl is-system-running --wait || true").strip()
     assert state in ("running", "degraded"), f"unexpected system state: {state}"
 
     # nix is usable: the daemon is up and `nix` runs.

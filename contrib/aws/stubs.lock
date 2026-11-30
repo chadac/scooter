@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1793876309,
-      "narHash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg=",
+      "lastModified": 1795911899,
+      "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
       "type": "github"
     }
   },
@@ -14,7 +14,7 @@
     "aarch64-darwin": {
       "awscli2": {
         "attr": "awscli2",
-        "drv": "/nix/store/ygl12qhxz4v6h2hn7irfjy3f9p7mgvz3-awscli2-2.36.31.drv",
+        "drv": "/nix/store/nd4bgf75rg9agah7yjxfn9ihl640c1sw-awscli2-2.36.31.drv",
         "output": "out",
         "bins": [
           "aws",
@@ -26,7 +26,7 @@
     "aarch64-linux": {
       "awscli2": {
         "attr": "awscli2",
-        "drv": "/nix/store/8pf1153682y1yj5lcm121m3lg6p80608-awscli2-2.36.31.drv",
+        "drv": "/nix/store/k9pm4ng2hkyv90qr5d1137r0vdsh3gj2-awscli2-2.36.31.drv",
         "output": "out",
         "bins": [
           "aws",
@@ -38,7 +38,7 @@
     "x86_64-linux": {
       "awscli2": {
         "attr": "awscli2",
-        "drv": "/nix/store/4ljgwfivvpfkycqmv5g20dplxx3lw4ng-awscli2-2.36.31.drv",
+        "drv": "/nix/store/vngxmyc88dfy3kanb61f7shifmz3pv0b-awscli2-2.36.31.drv",
         "output": "out",
         "bins": [
           "aws",

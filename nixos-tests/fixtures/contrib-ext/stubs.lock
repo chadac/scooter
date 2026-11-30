@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1793876309,
-      "narHash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg=",
+      "lastModified": 1795911899,
+      "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
       "type": "github"
     }
   },
@@ -14,7 +14,7 @@
     "aarch64-darwin": {
       "hello": {
         "attr": "hello",
-        "drv": "/nix/store/68dln9f1i2y4w2dgh1yxngd6zqaw68jr-hello-2.12.3.drv",
+        "drv": "/nix/store/xhs5rcg8mr36c38q1qykfv6qhnds3bvy-hello-2.12.3.drv",
         "output": "out",
         "bins": [
           "hello"
@@ -25,7 +25,7 @@
     "aarch64-linux": {
       "hello": {
         "attr": "hello",
-        "drv": "/nix/store/s5wngmj8qv30a4qhicdz7jw5dsrsk839-hello-2.12.3.drv",
+        "drv": "/nix/store/i97ap45g5lnrwkm92zyw3783212znm29-hello-2.12.3.drv",
         "output": "out",
         "bins": [
           "hello"
@@ -36,7 +36,7 @@
     "x86_64-linux": {
       "hello": {
         "attr": "hello",
-        "drv": "/nix/store/9xqckz64rmps2vcjbmzjlg3nc2nw2103-hello-2.12.3.drv",
+        "drv": "/nix/store/rn7g165i9hzzznzrlh53gli2nfzmf97n-hello-2.12.3.drv",
         "output": "out",
         "bins": [
           "hello"

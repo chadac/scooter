@@ -5,10 +5,8 @@ let
 in
 {
   scooter.packages = {
-    # The ACP agent, patched to drop goose's compaction countdown.
-    scooter-agent = lib.mkDefault (buildPkgs.goose-cli.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [ ../../pkgs/goose/compaction-countdown.patch ];
-    }));
+    # The ACP agent.
+    scooter-agent = lib.mkDefault buildPkgs.goose-cli;
     scooter-agent-host = lib.mkDefault (buildPkgs.callPackage ./. { });
   };
 
