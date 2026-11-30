@@ -107,8 +107,11 @@ nix shell nixpkgs#kubectl -c bash -c "
 phase "platform-images-push"
 # --- platform images ---------------------------------------------------------
 _deps_rc=0
+# Stream the build so an uncached compile shows progress, not silence.
+tail -n +1 -f --pid="$_deps_pid" "$_deps_log" &
+_deps_tail_pid=$!
 wait "$_deps_pid" || _deps_rc=$?
-cat "$_deps_log"
+wait "$_deps_tail_pid" || true
 if [ "$_deps_rc" -ne 0 ]; then
   echo "ERROR: building .#k3d-ci-deps failed (exit $_deps_rc)"
   exit 1
