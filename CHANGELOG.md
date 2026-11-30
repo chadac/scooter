@@ -59,6 +59,9 @@ content tags and also gain `vX.Y.Z`; the flake is published to
   machine, and a submit needs the nonce from the page it served. (#1471)
 - **alb-oidc**: sandbox hosts behind oauth2-proxy can verify sessions when the
   main host uses ALB OIDC. (#1443)
+- **Dependencies**: nixpkgs and kubenix are updated, and goose is 1.60.2, which
+  drops the compaction countdown itself, so Scooter no longer patches goose.
+  (#1476)
 
 ### Performance
 
