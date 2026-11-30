@@ -4,6 +4,71 @@ Each release's section becomes its GitHub Release notes. Images keep their
 content tags and also gain `vX.Y.Z`; the flake is published to
 [FlakeHub](https://flakehub.com/flake/chadac-me/scooter).
 
+## v1.5.1
+
+### Upgrading
+
+- `scooter.sandboxPod.extraEnv` and the sandbox manifest overlay can no longer
+  set `GIT_AUTHOR_*` or `GIT_COMMITTER_*`; the render fails if they do. Remove
+  them before upgrading, since they override each user's commit identity.
+  (#1451)
+- The in-cluster Postgres restarts on upgrade, for a few seconds, to load
+  `auto_explain`. (#1461)
+
+### Features
+
+- **One-shot conversations**: `POST /conversations` takes
+  `"cleanup": "conversation"` (or `scooter_lib`'s `oneshot=True`), so a
+  conversation started for one job deletes itself and its storage when its run
+  finishes. Deleting a conversation now also drops its event log. (#1454)
+- **MCP server catalog**: Settings → MCP servers → Add browses a curated
+  catalog and the MCP registry, with one-click add. (#1447)
+- **Switch models from the picker**: picking a model in an existing
+  conversation takes effect at once, without sending a message. (#1455)
+- **API keys file conversations into folders**: `GET /folders` and filing on
+  the agent API, so a conversation started by scooter-cli can be a kanban card.
+  (#1442)
+- **Sidebar and board**: the sidebar's folders sit in one collapsible Folders
+  section (#1450), and the kanban card panel can be resized by dragging its
+  edge (#1444).
+- **Postgres diagnostics**: the in-cluster Postgres logs statements slower than
+  `scooter.postgres.slowStatementMs` (default 1000 ms) with their plans, and
+  long lock waits, without bind values (#1461, #1470).
+
+### Bug fixes
+
+- **marimo**: the notebook server is pinned to nixpkgs' marimo and allows the
+  conversation's origins, so kernels connect again (#1463), and the Agent panel
+  reaches the conversation again (#1469).
+- **Approvals tab**: the grants panel was always empty because every grants
+  call returned 422. (#1446)
+- **Stop**: Stop and the setup watchdog now end a run held by hooks waiting on
+  an unschedulable sandbox. (#1439)
+- **Composer**: Send stays available while drafting mid-run, and Stop shows only
+  when the draft is empty (#1448). A run starting or scrolling no longer moves
+  the cursor (#1464).
+- **Commit identity**: sandbox pods can't carry `GIT_AUTHOR_*`/`GIT_COMMITTER_*`
+  that override the user's identity (#1451); tests pin per-user identity
+  (#1452).
+- **agent-host**: tool output with NUL characters or lone surrogates no longer
+  loses the turn (#1468); a revive re-reads the conversation before writing
+  (#1467); exec connects that time out are retried after 5s, not 130s (#1453);
+  cached web-service routes are served while they refresh (#1457).
+- **Sandbox**: `uvx` is available alongside `uv`. (#1445)
+- **alb-oidc**: sandbox hosts behind oauth2-proxy can verify sessions when the
+  main host uses ALB OIDC. (#1443)
+
+### Performance
+
+- Less Postgres load: the orphan reaper runs once a minute (#1458), the router
+  caches sandbox labels (#1459), and the broker shares owner lookups (#1460).
+
+### Docs and tests
+
+- The kanban skill tells agents to ask with `AskUserQuestion` so the card shows
+  in For you. (#1456)
+- Fixed a nightly flake in the settings-appearance e2e test. (#1465)
+
 ## v1.5.0
 
 ### Features
