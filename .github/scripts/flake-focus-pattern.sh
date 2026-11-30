@@ -16,7 +16,7 @@
 # change:
 #
 #   flake-repeat: <n>        repetitions per test on the FAST job   (cap 100)
-#   flake-full-repeat: <n>   repetitions per test on the FULL job   (cap 20)
+#   flake-full-repeat: <n>   repetitions per test on the FULL job   (cap 100)
 #   flake-mode: targeted|contention
 #                            force the path instead of inferring it from
 #                            `flake-specs:` — `targeted` runs the `-g` match
@@ -46,7 +46,7 @@ full_target=0
 if (( full_target )); then
   default_repeat_targeted=5
   default_repeat_contention=3
-  repeat_cap=20
+  repeat_cap=100
   repeat_key='flake-full-repeat'
 else
   default_repeat_targeted=20

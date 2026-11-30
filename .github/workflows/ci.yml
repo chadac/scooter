@@ -2037,6 +2037,8 @@ jobs:
     # and the path filter would skip it.
     if: contains(github.event.pull_request.labels.*.name, 'e2e-full-flake-check')
     runs-on: [self-hosted, linux, x64, nix]
+    # 100 repetitions, run twice, overrun the 360-minute default.
+    timeout-minutes: 480
     permissions:
       contents: read
       pull-requests: write   # to post/update the sticky flake-verdict comment

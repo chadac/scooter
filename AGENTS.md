@@ -148,7 +148,7 @@ line the check fails loudly rather than passing on zero tests.
 flake-test: THREE messages sent mid-run       # playwright -g pattern (required)
 flake-specs: test/e2e/queue-durability.spec.ts test/e2e/ui-state-consistency.spec.ts
 flake-repeat: 40                              # repetitions on the FAST job (cap 100)
-flake-full-repeat: 14                         # repetitions on the FULL job (cap 20)
+flake-full-repeat: 14                         # repetitions on the FULL job (cap 100)
 flake-mode: targeted                          # force the path: targeted | contention
 ```
 
@@ -164,7 +164,7 @@ flake needs no CI change, and so the PR records what was actually run:
 - **`flake-repeat:` / `flake-full-repeat:`** override the repetitions per test.
   Defaults are 20 (fast targeted), 5 (fast contention), 5 (full targeted) and 3
   (full contention) — the full target pays a real sandbox pod and a cold boot per
-  repetition, which is why its cap is far lower. The keys are deliberately
+  repetition, which is why its defaults are lower. The keys are deliberately
   per-target: one number must not silently apply to both. The control run uses the
   same budget, or the two rates would not be comparable, so a raise costs double.
 - **`flake-mode:`** forces the path instead of inferring it from `flake-specs:`.

@@ -334,11 +334,11 @@ describe("sizing the repetition budget", () => {
     expect(body).toContain("`flake-full-repeat: 14`");
   });
 
-  // The full target caps at 20 repetitions, so a rare flake must be argued from the
+  // The full target caps at 100 repetitions, so a rare flake must be argued from the
   // failure's mechanism rather than chased with a budget that is not available.
   it("admits when the required budget is past the cap instead of suggesting it", () => {
     const body = renderMarkdown(clean(5), { target: "full", baseline: baseWith(1, 40), baselineRef: "main@abc" });
-    expect(body).toContain("past this target's cap of 20");
+    expect(body).toContain("past this target's cap of 100");
     expect(body).not.toContain("flake-full-repeat: 1");
   });
 

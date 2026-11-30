@@ -167,7 +167,7 @@ export function repetitionsFor(rate, alpha = 0.05) {
 /** The PR-description key and cap that set this target's repetition budget (see .github/scripts/flake-focus-pattern.sh). */
 export function budgetKnob(target) {
   return target === "full"
-    ? { key: "flake-full-repeat", cap: 20 }
+    ? { key: "flake-full-repeat", cap: 100 }
     : { key: "flake-repeat", cap: 100 };
 }
 

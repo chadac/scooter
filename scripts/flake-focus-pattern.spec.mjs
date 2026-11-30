@@ -172,8 +172,8 @@ describe("the repetition budget", () => {
     expect(log).toContain(message);
   });
 
-  it("caps the full target far lower, since each repetition is a sandbox pod", () => {
-    expect(run("flake-test: a test\nflake-full-repeat: 20", FULL).ok).toBe(true);
-    expect(run("flake-test: a test\nflake-full-repeat: 21", FULL).ok).toBe(false);
+  it("caps the full target at 100 repetitions", () => {
+    expect(run("flake-test: a test\nflake-full-repeat: 100", FULL).ok).toBe(true);
+    expect(run("flake-test: a test\nflake-full-repeat: 101", FULL).ok).toBe(false);
   });
 });
