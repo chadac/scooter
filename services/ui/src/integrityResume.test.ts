@@ -203,3 +203,65 @@ describe("IntegrityAgent restored from the cache", () => {
     agent.dispose();
   });
 });
+
+describe("IntegrityAgent with a text message the stream never opened", () => {
+  const userText = (from: number, id: string, text: string) => [
+    logged(from, { type: "TEXT_MESSAGE_CONTENT", messageId: id, delta: text }),
+    logged(from + 1, { type: "TEXT_MESSAGE_END", messageId: id }),
+  ];
+  const run = { kind: "event", event: { type: "RUN_STARTED", threadId: "c1", runId: "r" } };
+  const snapshotWithUser = {
+    kind: "event",
+    event: { type: "MESSAGES_SNAPSHOT", messages: [{ id: "u1", role: "user", content: "hello" }] },
+  };
+
+  it("re-folds the whole log, so the message is not lost", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { agent, urls, stop } = await pump(
+      [
+        [run, synced(2), ...userText(3, "u1", "hello")],
+        [snapshotWithUser, run, synced(4)],
+      ],
+      2,
+    );
+
+    expect(urls[1], "the heal ignores the cursor").not.toContain("afterSeq");
+    expect(texts(agent)).toEqual(["hello"]);
+    expect(warn.mock.calls.some(([m]) => String(m).includes("unopened message u1"))).toBe(true);
+    stop();
+    agent.dispose();
+    warn.mockRestore();
+  });
+
+  it("heals each message once, so a log missing the START does not loop", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const orphaned = [run, synced(2), ...userText(3, "u1", "hello")];
+    const { urls, agent, stop } = await pump([orphaned, orphaned], 2);
+    await new Promise((r) => setTimeout(r, 700));
+
+    expect(urls).toHaveLength(2);
+    stop();
+    agent.dispose();
+    warn.mockRestore();
+  });
+
+  it("leaves a resumed connection continuing an already-folded message alone", async () => {
+    const { agent, urls, stop } = await pump(
+      [
+        [
+          logged(1, { type: "RUN_STARTED", threadId: "c1", runId: "r" }),
+          logged(2, { type: "TEXT_MESSAGE_START", messageId: "a", role: "assistant" }),
+          logged(3, { type: "TEXT_MESSAGE_CONTENT", messageId: "a", delta: "par" }),
+          synced(3),
+        ],
+        [{ kind: "resume" }, logged(4, { type: "TEXT_MESSAGE_CONTENT", messageId: "a", delta: "tial" }), synced(4)],
+      ],
+      2,
+    );
+
+    expect(urls[1]).toContain("afterSeq=3");
+    expect(texts(agent)).toEqual(["partial"]);
+    stop();
+    agent.dispose();
+  });
+});

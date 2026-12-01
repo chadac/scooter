@@ -732,6 +732,8 @@ export class IntegrityAgent extends AbstractAgent {
     let watchdogForced = false;
     // Set by the idle watchdog so its reconnect ignores the cursor.
     let refoldNext = false;
+    // Ids already healed, so a START-less log cannot loop.
+    const healedOrphans = new Set<string>();
     // True once seedTail() painted the recent tail, so the first connection keeps it on screen through the replay.
     let seeded = false;
 
@@ -809,6 +811,8 @@ export class IntegrityAgent extends AbstractAgent {
         if (!resumeFrom) beginFold(true);
         // False once a frame fails to chain onto the cursor; later frames are dropped.
         let chained = true;
+        // Ids opened on this connection; the applier lags the frames.
+        const opened = new Set<string>();
         /** Advance the cursor; false means the frame must not be folded. */
         const advance = (pos: FramePosition): boolean => {
           if (!chained) return false;
@@ -845,6 +849,24 @@ export class IntegrityAgent extends AbstractAgent {
             // A server that ignored the cursor replays without saying so.
             beginFold(true);
             if (!advance(pos)) return;
+            const orphan = orphanMessageId(e, opened, () => this.visibleMessages());
+            if (orphan && !healedOrphans.has(orphan)) {
+              // The applier would drop this text, so re-fold instead.
+              healedOrphans.add(orphan);
+              console.warn(
+                `[IntegrityAgent] ${e.type} for unopened message ${orphan} at seq ${pos.seq ?? "?"}` +
+                  ` (frame ${framesThisConnection} of this connection); re-folding from the log`,
+              );
+              record("stream.orphan_message", {
+                [ATTR.conversationId]: hasId(this.cfg.conversationId) ? this.cfg.conversationId : "(awaiting-id)",
+                "event.type": e.type,
+                "stream.frames": framesThisConnection,
+              });
+              watchdogForced = true;
+              refoldNext = true;
+              controller?.abort();
+              return;
+            }
             // Reset the idle-watchdog clock.
             this.lastActivityAt = Date.now();
             // The first frame separates "connected but silent" from "delivering".
@@ -1133,6 +1155,30 @@ export class IntegrityAgent extends AbstractAgent {
 }
 
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Tracks opened ids; returns a text message id nothing opened. */
+function orphanMessageId(
+  e: BaseEvent,
+  opened: Set<string>,
+  folded: () => unknown[],
+): string | undefined {
+  const ev = e as unknown as { type?: string; messageId?: string; messages?: Array<{ id?: unknown }> };
+  if (ev.type === "MESSAGES_SNAPSHOT") {
+    for (const m of ev.messages ?? []) if (typeof m.id === "string") opened.add(m.id);
+    return undefined;
+  }
+  if (!ev.messageId) return undefined;
+  if (ev.type === "TEXT_MESSAGE_START") {
+    opened.add(ev.messageId);
+    return undefined;
+  }
+  if (ev.type !== "TEXT_MESSAGE_CONTENT" && ev.type !== "TEXT_MESSAGE_END") return undefined;
+  if (opened.has(ev.messageId)) return undefined;
+  // A resumed connection continues earlier connections' messages.
+  if (!(folded() as Array<{ id?: unknown }>).some((m) => m.id === ev.messageId)) return ev.messageId;
+  opened.add(ev.messageId);
+  return undefined;
+}
 
 /** Construct an IntegrityAgent bound to a conversation on the agent-host. */
 export function createIntegrityAgent(config: IntegrityAgentConfig): IntegrityAgent {
