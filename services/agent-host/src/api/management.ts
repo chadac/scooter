@@ -227,6 +227,8 @@ export interface ManagementDeps {
   brokerMcpHandler?: (req: IncomingMessage, res: ServerResponse, body: unknown) => Promise<void>;
   /** The sandbox-MCP proxy, per server name; absent without a sandbox or token secret. */
   sandboxMcpHandler?: (req: IncomingMessage, res: ServerResponse, body: unknown, name: string) => Promise<void>;
+  /** goose's sandbox-routed shell and file tools; absent without a token secret. */
+  sandboxToolsHandler?: (req: IncomingMessage, res: ServerResponse, body: unknown) => Promise<void>;
   /** Upload caps served to the UI in /whoami's `limits` block (scooter.uploads). */
   uploadLimits?: { maxFileBytes: number; maxFilesPerMessage: number };
   /** Unfiled conversations' idle lifetime in hours, 0 forever; for /whoami. */
@@ -537,6 +539,17 @@ export function createManagementApi(deps: ManagementDeps): Router {
     };
     r.post("/broker-mcp", route as never);
     r.get("/broker-mcp", route as never);
+  }
+
+  // goose's shell and file tools, run in the conversation's sandbox.
+  if (deps.sandboxToolsHandler) {
+    const tools = deps.sandboxToolsHandler;
+    const route = async (ctx: { req: IncomingMessage; res: ServerResponse; body: <T>() => Promise<T> }) => {
+      const body = await ctx.body<unknown>().catch(() => undefined);
+      await tools(ctx.req, ctx.res, body);
+    };
+    r.post("/sandbox-tools-mcp", route as never);
+    r.get("/sandbox-tools-mcp", route as never);
   }
 
   // MCP servers declared in the conversation's own pod.

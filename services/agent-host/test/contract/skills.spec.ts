@@ -1,5 +1,8 @@
 /**
- * Skills to .goosehints assembly: the agent identity and the markdown skills are
+ * Skil  it("identityPrompt names goose's sandbox shell and file tools", () => {
+    const p = identityPrompt();
+    expect(p).toContain("`bash`");
+    expect(p).not.toContain("read_image"); to .goosehints assembly: the agent identity and the markdown skills are
  * assembled into a .goosehints file in the conversation cwd, with frontmatter stripped.
  */
 
@@ -29,12 +32,10 @@ describe("agent skills -> .goosehints", () => {
     expect(identityPrompt({ name: "Ziggy" })).toContain("You are Ziggy");
   });
 
-  it("identityPrompt steers the agent away from the host-reading `tree`/`read_image` tools", () => {
-    // goose's `tree`/`read_image` developer tools run in the agent-host pod and cannot be disabled via config, so the instruction is the only guard.
+  it("identityPrompt names goose's sandbox shell and file tools", () => {
     const p = identityPrompt();
-    expect(p).toContain("tree");
-    expect(p).toContain("read_image");
-    expect(p).toMatch(/shell|ls|find/);
+    expect(p).toContain("`bash`");
+    expect(p).not.toContain("read_image");
   });
 
   it("identityPrompt warns against scanning the whole filesystem + points at run_background (P2)", () => {

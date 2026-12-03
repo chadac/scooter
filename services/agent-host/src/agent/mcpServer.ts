@@ -532,8 +532,7 @@ export async function buildServer(
         title: "View an image in your sandbox",
         description:
           "Look at an image file in YOUR sandbox (a screenshot you took, a rendered chart, a downloaded PNG) and " +
-          `return it as an image you can see. Supports .png, .jpg, .jpeg, .gif and .webp up to ${IMAGE_MAX_BYTES / 1024 / 1024} MB. ` +
-          "Prefer it over a `read_image` tool if you have one: that reads a different machine's filesystem.",
+          `return it as an image you can see. Supports .png, .jpg, .jpeg, .gif and .webp up to ${IMAGE_MAX_BYTES / 1024 / 1024} MB.`,
         inputSchema: { path: z.string().describe("Path to the image in the sandbox; relative paths resolve under /workspace.") },
       },
       async (args) => handleViewImage(images, conversationId, args),

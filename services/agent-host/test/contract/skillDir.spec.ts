@@ -45,7 +45,7 @@ describe("provider-split prompts", () => {
     const p = identityCore({ name: "Scooter" });
     expect(p).toContain("Scooter");
     // The leak this split exists to prevent.
-    for (const tool of ["tree", "read_image", "run_background"]) {
+    for (const tool of ["run_background"]) {
       expect(p).not.toContain(tool);
     }
   });
@@ -58,11 +58,8 @@ describe("provider-split prompts", () => {
 
   it("gooseAddendum carries the goose-only tool caveats", () => {
     const a = gooseAddendum();
-    expect(a).toContain("tree");
-    expect(a).toContain("read_image");
+    expect(a).toContain("`bash`");
     expect(a).toContain("run_background");
-    // The sandbox-side replacement for read_image, so a screenshot is still viewable.
-    expect(a).toContain("view_image");
   });
 
   it("sdkAddendum explains system reminders (a custom prompt replaces the preset)", () => {
@@ -81,7 +78,7 @@ describe("provider-split prompts", () => {
   it("sdkPrompt = core + SDK addendum, and carries no goose tool names", () => {
     const p = sdkPrompt();
     expect(p.toLowerCase()).toContain("system reminder");
-    for (const tool of ["tree", "read_image", "run_background"]) {
+    for (const tool of ["run_background"]) {
       expect(p).not.toContain(tool);
     }
   });

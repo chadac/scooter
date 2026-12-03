@@ -8,3 +8,5 @@ export { summarizeConversation, type SummaryTurn, type SummarizeDeps } from "./s
 export type { AcpClient, ExecBackend, ExecRequest, ExecResult, TerminalHandle, ToolHooks, PreToolHookResult, PostToolHookResult } from "./types.js";
 // Exported for the transcript harness, which replays recorded raw SDK messages through the live adapter.
 export { sdkMessageToUpdates, type SdkMessage } from "./sdkAdapter.js";
+// agent-host serves the same sandbox tools to goose over MCP.
+export { sandboxToolHandlers, BASH_TIMEOUT_MAX_S, type ToolResult } from "./sandboxMcp.js";

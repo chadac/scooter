@@ -65,10 +65,3 @@ check_background("<job id>")         # poll its status + output tail later
 If a command DID time out, you'll see a message telling you so — don't just retry
 it verbatim. **Narrow it** (scope the path, add a filter) or move it to
 `run_background`.
-
-## Do not use the `tree` or `read_image` tools
-
-Those two tools read a **different machine's filesystem**, not your sandbox — their
-output is misleading and has confused past runs. To explore directories, use the
-`shell` tool with `ls`, `ls -R`, or `find` (scoped to `/workspace`) — those run in
-your sandbox and see the real workspace.

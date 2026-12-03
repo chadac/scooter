@@ -1,7 +1,6 @@
 /**
  * view_image: returns an image file from the conversation's sandbox as MCP image content,
- * so an agent can look at a screenshot it took. goose's own `read_image` reads the
- * agent-host pod's filesystem, so this is the sandbox-side replacement.
+ * so an agent can look at a screenshot it took.
  */
 
 import type { SandboxApiClient } from "../exec/sandboxExec.js";

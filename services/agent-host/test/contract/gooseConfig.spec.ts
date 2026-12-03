@@ -1,7 +1,6 @@
 /**
  * ensureGooseConfig fails loudly on a real deployment: goose keeps its session db
- * under $HOME, so an unset or unwritable $HOME is a broken deployment. The developer
- * extension is covered in gooseAcpBuiltins.spec.ts.
+ * under $HOME, so an unset or unwritable $HOME is a broken deployment.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -21,11 +20,12 @@ afterEach(() => {
 });
 
 describe("ensureGooseConfig", () => {
-  it("writes the developer-enabled config under $HOME/.config/goose", () => {
+  it("writes a config disabling developer under $HOME/.config/goose", () => {
     ensureGooseConfig(home, { fatal: true });
     const yaml = readFileSync(join(home, ".config", "goose", "config.yaml"), "utf8");
-    expect(yaml).toContain("developer:");
-    expect(yaml).toContain("enabled: true");
+    expect(yaml).toContain("  developer:\n    enabled: false");
+    expect(yaml).toContain("  extensionmanager:\n    enabled: false");
+    expect(yaml).not.toContain("enabled: true");
   });
 
   it("THROWS on a real deployment (fatal) when the config dir cannot be written", () => {

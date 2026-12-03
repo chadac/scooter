@@ -30,6 +30,8 @@ import {
 import { debug, debugError } from "../debug.js";
 import { filterCancelRequests } from "./cancelRequestFilter.js";
 import { installAcpSdkErrorLog } from "./sdkErrorLog.js";
+import { assertOnlyOffered, enabledExtensions, tapAgentInfo, type AgentInfo } from "./gooseExtensions.js";
+import type { OfferedMcpServer } from "../agent/mcpServerRegistry.js";
 import { logger, type Logger } from "../log.js";
 
 const gooseLog = logger("acp");
@@ -155,6 +157,8 @@ export interface AcpClientDeps {
   env: Record<string, string>;
   /** Services Goose's fs/* and terminal/* client-method calls. */
   exec: ExecBackend;
+  /** goose's shell and file tools, an MCP server that runs them in the sandbox. */
+  sandboxTools?: { server: OfferedMcpServer; timeoutS: number };
   /** Back-pressure: when set, goose runs with GOOSE_MODE=approve and each per-tool permission request is auto-answered, allowed normally but rejected when this returns true so goose ends the turn and the queued item injects. */
   shouldYield?: () => boolean;
   /** PreToolUse hooks at the tool gate; a returned reason rejects. */
@@ -257,7 +261,8 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
   // Adapt the child's Node stdio to the Web streams ndJsonStream expects.
   const toAgent = Writable.toWeb(child.stdin) as WritableStream<Uint8Array>;
   const fromAgent = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
-  const rawStream: Stream = ndJsonStream(toAgent, fromAgent);
+  let agentInfo: AgentInfo | undefined;
+  const rawStream: Stream = tapAgentInfo(ndJsonStream(toAgent, fromAgent), (info) => (agentInfo = info));
 
   const updateCbs = new Set<(sessionId: string, u: SessionUpdate) => void>();
   const terminalCreatedCbs = new Set<(terminalId: string, command: string, args: string[]) => void>();
@@ -355,11 +360,19 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
       return { protocolVersion: 1 };
     },
     async newSession(params) {
+      const offered = (params.mcpServers ?? []) as OfferedMcpServer[];
       const res = await conn.newSession({
         cwd: params.cwd,
-        // MCP servers the agent may call; empty when none are configured.
-        mcpServers: (params.mcpServers ?? []) as never,
+        mcpServers: offered as never,
+        _meta: { enabledExtensions: enabledExtensions(offered, deps.sandboxTools) },
       });
+      try {
+        assertOnlyOffered(agentInfo, res._meta, [...offered, ...(deps.sandboxTools ? [deps.sandboxTools.server] : [])]);
+      } catch (e) {
+        stopping = true;
+        await closeChild(child);
+        throw e;
+      }
       return { sessionId: res.sessionId };
     },
     async prompt(params) {

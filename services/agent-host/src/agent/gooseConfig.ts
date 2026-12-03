@@ -1,8 +1,4 @@
-/**
- * goose's config.yaml, written best-effort; ACP sessions never read it, `developer`
- * is enabled by `--with-builtin` in index.ts, and the `available_tools` allowlist
- * never reaches goose.
- */
+// goose's config.yaml, which turns off the built-ins that act on agent-host.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,24 +7,24 @@ import { formatError, logger } from "../log.js";
 
 const log = logger("agent-host");
 
-/** The developer-extension tools goose's AcpTools redirects to the sandbox, excluding tree and read_image, which would run locally. */
-const SANDBOX_ROUTED_TOOLS = ["read", "write", "edit", "shell"];
+/** goose platform extensions that would run on agent-host rather than in the sandbox. */
+const HOST_SIDE_EXTENSIONS = ["developer", "analyze", "apps", "Extension Manager", "summon", "scheduler", "code_execution"];
 
-/** Write goose's config.yaml under `home`, enabling developer with only the sandbox-routed tools. */
+/** Write goose's config.yaml under `home`, disabling every host-side extension. */
 export function writeGooseConfig(home: string): void {
   const dir = join(home, ".config", "goose");
   mkdirSync(dir, { recursive: true });
+  // A backstop: newSession's enabledExtensions already excludes them.
   const yaml = [
     "extensions:",
-    "  developer:",
-    "    enabled: true",
-    "    type: builtin",
-    "    name: developer",
-    "    display_name: Developer",
-    "    timeout: 300",
-    // Only the tools goose's AcpTools redirects to the sandbox.
-    "    available_tools:",
-    ...SANDBOX_ROUTED_TOOLS.map((t) => `      - ${t}`),
+    ...HOST_SIDE_EXTENSIONS.flatMap((name) => [
+      // goose keys config by the name, lower-cased, whitespace dropped.
+      `  ${name.toLowerCase().replace(/\s+/g, "")}:`,
+      "    enabled: false",
+      "    type: platform",
+      `    name: ${JSON.stringify(name)}`,
+      '    description: ""',
+    ]),
     "",
   ].join("\n");
   writeFileSync(join(dir, "config.yaml"), yaml, "utf8");
@@ -50,7 +46,7 @@ export function ensureGooseConfig(
   }
   try {
     writeGooseConfig(home);
-    log.info("wrote goose config.yaml (ignored by ACP sessions; developer comes from --with-builtin)", {
+    log.info("wrote goose config.yaml (host-side extensions disabled)", {
       path: join(home, ".config", "goose"),
     });
   } catch (e) {

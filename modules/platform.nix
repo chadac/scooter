@@ -1036,7 +1036,7 @@ in
           over stdio, such as a scripted replay agent. agent-host runs it through a
           wrapper script, baked into the agent-host image along with the program's
           closure, and GOOSE_BIN points at the wrapper. The wrapper runs only
-          `program` and `args`, dropping goose's `acp --with-builtin developer`.
+          `program` and `args`, dropping goose's `acp` argument.
           Give the agent its environment through `agent.env`, which agent-host
           forwards to it. Build the agent-host image and the manifests from the same
           evaluation, since both carry the wrapper's store path. Cannot be combined

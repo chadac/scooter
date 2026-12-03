@@ -53,17 +53,12 @@ export function identityCore(id: AgentIdentity = DEFAULT_IDENTITY): string {
     .join("\n");
 }
 
-/** goose-only caveats (the tools that read the wrong filesystem, run_background), appended to identityCore for the goose path only. */
+/** goose-only notes (its sandbox tool names, run_background), appended to identityCore for the goose path only. */
 export function gooseAddendum(): string {
   return [
-    // Only the developer extension's read/write/edit/shell tools run in the sandbox, while
-    // `tree` and `read_image` read the host's filesystem.
-    `IMPORTANT: do NOT use the \`tree\` or \`read_image\` tools — they read a`,
-    `different machine's filesystem, not your sandbox, so their results are wrong.`,
-    `To list or explore directories, use the \`shell\` tool with \`ls\`, \`ls -R\`,`,
-    `or \`find\` instead — those run in your sandbox and see the real workspace.`,
-    `To look at an image in your sandbox (e.g. a screenshot you took), use the`,
-    `\`view_image\` tool instead of \`read_image\`.`,
+    `Your shell and file tools are \`bash\`, \`read\`, \`write\`, \`edit\`, \`glob\` and`,
+    `\`grep\`; they run in your sandbox. \`read\` returns a png, jpeg, gif or webp as an`,
+    `image you can see.`,
     `For a long job (a build, a test suite), use the \`run_background\` tool so it`,
     `doesn't block your turn or hit the timeout.`,
   ].join("\n");

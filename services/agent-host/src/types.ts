@@ -35,7 +35,7 @@ export interface SessionConfig {
 export interface AgentLaunchConfig {
   /** Executable + args to start the ACP agent server over stdio. */
   command: string; // e.g. "goose"
-  args: string[]; // e.g. ["acp", "--with-builtin", "developer"]
+  args: string[]; // e.g. ["acp"]
   /** Extra env for the agent process (model keys, etc.). */
   env: Record<string, string>;
 }

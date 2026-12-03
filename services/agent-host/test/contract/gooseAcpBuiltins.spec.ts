@@ -1,8 +1,4 @@
-/**
- * `goose acp` is launched with `--with-builtin developer`: without it the agent has no
- * shell, read, write or edit tools, and config.yaml cannot substitute because
- * mcpServers is always passed.
- */
+// goose runs with no built-ins: its shell and file tools come from the sandbox MCP.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { configFromEnv } from "../../src/index.js";
@@ -21,24 +17,18 @@ afterEach(() => {
   }
 });
 
-describe("real goose is launched with the developer builtin", () => {
-  it("passes --with-builtin developer", () => {
+describe("real goose is launched without built-ins", () => {
+  it("runs plain `goose acp`", () => {
     process.env.KUBERNETES_SERVICE_HOST = "10.43.0.1";
     const { agent } = configFromEnv();
-    expect(agent.args).toEqual(["acp", "--with-builtin", "developer"]);
+    expect(agent.args).toEqual(["acp"]);
   });
 
-  it("keeps the flag when GOOSE_BIN points at a custom binary", () => {
+  it("keeps a custom GOOSE_BIN", () => {
     process.env.KUBERNETES_SERVICE_HOST = "10.43.0.1";
     process.env.GOOSE_BIN = "/nix/store/xxx/bin/goose";
     const { agent } = configFromEnv();
     expect(agent.command).toBe("/nix/store/xxx/bin/goose");
-    expect(agent.args).toContain("--with-builtin");
-  });
-
-  it("does NOT pass goose flags to the fake agent", () => {
-    process.env.GOOSE_BIN = "fake";
-    const { agent } = configFromEnv();
     expect(agent.args).not.toContain("--with-builtin");
   });
 });

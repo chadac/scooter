@@ -87,7 +87,7 @@ import {
   shadowedNames,
   type Skill,
 } from "./agent/skills.js";
-import { createSdkAcpClient } from "@scooter/claude-sdk-provider";
+import { BASH_TIMEOUT_MAX_S, createSdkAcpClient } from "@scooter/claude-sdk-provider";
 import { ensureGooseConfig } from "./agent/gooseConfig.js";
 import { catalogFromEnv, availableIds, contextLimitOf, modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
 import { createJobManager, noticeTail, type JobStatus, type JobRegistry } from "./session/jobManager.js";
@@ -119,6 +119,7 @@ import {
 import type { WorkspaceToolsWiring } from "./agent/workspaceTools.js";
 import { mintConvToken } from "./auth/convToken.js";
 import { createMcpEndpoint, resolveConversation } from "./agent/mcpServer.js";
+import { createSandboxToolsEndpoint, SANDBOX_TOOLS_SERVER } from "./agent/sandboxToolsMcp.js";
 import { readSandboxFileBase64, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./agent/imageTools.js";
 import type { VideoToolsWiring } from "./agent/videoTools.js";
 import type { ConversationToolsWiring } from "./agent/conversationTools.js";
@@ -293,10 +294,9 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     },
     agent: useFakeAgent
       ? { command: process.execPath, args: [fakeAgentPath], env: {}, fake: true }
-      : // Without --with-builtin the agent gets no shell/file tools at all.
-        {
+      : {
           command: process.env.GOOSE_BIN ?? "goose",
-          args: ["acp", "--with-builtin", "developer"],
+          args: ["acp"],
           env: bedrockEnv(),
         },
   };
@@ -693,8 +693,7 @@ export async function main(
     fake_sandbox: config.fakeSandbox,
     in_cluster: process.env.KUBERNETES_SERVICE_HOST !== undefined,
   });
-  // Ensure goose's developer extension is enabled so shell/file tool calls go to the ACP
-  // client (the sandbox) rather than running locally; fatal on a real deployment.
+  // Disable goose's host-side built-ins; fatal on a real deployment.
   ensureGooseConfig(process.env.HOME, { fatal: !config.fakeSandbox });
   // The event log lives in Postgres and the file store keeps what is still on the state
   // volume (assets, goose state); without a DSN the event log is unavailable rather than
@@ -1641,6 +1640,19 @@ export async function main(
     });
   }
 
+  // goose's shell and file tools, run through each live bridge's exec.
+  const execByBridge = new WeakMap<object, ExecBackend>();
+  const sandboxTools = convTokenSecret
+    ? createSandboxToolsEndpoint({
+        baseUrl: process.env.AGENT_SELF_MODIFY_MCP_URL ?? `http://127.0.0.1:${config.port}`,
+        convTokenSecret,
+        execFor: (id) => {
+          const bridge = sessions.get(id as SessionId)?.bridge;
+          return bridge ? execByBridge.get(bridge) : undefined;
+        },
+      })
+    : undefined;
+
   // MCP servers declared in each conversation's pod, proxied here.
   const sandboxMcpServers = config.fakeSandbox
     ? undefined
@@ -2022,6 +2034,7 @@ export async function main(
       resourceLookup,
       brokerMcpHandler: brokerMcpProxy ? (req, res, body) => brokerMcpProxy.handle(req, res, body) : undefined,
       sandboxMcpHandler: sandboxMcpProxy ? (req, res, body, name) => sandboxMcpProxy.handle(req, res, body, name) : undefined,
+      sandboxToolsHandler: sandboxTools ? (req, res, body) => sandboxTools.handle(req, res, body) : undefined,
       answerInterrupt: resumeInterrupt,
       // Relay the user's answer to the contrib that asked, shared with the revive re-raise.
       resolveApproval,
@@ -2507,6 +2520,18 @@ export async function main(
               args: cfg.agent.args,
               env: { ...agentEnv, ...(await ownerIdentityEnv()) },
               exec,
+              sandboxTools: sandboxTools && mcpEndpoint
+                ? {
+                    server: {
+                      type: "http" as const,
+                      name: SANDBOX_TOOLS_SERVER,
+                      url: sandboxTools.url(),
+                      headers: mcpEndpoint.headersFor(conversationId, owner),
+                    },
+                    // Outlasts the longest bash timeout the tool accepts.
+                    timeoutS: BASH_TIMEOUT_MAX_S + 60,
+                  }
+                : undefined,
               // Back-pressure: auto-answer goose's approve-mode permission gate, rejecting the
               // next tool when a priority item waits; late-bound since `bridge` is assigned
               // below.
@@ -2649,6 +2674,7 @@ export async function main(
 
     // Mirror bridge events to UI subscribers.
     bridge.onEvent((event) => server.broadcast(conversationId, event));
+    execByBridge.set(bridge, exec);
     return bridge;
   }
 }
