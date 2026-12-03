@@ -5,8 +5,10 @@ let
 in
 {
   scooter.packages = {
-    # The ACP agent.
-    scooter-agent = lib.mkDefault buildPkgs.goose-cli;
+    # Pinned: goose >=1.57 runs shell/write/edit on agent-host.
+    scooter-agent = lib.mkDefault ((buildPkgs.callPackage ../../pkgs/goose/package.nix { }).overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ../../pkgs/goose/compaction-countdown.patch ];
+    }));
     scooter-agent-host = lib.mkDefault (buildPkgs.callPackage ./. { });
   };
 

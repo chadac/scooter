@@ -30,6 +30,7 @@ import {
 import { debug, debugError } from "../debug.js";
 import { filterCancelRequests } from "./cancelRequestFilter.js";
 import { installAcpSdkErrorLog } from "./sdkErrorLog.js";
+import { assertToolsRouteToSandbox, tapAgentInfo, type AgentInfo } from "./gooseVersionGuard.js";
 import { logger, type Logger } from "../log.js";
 
 const gooseLog = logger("acp");
@@ -257,7 +258,8 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
   // Adapt the child's Node stdio to the Web streams ndJsonStream expects.
   const toAgent = Writable.toWeb(child.stdin) as WritableStream<Uint8Array>;
   const fromAgent = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
-  const rawStream: Stream = ndJsonStream(toAgent, fromAgent);
+  let agentInfo: AgentInfo | undefined;
+  const rawStream: Stream = tapAgentInfo(ndJsonStream(toAgent, fromAgent), (info) => (agentInfo = info));
 
   const updateCbs = new Set<(sessionId: string, u: SessionUpdate) => void>();
   const terminalCreatedCbs = new Set<(terminalId: string, command: string, args: string[]) => void>();
@@ -349,6 +351,13 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
       terminal: true,
     },
   });
+  try {
+    assertToolsRouteToSandbox(agentInfo);
+  } catch (e) {
+    stopping = true;
+    await closeChild(child);
+    throw e;
+  }
 
   return {
     async initialize(_params) {

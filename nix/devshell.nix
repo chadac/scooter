@@ -1,7 +1,7 @@
 # The developer shell shared by `.envrc` and `nix develop`, kept on the flake's
 # single pinned nixpkgs so the sandbox image, its stubs and the dev tools resolve
 # against the same package set.
-{ pkgs, conversationRouter }:
+{ pkgs, conversationRouter, agent }:
 
 pkgs.mkShell {
   packages = with pkgs; [
@@ -18,8 +18,8 @@ pkgs.mkShell {
     kubernetes-helm
     # image plumbing
     skopeo
-    # the ACP agent the agent-host spawns
-    goose-cli
+    # The pinned ACP agent the deployed agent-host runs.
+    agent
     # Nix-wrapped Playwright browsers, since the downloaded ones fail on NixOS.
     playwright-driver.browsers
     # misc used by scripts/tests

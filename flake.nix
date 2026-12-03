@@ -662,6 +662,7 @@
           devShells.default = import ./nix/devshell.nix {
             inherit pkgs;
             conversationRouter = p.scooter-conversation-router;
+            agent = p.scooter-agent;
           };
 
           checks = {
