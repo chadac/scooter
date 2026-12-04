@@ -78,7 +78,7 @@ export interface ExecRequest {
   args: string[];
   cwd: string;
   env: Record<string, string>;
-  /** Per-command deadline for `spawn`, overriding the backend default. */
+  /** Per-command deadline, overriding the backend default. */
   timeoutMs?: number;
 }
 export interface TerminalHandle {

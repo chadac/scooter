@@ -52,6 +52,7 @@ export function createTunnelExecBackend(deps: TunnelExecDeps): ExecBackend {
         args: req.args,
         cwd: req.cwd,
         env: req.env,
+        timeoutMs: req.timeoutMs,
       });
     },
     // Streaming spawn is not tunnelled; this is a one-shot adapter over run().

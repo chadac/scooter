@@ -42,6 +42,49 @@ export interface SandboxExecOptions {
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 
+/** Runs `req` on `raw` under its deadline; a timed-out command resolves with exit 124 and an explanation. */
+async function executeWithDeadline(
+  raw: SandboxApiClient,
+  req: ExecRequest,
+  defaultTimeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ExecResult> {
+  const timeoutMs = req.timeoutMs ?? defaultTimeoutMs;
+  if (!(timeoutMs > 0)) return raw.execute(req, signal);
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  let timedOut = false;
+  // Set only if the command never reached the pod.
+  let notReady: string | undefined;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    notReady = raw.waitingFor?.();
+    controller.abort();
+  }, timeoutMs);
+  const timedOutResult = (partial?: ExecResult): ExecResult => {
+    const msg = notReady
+      ? `the command never started: ${notReady}. This is the platform, not your command, and ` +
+        `/workspace is safe. Tell the user, and retry in a few minutes rather than narrowing the command`
+      : `command timed out after ${Math.round(timeoutMs / 1000)}s and was terminated — ` +
+        `narrow it (e.g. scope the path, avoid scanning /nix/store or /) or run it in the background`;
+    const stderr = partial?.stderr ?? "";
+    const sep = stderr && !stderr.endsWith("\n") ? "\n" : "";
+    return { stdout: partial?.stdout ?? "", stderr: `${stderr}${sep}${msg}`, exitCode: 124 }; // timeout(1)'s exit code
+  };
+  try {
+    const res = await raw.execute(req, controller.signal);
+    return timedOut ? timedOutResult(res) : res;
+  } catch (err) {
+    if (timedOut) return timedOutResult();
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
 /** Constructs an ExecBackend bound to one sandbox. */
 export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExecOptions = {}): ExecBackend {
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
@@ -49,7 +92,8 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
   let writes: Promise<unknown> = Promise.resolve();
   const api: SandboxApiClient = {
     mode: raw.mode,
-    execute: (req, signal) => writes.then(() => raw.execute(req, signal)),
+    // Every command, run or spawned, gets its deadline here.
+    execute: (req, signal) => writes.then(() => executeWithDeadline(raw, req, commandTimeoutMs, signal)),
     download: (path) => writes.then(() => raw.download(path)),
     upload: (path, content) => writes.then(() => raw.upload(path, content)),
     uploadBinary: (path, base64) => writes.then(() => raw.uploadBinary(path, base64)),
@@ -90,24 +134,6 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
       // Aborting closes the exec's pods/exec WebSocket, which SIGTERMs the command's shell.
       const controller = new AbortController();
 
-      // `timedOut` distinguishes the hard timeout from a user kill so goose gets an
-      // actionable "timed out" result.
-      let timedOut = false;
-      // Captured when the timer fires: set means the command never reached the pod.
-      let notReady: string | undefined;
-      const timeoutMs = req.timeoutMs ?? commandTimeoutMs;
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              timedOut = true;
-              notReady = api.waitingFor?.();
-              controller.abort();
-            }, timeoutMs)
-          : undefined;
-      const clearTimer = () => {
-        if (timer) clearTimeout(timer);
-      };
-
       // A user kill settles the terminal at once rather than waiting for `execute` to notice
       // the abort: in production `execute` first waits (up to 90s, signal-blind) for a ready
       // sandbox pod, so a Stop pressed during a cold start would otherwise do nothing until the
@@ -119,7 +145,6 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
       const execPromise = api
         .execute(req, controller.signal)
         .then((res): { exitCode: number } => {
-          clearTimer();
           if (killed) return exit!;
           const chunk = res.stdout + (res.stderr ? res.stderr : "");
           buffered += chunk;
@@ -128,23 +153,16 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
           return exit;
         })
         .catch((err): { exitCode: number } => {
-          clearTimer();
           if (killed) return exit!;
           // A failed exec must not reject (goose's terminal/wait_for_exit would lose the
           // run), so surface it as terminal output plus a non-zero exit.
           const formatted = formatError(err);
           const detail = String(formatted.message ?? JSON.stringify(formatted));
           log.errorWith("spawn execute failed", err);
-          const msg = notReady
-            ? `the command never started: ${notReady}. This is the platform, not your command, and ` +
-              `/workspace is safe. Tell the user, and retry in a few minutes rather than narrowing the command`
-            : timedOut
-            ? `command timed out after ${Math.round(timeoutMs / 1000)}s and was terminated — ` +
-              `narrow it (e.g. scope the path, avoid scanning /nix/store or /) or run it in the background`
-            : `exec failed: ${detail}`;
+          const msg = `exec failed: ${detail}`;
           buffered += msg;
           for (const cb of outputCbs) cb(msg);
-          exit = { exitCode: timedOut ? 124 : 1 }; // 124 = the conventional timeout exit code
+          exit = { exitCode: 1 };
           return exit;
         });
       const exitPromise = Promise.race([execPromise, killedPromise]);
@@ -161,7 +179,6 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
         },
         async kill() {
           // Close this exec's WebSocket, which SIGTERMs the command's shell; idempotent.
-          clearTimer();
           controller.abort();
           if (exit || killed) return;
           killed = true;
@@ -170,7 +187,6 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
           resolveKilled(exit);
         },
         async release() {
-          clearTimer();
           outputCbs.clear();
         },
       };
