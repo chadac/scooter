@@ -11,11 +11,10 @@ there is no key file to find and `ssh-add` cannot add one.
   Don't hunt for another credential.
 - **Going private.** `conversation_status` says whether this conversation is
   shared or private. When the task needs the owner's key and it is shared, call
-  `make_conversation_private`; the key appears within seconds.
-  Only the owner can make it shared again, from the UI. If anyone other than
-  the owner has prompted this conversation (forwarded comments and messages
-  from other people count), or you can't tell, first ask the owner to approve,
-  and say why: once private, everything already asked here runs as them.
+  `make_conversation_private` with your reason. It puts an approval card in
+  front of the owner; you get a message with their answer, and once they agree
+  the key appears within seconds. Only the owner can make it shared again, from
+  the UI. Don't ask in chat as well, and don't call it again after a no.
 - **Tainted.** A private conversation still offers no key while it holds text
   someone other than the owner wrote: a webhook event, another user's message,
   or anything from while it was shared. `conversation_status` names those

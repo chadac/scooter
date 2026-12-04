@@ -109,6 +109,7 @@ import {
   type UntaintAnswerDeps,
   type UntaintRequest,
 } from "./session/taint.js";
+import { MAKE_PRIVATE_CONTRIB, answerMakePrivate, makePrivateMessage, type MakePrivateAnswerDeps } from "./session/makePrivate.js";
 import {
   answerWorkspaceExpand,
   parseWorkspaceLimits,
@@ -1442,14 +1443,31 @@ export async function main(
       }
     : undefined;
 
-  // conversation_status, and make_conversation_private: shared → private only; going shared
-  // stays the owner's PATCH.
+  // conversation_status and make_conversation_private, which only asks the owner.
   const conversationToolsWiring: ConversationToolsWiring = {
     get: (id) => sessions.get(id as SessionId),
     currentVisibility: async (id) =>
       (await store.readAccess?.(id as SessionId))?.visibility ?? sessions.get(id as SessionId)?.visibility ?? "shared",
-    makePrivate: async (id) => {
-      await sessions.setVisibility(id as SessionId, "private");
+    requestPrivate: async (id, reason) => {
+      const bridge = sessions.get(id as SessionId)?.bridge;
+      if (!bridge) throw new Error("this conversation has no live run to show the card in");
+      const requestId = `private-${randomUUID()}`;
+      bridge.raiseInterrupt({
+        id: requestId,
+        message: makePrivateMessage(reason),
+        options: [
+          { optionId: "approve", name: "Make private", kind: "allow_once" },
+          { optionId: "deny", name: "Keep shared", kind: "reject_once" },
+        ],
+        metadata: { contrib: MAKE_PRIVATE_CONTRIB, requestId, reason },
+        onAnswer: (optionId, approver) => {
+          if (optionId === null) return;
+          void answerPrivate(id, optionId, approver ?? { id }).catch((e) => {
+            hostLog.errorWith("make-private answer NOT applied", e, { conversation_id: id, request_id: requestId });
+            untaintDeps.tell(id, `The owner's answer to your make-private request could not be applied: ${e instanceof Error ? e.message : String(e)}`);
+          });
+        },
+      });
     },
     resources: resourceToolsWiring?.currentResources,
     taint: async (id, owner) => taintingAuthors(await authorStore.listTree(id), owner),
@@ -1499,6 +1517,17 @@ export async function main(
   };
   const answerUntaint = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
     answerUntaintCard(untaintDeps, id, requestId, optionId, approver);
+  const privateDeps: MakePrivateAnswerDeps = {
+    access: rootAccess,
+    makePrivate: async (id) => {
+      let root = sessions.get(id as SessionId);
+      while (root?.parentId) root = sessions.get(root.parentId as SessionId);
+      await sessions.setVisibility((root?.id ?? id) as SessionId, "private");
+    },
+    tell: untaintDeps.tell,
+  };
+  const answerPrivate = (id: string, optionId: string, approver: ApproverIdentity) =>
+    answerMakePrivate(privateDeps, id, optionId, approver);
   const answerWorkspace = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) => {
     if (!workspaceLimits || !workspaceVolume) return Promise.reject(new Error("growing /workspace is not enabled here"));
     return answerWorkspaceExpand(
@@ -1513,13 +1542,15 @@ export async function main(
     );
   };
 
-  /** Untaint and workspace cards are answered here, others by the broker. */
+  /** Untaint, make-private and workspace cards are answered here. */
   const resolveApproval = (sessionId: string, contrib: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
     contrib === UNTAINT_CONTRIB
       ? answerUntaint(sessionId, requestId, optionId, approver)
-      : contrib === WORKSPACE_EXPAND_CONTRIB
-        ? answerWorkspace(sessionId, requestId, optionId, approver)
-        : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver);
+      : contrib === MAKE_PRIVATE_CONTRIB
+        ? answerPrivate(sessionId, optionId, approver)
+        : contrib === WORKSPACE_EXPAND_CONTRIB
+          ? answerWorkspace(sessionId, requestId, optionId, approver)
+          : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver);
 
   // One HTTP client to the scheduler service, shared by the agent MCP tools and the UI
   // settings proxy, with every call scoped to an owner.
@@ -2041,7 +2072,7 @@ export async function main(
       resolveApproval,
       grants,
       canApproveRequest: async (sessionId, contrib, requestId, approver) => {
-        if (contrib === UNTAINT_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
+        if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
           const owner = (await rootAccess(sessionId))?.owner;
           return { canApprove: !!owner && approver.id === owner };
         }

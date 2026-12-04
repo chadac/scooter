@@ -1,8 +1,8 @@
 /**
  * The conversation_status, make_conversation_private and request_untaint MCP tools. Going
- * private only ever narrows access: an agent may take a shared conversation private so the
- * broker vends its owner's personal credentials, but going back to shared stays an owner-only
- * action in the UI (PATCH /visibility). Clearing a taint is the owner's too: the agent only asks.
+ * private is the owner's call: the agent asks with a card, and the owner's answer narrows
+ * access so the broker vends their personal credentials. Going back to shared stays an
+ * owner-only action in the UI (PATCH /visibility). Clearing a taint is the owner's too.
  */
 
 import type { ToolResult } from "./mcpServer.js";
@@ -26,8 +26,8 @@ export interface ConversationToolsWiring {
   get(conversationId: string): Conversation | undefined;
   /** The root's visibility as the shared store has it now. */
   currentVisibility(rootId: string): Promise<Visibility>;
-  /** Make the root, and with it every subagent, private. */
-  makePrivate(rootId: string): Promise<void>;
+  /** Card asking the owner to make the tree private. */
+  requestPrivate(conversationId: string, reason: string): Promise<void>;
   /** The sandbox's recorded size; absent for a fake sandbox. */
   resources?(rootId: string): Promise<SandboxResources>;
   /** Authors other than the owner across the tree. */
@@ -104,10 +104,11 @@ async function credentialsLine(deps: ConversationToolsWiring, id: string, owner:
   );
 }
 
-/** make_conversation_private: shared → private, never the reverse. */
+/** make_conversation_private: asks the owner; only their answer flips it. */
 export async function handleMakeConversationPrivate(
   deps: ConversationToolsWiring,
   conversationId: string,
+  args: { reason?: string } = {},
 ): Promise<ToolResult> {
   const root = rootOf(deps, conversationId);
   if (!root) return text("This conversation is not known here, so its visibility was not changed.", true);
@@ -118,12 +119,13 @@ export async function handleMakeConversationPrivate(
   if ((await deps.currentVisibility(root.id)) === "private") {
     return text("This conversation is already private; no change.");
   }
-  await deps.makePrivate(root.id);
+  const reason = args.reason?.trim();
+  if (!reason) return text("Give a reason: the owner reads it on the card.", true);
+  await deps.requestPrivate(conversationId, reason);
   return text(
-    "This conversation is now private: only its owner can see or prompt it, and within a few " +
-      "seconds the sandbox acts as them (their SSH key and commit identity) unless someone else " +
-      "wrote text here; conversation_status says which. Only the owner can make it shared again, " +
-      "from the UI.",
+    "Asked the owner to make this conversation private. A card in the conversation shows your " +
+      "reason, and you get a message with their answer; until then it stays shared. Don't ask in " +
+      "chat as well.",
   );
 }
 

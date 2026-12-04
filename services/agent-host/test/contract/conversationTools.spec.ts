@@ -1,7 +1,7 @@
 /**
- * conversation_status reports who a conversation acts for; make_conversation_private may
- * narrow it to its owner, never widen it. The owner-only PATCH /visibility stays the sole
- * way back to shared.
+ * conversation_status reports who a conversation acts for; make_conversation_private asks the
+ * owner with a card and never flips anything itself. The owner-only PATCH /visibility stays the
+ * sole way back to shared.
  */
 
 import { describe, it, expect } from "vitest";
@@ -53,55 +53,59 @@ const idleBridge = () =>
 /** A session manager plus the wiring index.ts builds, with memory standing in for the store. */
 function setup() {
   const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore(), bridgeFactory: idleBridge });
+  const cards: Array<{ id: string; reason: string }> = [];
   const wiring: ConversationToolsWiring = {
     get: (id) => sessions.get(id as SessionId),
     currentVisibility: async (id) => sessions.get(id as SessionId)?.visibility ?? "shared",
-    makePrivate: (id) => sessions.setVisibility(id as SessionId, "private"),
+    requestPrivate: async (id, reason) => { cards.push({ id, reason }); },
     resources: async () => ({ limits: { cpu: "2", memory: "4Gi" } }),
   };
-  return { sessions, wiring };
+  return { sessions, wiring, cards };
 }
 
 const textOf = (r: { content: Array<{ text: string }> }) => r.content.map((c) => c.text).join("");
 
 describe("make_conversation_private", () => {
-  it("makes an owned shared conversation private", async () => {
-    const { sessions, wiring } = setup();
+  it("asks the owner with a card and leaves the conversation shared", async () => {
+    const { sessions, wiring, cards } = setup();
     await sessions.start("t", undefined, "alice");
-    const r = await handleMakeConversationPrivate(wiring, "t");
+    const r = await handleMakeConversationPrivate(wiring, "t", { reason: "push over ssh" });
     expect(r.isError).toBeFalsy();
-    expect(sessions.get("t" as SessionId)?.visibility).toBe("private");
-  });
-
-  it("reports an already-private conversation without erroring", async () => {
-    const { sessions, wiring } = setup();
-    await sessions.start("t", undefined, "alice", { visibility: "private" });
-    const r = await handleMakeConversationPrivate(wiring, "t");
-    expect(r.isError).toBeFalsy();
-    expect(textOf(r)).toMatch(/already private/);
-  });
-
-  it("refuses a conversation with no owner", async () => {
-    const { sessions, wiring } = setup();
-    await sessions.start("t");
-    const r = await handleMakeConversationPrivate(wiring, "t");
-    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/Asked the owner/);
+    expect(cards).toEqual([{ id: "t", reason: "push over ssh" }]);
     expect(sessions.get("t" as SessionId)?.visibility ?? "shared").toBe("shared");
   });
 
-  it("from a subagent, makes the root and the subagent private", async () => {
-    const { sessions, wiring } = setup();
+  it("reports an already-private conversation without a card", async () => {
+    const { sessions, wiring, cards } = setup();
+    await sessions.start("t", undefined, "alice", { visibility: "private" });
+    const r = await handleMakeConversationPrivate(wiring, "t", { reason: "x" });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toMatch(/already private/);
+    expect(cards).toEqual([]);
+  });
+
+  it("refuses a conversation with no owner, and a missing reason", async () => {
+    const { sessions, wiring, cards } = setup();
+    await sessions.start("t");
+    expect((await handleMakeConversationPrivate(wiring, "t", { reason: "x" })).isError).toBe(true);
+    await sessions.start("u", undefined, "alice");
+    expect(textOf(await handleMakeConversationPrivate(wiring, "u", { reason: "  " }))).toMatch(/Give a reason/);
+    expect(cards).toEqual([]);
+  });
+
+  it("from a subagent, raises the card in the subagent's own run", async () => {
+    const { sessions, wiring, cards } = setup();
     const root = await sessions.start("root", undefined, "alice");
     const child = await sessions.spawnChild(root.id, "child", { prompt: "x" });
-    const r = await handleMakeConversationPrivate(wiring, child.id);
+    const r = await handleMakeConversationPrivate(wiring, child.id, { reason: "x" });
     expect(r.isError).toBeFalsy();
-    expect(sessions.get(root.id)?.visibility).toBe("private");
-    expect(sessions.get(child.id)?.visibility).toBe("private");
+    expect(cards.map((c) => c.id)).toEqual([child.id]);
   });
 
   it("refuses an unknown conversation", async () => {
     const { wiring } = setup();
-    const r = await handleMakeConversationPrivate(wiring, "nope");
+    const r = await handleMakeConversationPrivate(wiring, "nope", { reason: "x" });
     expect(r.isError).toBe(true);
   });
 });
@@ -116,11 +120,11 @@ describe("conversation_status", () => {
     expect(out).toMatch(/limits cpu=2, memory=4Gi/);
   });
 
-  it("reflects make_conversation_private, and a subagent reports its root's", async () => {
+  it("reflects the root going private, and a subagent reports its root's", async () => {
     const { sessions, wiring } = setup();
     const root = await sessions.start("root", undefined, "alice");
     const child = await sessions.spawnChild(root.id, "child", { prompt: "x" });
-    await handleMakeConversationPrivate(wiring, root.id);
+    await sessions.setVisibility(root.id, "private");
     const out = textOf(await handleConversationStatus(wiring, child.id));
     expect(out).toMatch(/subagent of: root/);
     expect(out).toMatch(/visibility: private/);
