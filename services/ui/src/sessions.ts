@@ -314,11 +314,14 @@ export const currentConversation = (): Conversation | undefined => {
 const adoptServerId = (key: string, serverId: string): void => {
   const cur = state.sessions.find((s) => s.id === key);
   if (!cur) return;
+  // The stream can beat the create; absorb its duplicate row.
+  const dup = state.sessions.find((s) => s.id !== key && serverKeyOf(s) === serverId);
+  const adopted: Session = { ...dup, ...cur, id: key, serverCreated: true, serverId };
+  if (dup) conversations.delete(dup.id);
   setState({
     ...state,
-    sessions: state.sessions.map((s) =>
-      s.id === key ? { ...s, serverCreated: true, serverId } : s,
-    ),
+    sessions: state.sessions.filter((s) => s !== dup).map((s) => (s.id === key ? adopted : s)),
+    currentId: dup && state.currentId === dup.id ? key : state.currentId,
   });
 };
 

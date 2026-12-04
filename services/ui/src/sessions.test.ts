@@ -12,6 +12,7 @@ import {
   setConversationMinter,
   visibleSessions,
   nestSubagents,
+  serverKeyOf,
   type Session,
   type SidebarRow,
 } from "./sessions.js";
@@ -1009,6 +1010,24 @@ describe("a draft whose first send is still creating it", () => {
     release();
     await create;
     expect(row(sent).serverId).toBe("slow-2");
+  });
+
+  it("absorbs the server's row for it when the stream delivers that before the create resolves", async () => {
+    const release = slowMinter("slow-3");
+    const sent = sessionStore.startFresh();
+    const create = conversationFor(row(sent)).ensureCreated();
+    sessionStore.mergeFromServer([{ id: "slow-3", title: "", runStartedAt: 5 }], { fullList: false });
+
+    release();
+    await create;
+    const copies = sessionStore.get().sessions.filter((s) => serverKeyOf(s) === "slow-3");
+    expect(copies.map((s) => s.id)).toEqual([sent]);
+    expect(copies[0]).toMatchObject({ title: "New chat", runStartedAt: 5 });
+
+    sessionStore.mergeFromServer([{ id: "slow-3", title: "Agent title" }]);
+    expect(row(sent).title).toBe("Agent title");
+    expect(sessionStore.get().currentId).toBe(sent);
+    expect(sessionStore.get().sessions.filter((s) => serverKeyOf(s) === "slow-3").map((s) => s.id)).toEqual([sent]);
   });
 });
 
