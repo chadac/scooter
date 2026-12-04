@@ -231,7 +231,7 @@ in
                 # The per-account STS caches and provider registry need headroom
                 # above the request.
                 resources = lib.mkDefault {
-                  requests = { cpu = "50m"; memory = "256Mi"; };
+                  requests = { cpu = "50m"; memory = "320Mi"; };
                   limits = { memory = "1Gi"; };
                 };
                 ports = [
@@ -392,6 +392,10 @@ in
                 { containerPort = 8080; name = "http"; }
                 { containerPort = 8081; name = "grpc"; }
               ];
+              resources = lib.mkDefault {
+                requests = { cpu = "10m"; memory = "64Mi"; };
+                limits = { memory = "256Mi"; };
+              };
             };
           };
         };

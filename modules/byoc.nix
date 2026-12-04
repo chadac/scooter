@@ -164,6 +164,10 @@ in
                   # Probe the public port, which the NetworkPolicy leaves open.
                   readinessProbe.httpGet = { path = "/healthz"; port = "public"; };
                   livenessProbe.httpGet = { path = "/healthz"; port = "public"; };
+                  resources = lib.mkDefault {
+                    requests = { cpu = "10m"; memory = "96Mi"; };
+                    limits = { memory = "256Mi"; };
+                  };
                 };
               };
             };
