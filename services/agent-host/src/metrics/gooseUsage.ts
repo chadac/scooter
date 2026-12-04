@@ -8,13 +8,10 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { join } from "node:path";
+import { gooseSessionDbPath } from "../acp/gooseSessionDb.js";
 
 import type { TokenUsage } from "./pricing.js";
 import { debug, debugError } from "../debug.js";
-
-/** goose's session DB, relative to its $HOME. */
-const DB_RELATIVE = [".local", "share", "goose", "sessions", "sessions.db"];
 
 /** Token columns to look for, in preference order (the cumulative accumulated_* columns first). */
 const COLS = {
@@ -30,9 +27,15 @@ export interface GooseUsageReaderConfig {
   gooseHome: string;
 }
 
+/** Cumulative session usage, plus the SQLite row it came from. */
+export interface SessionUsage extends TokenUsage {
+  /** A rebuild replaces the row, restarting its counters. */
+  row?: number;
+}
+
 export interface GooseUsageReader {
   /** The cumulative token usage recorded for an ACP session id, or `undefined` when the DB, columns or row are not found. */
-  readSessionUsage(acpSessionId: string): Promise<TokenUsage | undefined>;
+  readSessionUsage(acpSessionId: string): Promise<SessionUsage | undefined>;
 
   /** Close any open DB handle. */
   close(): Promise<void>;
@@ -40,7 +43,7 @@ export interface GooseUsageReader {
 
 /** Open a reader over goose's session DB; an absent DB makes readSessionUsage return undefined rather than throw. */
 export function createGooseUsageReader(config: GooseUsageReaderConfig): GooseUsageReader {
-  const dbPath = join(config.gooseHome, ...DB_RELATIVE);
+  const dbPath = gooseSessionDbPath({ HOME: config.gooseHome });
 
   // The DB is opened lazily on first read, since goose creates it on its first run.
   let db: DatabaseSync | undefined;
@@ -90,7 +93,7 @@ export function createGooseUsageReader(config: GooseUsageReaderConfig): GooseUsa
   };
 
   return {
-    async readSessionUsage(acpSessionId: string): Promise<TokenUsage | undefined> {
+    async readSessionUsage(acpSessionId: string): Promise<SessionUsage | undefined> {
       if (!open() || !db || !available) return undefined;
       const { cols } = available;
       // SELECT just the columns found.
@@ -101,10 +104,10 @@ export function createGooseUsageReader(config: GooseUsageReaderConfig): GooseUsa
       if (cols.cacheWrite) select.push(["cachedWriteTokens", cols.cacheWrite]);
       if (cols.total) select.push(["totalTokens", cols.total]);
       try {
-        const sql = `SELECT ${select.map(([, c]) => `"${c}" AS "${c}"`).join(", ")} FROM sessions WHERE id = ? LIMIT 1`;
+        const sql = `SELECT rowid AS "rowid", ${select.map(([, c]) => `"${c}" AS "${c}"`).join(", ")} FROM sessions WHERE id = ? LIMIT 1`;
         const row = db.prepare(sql).get(acpSessionId) as Record<string, number | null> | undefined;
         if (!row) return undefined; // unknown session
-        const usage: TokenUsage = {};
+        const usage: SessionUsage = { row: row.rowid ?? undefined };
         for (const [field, col] of select) {
           const v = row[col];
           if (typeof v === "number") usage[field] = v;

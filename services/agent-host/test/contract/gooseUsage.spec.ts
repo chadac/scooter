@@ -75,6 +75,7 @@ describe("goose usage reader", () => {
     expect(usage?.outputTokens).toBe(340);
     expect(usage?.cachedReadTokens).toBe(500);
     expect(usage?.cachedWriteTokens).toBe(60);
+    expect(usage?.row).toBeTypeOf("number");
     await reader.close();
   });
 

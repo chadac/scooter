@@ -119,7 +119,10 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
   });
 
   // Per-session usage already counted, so only the per-run delta is emitted.
-  const lastUsage = new Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>();
+  const lastUsage = new Map<
+    string,
+    { row?: number; input: number; output: number; cacheRead: number; cacheWrite: number }
+  >();
 
   const emitUsageDelta = async (
     acpSessionId: string,
@@ -132,12 +135,16 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
       const u = await reader.readSessionUsage(acpSessionId);
       if (!u) return; // no DB or unknown session
       const cur = {
+        row: u.row,
         input: u.inputTokens ?? 0,
         output: u.outputTokens ?? 0,
         cacheRead: u.cachedReadTokens ?? 0,
         cacheWrite: u.cachedWriteTokens ?? 0,
       };
-      const prev = lastUsage.get(acpSessionId) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+      const seen = lastUsage.get(acpSessionId);
+      // A new row means a rebuild; its counters restarted.
+      const prev =
+        seen && seen.row === cur.row ? seen : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
       const delta = {
         input: Math.max(0, cur.input - prev.input),
         output: Math.max(0, cur.output - prev.output),

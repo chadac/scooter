@@ -22,6 +22,7 @@ import type * as schema from "@zed-industries/agent-client-protocol";
 
 import type { ExecBackend } from "../types.js";
 import { createSandboxClientHandlers } from "./sandboxHandlers.js";
+import { renameGooseSession } from "./gooseSessionDb.js";
 import {
   contextUsageFromUsageUpdate,
   filterUnsupportedSessionUpdates,
@@ -165,6 +166,8 @@ export interface AcpClientDeps {
   gateTool?: (call: { toolCallId: string; title: string; rawInput: unknown }) => Promise<string | undefined>;
   /** Transcript recorder for the test harness, called with each normalized ACP session/update goose sends. */
   recordRaw?: (update: SessionUpdate) => void;
+  /** The session id goose runs under, and goose's session DB. */
+  sessionAs?: { id: string; dbPath: string };
 }
 
 /** A request is an auto-answerable tool gate only when it offers both an allow-kind and a reject-kind option; an agent-presented choice must reach the UI. */
@@ -361,19 +364,29 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
     },
     async newSession(params) {
       const offered = (params.mcpServers ?? []) as OfferedMcpServer[];
+      const allowed = [...offered, ...(deps.sandboxTools ? [deps.sandboxTools.server] : [])];
       const res = await conn.newSession({
         cwd: params.cwd,
         mcpServers: offered as never,
         _meta: { enabledExtensions: enabledExtensions(offered, deps.sandboxTools) },
       });
       try {
-        assertOnlyOffered(agentInfo, res._meta, [...offered, ...(deps.sandboxTools ? [deps.sandboxTools.server] : [])]);
+        assertOnlyOffered(agentInfo, res._meta, allowed);
+        if (!deps.sessionAs) return { sessionId: res.sessionId };
+        // goose builds the row; we only rename it, then load.
+        renameGooseSession(deps.sessionAs.dbPath, res.sessionId, deps.sessionAs.id);
+        const loaded = await conn.loadSession({
+          sessionId: deps.sessionAs.id,
+          cwd: params.cwd,
+          mcpServers: offered as never,
+        });
+        assertOnlyOffered(agentInfo, loaded._meta, allowed);
+        return { sessionId: deps.sessionAs.id };
       } catch (e) {
         stopping = true;
         await closeChild(child);
         throw e;
       }
-      return { sessionId: res.sessionId };
     },
     async prompt(params) {
       const res = await conn.prompt({

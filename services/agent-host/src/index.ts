@@ -150,6 +150,7 @@ import type { IncomingMessage } from "node:http";
 import { createMetrics, type MetricsSink } from "./metrics/metrics.js";
 import { parsePriceTable } from "./metrics/pricing.js";
 import { createGooseUsageReader } from "./metrics/gooseUsage.js";
+import { gooseSessionDbPath } from "./acp/gooseSessionDb.js";
 import type { ExecBackend, SandboxRef, SessionId } from "./types.js";
 import { resumeUnlessEnded } from "./session/resumeGuard.js";
 import { formatError, logger, type Logger } from "./log.js";
@@ -2543,6 +2544,10 @@ export async function main(
                 : undefined,
               // Record the raw ACP updates under this run (no-op when off).
               recordRaw: (u) => bridge.recordRawInput(u),
+              // Langfuse groups goose's traces by this session id.
+              sessionAs: cfg.agent.fake
+                ? undefined
+                : { id: conversationId, dbPath: gooseSessionDbPath({ ...process.env, ...agentEnv }) },
             })
       );
     };

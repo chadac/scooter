@@ -12,7 +12,7 @@ import {
 } from "@opentelemetry/sdk-metrics";
 
 import { createMetrics, noopMetrics, type MetricsConfig } from "../../src/metrics/metrics.js";
-import type { GooseUsageReader } from "../../src/metrics/gooseUsage.js";
+import type { GooseUsageReader, SessionUsage } from "../../src/metrics/gooseUsage.js";
 import type { TokenUsage } from "../../src/metrics/pricing.js";
 
 /** A usage reader that returns scripted cumulative usage per session. */
@@ -167,6 +167,26 @@ describe("metrics sink", () => {
     const inputTokens = points.find((p) => p.name === "agent_tokens_total" && p.attrs.kind === "input");
     // Cumulative temporality sums the two deltas.
     expect(inputTokens?.value).toBe(250);
+    await sink.shutdown();
+  });
+
+  it("counts a rebuilt session's usage from zero when its row changes", async () => {
+    const usage: Record<string, SessionUsage> = { s1: { row: 1, inputTokens: 300 } };
+    const { sink, reader, exporter } = setup({
+      prices: PRICES,
+      usageReader: { async readSessionUsage(id) { return usage[id]; }, async close() {} },
+    });
+
+    sink.runFinished({ conversationId: "c1", model: "claude-opus", acpSessionId: "s1", durationMs: 1, outcome: "ok" });
+    await new Promise((r) => setTimeout(r, 10));
+    // Same id, new row: all 40 tokens are new.
+    usage.s1 = { row: 2, inputTokens: 40 };
+    sink.runFinished({ conversationId: "c1", model: "claude-opus", acpSessionId: "s1", durationMs: 1, outcome: "ok" });
+    await new Promise((r) => setTimeout(r, 10));
+
+    const points = await collect(reader, exporter);
+    const inputTokens = points.find((p) => p.name === "agent_tokens_total" && p.attrs.kind === "input");
+    expect(inputTokens?.value).toBe(340);
     await sink.shutdown();
   });
 
