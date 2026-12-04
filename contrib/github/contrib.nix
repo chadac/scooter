@@ -65,6 +65,19 @@ in
         description = "Enable webhooks.";
       };
 
+      prNotifications = lib.mkOption {
+        type = lib.types.enum [ "actionable" "all" ];
+        default = "actionable";
+        description = ''
+          Which CI and merge-queue events reach a PR's conversation. `actionable` sends
+          CI failures (merge-queue runs included), re-runs, the first pass after a
+          failure, and an enqueue or auto-merge that something still holds. `all` also
+          sends one summary whenever every check on the PR's head commit has finished,
+          and every enqueue or auto-merge. Summaries of non-Actions checks need the App
+          subscribed to *Check suite* as well as *Workflow run*.
+        '';
+      };
+
       userAuth = {
         enable = lib.mkEnableOption ''
           acting as the user on GitHub in their private conversations. Each user links
@@ -181,6 +194,7 @@ in
         env = {
           GITHUB_HOST = config.host;
           GITHUB_ENABLED = lib.boolToString config.webhooksEnabled;
+          GITHUB_PR_NOTIFICATIONS = config.prNotifications;
           GITHUB_APP_ID = config.appId;
           GITHUB_APP_OWNERS = lib.concatStringsSep "," config.owners;
           GITHUB_APP_PRIVATE_KEY = lib.mkIf (config.privateKeySecret != null) config.privateKeySecret;

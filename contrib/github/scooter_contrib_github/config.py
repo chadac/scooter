@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from scooter_lib.settings import ScooterBaseSettings
 
 
@@ -33,6 +35,8 @@ class GitHubSettings(ScooterBaseSettings):
 
     github_enabled: bool = False
     github_webhook_secret: str = ""
+    # "all" adds green-CI summaries and clean enqueues to "actionable".
+    github_pr_notifications: Literal["actionable", "all"] = "actionable"
 
     @property
     def app_owners(self) -> tuple[str, ...]:

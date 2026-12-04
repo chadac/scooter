@@ -10,6 +10,8 @@ import httpx
 import hashlib
 import hmac
 import logging
+import re
+from collections import OrderedDict
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
@@ -188,6 +190,8 @@ async def _dispatch(event_type: str, payload: dict) -> None:
         await _handle_review(payload)
     elif event_type == "workflow_run":
         await _handle_workflow_run(payload)
+    elif event_type == "check_suite":
+        await _handle_check_suite(payload)
     elif event_type == "issues":
         await _handle_issue_event(payload)
     elif event_type == "pull_request":
@@ -453,8 +457,28 @@ async def _fork_pr_number(owner: str, repo: str, run: dict) -> int | None:
     return None
 
 
+def _notify_all() -> bool:
+    return settings.github_pr_notifications == "all"
+
+
+# The ref GitHub builds a merge group on, naming the PR it was queued for.
+_MERGE_QUEUE_REF = re.compile(r"^gh-readonly-queue/(.+)/pr-(\d+)-[0-9a-f]{40}$")
+
+
+def _merge_queue_pr(branch: str) -> tuple[str, int] | None:
+    """The base and PR a merge-queue ref was built for, or None for any other branch."""
+    match = _MERGE_QUEUE_REF.match(branch or "")
+    return (match.group(1), int(match.group(2))) if match else None
+
+
+async def _failing_jobs_block(owner: str, repo: str, run: dict) -> str:
+    failed = await _failed_jobs(owner, repo, run.get("id"))
+    listed = ("\n".join(f"- {j}" for j in failed)) if failed else "- (job names unavailable)"
+    return f"Failing jobs:\n{listed}\n\n{run.get('html_url', '')}"
+
+
 async def _handle_workflow_run(payload: dict):
-    """workflow_run: CI finished, forwarded on failure, on any re-run, and on a success after a red run."""
+    """workflow_run: forward failures, re-runs and red-to-green; under "all", a pass feeds the checks summary."""
     if payload.get("action") != "completed":
         return
 
@@ -466,15 +490,24 @@ async def _handle_workflow_run(payload: dict):
     repo_data = payload.get("repository", {})
     owner = repo_data.get("owner", {}).get("login", "")
     repo = repo_data.get("name", "")
+    name = run.get("name", "workflow")
+    branch = run.get("head_branch", "")
+
+    queued = _merge_queue_pr(branch)
+    if queued:
+        # A passing merge group merges the PR, which the closed event reports.
+        if conclusion == "failure":
+            await _forward_merge_group_failure(owner, repo, *queued, run)
+        return
 
     prs = run.get("pull_requests") or []
     number = prs[0].get("number") if prs else await _fork_pr_number(owner, repo, run)
     if not number:
         return
 
-    name = run.get("name", "workflow")
-    url = run.get("html_url", "")
-    branch = run.get("head_branch", "")
+    if conclusion == "success" and _notify_all():
+        await _summarize_checks(owner, repo, number, run.get("head_sha", ""))
+        return
 
     rerun = (run.get("run_attempt") or 1) > 1
     if conclusion == "success":
@@ -484,20 +517,97 @@ async def _handle_workflow_run(payload: dict):
         why = "The re-run passed" if rerun else "The previous run failed"
         message = (
             f"CI is GREEN: **{name}** passes on `{branch}` (PR #{number}).\n\n"
-            f"{url}\n\n---\n\n{why}, so this unblocks the PR. "
+            f"{run.get('html_url', '')}\n\n---\n\n{why}, so this unblocks the PR. "
             f"No action needed unless you were waiting to do something after CI."
             + await _merge_note(owner, repo, number)
         )
     else:
-        failed = await _failed_jobs(owner, repo, run.get("id"))
-        listed = ("\n".join(f"- {j}" for j in failed)) if failed else "- (job names unavailable)"
         message = (
             f"CI FAILED: **{name}** on `{branch}` (PR #{number}).\n\n"
-            f"Failing jobs:\n{listed}\n\n{url}\n\n---\n\n"
+            f"{await _failing_jobs_block(owner, repo, run)}\n\n---\n\n"
             f"Investigate before pushing again — read the failing job's log rather than "
             f"guessing. If it is a known flake, say so explicitly rather than silently "
             f"re-running."
         )
+    await _forward_or_ignore(_resource_id(owner, repo, number), message, None)
+    if _notify_all():
+        await _summarize_checks(owner, repo, number, run.get("head_sha", ""))
+
+
+async def _forward_merge_group_failure(owner: str, repo: str, base: str, number: int, run: dict) -> None:
+    """A merge-group run failed: tell the queued PR's conversation now, not at the dequeue."""
+    if not await _linked(owner, repo, number):
+        return
+    message = (
+        f"MERGE QUEUE CI FAILED: **{run.get('name', 'workflow')}** on the merge group for "
+        f"PR #{number} in {owner}/{repo}.\n\n"
+        f"{await _failing_jobs_block(owner, repo, run)}\n\n---\n\n"
+        f"The merge group is this PR on top of `{base}` and any PRs "
+        f"queued ahead of it, so the failure can come from that combination, not only this "
+        f"branch. GitHub drops the PR from the queue; read the failing log, fix or rebase, "
+        f"and queue it again."
+    )
+    await _forward_or_ignore(_resource_id(owner, repo, number), message, None)
+
+
+async def _handle_check_suite(payload: dict):
+    """check_suite completed: summarize the PR's checks once all have finished, under "all"."""
+    if payload.get("action") != "completed" or not _notify_all():
+        return
+    suite = payload.get("check_suite", {})
+    repo_data = payload.get("repository", {})
+    owner = repo_data.get("owner", {}).get("login", "")
+    repo = repo_data.get("name", "")
+    # Merge groups and fork PRs list none; workflow_run covers those.
+    for pr in suite.get("pull_requests") or []:
+        await _summarize_checks(owner, repo, pr.get("number"), suite.get("head_sha", ""))
+
+
+# Summaries already sent, keyed by head commit and its failures.
+_SUMMARIZED: OrderedDict[tuple, None] = OrderedDict()
+_SUMMARIZED_MAX = 2048
+
+
+def _first_summary(key: tuple) -> bool:
+    """Record a summary key, answering whether it is new."""
+    if key in _SUMMARIZED:
+        return False
+    _SUMMARIZED[key] = None
+    if len(_SUMMARIZED) > _SUMMARIZED_MAX:
+        _SUMMARIZED.popitem(last=False)
+    return True
+
+
+async def _linked(owner: str, repo: str, number: int) -> bool:
+    existing = await _resolve_conversation("pull_request", _resource_id(owner, repo, number))
+    return bool(existing) and not is_pending(existing)
+
+
+async def _summarize_checks(owner: str, repo: str, number: int, sha: str) -> None:
+    """Once every check on the PR's head has finished, tell the agent how they all went."""
+    if not number or not sha or not await _linked(owner, repo, number):
+        return
+    pr = await _pull_request(owner, repo, number)
+    if not pr or pr.get("state") != "OPEN" or pr.get("headRefOid") != sha:
+        return
+    checks = merge_readiness.Checks(pr)
+    seen = len(checks.passed) + len(checks.skipped) + len(checks.failed) + len(checks.pending)
+    # Skipped when a later page of checks went unread.
+    if not checks.total or checks.pending or seen < checks.total:
+        return
+    # A re-run that changes the outcome earns a new summary.
+    if not _first_summary((owner, repo, sha, tuple(sorted(checks.failed)))):
+        return
+    found = merge_readiness.blockers(pr, split_threads=False)
+    if checks.failed:
+        listed = "\n".join(f"- {c}" for c in checks.failed)
+        head = (
+            f"CI FINISHED on PR #{number} (`{sha[:7]}`): {len(checks.failed)} of {checks.total} "
+            f"check(s) failed.\n\n{listed}"
+        )
+    else:
+        head = f"CI FINISHED on PR #{number} (`{sha[:7]}`): all {checks.total} check(s) passed."
+    message = f"{head}\n\n---\n\n{merge_readiness.note(found)}"
     await _forward_or_ignore(_resource_id(owner, repo, number), message, None)
 
 
@@ -525,6 +635,15 @@ async def _failed_jobs(owner: str, repo: str, run_id) -> list[str]:
 
 async def _merge_blockers(owner: str, repo: str, number: int) -> list[merge_readiness.Blocker] | None:
     """What holds an open PR's merge, or None when it is closed or unreadable."""
+    pr = await _pull_request(owner, repo, number)
+    if not pr or pr.get("state") != "OPEN":
+        return None
+    # Webhooks read as the App, not the agent's identity.
+    return merge_readiness.blockers(pr, split_threads=False)
+
+
+async def _pull_request(owner: str, repo: str, number: int) -> dict | None:
+    """The PR's merge-readiness fields, or None when unreadable."""
     try:
         from .responses import _headers_for_repo
 
@@ -538,17 +657,13 @@ async def _merge_blockers(owner: str, repo: str, number: int) -> list[merge_read
                 },
             )
             resp.raise_for_status()
-            pr = ((resp.json().get("data") or {}).get("repository") or {}).get("pullRequest")
+            return ((resp.json().get("data") or {}).get("repository") or {}).get("pullRequest")
     except Exception as e:  # noqa: BLE001
         logger.warning(
-            "merge-blocker lookup failed; forwarding without it",
+            "merge-readiness lookup failed; forwarding without it",
             extra={**_C, "source": "github", "error": str(e)},
         )
         return None
-    if not pr or pr.get("state") != "OPEN":
-        return None
-    # Webhooks read as the App, not the agent's identity.
-    return merge_readiness.blockers(pr, split_threads=False)
 
 
 async def _merge_note(owner: str, repo: str, number: int) -> str:
@@ -661,20 +776,22 @@ _QUEUED = {
 
 
 async def _handle_pr_queued(payload: dict):
-    """auto_merge_enabled / enqueued: speak up only when something the agent can act on holds the merge."""
+    """auto_merge_enabled / enqueued: speak up when the agent can act on what holds the merge, or always under "all"."""
     pr = payload.get("pull_request", {})
     number = pr.get("number")
     repo_data = payload.get("repository", {})
     owner = repo_data.get("owner", {}).get("login", "")
     repo = repo_data.get("name", "")
     found = await _merge_blockers(owner, repo, number)
-    if not found or not any(b.required and b.owner != merge_readiness.WAIT for b in found):
+    held = bool(found) and any(b.required and b.owner != merge_readiness.WAIT for b in found)
+    if not held and not _notify_all():
         return
     sender = payload.get("sender", {}).get("login", "unknown")
-    message = (
-        f"PR #{number} in {owner}/{repo}: {_QUEUED[payload['action']]} by @{sender}, "
-        f"but it can't merge yet.\n\n---\n\n{merge_readiness.note(found)}"
-    )
+    what = f"PR #{number} in {owner}/{repo}: {_QUEUED[payload['action']]} by @{sender}"
+    if held:
+        message = f"{what}, but it can't merge yet.\n\n---\n\n{merge_readiness.note(found)}"
+    else:
+        message = f"{what}.\n\n---\n\nNo action needed." + ("" if found is None else f" {merge_readiness.note(found)}")
     await _forward_or_ignore(_resource_id(owner, repo, number), message, actor_on(payload, pr))
 
 

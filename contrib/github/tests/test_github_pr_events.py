@@ -350,3 +350,150 @@ async def test_the_blocker_lookup_fails_open():
     with patch.object(gh, "_merge_blockers", new=_REAL_MERGE_BLOCKERS), \
          patch.object(responses, "_headers_for_repo", new=AsyncMock(side_effect=RuntimeError("no token"))):
         assert await gh._merge_blockers("o", "r", 1) is None
+
+
+QUEUE_REF = "gh-readonly-queue/release/1.x/pr-431-" + "a" * 40
+
+
+@pytest.fixture
+def notify_all(monkeypatch):
+    monkeypatch.setattr(gh.settings, "github_pr_notifications", "all")
+    gh._SUMMARIZED.clear()
+
+
+def _pr(sha="abc1234567", state="OPEN", checks=()):
+    """A merge-readiness PR whose head carries these (name, status, conclusion) check runs."""
+    nodes = [
+        {"__typename": "CheckRun", "name": n, "status": s, "conclusion": c, "isRequired": True}
+        for n, s, c in checks
+    ]
+    return {
+        "state": state, "headRefOid": sha, "mergeStateStatus": "CLEAN",
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {
+            "contexts": {"totalCount": len(nodes), "nodes": nodes},
+        }}}]},
+    }
+
+
+GREEN = ("lint", "COMPLETED", "SUCCESS"), ("unit", "COMPLETED", "SUCCESS")
+
+
+class TestMergeQueueRun:
+    def _run(self, conclusion, branch=QUEUE_REF):
+        return {
+            "action": "completed",
+            "workflow_run": {
+                "name": "ci", "conclusion": conclusion, "html_url": "https://x/run/9",
+                "head_branch": branch, "id": 9, "event": "merge_group", "pull_requests": [],
+            },
+            "repository": _repo(),
+        }
+
+    def test_the_ref_names_its_base_and_PR(self):
+        assert gh._merge_queue_pr(QUEUE_REF) == ("release/1.x", 431)
+        assert gh._merge_queue_pr("feat/pr-431-x") is None
+
+    @pytest.mark.asyncio
+    async def test_a_merge_group_FAILURE_reaches_the_queued_PR(self, forwarded):
+        with patch.object(gh, "_failed_jobs", new=AsyncMock(return_value=["e2e"])):
+            await gh._handle_workflow_run(self._run("failure"))
+        msg = forwarded.call_args[0][1]
+        assert "MERGE QUEUE CI FAILED" in msg and "PR #431" in msg and "`release/1.x`" in msg and "- e2e" in msg
+
+    @pytest.mark.asyncio
+    async def test_a_passing_merge_group_is_left_to_the_merge(self, forwarded, notify_all):
+        await gh._handle_workflow_run(self._run("success"))
+        assert not forwarded.called
+
+    @pytest.mark.asyncio
+    async def test_an_unlinked_queued_PR_skips_the_job_lookup(self):
+        jobs = AsyncMock(return_value=[])
+        with patch.object(gh, "_failed_jobs", new=jobs), \
+             patch.object(gh, "send_message", new=AsyncMock()) as send, \
+             patch.object(gh.db, "lookup_conversation", new=AsyncMock(return_value=None)), \
+             patch.object(gh.db, "get_conversation_for_resource", new=AsyncMock(return_value=None)):
+            await gh._handle_workflow_run(self._run("failure"))
+        assert not jobs.called and not send.called
+
+
+class TestChecksSummary:
+    def _suite(self, sha="abc1234567", prs=({"number": 431},)):
+        return {
+            "action": "completed",
+            "check_suite": {"head_sha": sha, "head_branch": "feat/x", "pull_requests": list(prs)},
+            "repository": _repo(),
+        }
+
+    @pytest.mark.asyncio
+    async def test_quiet_by_default(self, forwarded):
+        lookup = AsyncMock(return_value=_pr(checks=GREEN))
+        with patch.object(gh, "_pull_request", new=lookup):
+            await gh._dispatch("check_suite", self._suite())
+        assert not forwarded.called and not lookup.called
+
+    @pytest.mark.asyncio
+    async def test_ALL_GREEN_is_summarized_once_per_head(self, forwarded, notify_all):
+        with patch.object(gh, "_pull_request", new=AsyncMock(return_value=_pr(checks=GREEN))):
+            await gh._dispatch("check_suite", self._suite())
+            await gh._dispatch("check_suite", self._suite())
+        assert forwarded.call_count == 1
+        msg = forwarded.call_args[0][1]
+        assert "CI FINISHED on PR #431 (`abc1234`): all 2 check(s) passed." in msg
+        assert "Merge: nothing blocks it." in msg
+
+    @pytest.mark.asyncio
+    async def test_waits_while_any_check_runs(self, forwarded, notify_all):
+        pr = _pr(checks=(GREEN[0], ("e2e", "IN_PROGRESS", None)))
+        with patch.object(gh, "_pull_request", new=AsyncMock(return_value=pr)):
+            await gh._dispatch("check_suite", self._suite())
+        assert not forwarded.called
+
+    @pytest.mark.asyncio
+    async def test_a_superseded_head_is_not_summarized(self, forwarded, notify_all):
+        with patch.object(gh, "_pull_request", new=AsyncMock(return_value=_pr(sha="newer", checks=GREEN))):
+            await gh._dispatch("check_suite", self._suite())
+        assert not forwarded.called
+
+    @pytest.mark.asyncio
+    async def test_failures_are_listed_and_a_green_rerun_summarizes_again(self, forwarded, notify_all):
+        red = _pr(checks=(GREEN[0], ("unit", "COMPLETED", "FAILURE")))
+        with patch.object(gh, "_pull_request", new=AsyncMock(side_effect=[red, _pr(checks=GREEN)])):
+            await gh._dispatch("check_suite", self._suite())
+            await gh._dispatch("check_suite", self._suite())
+        first, second = (c[0][1] for c in forwarded.call_args_list)
+        assert "1 of 2 check(s) failed" in first and "- unit (FAILURE)" in first
+        assert "all 2 check(s) passed" in second
+
+    @pytest.mark.asyncio
+    async def test_a_green_workflow_run_summarizes_instead_of_its_own_message(self, forwarded, notify_all):
+        run = TestWorkflowRun()._run("success", head_sha="abc1234567")
+        previous = AsyncMock(return_value=True)
+        with patch.object(gh, "_pull_request", new=AsyncMock(return_value=_pr(checks=GREEN))), \
+             patch.object(gh, "_previous_run_failed", new=previous):
+            await gh._handle_workflow_run(run)
+        assert forwarded.call_count == 1 and "CI FINISHED" in forwarded.call_args[0][1]
+        assert not previous.called
+
+    @pytest.mark.asyncio
+    async def test_a_failed_workflow_run_still_reports_at_once(self, forwarded, notify_all):
+        pending = _pr(checks=(("unit", "COMPLETED", "FAILURE"), ("e2e", "IN_PROGRESS", None)))
+        with patch.object(gh, "_pull_request", new=AsyncMock(return_value=pending)), \
+             patch.object(gh, "_failed_jobs", new=AsyncMock(return_value=["unit"])):
+            await gh._handle_workflow_run(TestWorkflowRun()._run("failure", head_sha="abc1234567"))
+        assert forwarded.call_count == 1 and "CI FAILED" in forwarded.call_args[0][1]
+
+
+class TestCleanEnqueue:
+    def _queued(self, action="enqueued"):
+        return {
+            "action": action, "pull_request": {"number": 431},
+            "repository": _repo(), "sender": {"login": "chadac"},
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("found", [None, [], [TestMergeBlockerNote.WAITING]])
+    async def test_a_clean_enqueue_is_forwarded_under_all(self, forwarded, no_merge_blocker_lookup, notify_all, found):
+        no_merge_blocker_lookup.return_value = found
+        await gh._handle_pr_event(self._queued())
+        msg = forwarded.call_args[0][1]
+        assert "was ADDED TO THE MERGE QUEUE by @chadac." in msg and "No action needed." in msg
