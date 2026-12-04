@@ -572,6 +572,16 @@ describe("management API", () => {
     });
   });
 
+  it("GET /models is never cached, so a changed default shows on reload", async () => {
+    const api = createManagementApi({
+      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),
+      models: { default: "opus", available: ["opus", "sonnet"] },
+    });
+    const { status, headers } = await callRaw(api, "GET", "/models");
+    expect(status).toBe(200);
+    expect(headers["Cache-Control"]).toBe("no-store");
+  });
+
   it("GET /models defaults hints to {} when unset", async () => {
     const api = createManagementApi({
       sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),

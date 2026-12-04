@@ -20,6 +20,22 @@ test.describe("model selection", () => {
     await expect(picker.locator("option", { hasText: "(default)" })).toHaveCount(1);
   });
 
+  test("returning to the tab picks up a changed default", async ({ chat, page }) => {
+    await chat.open();
+    const picker = page.getByTestId("model-picker");
+    await expect(picker).toHaveValue(/model-default$/);
+
+    // The catalog's default changes, as after a redeploy.
+    await page.route("**/models*", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), default: "model-smart", defaultProvider: null, defaultFor: {} } });
+    });
+    const refetched = page.waitForResponse((r) => /\/models(\?|$)/.test(r.url()));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await refetched;
+    await expect(picker).toHaveValue(/model-smart$/);
+  });
+
   test("default model is used when nothing is picked", async ({ chat }) => {
     await chat.open();
     await chat.send("~model");
