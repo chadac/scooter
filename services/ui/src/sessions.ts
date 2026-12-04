@@ -316,8 +316,7 @@ const adoptServerId = (key: string, serverId: string): void => {
   if (!cur) return;
   // The stream can beat the create; absorb its duplicate row.
   const dup = state.sessions.find((s) => s.id !== key && serverKeyOf(s) === serverId);
-  const title = cur.title === DEFAULT_TITLE && dup ? dup.title : cur.title;
-  const adopted: Session = { ...dup, ...cur, title, id: key, serverCreated: true, serverId };
+  const adopted: Session = { ...dup, ...cur, id: key, serverCreated: true, serverId };
   if (dup) conversations.delete(dup.id);
   setState({
     ...state,
