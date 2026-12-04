@@ -221,7 +221,7 @@ in
                 imagePullPolicy = cfg.pullPolicy;
                 command = [ "agent-webhooks" ];
                 resources = lib.mkDefault {
-                  requests = { cpu = "50m"; memory = "128Mi"; };
+                  requests = { cpu = "10m"; memory = "128Mi"; };
                   limits = { memory = "512Mi"; };
                 };
                 ports = [{ containerPort = 8080; name = "http"; }];

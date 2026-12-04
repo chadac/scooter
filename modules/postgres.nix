@@ -678,7 +678,7 @@ in
                   command = [ "pgbouncer" "/etc/pgbouncer-config/pgbouncer.ini" ];
                   ports = [{ containerPort = poolerPort; name = "pg"; }];
                   resources = lib.mkDefault {
-                    requests = { cpu = "50m"; memory = "64Mi"; };
+                    requests = { cpu = "10m"; memory = "64Mi"; };
                     limits = { memory = "256Mi"; };
                   };
                   readinessProbe = {

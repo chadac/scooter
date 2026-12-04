@@ -34,7 +34,7 @@ in
     resources = mkOption {
       type = types.attrs;
       default = {
-        requests = { cpu = "50m"; memory = "128Mi"; };
+        requests = { cpu = "10m"; memory = "128Mi"; };
         limits = { cpu = "500m"; memory = "256Mi"; };
       };
       description = ''

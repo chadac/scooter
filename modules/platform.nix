@@ -1831,7 +1831,7 @@ in
                 # active conversations (each holds a hydrated event log and an agent CLI
                 # heap), so the limit covers the handful a replica hosts.
                 resources = lib.mkDefault {
-                  requests = { cpu = "250m"; memory = "1Gi"; };
+                  requests = { cpu = "100m"; memory = "1Gi"; };
                   limits = { memory = "2Gi"; };
                 };
                 ports = [{ containerPort = 8080; name = "agui"; }];
@@ -2377,7 +2377,7 @@ in
               imagePullPolicy = cfg.pullPolicy;
               # A static file server, so a small footprint.
               resources = lib.mkDefault {
-                requests = { cpu = "50m"; memory = "64Mi"; };
+                requests = { cpu = "10m"; memory = "64Mi"; };
                 limits = { memory = "256Mi"; };
               };
               ports = [{ containerPort = 8080; name = "http"; }];
