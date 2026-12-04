@@ -41,12 +41,15 @@ def _timeout() -> httpx.Timeout:
 
 
 async def spawn(
-    prompt: str, *, title: str | None, owner: str | None, client: httpx.AsyncClient | None = None
+    prompt: str, *, title: str | None, owner: str | None, unattributed: bool = False,
+    client: httpx.AsyncClient | None = None,
 ) -> SpawnResult:
     """Create a conversation, then prompt it, returning the server-assigned id or why it failed."""
     async with _client(client) as scooter:
         try:
-            conversation_id = await scooter.spawn_conversation(owner, prompt, title=title, source="scheduler")
+            conversation_id = await scooter.spawn_conversation(
+                owner, prompt, title=title, source="scheduler", unattributed=unattributed
+            )
         except SpawnError as e:
             # The client already logged it with the conversation id.
             return SpawnResult(None, str(e))
@@ -54,19 +57,23 @@ async def spawn(
 
 
 async def spawn_conversation(
-    prompt: str, *, title: str | None, owner: str | None, client: httpx.AsyncClient | None = None
+    prompt: str, *, title: str | None, owner: str | None, unattributed: bool = False,
+    client: httpx.AsyncClient | None = None,
 ) -> str | None:
     """Create a conversation, then prompt it, returning the server-assigned id or None."""
-    return (await spawn(prompt, title=title, owner=owner, client=client)).conversation_id
+    return (await spawn(prompt, title=title, owner=owner, unattributed=unattributed, client=client)).conversation_id
 
 
 async def deliver(
-    conversation_id: str, prompt: str, *, owner: str | None, client: httpx.AsyncClient | None = None
+    conversation_id: str, prompt: str, *, owner: str | None, unattributed: bool = False,
+    client: httpx.AsyncClient | None = None,
 ) -> SpawnResult:
     """Prompt an existing conversation, returning its id or why delivery failed."""
     async with _client(client) as scooter:
         try:
-            await scooter.prompt_conversation(conversation_id, prompt, owner=owner, source="scheduler")
+            await scooter.prompt_conversation(
+                conversation_id, prompt, owner=owner, source="scheduler", unattributed=unattributed
+            )
         except ConversationGone as e:
             return SpawnResult(None, f"conversation {conversation_id} no longer exists: {e}", gone=True)
         except SpawnError as e:

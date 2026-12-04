@@ -179,10 +179,13 @@ class ScooterClient:
         model: str | None = None,
         source: str = "system",
         oneshot: bool = False,
+        unattributed: bool = False,
     ) -> str:
         """Create a conversation as `owner`, then prompt it; returns the server-assigned id.
 
         A `oneshot` conversation is deleted, with its sandbox and volumes, once its last run ends.
+        `unattributed` marks the prompt as nobody's, so it taints the conversation rather than
+        counting as the owner's own text.
         Raises SpawnError when either call is refused or fails, so a task fails visibly.
         """
         create: dict[str, Any] = {}
@@ -215,6 +218,8 @@ class ScooterClient:
                 body["owner"] = owner
             if model:
                 body["model"] = model
+            if unattributed:
+                body["author"] = {"kind": "unknown"}
             # Never re-sent once delivered, so it cannot run twice. /agui streams SSE, and only
             # the request being accepted matters here.
             resp = await self._post(self._agent_host("/agui"), body, idempotent=False, what="prompt")
@@ -245,11 +250,13 @@ class ScooterClient:
         owner: str | None = None,
         source: str = "scheduler",
         accept_wait_seconds: float = 30.0,
+        unattributed: bool = False,
     ) -> None:
         """Queue a prompt on an existing conversation, returning once the agent-host accepted it.
 
         Raises ConversationGone when the conversation no longer exists, SpawnError otherwise.
         The run itself is not awaited: it may queue behind a busy turn or a revive.
+        `unattributed` marks the prompt as nobody's (see spawn_conversation).
         """
         body: dict[str, Any] = {
             "threadId": conversation_id,
@@ -258,6 +265,8 @@ class ScooterClient:
         }
         if owner:
             body["owner"] = owner
+        if unattributed:
+            body["author"] = {"kind": "unknown"}
         url = self._agent_host("/agui")
         for attempt in range(1, self.attempts + 1):
             last = attempt == self.attempts

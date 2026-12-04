@@ -78,7 +78,7 @@ class Store:
 
     async def create_task(
         self, *, title: str, prompt: str, cron: str, timezone_: str, owner: str, enabled: bool,
-        conversation_id: str | None = None,
+        conversation_id: str | None = None, prompt_author: str = "agent",
     ) -> TaskRow:
         """Persist a task, validating cron and timezone (InvalidSchedule) and computing the first next_run_at."""
         validate(cron, timezone_)
@@ -87,6 +87,7 @@ class Store:
             id=new_id(), title=title, prompt=prompt, cron=cron, timezone=timezone_,
             owner=owner, enabled=enabled,
             conversation_id=conversation_id or None,
+            prompt_author=prompt_author,
             next_run_at=next_run(cron, timezone_, now) if enabled else None,
         )
         async with self._session() as s:

@@ -21,7 +21,7 @@ async def client(monkeypatch):
     # The lifespan normally sets app.state.metrics, but these tests drive the app without it.
     appmod.app.state.metrics = create_metrics(enabled=False)
 
-    async def fake_spawn(prompt, *, title, owner, client=None):
+    async def fake_spawn(prompt, *, title, owner, unattributed=False, client=None):
         return SpawnResult("conv-fake")
 
     monkeypatch.setattr(appmod, "spawn", fake_spawn)
@@ -78,3 +78,29 @@ async def test_run_now_spawns_and_records(client):
     assert r.json()["status"] == "spawned"
     runs = (await client.get(f"/tasks/{tid}/runs", headers=AUTH)).json()
     assert len(runs) == 1
+
+
+@pytest.mark.asyncio
+async def test_prompt_author_defaults_to_agent_and_follows_the_prompt(client):
+    created = (await client.post("/tasks", json={"title": "t", "prompt": "p", "cron": "0 9 * * *"}, headers=AUTH)).json()
+    assert created["prompt_author"] == "agent"
+    tid = created["id"]
+
+    owned = await client.post(
+        "/tasks", json={"title": "t", "prompt": "p", "cron": "0 9 * * *", "prompt_author": "owner"}, headers=AUTH
+    )
+    assert owned.json()["prompt_author"] == "owner"
+
+    # A patch without a prompt leaves the attribution alone.
+    p = await client.patch(f"/tasks/{owned.json()['id']}", json={"enabled": False}, headers=AUTH)
+    assert p.json()["prompt_author"] == "owner"
+    # A new prompt is "agent" unless the patch says otherwise.
+    p = await client.patch(f"/tasks/{owned.json()['id']}", json={"prompt": "new"}, headers=AUTH)
+    assert p.json()["prompt_author"] == "agent"
+    p = await client.patch(f"/tasks/{tid}", json={"prompt": "mine", "prompt_author": "owner"}, headers=AUTH)
+    assert p.json()["prompt_author"] == "owner"
+
+    bad = await client.post(
+        "/tasks", json={"title": "t", "prompt": "p", "cron": "0 9 * * *", "prompt_author": "root"}, headers=AUTH
+    )
+    assert bad.status_code == 422

@@ -68,6 +68,18 @@ def test_spawn_creates_then_prompts_with_owner_model_and_source(tmp_path):
     assert a1 == a2 == "Bearer tok-1"
 
 
+def test_an_unattributed_prompt_carries_an_unknown_author(tmp_path):
+    fake = _Fake()
+
+    async def go():
+        async with _client(fake, tmp_path) as c:
+            await c.spawn_conversation("alice", "hi", source="scheduler", unattributed=True)
+
+    run(go())
+    assert "author" not in fake.calls[0][2]
+    assert fake.calls[1][2]["author"] == {"kind": "unknown"}
+
+
 def test_optional_fields_are_omitted(tmp_path):
     fake = _Fake()
 
@@ -78,6 +90,7 @@ def test_optional_fields_are_omitted(tmp_path):
     run(go())
     assert fake.calls[0][2] == {}
     assert "owner" not in fake.calls[1][2] and "model" not in fake.calls[1][2]
+    assert "author" not in fake.calls[1][2]
     assert fake.calls[1][2]["source"] == "scheduler"
 
 

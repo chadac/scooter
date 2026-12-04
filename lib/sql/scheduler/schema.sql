@@ -33,6 +33,8 @@ CREATE TABLE "scheduled_tasks" (
   "unavailable"      text NULL,
   -- User tasks only: the existing conversation each firing prompts; NULL spawns a new one.
   "conversation_id"  character varying NULL,
+  -- 'owner' when the owner wrote the prompt, 'agent' when an agent not acting as them did.
+  "prompt_author"    character varying NOT NULL DEFAULT 'owner',
   PRIMARY KEY ("id")
 );
 

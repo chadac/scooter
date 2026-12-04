@@ -124,15 +124,27 @@ export type PromptAuthor = { kind: "sender" } | { kind: "user"; id: string } | {
 const OWNER_AUTHORED_SOURCES = new Set(["scheduler"]);
 
 /** Who wrote a prompt: the verified sender, an owner-authored service, or the signed-in prompter. */
-export function promptAuthor(p: { verified: boolean; sender?: InboundSender; source?: string; owner?: string; prompter?: string }): PromptAuthor {
+export function promptAuthor(p: {
+  verified: boolean;
+  sender?: InboundSender;
+  source?: string;
+  owner?: string;
+  prompter?: string;
+  /** A verified service may disown its text, never claim it. */
+  requested?: unknown;
+}): PromptAuthor {
   if (p.verified) {
     if (p.sender) return { kind: "sender" };
+    if (isUnknownAuthor(p.requested)) return { kind: "unknown" };
     if (p.owner && p.source && OWNER_AUTHORED_SOURCES.has(p.source)) return { kind: "user", id: p.owner };
     // A service relaying text it can't attribute: third-party until proven otherwise.
     return { kind: "unknown" };
   }
   return p.prompter ? { kind: "user", id: p.prompter } : { kind: "unknown" };
 }
+
+const isUnknownAuthor = (v: unknown): boolean =>
+  typeof v === "object" && v !== null && (v as { kind?: unknown }).kind === "unknown";
 
 /** A webhook message's sender as a contrib reports it: the platform's stable id, plus the
  *  level its platform signals prove. */
@@ -390,6 +402,8 @@ export function createAguiServer(): AguiServer {
         source?: string;
         /** Who sent a webhook message; see RunAgentInput.sender. */
         sender?: unknown;
+        /** `{ kind: "unknown" }` disowns a verified service's text; see promptAuthor. */
+        author?: unknown;
       };
       const sessionId = input.threadId;
       if (await refuseHidden(req, res, sessionId)) return;
@@ -523,7 +537,7 @@ export function createAguiServer(): AguiServer {
         // A verified service's own identity says nothing about who wrote its text.
         if (!verified) prompter = owner;
       }
-      const author = promptAuthor({ verified, sender, source: input.source, owner: input.owner, prompter });
+      const author = promptAuthor({ verified, sender, source: input.source, owner: input.owner, prompter, requested: input.author });
       // If promptHandler throws before the run emits a terminal event, the SSE 200 header
       // is already sent, so emit a RUN_ERROR on this stream and close it rather than let
       // the outer catch end it with an unparseable raw error.

@@ -26,6 +26,7 @@ class ScheduledTasks(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), nullable=False, server_default=text('now()'))
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), nullable=False, server_default=text('now()'))
     kind: Mapped[str] = mapped_column(String, nullable=False, server_default=text("'user'::character varying"))
+    prompt_author: Mapped[str] = mapped_column(String, nullable=False, server_default=text("'owner'::character varying"))
     cron: Mapped[Optional[str]] = mapped_column(String)
     next_run_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
     last_run_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))

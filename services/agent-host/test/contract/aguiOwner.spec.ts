@@ -132,6 +132,15 @@ describe("/agui author", () => {
     expect(input?.author).toEqual({ kind: "user", id: "user-alice" });
   });
 
+  it("is unknown when the verified scheduler disowns the text, and a body cannot claim an author", async () => {
+    const disowned = { ...TEXT, source: "scheduler", owner: "user-alice", author: { kind: "unknown" } };
+    expect((await postAgui(disowned, true))?.author).toEqual({ kind: "unknown" });
+    const claimed = { ...TEXT, source: "github", owner: "user-alice", author: { kind: "user", id: "user-alice" } };
+    expect((await postAgui(claimed, true))?.author).toEqual({ kind: "unknown" });
+    // From the UI, the body's author is ignored.
+    expect((await postAgui({ ...TEXT, author: { kind: "unknown" } }, false, { id: "user-bob", anonymous: false }))?.author).toEqual({ kind: "user", id: "user-bob" });
+  });
+
   it("is unknown for verified text with no sender, even when it names an owner", async () => {
     expect((await postAgui({ ...TEXT, source: "github", owner: "user-alice" }, true))?.author).toEqual({ kind: "unknown" });
     // The service's own identity is not the writer.

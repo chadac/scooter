@@ -1,7 +1,7 @@
 ---
 name: scooter-scheduling
 type: knowledge
-version: 1.2.0
+version: 1.3.0
 triggers:
 - schedule a task
 - scheduled task
@@ -77,6 +77,17 @@ or the id of another conversation the user owns.
 - If the conversation is deleted, the task disables itself.
 - The target is fixed at creation: to point a task elsewhere (or back to new
   conversations), delete it and create a new one.
+
+## Whose text the prompt is
+
+A task's prompt counts as the owner's own words only if you create or edit it from
+a **private** conversation where nobody but the owner has written (what
+`conversation_status` calls acting as the owner). From a shared or tainted
+conversation it is recorded as yours, and every run it starts, or every
+conversation it prompts, is tainted by it: no SSH key, commit identity or forge
+tokens there until the owner clears it. `list_scheduled_tasks` shows such tasks
+with `prompt-by=agent`. If a scheduled job needs the owner's credentials, have the
+owner create it from Settings, or make this conversation private first.
 
 ## Writing the prompt
 

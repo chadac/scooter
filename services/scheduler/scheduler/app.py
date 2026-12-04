@@ -45,10 +45,11 @@ async def _fire(store: Store, task, metrics: MetricsSink) -> None:
     result = SpawnResult(None, "spawn did not run")
     try:
         run_id = await store.start_run(task.id)
+        unattributed = task.prompt_author != "owner"
         if task.conversation_id:
-            result = await deliver(task.conversation_id, task.prompt, owner=task.owner)
+            result = await deliver(task.conversation_id, task.prompt, owner=task.owner, unattributed=unattributed)
         else:
-            result = await spawn(task.prompt, title=task.title, owner=task.owner)
+            result = await spawn(task.prompt, title=task.title, owner=task.owner, unattributed=unattributed)
     except Exception as e:  # noqa: BLE001 — the claim already consumed this window
         result = SpawnResult(None, f"spawn errored: {type(e).__name__}: {e}")
         logger.exception("spawn errored", extra={"task_id": task.id})
@@ -236,7 +237,7 @@ async def create_task(body: TaskCreate, owner: str = Depends(_owner)) -> Task:
         row = await app.state.store.create_task(
             title=body.title, prompt=body.prompt, cron=body.cron,
             timezone_=body.timezone, owner=owner, enabled=body.enabled,
-            conversation_id=body.conversation_id,
+            conversation_id=body.conversation_id, prompt_author=body.prompt_author,
         )
     except InvalidSchedule as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
@@ -266,6 +267,7 @@ async def patch_task(task_id: str, body: TaskPatch, owner: str = Depends(_owner)
         row = await app.state.store.patch_task(
             task_id, owner, title=body.title, prompt=body.prompt, cron=body.cron,
             timezone=body.timezone, enabled=body.enabled,
+            prompt_author=(body.prompt_author or "agent") if body.prompt is not None else None,
         )
     except InvalidSchedule as e:
         raise HTTPException(status_code=422, detail=str(e)) from e

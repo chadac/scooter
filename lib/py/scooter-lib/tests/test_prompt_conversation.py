@@ -48,6 +48,17 @@ def test_it_posts_the_prompt_to_the_thread_with_owner_and_source(tmp_path):
     }
 
 
+def test_an_unattributed_prompt_carries_an_unknown_author(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, content=_sse({"type": "RUN_STARTED"}))
+
+    _prompt(tmp_path, handler, unattributed=True)
+    assert seen[0]["author"] == {"kind": "unknown"} and seen[0]["owner"] == "alice"
+
+
 def test_an_unknown_conversation_raises_conversation_gone(tmp_path):
     def handler(request):
         return httpx.Response(200, content=_sse({"type": "RUN_ERROR", "message": "No such conversation", "code": "UNKNOWN_CONVERSATION"}))

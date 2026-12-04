@@ -51,6 +51,7 @@ async def _spawn(agent: _Agent, **kw):
             title=kw.pop("title", "daily"),
             owner=kw.pop("owner", "alice"),
             client=client,
+            **kw,
         )
 
 
@@ -185,3 +186,14 @@ def test_default_timeouts_outlast_a_revive():
     t = _timeout()
     assert t.read == settings.spawn_read_timeout_seconds >= 60
     assert t.connect == settings.spawn_connect_timeout_seconds
+
+
+@pytest.mark.asyncio
+async def test_an_unattributed_prompt_is_marked_as_nobodys():
+    agent = _Agent()
+    await _spawn(agent, unattributed=True)
+    assert agent.prompt_body["author"] == {"kind": "unknown"}
+
+    plain = _Agent()
+    await _spawn(plain)
+    assert "author" not in plain.prompt_body

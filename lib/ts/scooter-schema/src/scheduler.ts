@@ -26,6 +26,7 @@ export const scheduledTasks = pgTable("scheduled_tasks", {
 	model: varchar(),
 	unavailable: text(),
 	conversationId: varchar("conversation_id"),
+	promptAuthor: varchar("prompt_author").default('owner').notNull(),
 });
 
 export const taskRuns = pgTable("task_runs", {

@@ -7,7 +7,8 @@ import { describe, it, expect } from "vitest";
 
 import {
   handleList, handleSearch, handleView, handleCreate, handleEdit, handleDelete, registerSchedulerTools,
-  type SchedulerClient, type SchedulerToolsWiring, type ScheduledTask, type Owner,
+  type SchedulerClient, type PromptAuthorship,
+  type SchedulerToolsWiring, type ScheduledTask, type Owner,
 } from "../../src/agent/schedulerTools.js";
 
 const task = (over: Partial<ScheduledTask> = {}): ScheduledTask => ({
@@ -33,10 +34,12 @@ function fakeClient(tasks: ScheduledTask[] = []) {
 /** Conversations by id and owner: conv-1 (the caller) and conv-mine are alice's, conv-bob is bob's. */
 const CONVERSATIONS: Record<string, Owner> = { "conv-1": "alice", "conv-mine": "alice", "conv-bob": "bob" };
 
-const wiringFor = (owner: Owner, tasks: ScheduledTask[] = []): { wiring: SchedulerToolsWiring; calls: ReturnType<typeof fakeClient>["calls"] } => {
+const wiringFor = (
+  owner: Owner, tasks: ScheduledTask[] = [], authorship: PromptAuthorship = "owner",
+): { wiring: SchedulerToolsWiring; calls: ReturnType<typeof fakeClient>["calls"] } => {
   const { client, calls } = fakeClient(tasks);
   const conversationOwner = async (id: string) => (id in CONVERSATIONS ? { owner: CONVERSATIONS[id] } : undefined);
-  return { wiring: { client, owner: async () => owner, conversationOwner }, calls };
+  return { wiring: { client, owner: async () => owner, conversationOwner, promptAuthor: async () => authorship }, calls };
 };
 
 const CONV = "conv-1";
@@ -153,5 +156,31 @@ describe("scheduler agent tools: target conversation", () => {
     registerSchedulerTools(server as never, wiringFor("alice", []).wiring, CONV);
     expect(Object.keys(tools.get("edit_scheduled_task")?.inputSchema ?? {})).not.toContain("conversation_id");
     expect(Object.keys(tools.get("create_scheduled_task")?.inputSchema ?? {})).toContain("conversation_id");
+  });
+});
+
+describe("scheduler agent tools — prompt attribution", () => {
+  it("create records whose text the prompt is", async () => {
+    for (const authorship of ["owner", "agent"] as const) {
+      const { wiring, calls } = wiringFor("alice", [], authorship);
+      const res = await handleCreate(wiring, CONV, { title: "t", prompt: "p", cron: "0 9 * * *" });
+      expect(res.isError).toBeUndefined();
+      expect(calls[0]).toMatchObject({ method: "create", arg: { prompt: "p", prompt_author: authorship } });
+    }
+  });
+
+  it("edit re-attributes a new prompt and leaves other edits alone", async () => {
+    const { wiring, calls } = wiringFor("alice", [task()], "agent");
+    await handleEdit(wiring, CONV, { id: "t1", prompt: "new" });
+    expect(calls.at(-1)).toMatchObject({ method: "patch", arg: { id: "t1", body: { prompt: "new", prompt_author: "agent" } } });
+    await handleEdit(wiring, CONV, { id: "t1", enabled: false });
+    expect((calls.at(-1)!.arg as { body: Record<string, unknown> }).body).toEqual({ enabled: false });
+  });
+
+  it("list marks an agent-written prompt", async () => {
+    const { wiring } = wiringFor("alice", [task({ id: "mine" }), task({ id: "theirs", prompt_author: "agent" })]);
+    const out = (await handleList(wiring, CONV)).content[0].text;
+    expect(out).toMatch(/theirs[^\n]*prompt-by=agent/);
+    expect(out).not.toMatch(/mine[^\n]*prompt-by=agent/);
   });
 });

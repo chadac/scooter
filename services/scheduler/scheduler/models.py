@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
@@ -44,6 +45,8 @@ class TaskRow(Base):
     unavailable: Mapped[str | None] = mapped_column(Text)
     # User tasks: conversation to prompt; None spawns a new one.
     conversation_id: Mapped[str | None] = mapped_column(String)
+    # 'agent': written by an agent not acting as the owner.
+    prompt_author: Mapped[str] = mapped_column(String, nullable=False, default="owner", server_default="owner")
 
 
 class RunRow(Base):
@@ -83,6 +86,8 @@ class TaskCreate(BaseModel):
     enabled: bool = True
     # Conversation to prompt instead of spawning; caller checks ownership.
     conversation_id: str | None = None
+    # Only the caller can vouch that the owner wrote it.
+    prompt_author: Literal["owner", "agent"] = "agent"
     # owner is the authenticated request identity, never accepted from the body.
 
 
@@ -92,6 +97,8 @@ class TaskPatch(BaseModel):
     cron: str | None = None
     timezone: str | None = None
     enabled: bool | None = None
+    # Applies to a new prompt only; absent means 'agent'.
+    prompt_author: Literal["owner", "agent"] | None = None
     # Declared only so a patch naming it is refused.
     conversation_id: str | None = None
 
@@ -107,13 +114,14 @@ class Task(BaseModel):
     next_run_at: datetime | None
     last_run_at: datetime | None
     conversation_id: str | None = None
+    prompt_author: str
 
     @classmethod
     def of(cls, r: TaskRow) -> "Task":
         return cls(
             id=r.id, title=r.title, prompt=r.prompt, cron=r.cron, timezone=r.timezone,
             owner=r.owner, enabled=r.enabled, next_run_at=r.next_run_at, last_run_at=r.last_run_at,
-            conversation_id=r.conversation_id,
+            conversation_id=r.conversation_id, prompt_author=r.prompt_author,
         )
 
 

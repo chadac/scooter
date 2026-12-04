@@ -1707,6 +1707,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
       const task = await scheduler.create(scopeOwner(ctx), {
         title: body.title, prompt: body.prompt, cron: body.cron, timezone: body.timezone, enabled: body.enabled,
         conversation_id: body.conversation_id || null,
+        prompt_author: "owner",
       });
       return { status: 201, json: task };
     } catch (e) {
@@ -1731,7 +1732,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
       return { status: 400, json: { error: "conversation_id cannot be changed; recreate the task" } };
     }
     try {
-      const task = await scheduler.patch(scopeOwner(ctx), ctx.params.id, body);
+      const task = await scheduler.patch(scopeOwner(ctx), ctx.params.id, body.prompt === undefined ? body : { ...body, prompt_author: "owner" });
       if (!task) return { status: 404, json: { error: "not found" } };
       return { json: task };
     } catch (e) {

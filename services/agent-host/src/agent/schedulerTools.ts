@@ -10,6 +10,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import type { ToolResult } from "./agentTools.js";
 
+/** Prompt writer; an agent acting as owner counts as owner. */
+export type PromptAuthorship = "owner" | "agent";
+
 /** One scheduled task as the scheduler API returns it. */
 export interface ScheduledTask {
   id: string;
@@ -23,6 +26,8 @@ export interface ScheduledTask {
   last_run_at: string | null;
   /** Conversation each run prompts; null spawns a new one. */
   conversation_id?: string | null;
+  /** "agent" taints the conversation each run prompts. */
+  prompt_author?: PromptAuthorship;
 }
 
 /** A run record. */
@@ -42,14 +47,22 @@ export type Owner = string | null;
 export interface SchedulerClient {
   create(
     owner: Owner,
-    body: { title: string; prompt: string; cron: string; timezone?: string; enabled?: boolean; conversation_id?: string | null },
+    body: {
+      title: string;
+      prompt: string;
+      cron: string;
+      timezone?: string;
+      enabled?: boolean;
+      conversation_id?: string | null;
+      prompt_author?: PromptAuthorship;
+    },
   ): Promise<ScheduledTask>;
   list(owner: Owner): Promise<ScheduledTask[]>;
   get(owner: Owner, id: string): Promise<ScheduledTask | null>;
   patch(
     owner: Owner,
     id: string,
-    body: Partial<Pick<ScheduledTask, "title" | "prompt" | "cron" | "timezone" | "enabled">>,
+    body: Partial<Pick<ScheduledTask, "title" | "prompt" | "cron" | "timezone" | "enabled" | "prompt_author">>,
   ): Promise<ScheduledTask | null>;
   del(owner: Owner, id: string): Promise<boolean>;
   runs(owner: Owner, id: string): Promise<TaskRun[]>;
@@ -61,6 +74,8 @@ export interface SchedulerToolsWiring {
   owner(conversationId: string): Promise<Owner>;
   /** Any conversation's owner; undefined when it doesn't exist. */
   conversationOwner: ConversationOwnerLookup;
+  /** "owner" only while this conversation acts as its owner. */
+  promptAuthor(conversationId: string): Promise<PromptAuthorship>;
 }
 
 /** Owner (null if unowned), or undefined for no such conversation. */
@@ -90,7 +105,8 @@ function header(t: ScheduledTask): string {
   const state = t.enabled ? "enabled" : "disabled";
   const next = t.next_run_at ? ` next=${t.next_run_at}` : "";
   const target = t.conversation_id ? ` → conv ${t.conversation_id}` : "";
-  return `- ${t.id} [${state}] "${t.title}" — cron="${t.cron}" tz=${t.timezone}${next}${target}`;
+  const by = t.prompt_author === "agent" ? " prompt-by=agent" : "";
+  return `- ${t.id} [${state}] "${t.title}" — cron="${t.cron}" tz=${t.timezone}${next}${target}${by}`;
 }
 
 /** Render a task compactly for the model, with a prompt preview. */
@@ -141,7 +157,8 @@ export async function handleCreate(
     if (bad) return err(`Couldn't create the task: ${bad}`);
   }
   try {
-    const t = await w.client.create(owner, { ...args, conversation_id: target ?? null });
+    const prompt_author = await w.promptAuthor(conversationId);
+    const t = await w.client.create(owner, { ...args, conversation_id: target ?? null, prompt_author });
     const where = t.conversation_id ? ` Each run prompts conversation ${t.conversation_id}.` : "";
     return ok(`Created scheduled task ${t.id} "${t.title}" (cron="${t.cron}", tz=${t.timezone}). Next run: ${t.next_run_at ?? "—"}.${where}`);
   } catch (e) {
@@ -157,7 +174,9 @@ export async function handleEdit(
   const owner = await w.owner(conversationId);
   const { id, ...fields } = args;
   try {
-    const t = await w.client.patch(owner, id, fields);
+    // Only a new prompt is re-attributed.
+    const body = fields.prompt === undefined ? fields : { ...fields, prompt_author: await w.promptAuthor(conversationId) };
+    const t = await w.client.patch(owner, id, body);
     if (!t) return err(`No scheduled task ${id} (or it isn't yours).`);
     const where = t.conversation_id ? `prompts conversation ${t.conversation_id}` : "spawns a fresh conversation";
     return ok(`Updated scheduled task ${t.id}. Now: cron="${t.cron}", ${t.enabled ? "enabled" : "disabled"}, next ${t.next_run_at ?? "—"}, ${where} each run.`);
@@ -201,7 +220,9 @@ export function registerSchedulerTools(server: McpServer, wiring: SchedulerTools
       description:
         "Create a recurring task: on the given cron schedule, Scooter spawns a FRESH conversation with `prompt` and runs it, " +
         "or, with `conversation_id`, sends `prompt` to that existing conversation instead. " +
-        "Use for 'every weekday 9am, check X and post a summary'. The task is owned by you.",
+        "Use for 'every weekday 9am, check X and post a summary'. The task is owned by you. " +
+        "The prompt counts as the owner's own text only if this conversation is private and only the owner " +
+        "has written in it; otherwise each run is tainted by it and gets no personal credentials.",
       inputSchema: {
         title: z.string().describe("Short human name for the task."),
         prompt: z.string().describe("The instruction sent as the user message each run."),

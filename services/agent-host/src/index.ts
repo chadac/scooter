@@ -1575,6 +1575,17 @@ export async function main(
         client: schedulerClient,
         owner: async (id: string) => sessions.get(id as SessionId)?.owner ?? null,
         conversationOwner,
+        // Fails closed: an unreadable taint makes the prompt the agent's.
+        promptAuthor: async (id: string) => {
+          try {
+            const root = await rootAccess(id);
+            if (!root?.owner || root.visibility !== "private") return "agent";
+            return taintingAuthors(await authorStore.listTree(id), root.owner).length === 0 ? "owner" : "agent";
+          } catch (e) {
+            hostLog.warn("could not read a conversation's taint; its task prompt is the agent's", { conversation_id: id, error: formatError(e) });
+            return "agent";
+          }
+        },
       }
     : undefined;
 

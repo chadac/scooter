@@ -36,7 +36,7 @@ async def test_a_targeted_task_delivers_to_its_conversation_without_spawning():
         patch("scheduler.app.spawn", new_callable=AsyncMock) as spawn,
     ):
         await _fire(store, t, create_metrics(enabled=False))
-    deliver.assert_awaited_once_with("conv-target", "p", owner="alice")
+    deliver.assert_awaited_once_with("conv-target", "p", owner="alice", unattributed=True)
     spawn.assert_not_called()
     (run,) = await store.list_runs(t.id, "alice")
     assert (run.status, run.conversation_id) == ("delivered", "conv-target")
@@ -100,3 +100,18 @@ async def test_a_task_without_a_target_still_spawns(client):
     with patch("scheduler.app.spawn", new_callable=AsyncMock, return_value=SpawnResult("conv-new")):
         r = await client.post(f"/tasks/{tid}/run", headers=AUTH)
     assert r.json()["status"] == "spawned" and r.json()["conversation_id"] == "conv-new"
+
+
+@pytest.mark.asyncio
+async def test_an_owner_written_prompt_is_delivered_as_the_owners():
+    store = await sqlite_store()
+    past = datetime.now(timezone.utc) - timedelta(hours=1)
+    t = await store.create_task(
+        title="t", prompt="p", cron="* * * * *", timezone_="UTC", owner="alice", enabled=True,
+        conversation_id="conv-target", prompt_author="owner",
+    )
+    await store.reschedule(t.id, last_run_at=past, next_run_at=past)
+    with patch("scheduler.app.deliver", new_callable=AsyncMock, return_value=SpawnResult("conv-target")) as deliver:
+        await _fire(store, t, create_metrics(enabled=False))
+    deliver.assert_awaited_once_with("conv-target", "p", owner="alice", unattributed=False)
+    await store.dispose()
