@@ -1,10 +1,11 @@
-"""Write and Secret grants, in this contrib's own `contrib_k8s` database.
+"""Write, Secret and exec grants, in this contrib's own `contrib_k8s` database.
 
 The DDL lives in contrib/k8s/sql/schema.sql (Atlas owns it); this module never creates tables.
 """
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from dataclasses import dataclass
@@ -26,10 +27,14 @@ class _Grant(_Base):
     conversation_id: Mapped[str] = mapped_column(String, index=True)
     cluster: Mapped[str] = mapped_column(String)
     namespace: Mapped[str] = mapped_column(String)
-    # "write", or "secret" for reading the Secrets in `names`.
+    # "write", "secret" for reading the Secrets in `names`, or "exec" for one argv.
     kind: Mapped[str] = mapped_column(String, default="write")
-    # Comma-separated Secret names; empty for a write grant.
+    # Comma-separated Secret names, or an exec grant's one container.
     names: Mapped[str] = mapped_column(String, default="")
+    # Exec only: `k=v,k=v` pod labels, JSON argv, comma-separated glob positions.
+    selector: Mapped[str] = mapped_column(String, default="")
+    argv: Mapped[str] = mapped_column(String, default="")
+    globs: Mapped[str] = mapped_column(String, default="")
     approved_by: Mapped[str] = mapped_column(String)
     # The approval that created it, or its first ancestor's.
     request_id: Mapped[str] = mapped_column(String)
@@ -53,6 +58,9 @@ class Grant:
     expires_at: int | None
     kind: str = "write"
     names: tuple[str, ...] = ()
+    selector: str = ""
+    argv: tuple[str, ...] = ()
+    globs: tuple[int, ...] = ()
     created_at: int = 0
     revoked_at: int | None = None
     revoked_by: str | None = None
@@ -71,7 +79,9 @@ def _now_ms() -> int:
 def _grant(row: _Grant) -> Grant:
     return Grant(id=row.id, conversation_id=row.conversation_id, cluster=row.cluster, namespace=row.namespace,
                  approved_by=row.approved_by, request_id=row.request_id, expires_at=row.expires_at,
-                 kind=row.kind, names=tuple(n for n in row.names.split(",") if n), created_at=row.created_at,
+                 kind=row.kind, names=tuple(n for n in row.names.split(",") if n), selector=row.selector,
+                 argv=tuple(json.loads(row.argv)) if row.argv else (),
+                 globs=tuple(int(i) for i in row.globs.split(",") if i), created_at=row.created_at,
                  revoked_at=row.revoked_at, revoked_by=row.revoked_by, parent_id=row.parent_id)
 
 
@@ -85,10 +95,12 @@ class GrantStore:
 
     async def add(self, conversation_id: str, cluster: str, namespace: str, *, minutes: int,
                   approved_by: str, request_id: str, kind: str = "write", names: tuple[str, ...] = (),
+                  selector: str = "", argv: tuple[str, ...] = (), globs: tuple[int, ...] = (),
                   parent_id: str | None = None) -> Grant:
         now = _now_ms()
         row = _Grant(id=str(uuid.uuid4()), conversation_id=conversation_id, cluster=cluster, namespace=namespace,
-                     kind=kind, names=",".join(names), approved_by=approved_by, request_id=request_id, created_at=now,
+                     kind=kind, names=",".join(names), selector=selector, argv=json.dumps(list(argv)) if argv else "",
+                     globs=",".join(map(str, globs)), approved_by=approved_by, request_id=request_id, created_at=now,
                      expires_at=now + minutes * 60_000, parent_id=parent_id)
         async with self._session() as s, s.begin():
             s.add(row)
@@ -101,7 +113,7 @@ class GrantStore:
 
     async def active(self, conversation_id: str, cluster: str | None = None,
                      namespace: str | None = None, *, kind: str | None = None) -> list[Grant]:
-        """Live grants for a conversation, soonest to expire first; `kind` None means both."""
+        """Live grants for a conversation, soonest to expire first; `kind` None means every kind."""
         q = select(_Grant).where(_Grant.conversation_id == conversation_id, *_live(_now_ms()))
         if cluster is not None:
             q = q.where(_Grant.cluster == cluster)

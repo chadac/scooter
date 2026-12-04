@@ -7,7 +7,9 @@
 
 -- A grant: while unexpired and unrevoked, the conversation's writes (kind 'write') in
 -- this cluster and namespace run without a card, or (kind 'secret') it may read the
--- Secrets in `names`, comma-separated. A NULL `expires_at` lasts until revoked;
+-- Secrets in `names`, comma-separated, or (kind 'exec') k8s_exec may run `argv` (JSON) in
+-- container `names` of pods whose labels match `selector`; `globs` lists the argv
+-- positions that are fnmatch patterns. A NULL `expires_at` lasts until revoked;
 -- `parent_id` is the grant a revive renewed.
 CREATE TABLE "k8s_grants" (
   "id"              character varying NOT NULL,
@@ -16,6 +18,9 @@ CREATE TABLE "k8s_grants" (
   "namespace"       character varying NOT NULL,
   "kind"            character varying NOT NULL DEFAULT 'write',
   "names"           character varying NOT NULL DEFAULT '',
+  "selector"        character varying NOT NULL DEFAULT '',
+  "argv"            character varying NOT NULL DEFAULT '',
+  "globs"           character varying NOT NULL DEFAULT '',
   "approved_by"     character varying NOT NULL,
   "request_id"      character varying NOT NULL,
   "created_at"      bigint NOT NULL,

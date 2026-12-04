@@ -87,8 +87,8 @@ extend one (or make it indefinite), revive an expired one, or revoke it. A
 message tells you when they do. Before asking again for an expired grant,
 consider asking the user to revive it there.
 
-`k8s_exec`, `k8s_secret_reveal` and cluster-scoped objects (Namespaces, CRDs,
-ClusterRoles) always need their own card, even under a grant.
+A write grant never covers `k8s_exec`, `k8s_secret_reveal` or cluster-scoped
+objects (Namespaces, CRDs, ClusterRoles); they need their own card or grant.
 
 ### Secret grants
 
@@ -96,6 +96,17 @@ ClusterRoles) always need their own card, even under a grant.
 named Secrets in one namespace. Once it's approved, `kubectl get secret
 <name> -o yaml` and `k8s_secret_reveal` for those names answer without a
 card. Name only the Secrets you need.
+
+### Exec grants
+
+For a command you run again and again (a scheduled job, say), ask once with
+`k8s_request_exec_grant(selector, container, command, minutes, reason)`.
+`selector` picks pods by label (`app=db`), so the grant survives pod restarts.
+Once it's approved, `k8s_exec` of exactly that argv, in that container of a pod
+with those labels, runs without a card. Any other argv, container or pod still
+asks. `globs` lists argv positions that may vary (fnmatch patterns, never the
+program); leave it out unless an argument really changes per run. The user can
+make the grant indefinite in the Approvals tab.
 
 ### Secrets and exec
 

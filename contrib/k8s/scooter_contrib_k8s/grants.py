@@ -1,9 +1,11 @@
-"""Write and Secret grants as the Approvals tab lists them, and the verbs that change them.
+"""Write, Secret and exec grants as the Approvals tab lists them, and the verbs that change them.
 
 Whoever could approve a grant's original request may extend, pin, revive or revoke it.
 """
 
 from __future__ import annotations
+
+import shlex
 
 from scooter_broker_lib.approvals import Approvals, Approver
 from scooter_broker_lib.grants import (
@@ -12,6 +14,7 @@ from scooter_broker_lib.grants import (
 
 from .approvals import Op, may_approve
 from .config import ClusterConfig
+from .exec_scope import digest
 from .service import iso
 from .store import Grant, GrantStore, _now_ms
 
@@ -46,7 +49,12 @@ class K8sGrants:
         else:
             status = REVOKED if g.revoked_at is not None else EXPIRED
             verbs = [GrantVerb(REVIVE, "Revive", presets)] if presets else []
-        if g.kind == "secret":
+        if g.kind == "exec":
+            title = f"Run one command in {g.cluster}/{g.namespace}"
+            scope = [f"cluster {g.cluster}", f"namespace {g.namespace}", f"pods labelled {g.selector}",
+                     f"container {g.names[0]}", f"command: {shlex.join(g.argv)}", f"sha256 {digest(g.argv)[:12]}"]
+            scope += [f"argv[{i}] is a wildcard: {g.argv[i]}" for i in g.globs]
+        elif g.kind == "secret":
             title = f"Read Secrets in {g.cluster}/{g.namespace}"
             scope = [f"cluster {g.cluster}", f"namespace {g.namespace}", f"Secrets: {', '.join(g.names)}"]
         else:
@@ -59,6 +67,8 @@ class K8sGrants:
         )
 
     def _what(self, g: Grant) -> str:
+        if g.kind == "exec":
+            return f"exec grant ({shlex.join(g.argv)} in {g.cluster}/{g.namespace})"
         if g.kind == "secret":
             return f"Secret grant ({', '.join(g.names)} in {g.cluster}/{g.namespace})"
         return f"write grant on {g.cluster}/{g.namespace}"
@@ -87,7 +97,7 @@ class K8sGrants:
         if verb == REVIVE:
             new = await self.store.add(g.conversation_id, g.cluster, g.namespace, minutes=minutes or 0,
                                        approved_by=who.id, request_id=g.request_id, kind=g.kind, names=g.names,
-                                       parent_id=g.id)
+                                       selector=g.selector, argv=g.argv, globs=g.globs, parent_id=g.id)
             return GrantChange(self.view(new), f"The user renewed your {self._what(g)}: it is active {_when(new)}.")
         until = None if verb == PIN else max(g.expires_at or 0, _now_ms()) + (minutes or 0) * 60_000
         done = await self.store.set_expiry(g.id, until)

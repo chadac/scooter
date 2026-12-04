@@ -49,6 +49,16 @@ async def _gated(ctx: ToolContext, plan: Callable[[K8sService, str], Awaitable[O
     return await svc.submit(cid, await plan(svc, cid))
 
 
+def _grant(g) -> dict:
+    out = {"grant_id": g.id, "kind": g.kind, "cluster": g.cluster, "namespace": g.namespace,
+           "expires_at": iso(g.expires_at) if g.expires_at is not None else "until revoked",
+           "approved_by": g.approved_by}
+    if g.kind == "exec":
+        return {**out, "selector": g.selector, "container": g.names[0], "command": list(g.argv),
+                "globs": list(g.globs)}
+    return {**out, "secrets": list(g.names) or None}
+
+
 @mcp.tool
 async def k8s_clusters() -> ToolResult:
     """The clusters you can reach: each one's default namespace, whether it is read-only,
@@ -203,8 +213,9 @@ async def k8s_rollout_restart(kind: str, name: str, cluster: str = "", namespace
 async def k8s_exec(pod: str, command: list[str], cluster: str = "", namespace: str = "", container: str = "",
                    ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Run one command in a pod: `command` is the argv, e.g. ["sh", "-c", "ls /data"]. No TTY
-    or stdin; it is stopped after 120s and its output capped at 64 KiB. Always needs its
-    own approval, even under a grant; the approver sees the exact argv."""
+    or stdin; it is stopped after 120s and its output capped at 64 KiB. Needs its own approval,
+    the approver seeing the exact argv, unless an exec grant (k8s_request_exec_grant) covers
+    this pod's labels, the container and the argv; write grants never cover it."""
     return await _answer(_gated(ctx, lambda s, _: s.plan_exec(cluster, pod, command, namespace, container)))
 
 
@@ -228,14 +239,26 @@ async def k8s_request_secret_access(names: list[str], minutes: int, reason: str,
 
 
 @mcp.tool
+async def k8s_request_exec_grant(selector: str, container: str, command: list[str], minutes: int, reason: str,
+                                 globs: list[int] | None = None, cluster: str = "", namespace: str = "",
+                                 ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """Ask to run one fixed argv with k8s_exec, without a card each time, in `container` of
+    any pod in the namespace whose labels match `selector` (`app=db,tier=x`, equality only),
+    so it survives pod restarts. The argv must match element for element; list in `globs`
+    the positions (never 0) that are fnmatch patterns instead, e.g. a date argument. Use for
+    a recurring command; the approver can make it last until revoked. Only on clusters
+    that allow grants."""
+    return await _answer(_gated(ctx, lambda s, _: s.plan_exec_grant(
+        cluster, namespace, selector, container, command, globs or [], minutes, reason)))
+
+
+@mcp.tool
 async def k8s_grants(cluster: str = "", ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """This conversation's active write and Secret grants and when each expires."""
+    """This conversation's active write, Secret and exec grants and when each expires."""
     async def run():
         svc = _svc()
         if svc.grants is None:
             return "No grants."
         found = await svc.grants.active(ctx.identity.conversation_id, cluster or None)
-        return [{"grant_id": g.id, "kind": g.kind, "secrets": list(g.names) or None,
-                 "cluster": g.cluster, "namespace": g.namespace,
-                 "expires_at": iso(g.expires_at) if g.expires_at is not None else "until revoked", "approved_by": g.approved_by} for g in found] or "No active grants."
+        return [_grant(g) for g in found] or "No active grants."
     return await _answer(run())

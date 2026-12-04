@@ -181,14 +181,15 @@ let
             restart there run without a card, through the tools or through
             `kubectl` and `helm` (which need one to write at all), and lets it
             read Helm's release Secrets there. A Secret grant lets it read the
-            named Secrets. Exec and cluster-scoped objects always need their
-            own approval.
+            named Secrets. An exec grant lets `k8s_exec` run one fixed argv in
+            one container of pods matching a label selector. Any other exec,
+            and cluster-scoped objects, need their own approval.
           '';
         };
         maxMinutes = mkOption {
           type = types.ints.between 1 1440;
           default = 60;
-          description = "Longest grant, write or Secret, the agent may ask for, in minutes.";
+          description = "Longest grant, of any kind, the agent may ask for, in minutes.";
         };
       };
     };

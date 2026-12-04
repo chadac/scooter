@@ -9,7 +9,7 @@ import pytest
 from scooter_contrib_k8s.kube import Actor, K8sError
 from scooter_contrib_k8s.mcp_tools import (
     k8s_apply, k8s_delete, k8s_exec, k8s_grants, k8s_request_grant, k8s_rollout_restart, k8s_scale,
-    k8s_request_secret_access, k8s_secret_reveal,
+    k8s_request_exec_grant, k8s_request_secret_access, k8s_secret_reveal,
 )
 
 from conftest import ctx, who
@@ -222,3 +222,82 @@ async def test_reveal_names_a_missing_key_before_and_after_approval(configured, 
     rid = pending(await k8s_secret_reveal("db", ["nope"], cluster="home", ctx=ctx()))
     r = (await http.post(f"/k8s/approvals/{rid}/approve", json=who("alice"))).json()
     assert "has no key nope" in json.dumps(r), r
+
+
+SQL = ["psql", "-U", "postgres", "-XAtq", "-c", "select count(*) from pg_stat_activity"]
+
+
+@pytest.fixture
+async def exec_granted(configured, kube, http, cards):
+    for name, labels in (("db-1", {"app": "db", "tier": "data"}), ("web-2", {"app": "web"})):
+        kube.add({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name, "namespace": "default",
+                                                                  "labels": labels}, "spec": {}})
+    rid = pending(await k8s_request_exec_grant("app=db", "postgres", SQL, 30, "daily stats snapshot",
+                                               cluster="home", ctx=ctx()))
+    message = cards.raised[-1]["message"]
+    assert "pods labelled app=db" in message and "Every element must match exactly" in message
+    r = (await http.post(f"/k8s/approvals/{rid}/approve", json=who("alice"))).json()
+    assert "exec grant" in r["agent_message"], r
+    return r["grant_id"]
+
+
+async def test_an_exec_grant_runs_its_argv_on_any_matching_pod(exec_granted, kube, cards):
+    raised = len(cards.raised)
+    out = json.loads((await k8s_exec("db-1", SQL, cluster="home", container="postgres", ctx=ctx())).text)
+    assert out["status"] == "done" and out["grant_id"] == exec_granted
+    assert out["result"]["stdout"].startswith("ran psql")
+    assert kube.actors[-1] == ("exec", Actor("conv", "alice"))
+    assert len(cards.raised) == raised
+    [g] = json.loads((await k8s_grants(ctx=ctx())).text)
+    assert g["kind"] == "exec" and g["selector"] == "app=db" and g["command"] == SQL
+
+
+async def test_an_exec_grant_covers_nothing_else(exec_granted, kube, http):
+    for call in (
+        k8s_exec("db-1", SQL[:-1] + ["select 1"], cluster="home", container="postgres", ctx=ctx()),
+        k8s_exec("db-1", SQL + ["-x"], cluster="home", container="postgres", ctx=ctx()),
+        k8s_exec("db-1", SQL, cluster="home", container="sidecar", ctx=ctx()),
+        k8s_exec("db-1", SQL, cluster="home", ctx=ctx()),
+        k8s_exec("web-2", SQL, cluster="home", container="postgres", ctx=ctx()),
+        k8s_exec("web-1", SQL, cluster="home", container="postgres", ctx=ctx()),
+        k8s_exec("db-1", SQL, cluster="home", container="postgres", ctx=ctx("other")),
+        k8s_apply(CM, cluster="home", ctx=ctx()),
+    ):
+        # Deny each, so the pending cap never bites.
+        await http.post(f"/k8s/approvals/{pending(await call)}/deny", json=who("alice"))
+    assert not [a for a in kube.actors if a[0] == "exec"]
+
+
+async def test_a_literal_star_in_the_argv_is_not_a_wildcard(exec_granted):
+    sneaky = SQL[:-1] + ["select count(pg_read_file('/etc/passwd')) from pg_stat_activity"]
+    pending(await k8s_exec("db-1", sneaky, cluster="home", container="postgres", ctx=ctx()))
+
+
+async def test_globs_match_one_element_only(configured, kube, http, cards):
+    kube.add({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "db-1", "namespace": "default",
+                                                              "labels": {"app": "db"}}, "spec": {}})
+    argv = ["pg_dump", "--table", "stats_*", "app"]
+    rid = pending(await k8s_request_exec_grant("app=db", "postgres", argv, 30, "dumps", globs=[2],
+                                               cluster="home", ctx=ctx()))
+    assert 'argv[2] may be any value matching "stats_*"' in cards.raised[-1]["message"]
+    await http.post(f"/k8s/approvals/{rid}/approve", json=who("alice"))
+    ok = await k8s_exec("db-1", ["pg_dump", "--table", "stats_2026", "app"], cluster="home",
+                        container="postgres", ctx=ctx())
+    assert json.loads(ok.text)["status"] == "done"
+    for other in (["pg_dump", "--table", "users", "app"], ["pg_dump", "--table", "stats_x", "app", "--clean"],
+                  ["pg_dump", "--table", "stats_x", "other"]):
+        pending(await k8s_exec("db-1", other, cluster="home", container="postgres", ctx=ctx()))
+
+
+async def test_exec_grant_limits(configured):
+    ask = k8s_request_exec_grant
+    assert "does not allow" in (await ask("app=db", "pg", ["id"], 10, "x", cluster="prod", ctx=ctx())).text
+    assert "read-only" in (await ask("app=db", "pg", ["id"], 10, "x", cluster="ro", ctx=ctx())).text
+    assert "between 1 and 30" in (await ask("app=db", "pg", ["id"], 90, "x", cluster="home", ctx=ctx())).text
+    assert "reason" in (await ask("app=db", "pg", ["id"], 10, " ", cluster="home", ctx=ctx())).text
+    assert "container" in (await ask("app=db", " ", ["id"], 10, "x", cluster="home", ctx=ctx())).text
+    for bad in ("", "app", "app!=db", "app in (db)", "app=db,app=web", "app=*"):
+        assert "selector" in (await ask(bad, "pg", ["id"], 10, "x", cluster="home", ctx=ctx())).text, bad
+    assert "globs" in (await ask("app=db", "pg", ["id", "x"], 10, "x", globs=[0], cluster="home", ctx=ctx())).text
+    assert "globs" in (await ask("app=db", "pg", ["id", "x"], 10, "x", globs=[2], cluster="home", ctx=ctx())).text
+    assert "non-empty" in (await ask("app=db", "pg", [], 10, "x", cluster="home", ctx=ctx())).text

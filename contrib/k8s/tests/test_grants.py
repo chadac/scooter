@@ -11,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from scooter_broker_lib.grants import Grants
 from scooter_broker_lib.types import Identity, Provider
 from scooter_contrib_k8s.grants import K8sGrants
-from scooter_contrib_k8s.mcp_tools import k8s_delete, k8s_grants, k8s_request_grant
+from scooter_contrib_k8s.mcp_tools import k8s_delete, k8s_exec, k8s_grants, k8s_request_exec_grant, k8s_request_grant
 
 from conftest import ctx, who
 
@@ -120,3 +120,24 @@ async def test_deleting_the_conversation_revokes_even_pinned_grants(granted, htt
         "revoked": 1}
     [g] = await listing(http)
     assert g["status"] == "revoked" and g["ended_by"] == "conversation deleted"
+
+
+async def test_an_exec_grant_lists_its_scope_and_revives_with_it(grants, http, kube):
+    kube.add({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "db-7", "namespace": "default",
+                                                              "labels": {"app": "db"}}, "spec": {}})
+    argv = ["psql", "-c", "select 1"]
+    out = json.loads((await k8s_request_exec_grant(" app = db ", "postgres", argv, 20, "snapshot",
+                                                   cluster="home", ctx=ctx())).text)
+    gid = (await http.post(f"/k8s/approvals/{out['request_id']}/approve", json=who("alice"))).json()["grant_id"]
+    [g] = await listing(http)
+    assert g["title"] == "Run one command in home/default"
+    assert {"pods labelled app=db", "container postgres", "command: psql -c 'select 1'"} <= set(g["scope"])
+
+    await http.post(f"/k8s/grants/{gid}/pin", json=as_("alice"))
+    r = (await http.post(f"/k8s/grants/{gid}/revoke", json=as_("alice"))).json()
+    assert "exec grant (psql -c 'select 1' in home/default)" in r["agent_message"]
+    run = lambda: k8s_exec("db-7", argv, cluster="home", container="postgres", ctx=ctx())  # noqa: E731
+    assert json.loads((await run()).text)["status"] == "pending_approval"
+
+    await http.post(f"/k8s/grants/{gid}/revive", json=as_("alice", minutes=15))
+    assert json.loads((await run()).text)["status"] == "done"

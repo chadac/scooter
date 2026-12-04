@@ -19,7 +19,7 @@ GRANTABLE = frozenset({"apply", "delete", "scale", "restart"})
 @dataclass(frozen=True)
 class Op:
     cluster: str
-    # apply | delete | scale | restart | exec | reveal | grant | secret-grant
+    # apply | delete | scale | restart | exec | reveal | grant | secret-grant | exec-grant
     verb: str
     namespace: str = ""
     kind: str = ""
@@ -33,6 +33,9 @@ class Op:
     keys: list[str] = field(default_factory=list)
     #: secret-grant: the Secrets it lets the agent read.
     names: list[str] = field(default_factory=list)
+    #: exec-grant: `k=v,…` pod labels, and argv positions that are globs.
+    selector: str = ""
+    globs: list[int] = field(default_factory=list)
     minutes: int = 0
     reason: str = ""
     #: The card's diff or plan, computed at request time.
@@ -70,6 +73,9 @@ def headline(op: Op) -> str:
         case "secret-grant":
             return (f"read Secret{'s' if len(op.names) != 1 else ''} {', '.join(op.names)} in namespace "
                     f"{op.namespace} {on} for {op.minutes} minutes")
+        case "exec-grant":
+            return (f"run `{shlex.join(op.argv)}` in container {op.container} of pods labelled {op.selector} "
+                    f"in namespace {op.namespace} {on} for {op.minutes} minutes without asking each time")
     return f"{op.verb} {target(op)} {on}"
 
 

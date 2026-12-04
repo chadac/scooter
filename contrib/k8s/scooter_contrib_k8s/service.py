@@ -19,7 +19,7 @@ import yaml
 from scooter_broker_lib.approvals import Approvals, ApprovalRequest, Approver, Decision, TooManyPending
 from scooter_broker_lib.owner import OwnerResolver
 
-from . import objects
+from . import exec_scope, objects
 from .approvals import GRANTABLE, KIND, Op, card, headline, may_approve, target
 from .config import ClusterConfig
 from .kube import Actor, K8sError, Kube, Resource
@@ -107,6 +107,12 @@ class K8sService:
         if not conversation_id:
             raise Refused("no conversation for this caller")
         grant = await self._grant_for(conversation_id, op)
+        if grant is not None and op.verb == "exec":
+            # The policy lets a stream through only with an approver.
+            result = await self.run(op, Actor(conversation_id, grant.approved_by))
+            logger.info("k8s exec under grant", extra=self._audit(
+                op, conversation_id, grant=grant.id, container=op.container, argv_sha256=exec_scope.digest(op.argv)))
+            return {"status": "done", "grant_id": grant.id, "result": result}
         if grant is not None:
             # No approver: KubePolicy finds the grant and its approver itself.
             result = await self.run(op, Actor(conversation_id))
@@ -128,6 +134,8 @@ class K8sService:
         if op.verb == "reveal":
             found = await self.grants.active(conversation_id, op.cluster, op.namespace, kind="secret")
             return next((g for g in found if op.name in g.names), None)
+        if op.verb == "exec":
+            return await self._exec_grant_for(conversation_id, op)
         if op.verb not in GRANTABLE:
             return None
         if op.verb == "apply":
@@ -142,6 +150,18 @@ class K8sService:
             return None
         found = await self.grants.active(conversation_id, op.cluster, spaces.pop(), kind="write")
         return found[0] if found else None
+
+    async def _exec_grant_for(self, conversation_id: str, op: Op):
+        if not op.container:
+            return None
+        found = [g for g in await self.grants.active(conversation_id, op.cluster, op.namespace, kind="exec")
+                 if g.names == (op.container,) and exec_scope.argv_match(g.argv, g.globs, op.argv)]
+        if not found:
+            return None
+        c = self.cluster(op.cluster)
+        pod = await c.kube.get(await c.kube.resource("Pod", "v1"), op.name, op.namespace)
+        labels = (pod.get("metadata") or {}).get("labels")
+        return next((g for g in found if exec_scope.labels_match(g.selector, labels)), None)
 
     def _op(self, c: Cluster, verb: str, **kw) -> Op:
         return Op(cluster=c.config.name, verb=verb, approvers=list(c.config.approvers), **kw)
@@ -287,6 +307,40 @@ class K8sService:
         return self._op(c, "secret-grant", namespace=ns, names=names, minutes=minutes, reason=reason.strip(),
                         preview=preview)
 
+    async def plan_exec_grant(self, cluster: str, namespace: str, selector: str, container: str,
+                              command: list[str], globs: list[int], minutes: int, reason: str) -> Op:
+        c = self.cluster(cluster)
+        if c.config.read_only:
+            raise Refused(f"cluster {c.config.name} is read-only here")
+        if not c.config.grants_enabled:
+            raise Refused(f"cluster {c.config.name} does not allow grants; each k8s_exec is approved on its own")
+        try:
+            selector = exec_scope.canonical_selector(selector)
+            globs = list(exec_scope.check_argv(command, globs))
+        except exec_scope.ScopeError as e:
+            raise Refused(str(e)) from None
+        if not container.strip():
+            raise Refused("name the container, so a new sidecar isn't covered too")
+        if not 1 <= minutes <= c.config.grant_max_minutes:
+            raise Refused(f"minutes must be between 1 and {c.config.grant_max_minutes}")
+        if not reason.strip():
+            raise Refused("say why in `reason`; the approver reads it")
+        ns = self.namespace(c, namespace)
+        lines = [f"Reason: {reason.strip()}", "", f"Argv: {json.dumps(command)}",
+                 f"SHA-256: {exec_scope.digest(command)}"]
+        if globs:
+            lines += [f"Wildcard: argv[{i}] may be any value matching {json.dumps(command[i])}." for i in globs]
+        else:
+            lines.append("Every element must match exactly.")
+        lines += ["", f"Covers k8s_exec of this argv in container {container.strip()} of any pod in {ns} "
+                  f"labelled {selector}, from this conversation only. The command can read whatever the "
+                  "container can, mounted Secrets included, and its output goes to the agent. Another argv, "
+                  "container or pod still needs its own approval, and kubectl exec stays closed. "
+                  "It starts when approved."]
+        return self._op(c, "exec-grant", namespace=ns, selector=selector, container=container.strip(),
+                        argv=list(command), globs=globs, minutes=minutes, reason=reason.strip(),
+                        preview=clip("\n".join(lines), MAX_PREVIEW))
+
     # --- running what was approved --------------------------------------------------
 
     async def run(self, op: Op, actor: Actor) -> Any:
@@ -342,6 +396,18 @@ class K8sService:
                 f"The user approved your Secret grant: until {iso(g.expires_at)}, you can read "
                 f"{', '.join(op.names)} in namespace {op.namespace} on cluster {op.cluster} with kubectl "
                 "or k8s_secret_reveal.",
+                body={"grant_id": g.id},
+            )
+        if op.verb == "exec-grant":
+            if self.grants is None:
+                raise Refused("grants are not configured here")
+            g = await self.grants.add(req.conversation_id, op.cluster, op.namespace, minutes=op.minutes,
+                                      approved_by=who.id, request_id=req.id, kind="exec", names=(op.container,),
+                                      selector=op.selector, argv=tuple(op.argv), globs=tuple(op.globs))
+            return Decision(
+                f"The user approved your exec grant: until {iso(g.expires_at)}, k8s_exec of that argv in "
+                f"container {op.container} of pods labelled {op.selector} in namespace {op.namespace} on "
+                f"cluster {op.cluster} runs without a card.",
                 body={"grant_id": g.id},
             )
         if op.verb == "grant":
