@@ -42,49 +42,6 @@ export interface SandboxExecOptions {
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 
-/** Runs `req` on `raw` under its deadline; a timed-out command resolves with exit 124 and an explanation. */
-async function executeWithDeadline(
-  raw: SandboxApiClient,
-  req: ExecRequest,
-  defaultTimeoutMs: number,
-  signal?: AbortSignal,
-): Promise<ExecResult> {
-  const timeoutMs = req.timeoutMs ?? defaultTimeoutMs;
-  if (!(timeoutMs > 0)) return raw.execute(req, signal);
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  if (signal?.aborted) controller.abort();
-  else signal?.addEventListener("abort", onAbort, { once: true });
-  let timedOut = false;
-  // Set only if the command never reached the pod.
-  let notReady: string | undefined;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    notReady = raw.waitingFor?.();
-    controller.abort();
-  }, timeoutMs);
-  const timedOutResult = (partial?: ExecResult): ExecResult => {
-    const msg = notReady
-      ? `the command never started: ${notReady}. This is the platform, not your command, and ` +
-        `/workspace is safe. Tell the user, and retry in a few minutes rather than narrowing the command`
-      : `command timed out after ${Math.round(timeoutMs / 1000)}s and was terminated — ` +
-        `narrow it (e.g. scope the path, avoid scanning /nix/store or /) or run it in the background`;
-    const stderr = partial?.stderr ?? "";
-    const sep = stderr && !stderr.endsWith("\n") ? "\n" : "";
-    return { stdout: partial?.stdout ?? "", stderr: `${stderr}${sep}${msg}`, exitCode: 124 }; // timeout(1)'s exit code
-  };
-  try {
-    const res = await raw.execute(req, controller.signal);
-    return timedOut ? timedOutResult(res) : res;
-  } catch (err) {
-    if (timedOut) return timedOutResult();
-    throw err;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", onAbort);
-  }
-}
-
 /** Constructs an ExecBackend bound to one sandbox. */
 export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExecOptions = {}): ExecBackend {
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
@@ -93,7 +50,43 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
   const api: SandboxApiClient = {
     mode: raw.mode,
     // Every command, run or spawned, gets its deadline here.
-    execute: (req, signal) => writes.then(() => executeWithDeadline(raw, req, commandTimeoutMs, signal)),
+    async execute(req, signal) {
+      await writes;
+      const timeoutMs = req.timeoutMs ?? commandTimeoutMs;
+      if (!(timeoutMs > 0)) return raw.execute(req, signal);
+      const controller = new AbortController();
+      const onAbort = () => controller.abort();
+      if (signal?.aborted) controller.abort();
+      else signal?.addEventListener("abort", onAbort, { once: true });
+      let timedOut = false;
+      // Set only if the command never reached the pod.
+      let notReady: string | undefined;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        notReady = raw.waitingFor?.();
+        controller.abort();
+      }, timeoutMs);
+      const timedOutResult = (partial?: ExecResult): ExecResult => {
+        const msg = notReady
+          ? `the command never started: ${notReady}. This is the platform, not your command, and ` +
+            `/workspace is safe. Tell the user, and retry in a few minutes rather than narrowing the command`
+          : `command timed out after ${Math.round(timeoutMs / 1000)}s and was terminated — ` +
+            `narrow it (e.g. scope the path, avoid scanning /nix/store or /) or run it in the background`;
+        const stderr = partial?.stderr ?? "";
+        const sep = stderr && !stderr.endsWith("\n") ? "\n" : "";
+        return { stdout: partial?.stdout ?? "", stderr: `${stderr}${sep}${msg}`, exitCode: 124 }; // timeout(1)'s exit code
+      };
+      try {
+        const res = await raw.execute(req, controller.signal);
+        return timedOut ? timedOutResult(res) : res;
+      } catch (err) {
+        if (timedOut) return timedOutResult();
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      }
+    },
     download: (path) => writes.then(() => raw.download(path)),
     upload: (path, content) => writes.then(() => raw.upload(path, content)),
     uploadBinary: (path, base64) => writes.then(() => raw.uploadBinary(path, base64)),
