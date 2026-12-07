@@ -24,11 +24,19 @@ export function ModelPicker() {
   useEffect(() => {
     let alive = true;
     // Refetched per conversation: BYOC status and ties shape the default.
-    void loadModels({ baseUrl: BASE_URL }, currentId ?? undefined).then((c) => {
-      if (alive) setCatalog(c);
-    });
+    const refresh = () =>
+      void loadModels({ baseUrl: BASE_URL }, currentId ?? undefined).then((c) => {
+        if (alive) setCatalog(c);
+      });
+    refresh();
+    // A long-open tab picks up a redeployed catalog on return.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [currentId]);
 

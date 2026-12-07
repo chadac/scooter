@@ -139,7 +139,8 @@ export function createRouter(resolveUser: ResolveUser = defaultResolveUser()): R
         };
         const result = convId ? await withConversation(convId, run) : await run();
         if (result && typeof result === "object" && "json" in result) {
-          res.writeHead(result.status ?? 200, { "Content-Type": "application/json" });
+          // API state changes under a loaded page; never reuse a reply.
+          res.writeHead(result.status ?? 200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
           res.end(JSON.stringify(result.json));
         }
         return true;
