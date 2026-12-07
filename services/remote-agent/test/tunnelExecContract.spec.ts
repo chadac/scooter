@@ -35,6 +35,21 @@ describe("tunnel ExecBackend contract", () => {
     expect(out).toContain("hi");
   });
 
+  it("forwards the bash tool's timeout to the cloud in the exec_run payload", async () => {
+    const sent: WireFrame[] = [];
+    let onFrame: ((f: WireFrame) => void) | undefined;
+    const backend = createTunnelExecBackend({
+      send: (f) => {
+        sent.push(f);
+        setTimeout(() => onFrame?.({ ch: "exec", type: "exec_result", id: f.id, payload: { result: { exitCode: 0, stdout: "" } } }), 0);
+      },
+      onFrame: (cb) => ((onFrame = cb), () => (onFrame = undefined)),
+    });
+    const handle = backend.spawn({ command: "sh", args: ["-lc", "sleep 60"], cwd: "/workspace", env: {}, timeoutMs: 10_000 });
+    await handle.waitForExit();
+    expect((sent[0].payload as { timeoutMs?: number }).timeoutMs).toBe(10_000);
+  });
+
   it("kill() also resolves (the other optional-looking-but-required method)", async () => {
     const backend = backendWithCloud({ exitCode: 0, stdout: "" });
     const handle = backend.spawn({ command: "sh", args: ["-lc", "sleep 1"], cwd: "/workspace", env: {} });

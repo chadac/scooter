@@ -126,6 +126,7 @@ export function createRemoteAcpClient(deps: RemoteAcpClientDeps): AcpClient {
             args: p.args ?? [],
             cwd: p.cwd,
             env: p.env,
+            timeoutMs: p.timeoutMs,
           });
           reply(id, "exec_result", { result: res });
           return;

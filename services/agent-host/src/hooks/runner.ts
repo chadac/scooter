@@ -188,6 +188,7 @@ export function createHookRunner(deps: HookRunnerDeps): HookRunner {
           cwd,
           env: { SCOOTER_HOOK_ID: h.id, SCOOTER_HOOK_EVENT: h.event, CLAUDE_PROJECT_DIR: cwd },
           stdin: input,
+          timeoutMs: h.timeoutSec * 1000,
         },
         ctl.signal,
       );

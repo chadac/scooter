@@ -144,6 +144,19 @@ describe("RemoteAcpClient over a fake WS", () => {
     expect(result).toEqual({ stdout: "ran:echo SENTINEL", stderr: "", exitCode: 0 });
   });
 
+  it("passes the tool call's timeoutMs to the cloud exec, so the deadline holds", async () => {
+    const { a, b } = transportPair();
+    const seen: Array<number | undefined> = [];
+    const exec = { ...fakeExec(), run: async (req: { timeoutMs?: number }) => (seen.push(req.timeoutMs), { stdout: "", stderr: "", exitCode: 0 }) };
+    createRemoteAcpClient({ transport: a, exec: exec as ExecBackend });
+
+    b.send({ ch: "exec", type: "exec_run", id: "t1", payload: { command: "sleep", args: ["60"], timeoutMs: 10_000 } });
+    b.send({ ch: "exec", type: "exec_run", id: "t2", payload: { command: "ls", args: [] } });
+    await tick();
+
+    expect(seen).toEqual([10_000, undefined]);
+  });
+
   it("rejects an in-flight prompt when the connection drops (offline → RUN_ERROR, not a hang)", async () => {
     const { a, b } = transportPair();
     // A container that never acks, so prompt() stays pending until the connection drops.

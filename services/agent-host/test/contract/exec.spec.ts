@@ -147,6 +147,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
       mode: "k8s-exec",
       async execute(_req, signal): Promise<ExecResult> {
         return new Promise<ExecResult>((_resolve, reject) => {
+          if (signal?.aborted) reject(new Error("aborted (WS closed)"));
           signal?.addEventListener("abort", () => reject(new Error("aborted (WS closed)")));
         });
       },
@@ -238,6 +239,68 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("times out a spawn whose exec resolves on abort, as pods/exec does once open", async () => {
+    vi.useFakeTimers();
+    try {
+      const api: SandboxApiClient = {
+        mode: "k8s-exec",
+        execute: (_req, signal) =>
+          new Promise<ExecResult>((resolve) => {
+            signal?.addEventListener("abort", () => resolve({ stdout: "partial\n", stderr: "", exitCode: 130 }));
+          }),
+        async download() { return ""; },
+        async upload() {},
+      };
+      const exec = createSandboxExecBackend(api, { commandTimeoutMs: 5000 });
+      const term = exec.spawn({ command: "sleep", args: ["60"] });
+      const chunks: string[] = [];
+      term.onOutput((c) => chunks.push(c));
+      const exitP = term.waitForExit();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await exitP).exitCode).toBe(124);
+      expect(chunks.join("")).toMatch(/partial\n[\s\S]*timed out after 5s/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("run() gets the same default deadline as spawn()", async () => {
+    vi.useFakeTimers();
+    try {
+      const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+      const resP = exec.run({ command: "sleep", args: ["7200"] });
+      await vi.advanceTimersByTimeAsync(5000);
+      const res = await resP;
+      expect(res.exitCode).toBe(124);
+      expect(res.stderr).toMatch(/timed out after 5s/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("run() honours a request's timeoutMs over the default", async () => {
+    vi.useFakeTimers();
+    try {
+      const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+      let settled = false;
+      const resP = exec.run({ command: "make", args: [], timeoutMs: 20_000 }).then((r) => ((settled = true), r));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await resP).exitCode).toBe(124);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("run() still ends on the caller's own abort", async () => {
+    const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+    const ctl = new AbortController();
+    const resP = exec.run({ command: "sleep", args: ["60"] }, ctl.signal);
+    ctl.abort();
+    await expect(resP).rejects.toThrow(/aborted/);
   });
 
   it("commandTimeoutMs=0 disables the timeout (a long command is not aborted by a timer)", async () => {
