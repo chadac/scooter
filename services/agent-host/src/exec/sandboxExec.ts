@@ -77,7 +77,7 @@ export function createSandboxExecBackend(raw: SandboxApiClient, opts: SandboxExe
         return { stdout: partial?.stdout ?? "", stderr: `${stderr}${sep}${msg}`, exitCode: 124 }; // timeout(1)'s exit code
       };
       try {
-        const res = await raw.execute(req, controller.signal);
+        const res = await raw.execute({ ...req, timeoutMs }, controller.signal);
         return timedOut ? timedOutResult(res) : res;
       } catch (err) {
         if (timedOut) return timedOutResult();
