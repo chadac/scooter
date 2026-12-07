@@ -2,19 +2,19 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1795911899,
-      "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
+      "lastModified": 1796087880,
+      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
       "type": "github"
     },
     "uv-nix": {
-      "lastModified": 1796046164,
-      "narHash": "sha256-dJaPF8AasY89lQR5Seo90NNu7YhOlTYLqSgMRFT0YrE=",
+      "lastModified": 1796433928,
+      "narHash": "sha256-i+lnKhAFLrnLcM6+dv22qSb0s0UbKi8AdAa8XHpUcgI=",
       "owner": "chadac",
       "repo": "uv-nix",
-      "rev": "bb9e65201dced8f46658d68e3a240d0d78ce0ab9",
+      "rev": "e362646b809ebfc7af0ef171edcdbd14c5650bc2",
       "type": "github"
     }
   },
@@ -51,13 +51,13 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/cnqphghjvvqysywwkdn7vdhlyswnnhpn-uv-nix-bin-0.13.10-nix.1.drv",
+        "drv": "/nix/store/b698m9pc3bgqi92783fxrv3sdkbiw3yc-uv-nix-bin-0.13.13-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.10-nix.1"
+        "name": "uv-nix-bin-0.13.13-nix.1"
       }
     },
     "aarch64-linux": {
@@ -101,13 +101,13 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/s4ymbwxwhg1g5m4k1yd13j2bys47419c-uv-nix-bin-0.13.10-nix.1.drv",
+        "drv": "/nix/store/fzn6f958y5ybgq1982drmwdv10fgsfss-uv-nix-bin-0.13.13-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.10-nix.1"
+        "name": "uv-nix-bin-0.13.13-nix.1"
       }
     },
     "x86_64-linux": {
@@ -151,13 +151,13 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/lbkwfzb38q2wz06hnpj9idp2r7p05scl-uv-nix-bin-0.13.10-nix.1.drv",
+        "drv": "/nix/store/s0616qnnxzdxcc7ywgvrl4xjd9b5pqb4-uv-nix-bin-0.13.13-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.10-nix.1"
+        "name": "uv-nix-bin-0.13.13-nix.1"
       }
     }
   }

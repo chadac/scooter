@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1795911899,
-      "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
+      "lastModified": 1796087880,
+      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
       "type": "github"
     }
   },
@@ -15,7 +15,7 @@
     "aarch64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/xjazbj4dpq8hy7cwlj80gwihw095a2sj-crun-1.31.drv",
+        "drv": "/nix/store/fa497h96m2dv3f2rp39qlpmj9w0qhbl8-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
@@ -45,7 +45,7 @@
     "x86_64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/h5ddq841f3bbrfsk7s0x7mf81mdmcwl0-crun-1.31.drv",
+        "drv": "/nix/store/bj7v5h9i9jy9sri33wf8rq0fjgd7g5m3-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
