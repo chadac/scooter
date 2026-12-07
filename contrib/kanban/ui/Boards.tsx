@@ -36,6 +36,8 @@ import {
   EmptyState,
   ErrorState,
   inputClass,
+  LinkStateIcon,
+  linkStateLabel,
   moveToFolder,
   newConversation,
   openConversation,
@@ -397,6 +399,8 @@ export interface Todo {
   detail: string;
   /** The PR or MR to review. */
   url?: string;
+  /** The PR or MR's open/draft/merged/closed, when its forge has reported it. */
+  state?: string;
 }
 
 const REVIEWABLE = new Set(["pull_request", "merge_request"]);
@@ -423,7 +427,7 @@ export function userTodos(
     return c.links.flatMap((l): Todo[] => {
       if (!REVIEWABLE.has(l.resourceType) || !l.url || seen.has(l.url)) return [];
       seen.add(l.url);
-      return [{ kind: "review", id: c.id, title: c.title, detail: l.title || l.url, url: l.url }];
+      return [{ kind: "review", id: c.id, title: c.title, detail: l.title || l.url, url: l.url, state: l.state }];
     });
   });
   return [...approvals, ...questions, ...reviews];
@@ -1918,7 +1922,11 @@ function ReviewLinks({ todos }: { todos: Todo[] }) {
             data-testid="kanban-card-review"
             className="inline-flex max-w-full items-center gap-1 text-xs font-medium text-blue-700 hover:underline dark:text-blue-300"
           >
-            <GitPullRequest aria-hidden className="size-3 shrink-0" />
+            {linkStateLabel(t.state) ? (
+              <LinkStateIcon state={t.state} className="size-3" />
+            ) : (
+              <GitPullRequest aria-hidden className="size-3 shrink-0" />
+            )}
             <span className="truncate">Review {t.detail}</span>
             <ExternalLink aria-hidden className="size-3 shrink-0" />
           </a>

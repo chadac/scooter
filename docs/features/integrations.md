@@ -85,7 +85,8 @@ as the approval for that stage.
 **For you**, in the board's header, filters the lanes to the cards waiting on you: an approval
 gate an agent has asked you for, an agent waiting on an answer to a question, or a pull or
 merge request linked to a card that hasn't reached the last stage. Its count says how many
-cards that is. Under the filter each card says what it waits on, a PR links out to the PR, and a
+cards that is. Under the filter each card says what it waits on, a PR links out to the PR (with
+its open, draft, merged or closed icon once a GitHub webhook has reported it), and a
 card waiting on an approval opens on its Details tab. The board remembers the filter.
 
 Setup is in [Setting up contribs](../tutorial/contribs.md#kanban-boards).

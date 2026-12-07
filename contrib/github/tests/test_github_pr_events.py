@@ -497,3 +497,33 @@ class TestCleanEnqueue:
         await gh._handle_pr_event(self._queued())
         msg = forwarded.call_args[0][1]
         assert "was ADDED TO THE MERGE QUEUE by @chadac." in msg and "No action needed." in msg
+
+
+class TestPrStateOnTheLink:
+    """Every pull_request event records open/draft/merged/closed on the link, for the UI's git icon."""
+
+    def _event(self, action, **pr):
+        return {"action": action, "pull_request": {"number": 431, **pr}, "repository": _repo()}
+
+    @pytest.mark.parametrize(
+        ("action", "pr", "state"),
+        [
+            ("closed", {"state": "closed", "merged": True}, "merged"),
+            ("closed", {"state": "closed", "merged": False}, "closed"),
+            ("reopened", {"state": "open"}, "open"),
+            ("converted_to_draft", {"state": "open", "draft": True}, "draft"),
+            ("ready_for_review", {"state": "open", "draft": False}, "open"),
+            # Any event carries the state, so a link made before this shipped catches up.
+            ("labeled", {"state": "open", "draft": False}, "open"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_records_the_state_the_payload_carries(self, forwarded, recorded_states, action, pr, state):
+        await gh._handle_pr_event(self._event(action, **pr))
+        recorded_states.assert_awaited_once_with("github", "pull_request", "chadac-me/scooter#431", state)
+
+    @pytest.mark.asyncio
+    async def test_a_failed_write_still_tells_the_conversation(self, forwarded, recorded_states):
+        recorded_states.side_effect = RuntimeError("db down")
+        await gh._handle_pr_event(self._event("closed", state="closed", merged=True))
+        assert "MERGED" in forwarded.call_args[0][1]

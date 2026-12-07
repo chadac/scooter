@@ -94,6 +94,11 @@ describe("userTodos", () => {
     expect(todos[2].detail).toBe("https://g/2");
   });
 
+  it("carries each PR's recorded state for its git icon", () => {
+    const convs = [conv("c", 1, { links: [{ ...pr("https://g/1"), state: "merged" }, pr("https://g/2")] })];
+    expect(userTodos(convs, none).map((t) => t.state)).toEqual(["merged", undefined]);
+  });
+
   it("leaves out PRs on done cards, links that aren't PRs or MRs, and repeats", () => {
     const convs = [
       conv("done", 1, { links: [pr("https://g/1")] }),

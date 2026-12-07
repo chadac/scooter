@@ -879,9 +879,34 @@ async def _handle_push(payload: dict):
     spawn(_check_pulls_into(owner, repo, ref.removeprefix("refs/heads/")))
 
 
+def _pr_state(pr: dict) -> str:
+    """open, draft, merged or closed, as the PR in a webhook payload stands."""
+    if pr.get("merged"):
+        return "merged"
+    if pr.get("state") == "closed":
+        return "closed"
+    return "draft" if pr.get("draft") else "open"
+
+
+async def _record_pr_state(payload: dict) -> None:
+    """Keep the link's state current so the UI's icon matches; every PR event carries it, so an old link catches up on its next event."""
+    pr = payload.get("pull_request") or {}
+    repo_data = payload.get("repository", {})
+    owner = repo_data.get("owner", {}).get("login", "")
+    repo = repo_data.get("name", "")
+    if not (owner and repo and pr.get("number")):
+        return
+    try:
+        await db.set_resource_state("github", "pull_request", _resource_id(owner, repo, pr["number"]), _pr_state(pr))
+    except Exception as e:
+        # The icon is cosmetic; the event's real work below must still run.
+        logger.warning("could not record the PR's state", extra={**_C, "source": "github", "error": str(e)})
+
+
 async def _handle_pr_event(payload: dict):
     """Handle pull_request event (labeled, closed, dequeued, auto-merge/enqueue, synchronize)."""
     action = payload.get("action", "")
+    await _record_pr_state(payload)
     if action == "synchronize":
         pr = payload.get("pull_request", {})
         repo_data = payload.get("repository", {})
