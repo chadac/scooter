@@ -42,4 +42,27 @@ describe("LinkedResourcesPanel", () => {
     expect(html).toContain(`Linked (${AUTO_COLLAPSE_AT})`);
     expect(html).not.toContain('data-testid="linked-resource"');
   });
+
+  it("draws a PR's recorded state in place of the source mark", () => {
+    const [open, merged, closed, unknown] = links(4);
+    const html = renderToStaticMarkup(
+      createElement(LinkedResourcesPanel, {
+        links: [{ ...open, state: "open" }, { ...merged, state: "merged" }, { ...closed, state: "closed" }, unknown],
+      }),
+    );
+    expect([...html.matchAll(/data-testid="link-state" data-state="(\w+)"/g)].map((m) => m[1])).toEqual([
+      "open",
+      "merged",
+      "closed",
+    ]);
+    // No state recorded yet: the link keeps the GitHub mark rather than guessing "open".
+    expect(html.match(/data-testid="source-icon"/g) ?? []).toHaveLength(1);
+    expect(html).toContain(`title="Merged: ${merged.title}"`);
+  });
+
+  it("keeps the source mark for a state it does not know", () => {
+    const html = renderToStaticMarkup(createElement(LinkedResourcesPanel, { links: [{ ...links(1)[0], state: "locked" }] }));
+    expect(html).not.toContain("link-state");
+    expect(html).toContain(`data-testid="source-icon"`);
+  });
 });

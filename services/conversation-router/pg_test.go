@@ -612,6 +612,28 @@ func TestPgResourceLinksNotifyNamesTheConversation(t *testing.T) {
 		}
 	})
 
+	t.Run("a PR's state change names its conversation", func(t *testing.T) {
+		// The webhook that records a merge or close only touches state, and the icon must move.
+		addLink(t, "conv-s", "https://example.test/pr/7")
+		addLink(t, "conv-s", "https://example.test/pr/8")
+		conn := listen(t)
+		if _, err := pool.Exec(ctx,
+			`UPDATE resource_links SET state = 'merged' WHERE resource_id = 'https://example.test/pr/7'`); err != nil {
+			t.Fatal(err)
+		}
+		if id := next(t, conn); id != "conv-s" {
+			t.Fatalf("want conv-s, got %q", id)
+		}
+		got, err := (&LinkStore{pool: pool}).LinksForConversation(ctx, "conv-s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// pr/7 stays first though the UPDATE moved its row, so a state change doesn't reshuffle the list.
+		if len(got) != 2 || got[0].State == nil || *got[0].State != "merged" || got[1].State != nil {
+			t.Fatalf("want the recorded state, in attach order, got %+v", got)
+		}
+	})
+
 	t.Run("a column the sidebar never renders pushes nothing", func(t *testing.T) {
 		addLink(t, "conv-d", "https://example.test/pr/5")
 		conn := listen(t)

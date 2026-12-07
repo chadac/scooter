@@ -1,4 +1,4 @@
-h1:vBYtRQLb88SQ8/TC+UI2Pfe6ng8Stl7xDy9CQ4Lw9RQ=
+h1:/tbi+RZokS/kZdv/4xbR9xJvIDr2XSdpEMuNXtMynUw=
 20260827201645_baseline.sql h1:zNw15JekMclwgYbNG/qmgGf760GMymUkklSk9EKk56k=
 20260831175021_drop_credential_scopes.sql h1:iFGcXYyzpgn50++ZOnqD3dyMPPfCqG+NrbV97aKDFoI=
 20260831181922_drop_webhooks_remote_agents.sql h1:hhnZm5bjmu7udPrmr9u6mhequIn0zjg0UnhkHSTCz04=
@@ -10,3 +10,4 @@ h1:vBYtRQLb88SQ8/TC+UI2Pfe6ng8Stl7xDy9CQ4Lw9RQ=
 20261107201207_add_conversation_vars.sql h1:NvYrG3xoAhTbdsaxi3HIcb1QqIpBmCdAW0AG3vvPQ4U=
 20261108235924_add_resource_links_conversation_index.sql h1:cGdUg62AcTIwqiWMXg7rmXN+9HdxBhCXzra/c9kkUnI=
 20261111200000_repair_slack_thread_links.sql h1:gSNHPWRs5YV34HuzbfCgDRa4neAJBIsinS+vK1rYNiw=
+20261206230507_add_resource_link_state.sql h1:KeyyTpHDuPzx8K03+hyt6WQklMLRU6Kh52WynsyfPB8=

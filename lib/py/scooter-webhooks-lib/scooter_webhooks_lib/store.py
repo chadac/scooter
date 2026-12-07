@@ -277,6 +277,25 @@ async def get_conversation_for_resource(
                 return row.conversation_id
         return None
 
+async def set_resource_state(source: str, resource_type: str, resource_id: str, state: str) -> bool:
+    """Record a PR/MR's open/draft/merged/closed on its link in whichever shape it was stored; True if a row changed."""
+    async with get_session() as session:
+        for vtype, vid in resources.link_variants(source, resource_type, resource_id):
+            result = await session.execute(
+                update(ResourceLink)
+                .where(
+                    ResourceLink.source == source,
+                    ResourceLink.resource_type == vtype,
+                    ResourceLink.resource_id == vid,
+                    ResourceLink.state.is_distinct_from(state),
+                )
+                .values(state=state)
+            )
+            if result.rowcount:
+                return True
+        return False
+
+
 async def resources_for_conversation(
     conversation_id: str, source: str | None = None, resource_type: str | None = None
 ) -> list[tuple[str, str, str]]:

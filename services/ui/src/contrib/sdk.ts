@@ -110,6 +110,8 @@ export interface ContribLink {
   resourceType: string;
   url?: string;
   title?: string;
+  /** A PR/MR's "open" | "draft" | "merged" | "closed", absent when unknown. */
+  state?: string;
 }
 
 /**
@@ -177,6 +179,8 @@ export interface InterruptRendererProps {
 }
 
 /** A settings tab for linking the user's forge account (scooter_broker_lib.user_auth). */
+export { LinkStateIcon, linkStateLabel, type LinkState } from "../linkState.js";
+
 export { LinkedAccountTab, type LinkedAccountTabProps } from "./LinkedAccountTab.js";
 
 /** What a contrib view (`ui.views`) builds on; see ./views.tsx. */

@@ -12,12 +12,19 @@ import type { ConversationLink } from "./client.js";
 import { useSessions } from "./sessions.js";
 import { LinkText } from "./LinkText.js";
 import { SourceBadge } from "./sourceIcon.js";
+import { LinkStateIcon, linkStateLabel } from "./linkState.js";
 import { Button } from "@/components/ui/button";
 
 function linkLabel(l: ConversationLink): string {
-  if (l.title) return l.title;
   const kind = l.resourceType.replace(/_/g, " ");
-  return `${l.source} ${kind}`;
+  const name = l.title || `${l.source} ${kind}`;
+  const state = linkStateLabel(l.state);
+  return state ? `${state}: ${name}` : name;
+}
+
+/** A PR/MR with a known state shows it; anything else shows its source's mark. */
+function LinkIcon({ link }: { link: ConversationLink }) {
+  return linkStateLabel(link.state) ? <LinkStateIcon state={link.state} /> : <SourceBadge source={link.source} />;
 }
 
 /** At/above this many links the panel starts collapsed (it shares the column with the session list). */
@@ -55,12 +62,12 @@ export function LinkedResourcesPanel({ links }: { links: ConversationLink[] }) {
                   className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent"
                   title={linkLabel(l)}
                 >
-                  <SourceBadge source={l.source} />
+                  <LinkIcon link={l} />
                   <LinkText link={l} />
                 </a>
               ) : (
                 <span className="flex items-center gap-2 px-2 py-1" title={linkLabel(l)}>
-                  <SourceBadge source={l.source} />
+                  <LinkIcon link={l} />
                   <LinkText link={l} />
                 </span>
               )}

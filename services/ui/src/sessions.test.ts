@@ -131,6 +131,16 @@ describe("link sources ownership (an upsert owns its own row's links, and only i
     sessionStore.mergeFromServer([{ id: "conv-5" }]);
     expect(sourcesOf("conv-5")).toEqual(["jira"]);
   });
+
+  it("an upsert that only changes a link's state reaches the row", () => {
+    // A merge webhook touches nothing but state, so comparing links by url/title alone would drop it.
+    const pr = { source: "github", resourceType: "pull_request", url: "u", title: "A PR" };
+    sessionStore.mergeFromServer([{ id: "conv-6", sources: ["github"], links: [{ ...pr, state: "open" }] }]);
+    sessionStore.mergeFromServer([{ id: "conv-6", sources: ["github"], links: [{ ...pr, state: "merged" }] }], {
+      fullList: false,
+    });
+    expect(linksOf("conv-6")?.[0].state).toBe("merged");
+  });
 });
 
 describe("editing lock (rename in progress freezes the sidebar — the CI rename flake)", () => {

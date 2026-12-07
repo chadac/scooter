@@ -49,6 +49,9 @@ CREATE TABLE "resource_links" (
   "url"             text NULL,
   "title"           text NULL,
   "ref"             jsonb NULL,
+  -- A PR/MR's lifecycle as the forge last reported it: open, draft, merged or closed. NULL
+  -- when no webhook has said yet, so the UI shows the plain link rather than guessing.
+  "state"           text NULL,
   "created_at"      timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY ("id"),
   -- GLOBAL, not per-conversation: webhooks' get_conversation_for_resource routes an

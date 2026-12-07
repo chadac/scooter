@@ -71,6 +71,8 @@ export interface ConversationLink {
   resourceType: string; // "pull_request" | "issue" | "thread" | …
   url?: string;
   title?: string;
+  /** A PR/MR's "open" | "draft" | "merged" | "closed" as its forge last reported it; absent when unknown. */
+  state?: string;
 }
 
 /** A web service running in the conversation's sandbox, reverse-proxied at /c/<id>/<name>/. */
