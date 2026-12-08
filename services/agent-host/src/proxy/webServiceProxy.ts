@@ -156,6 +156,8 @@ export const INTERNAL_PREFIX = "/internal/web-services";
 /** GET <INTERNAL_PREFIX>/target: where a sandbox-host request goes, so the router can carry it. */
 export interface DirectTarget {
   conversationId: string;
+  /** The web service, echoed on the router's touch. */
+  service: string;
   podIP: string;
   port: number;
   stripBasePath: boolean;
@@ -419,11 +421,11 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
   // WebSocket does not hammer the store.
   const TOUCH_THROTTLE_MS = 15_000;
   const lastTouch = new Map<string, number>();
-  const touch = (conversationId: string) => {
+  const touch = (conversationId: string, service: string | undefined) => {
     const now = Date.now();
     if (now - (lastTouch.get(conversationId) ?? 0) < TOUCH_THROTTLE_MS) return;
     lastTouch.set(conversationId, now);
-    sessions.touchById(conversationId as never);
+    sessions.touchById(conversationId as never, service);
   };
 
   /** A suspended pod may still look Ready; subagents share the parent's. */
@@ -635,7 +637,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
       return;
     }
     // Live web-service traffic counts as activity.
-    touch(r.conversationId);
+    touch(r.conversationId, r.service);
 
     // Preserve the full external path for a sub-path-aware service, or forward only the
     // remainder when stripBasePath is set so the service serves at root.
@@ -706,7 +708,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     }
     // Touch on connect and again on data (throttled) so ongoing use keeps the pod
     // alive while an open-but-silent socket holds it for only one window.
-    touch(r.conversationId);
+    touch(r.conversationId, r.service);
     const conversationId = r.conversationId;
 
     // Splice: open a raw TCP connection to the pod, replay the upgrade handshake with
@@ -725,7 +727,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
       upstream.write(lines.join("\r\n") + "\r\n\r\n");
       if (head?.length) upstream.write(head);
       // Frames in either direction count as active use.
-      const onData = () => touch(conversationId);
+      const onData = () => touch(conversationId, r.service);
       socket.on("data", onData);
       socket.pipe(upstream);
       // The handshake response is filtered like an HTTP response's headers; frames after it pass through.
@@ -787,7 +789,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
 
     if (op === "touch" && req.method === "POST") {
       if (!conversationId) return json(400, { error: "conversation required" }), true;
-      touch(conversationId);
+      touch(conversationId, url.searchParams.get("service") || undefined);
       json(202, { ok: true });
       return true;
     }
@@ -807,10 +809,11 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     if (!r.ok) return json(r.kind === "asleep" ? 503 : 404, { reason: r.kind === "asleep" ? "asleep" : "not-found" }), true;
     if (!(await recordVisit(req, r.conversationId))) return json(503, { reason: "unavailable" }), true;
 
-    touch(r.conversationId);
+    touch(r.conversationId, r.service);
     const user = await userFor(req);
     const body: DirectTarget = {
       conversationId: r.conversationId,
+      service: r.service,
       podIP: r.podIP,
       port: r.port,
       stripBasePath: r.stripBasePath,

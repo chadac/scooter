@@ -60,6 +60,7 @@ const (
 // directTarget is the agent-host's GET /internal/web-services/target answer.
 type directTarget struct {
 	ConversationID string `json:"conversationId"`
+	Service        string `json:"service"`
 	PodIP          string `json:"podIP"`
 	Port           int    `json:"port"`
 	StripBasePath  bool   `json:"stripBasePath"`
@@ -267,7 +268,7 @@ func (d *directProxy) invalidate(convID string) {
 }
 
 // touch reports activity to the agent-host, at most once per directTouchInterval per conversation.
-func (d *directProxy) touch(owner *url.URL, convID string) {
+func (d *directProxy) touch(owner *url.URL, convID, service string) {
 	d.mu.Lock()
 	if d.now().Sub(d.touched[convID]) < directTouchInterval {
 		d.mu.Unlock()
@@ -278,7 +279,7 @@ func (d *directProxy) touch(owner *url.URL, convID string) {
 	go func() {
 		u := *owner
 		u.Path = internalPrefix + "/touch"
-		u.RawQuery = url.Values{"conversation": {convID}}.Encode()
+		u.RawQuery = url.Values{"conversation": {convID}, "service": {service}}.Encode()
 		ctx, cancel := context.WithTimeout(context.Background(), directLookupTimeout)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), nil)
@@ -383,7 +384,7 @@ func (d *directProxy) serve(shutdownCtx context.Context, w http.ResponseWriter, 
 	log := logger("direct")
 	started := d.now()
 	convID := t.ConversationID
-	touch := func() { d.touch(owner, convID) }
+	touch := func() { d.touch(owner, convID, t.Service) }
 	touch()
 
 	podPath := browserPath

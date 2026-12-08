@@ -12,6 +12,7 @@ import {
   handleRestartSandbox,
   handleStopSandbox,
   handleWaitForSandbox,
+  WEB_ACTIVE_WINDOW_MS,
   type SandboxResourceToolsWiring,
 } from "../../src/agent/resourceTools.js";
 import type { SandboxResources } from "../../src/session/resources.js";
@@ -192,5 +193,72 @@ describe("wait_for_sandbox", () => {
 
   it("is an error when not wired", async () => {
     expect((await handleWaitForSandbox(wiring().deps, "c1", {})).isError).toBe(true);
+  });
+});
+
+describe("stop_sandbox / restart_sandbox while a web service is in use", () => {
+  const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
+  const recent = { at: Date.now() - 30_000, service: "files" };
+  const guarded = (web: { at: number; service?: string } | undefined | Error) => {
+    const stopSandbox = vi.fn(async () => ({ deferred: false }));
+    const restartSandbox = vi.fn(async () => ({ fromImage: "a", toImage: "a", imageCurrent: true, sizeApplied: true, ready: true }));
+    const notifyUser = vi.fn();
+    const { deps } = wiring({
+      stopSandbox,
+      restartSandbox,
+      notifyUser,
+      webActivity: async () => {
+        if (web instanceof Error) throw web;
+        return web;
+      },
+    });
+    return { deps, stopSandbox, restartSandbox, notifyUser };
+  };
+
+  it("refuses stop as a plain result naming the service, and stops nothing", async () => {
+    const { deps, stopSandbox, notifyUser } = guarded(recent);
+    const r = await handleStopSandbox(deps, "c1");
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toMatch(/^Not stopped: someone used the files service on this sandbox \d+s ago/);
+    expect(text(r)).toContain("force: true");
+    expect(stopSandbox).not.toHaveBeenCalled();
+    expect(notifyUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses restart the same way", async () => {
+    const { deps, restartSandbox } = guarded(recent);
+    const r = await handleRestartSandbox(deps, "c1");
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toMatch(/^Not restarted: someone used the files service/);
+    expect(restartSandbox).not.toHaveBeenCalled();
+  });
+
+  it("force stops anyway and tells the user", async () => {
+    const { deps, stopSandbox, notifyUser } = guarded(recent);
+    expect(text(await handleStopSandbox(deps, "c1", { force: true }))).toContain("Sandbox stopped");
+    expect(stopSandbox).toHaveBeenCalledWith("c1");
+    expect(notifyUser).toHaveBeenCalledWith("c1", "The agent force-stopped the sandbox while the files service was in use.");
+  });
+
+  it("force restarts anyway and tells the user", async () => {
+    const { deps, restartSandbox, notifyUser } = guarded({ at: Date.now() });
+    expect(text(await handleRestartSandbox(deps, "c1", { force: true }))).toContain("Sandbox restarted");
+    expect(restartSandbox).toHaveBeenCalled();
+    expect(notifyUser).toHaveBeenCalledWith("c1", "The agent force-restarted the sandbox while a web service was in use.");
+  });
+
+  it("stops without a note when the last web traffic is older than the window", async () => {
+    const { deps, stopSandbox, notifyUser } = guarded({ at: Date.now() - WEB_ACTIVE_WINDOW_MS - 1000, service: "files" });
+    expect(text(await handleStopSandbox(deps, "c1"))).toContain("Sandbox stopped");
+    expect(stopSandbox).toHaveBeenCalled();
+    expect(notifyUser).not.toHaveBeenCalled();
+  });
+
+  it("stops when no web traffic is recorded or the read fails", async () => {
+    for (const web of [undefined, new Error("db down")]) {
+      const { deps, stopSandbox } = guarded(web);
+      expect(text(await handleStopSandbox(deps, "c1"))).toContain("Sandbox stopped");
+      expect(stopSandbox).toHaveBeenCalled();
+    }
   });
 });

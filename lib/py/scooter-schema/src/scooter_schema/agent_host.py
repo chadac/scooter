@@ -144,6 +144,8 @@ class Conversations(Base):
     oneshot: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('false'))
     visibility: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'shared'::text"))
     host_generation: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text('0'))
+    last_web_activity_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    last_web_service: Mapped[Optional[str]] = mapped_column(Text)
     model: Mapped[Optional[str]] = mapped_column(Text)
     model_set_by: Mapped[Optional[str]] = mapped_column(Text)
     owner: Mapped[Optional[str]] = mapped_column(Text)

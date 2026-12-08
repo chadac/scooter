@@ -41,6 +41,9 @@ export const conversations = pgTable("conversations", {
 	createdAt: bigint("created_at", { mode: "number" }).notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	lastActivityAt: bigint("last_activity_at", { mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	lastWebActivityAt: bigint("last_web_activity_at", { mode: "number" }),
+	lastWebService: text("last_web_service"),
 	model: text(),
 	modelSetBy: text("model_set_by"),
 	owner: text(),

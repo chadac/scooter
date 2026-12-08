@@ -772,7 +772,8 @@ export async function main(
             await metaStore.saveMeta(meta);
             await fileStore.saveMeta?.(meta);
           },
-          touchActivity: (id: SessionId, at: number) => metaStore.touchActivity(id, at),
+          touchActivity: (id: SessionId, at: number, web?: { service?: string }) => metaStore.touchActivity(id, at, web),
+          readWebActivity: (id: SessionId) => metaStore.readWebActivity(id),
           readLastActivity: (id: SessionId) => metaStore.readLastActivity(id),
           readRouterMeta: (id: SessionId) => metaStore.readRouterMeta(id),
           readLifetimes: (ids: SessionId[]) => metaStore.readLifetimes(ids),
@@ -1431,6 +1432,8 @@ export async function main(
         availableSizes: async () => k8sProvisioner.getSizes(),
         restartSandbox: (id: string) => sessions.restartSandbox!(id as SessionId),
         stopSandbox: (id: string) => sessions.stopSandbox!(id as SessionId),
+        webActivity: (id: string) => sessions.webActivity!(id as SessionId),
+        notifyUser: (id: string, text: string) => sessions.addNote?.(id as SessionId, "sandbox", text),
         waitForSandbox: async (id: string, timeoutMs: number) => {
           const conv = sessions.get(id as SessionId);
           const sb = conv?.sandbox;

@@ -14,7 +14,7 @@ import { agent_host } from "@scooter/schema";
 import { formatError, logger } from "../log.js";
 import { createPgPool } from "../db/pgPool.js";
 
-import type { ConversationMeta, RouterMeta } from "./manager.js";
+import type { ConversationMeta, RouterMeta, WebActivity } from "./manager.js";
 import type { AccessFacts, Visibility } from "./visibility.js";
 import type { SessionId, ThreadId } from "../types.js";
 
@@ -25,12 +25,14 @@ const { conversations } = agent_host;
 /** The store seam the ConversationStore's meta methods delegate to. */
 export interface MetaStore {
   saveMeta(meta: ConversationMeta): Promise<void>;
-  /** Raise a conversation's lastActivityAt to `at` (never lower it), from any replica. */
-  touchActivity(id: SessionId, at: number): Promise<void>;
+  /** Raise lastActivityAt to `at`, never lower; `web` also records web traffic. */
+  touchActivity(id: SessionId, at: number, web?: { service?: string }): Promise<void>;
   /** Record a run starting (`running`) or ending at `at`, for the sidebar's active/unread dot. */
   setRunState(id: SessionId, running: boolean, at: number): Promise<void>;
   /** The persisted lastActivityAt, or undefined when there is no row. */
   readLastActivity(id: SessionId): Promise<number | undefined>;
+  /** Last web-service traffic, undefined when none; throws. */
+  readWebActivity(id: SessionId): Promise<WebActivity | undefined>;
   /** The router-owned star and title; undefined without a row, throws on failure. */
   readRouterMeta(id: SessionId): Promise<RouterMeta | undefined>;
   /** Filed conversations' folder lifetimes in hours, 0 = forever; throws. */
@@ -209,11 +211,17 @@ export function createPgMetaStore(config: PgMetaStoreConfig): MetaStore {
       return new Map(res.rows.map((r) => [r.id, Number(r.hours)]));
     },
 
-    async touchActivity(id, at) {
+    async touchActivity(id, at, web) {
       try {
         await db
           .update(conversations)
-          .set({ lastActivityAt: sql`GREATEST(${conversations.lastActivityAt}, ${at})` })
+          .set({
+            lastActivityAt: sql`GREATEST(${conversations.lastActivityAt}, ${at})`,
+            ...(web && {
+              lastWebActivityAt: sql`GREATEST(${conversations.lastWebActivityAt}, ${at})`,
+              lastWebService: web.service ?? null,
+            }),
+          })
           .where(eq(conversations.id, id));
       } catch (e) {
         log.error("touchActivity failed (activity not persisted)", { conversation_id: id, error: formatError(e) });
@@ -275,6 +283,17 @@ export function createPgMetaStore(config: PgMetaStoreConfig): MetaStore {
         .where(eq(conversations.id, id))
         .limit(1);
       return rows.length ? Number(rows[0].lastActivityAt) : undefined;
+    },
+
+    async readWebActivity(id) {
+      const rows = await db
+        .select({ at: conversations.lastWebActivityAt, service: conversations.lastWebService })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+        .limit(1);
+      const r = rows[0];
+      if (r?.at == null) return undefined;
+      return { at: Number(r.at), service: r.service ?? undefined };
     },
 
     async listConversations() {

@@ -8,7 +8,7 @@
 import type { ToolResult } from "./mcpServer.js";
 import { validateResources, InvalidResourceError, type SandboxResources } from "../session/resources.js";
 import type { SandboxSizePreset } from "../session/resources.js";
-import type { PendingRestart, SandboxRestartResult } from "../session/manager.js";
+import type { PendingRestart, SandboxRestartResult, WebActivity } from "../session/manager.js";
 import { formatError, logger } from "../log.js";
 import { workspaceLine, type WorkspaceToolsWiring } from "./workspaceTools.js";
 
@@ -26,6 +26,10 @@ export interface SandboxResourceToolsWiring {
   restartSandbox?(conversationId: string): Promise<SandboxRestartResult>;
   /** Stops the pod, keeping the turn alive; enables stop_sandbox. */
   stopSandbox?(conversationId: string): Promise<{ deferred: boolean; pending?: PendingRestart }>;
+  /** Latest web-service traffic; enables the stop/restart in-use guard. */
+  webActivity?(conversationId: string): Promise<WebActivity | undefined>;
+  /** Shows the user a note in the conversation. */
+  notifyUser?(conversationId: string, text: string): void;
   /** Waits for a Ready pod; undefined when Ready, else why not. Enables wait_for_sandbox. */
   waitForSandbox?(conversationId: string, timeoutMs: number): Promise<string | undefined>;
   /** Lets the agent grow /workspace; enables expand_workspace. */
@@ -192,6 +196,35 @@ export async function handleSetSandboxResources(
   }
 }
 
+/** Web-service traffic this recent means someone is using the sandbox. */
+export const WEB_ACTIVE_WINDOW_MS = 2 * 60_000;
+
+/** Recent web-service use; a failed read counts as idle. */
+async function webInUse(deps: SandboxResourceToolsWiring, conversationId: string): Promise<WebActivity | undefined> {
+  const w = await deps.webActivity?.(conversationId).catch(() => undefined);
+  return w && Date.now() - w.at < WEB_ACTIVE_WINDOW_MS ? w : undefined;
+}
+
+/** E.g. "the files service", or "a web service" when unknown. */
+function serviceLabel(w: WebActivity): string {
+  return w.service ? `the ${w.service} service` : "a web service";
+}
+
+/** Refusal with next steps; not an error, so no retries. */
+function inUseRefusal(w: WebActivity, action: "stopped" | "restarted", instead: string): ToolResult {
+  const ago = Math.max(0, Math.round((Date.now() - w.at) / 1000));
+  return {
+    content: [
+      {
+        type: "text",
+        text:
+          `Not ${action}: someone used ${serviceLabel(w)} on this sandbox ${ago}s ago, and this would cut them off. ` +
+          `${instead} Don't retry; pass force: true only if it truly can't wait.`,
+      },
+    ],
+  };
+}
+
 /** Hint appended to set_sandbox_resources when restart is available. */
 function applyNowHint(deps: SandboxResourceToolsWiring): string {
   return deps.restartSandbox
@@ -212,14 +245,23 @@ function pendingLine(p: PendingRestart | undefined): string {
 }
 
 /** restart_sandbox: cycle the pod and wait for it. */
-export async function handleRestartSandbox(deps: SandboxResourceToolsWiring, conversationId: string): Promise<ToolResult> {
+export async function handleRestartSandbox(
+  deps: SandboxResourceToolsWiring,
+  conversationId: string,
+  args: { force?: boolean } = {},
+): Promise<ToolResult> {
   if (!deps.restartSandbox) return { isError: true, content: [{ type: "text", text: "Sandbox restart is not available here." }] };
+  const inUse = await webInUse(deps, conversationId);
+  if (inUse && !args.force) {
+    return inUseRefusal(inUse, "restarted", "Tell the user what the restart is for and let them run it, or carry on without it.");
+  }
   let r: SandboxRestartResult;
   try {
     r = await deps.restartSandbox(conversationId);
   } catch (e) {
     return { isError: true, content: [{ type: "text", text: `Could not restart the sandbox: ${(e as Error).message}` }] };
   }
+  if (inUse) deps.notifyUser?.(conversationId, `The agent force-restarted the sandbox while ${serviceLabel(inUse)} was in use.`);
   const lines = [
     r.ready
       ? "Sandbox restarted and ready."
@@ -235,14 +277,23 @@ export async function handleRestartSandbox(deps: SandboxResourceToolsWiring, con
 }
 
 /** stop_sandbox: stop the pod; the next sandbox call restarts it. */
-export async function handleStopSandbox(deps: SandboxResourceToolsWiring, conversationId: string): Promise<ToolResult> {
+export async function handleStopSandbox(
+  deps: SandboxResourceToolsWiring,
+  conversationId: string,
+  args: { force?: boolean } = {},
+): Promise<ToolResult> {
   if (!deps.stopSandbox) return { isError: true, content: [{ type: "text", text: "Stopping the sandbox is not available here." }] };
+  const inUse = await webInUse(deps, conversationId);
+  if (inUse && !args.force) {
+    return inUseRefusal(inUse, "stopped", "Leave it running; the idle timeout suspends it after they leave, so just end your turn.");
+  }
   let r: { deferred: boolean; pending?: PendingRestart };
   try {
     r = await deps.stopSandbox(conversationId);
   } catch (e) {
     return { isError: true, content: [{ type: "text", text: `Could not stop the sandbox: ${(e as Error).message}` }] };
   }
+  if (inUse) deps.notifyUser?.(conversationId, `The agent force-stopped the sandbox while ${serviceLabel(inUse)} was in use.`);
   const pending = pendingLine(r.pending);
   const lines = [
     "Sandbox stopped. Its capacity is freed; /workspace persists.",

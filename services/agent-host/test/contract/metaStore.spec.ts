@@ -34,7 +34,7 @@ function fakeDb(): {
 
   // Column order matches lib/sql/agent_host/schema.sql because drizzle's bare .select() maps positionally.
   const ORDER = [
-    "id", "thread_id", "title", "created_at", "last_activity_at",
+    "id", "thread_id", "title", "created_at", "last_activity_at", "last_web_activity_at", "last_web_service",
     "model", "model_set_by", "owner", "parent_id", "kind", "origin", "oneshot", "user_titled", "starred", "pending_queue",
   ] as const;
 
@@ -77,7 +77,7 @@ function fakeDb(): {
         for (const [, col, expr] of setClause.matchAll(/"(\w+)" = (CASE WHEN .*? END|GREATEST\(.*?\)|\$\d+)/gi)) {
           const ref = /\$\d+/.exec(expr)![0];
           const v = param(ref);
-          if (expr.startsWith("GREATEST")) next[col] = String(Math.max(Number(row[col]), Number(v)));
+          if (expr.startsWith("GREATEST")) next[col] = String(Math.max(Number(row[col] ?? 0), Number(v)));
           else if (expr.startsWith("CASE")) next[col] = row.user_titled === true ? row[col] : v;
           else next[col] = col === "created_at" || col === "last_activity_at" ? String(v) : v;
         }
@@ -115,6 +115,8 @@ function fakeDb(): {
       title: "",
       created_at: "0",
       last_activity_at: "0",
+      last_web_activity_at: null,
+      last_web_service: null,
       model: null,
       model_set_by: null,
       owner: null,
@@ -453,5 +455,21 @@ describe("failure behaviour", () => {
     const [row] = await store.listConversations();
     expect(row.title).toBe("renamed");
     expect(await store.readLastActivity("missing" as SessionId)).toBeUndefined();
+  });
+
+  it("records web-service activity apart from agent activity", async () => {
+    const { db, created } = fakeDb();
+    const store = createPgMetaStore({ db });
+    created("conv-1");
+    const id = "conv-1" as SessionId;
+
+    await store.touchActivity(id, 4_000);
+    expect(await store.readWebActivity(id)).toBeUndefined();
+    await store.touchActivity(id, 9_000, { service: "files" });
+    expect(await store.readWebActivity(id)).toEqual({ at: 9_000, service: "files" });
+    expect(await store.readLastActivity(id)).toBe(9_000);
+    await store.touchActivity(id, 7_000, {});
+    expect(await store.readWebActivity(id)).toEqual({ at: 9_000, service: undefined });
+    expect(await store.readWebActivity("missing" as SessionId)).toBeUndefined();
   });
 });

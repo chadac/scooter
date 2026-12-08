@@ -214,3 +214,40 @@ describe("SessionManager.restartSandbox — the controller's view of the row", (
     expect(writes).toEqual([]);
   });
 });
+
+describe("SessionManager.webActivity", () => {
+  it("records web traffic from touchById and answers it for a subagent on the shared pod", async () => {
+    const { sessions } = setup();
+    const parent = await sessions.start("p", undefined, "alice");
+    const child = await sessions.spawnChild(parent.id, "c", { prompt: "x" });
+    expect(await sessions.webActivity!(child.id)).toBeUndefined();
+    sessions.touchById(parent.id, "notebook");
+    expect(await sessions.webActivity!(child.id)).toMatchObject({ service: "notebook" });
+  });
+
+  it("prefers newer traffic another replica persisted", async () => {
+    const store = inMemoryStore();
+    const touched: Array<[SessionId, { service?: string } | undefined]> = [];
+    store.touchActivity = async (id, _at, web) => {
+      touched.push([id, web]);
+    };
+    store.readWebActivity = async () => ({ at: Date.now() + 60_000, service: "vscode" });
+    const sessions = createSessionManager({ provisioner: fakeProvisioner(), store, bridgeFactory: controllableBridges().factory });
+    const conv = await sessions.start("p", undefined, "alice");
+    sessions.touchById(conv.id, "files");
+    expect(touched).toEqual([[conv.id, { service: "files" }]]);
+    expect(await sessions.webActivity!(conv.id)).toMatchObject({ service: "vscode" });
+  });
+
+  it("falls back to this replica's record when the persisted read fails", async () => {
+    const store = inMemoryStore();
+    store.touchActivity = async () => {};
+    store.readWebActivity = async () => {
+      throw new Error("db down");
+    };
+    const sessions = createSessionManager({ provisioner: fakeProvisioner(), store, bridgeFactory: controllableBridges().factory });
+    const conv = await sessions.start("p", undefined, "alice");
+    sessions.touchById(conv.id, "files");
+    expect(await sessions.webActivity!(conv.id)).toMatchObject({ service: "files" });
+  });
+});

@@ -970,8 +970,8 @@ describe("SessionManager", () => {
     store.touchActivity = touchActivity;
     const sessions = createSessionManager({ provisioner: fakeProvisioner(), store });
     // A proxied WebSocket stays on the replica it connected through after ownership moves.
-    sessions.touchById("held-elsewhere" as never);
-    expect(touchActivity).toHaveBeenCalledWith("held-elsewhere", expect.any(Number));
+    sessions.touchById("held-elsewhere" as never, "files");
+    expect(touchActivity).toHaveBeenCalledWith("held-elsewhere", expect.any(Number), { service: "files" });
   });
 
   it("sweepIdle() spares a conversation whose shared lastActivityAt another replica raised", async () => {

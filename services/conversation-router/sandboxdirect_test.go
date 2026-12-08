@@ -19,11 +19,12 @@ const directID = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff"
 
 // fakeAgentHost answers the target and touch routes and records everything else it serves.
 type fakeAgentHost struct {
-	srv     *httptest.Server
-	lookups atomic.Int32
-	touches atomic.Int32
-	mu      sync.Mutex
-	served  []*http.Request
+	srv            *httptest.Server
+	lookups        atomic.Int32
+	touches        atomic.Int32
+	touchedService atomic.Value
+	mu             sync.Mutex
+	served         []*http.Request
 	// answer builds the target reply; status != 200 sends the request to the agent-host.
 	answer func(r *http.Request) (int, directTarget)
 }
@@ -38,6 +39,7 @@ func newFakeAgentHost(t *testing.T, answer func(r *http.Request) (int, directTar
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(body)
 		case internalPrefix + "/touch":
+			f.touchedService.Store(r.URL.Query().Get("service"))
 			f.touches.Add(1)
 			w.WriteHeader(http.StatusAccepted)
 		default:
@@ -289,6 +291,7 @@ func TestDirectTouchIsThrottled(t *testing.T) {
 	ah := newFakeAgentHost(t, func(*http.Request) (int, directTarget) {
 		tg := podTargetFor(t, pod)
 		tg.TTLMs = 60000
+		tg.Service = "marimo"
 		return 200, tg
 	})
 	d := newDirectProxy()
@@ -308,6 +311,9 @@ func TestDirectTouchIsThrottled(t *testing.T) {
 	sandboxGet(t, h, "GET", "/marimo/", nil)
 	sandboxGet(t, h, "GET", "/marimo/", nil)
 	waitFor(t, func() bool { return ah.touches.Load() == 1 })
+	if s, _ := ah.touchedService.Load().(string); s != "marimo" {
+		t.Errorf("touch service = %q, want marimo", s)
+	}
 	if n := ah.lookups.Load(); n != 1 {
 		t.Errorf("lookups = %d, want 1", n)
 	}

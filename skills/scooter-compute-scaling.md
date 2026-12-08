@@ -58,6 +58,13 @@ persist; running processes, background jobs and web services stop, so save state
 first and restart what you need afterwards. Without a restart the size applies on
 the next idle suspend→resume.
 
+Both `restart_sandbox` and `stop_sandbox` are refused while the user is using one of
+the sandbox's web services (Files, a notebook, VS Code, a terminal), so you don't cut
+them off. That refusal is fine: for a stop, just end your turn and the idle timeout
+frees the pod after they leave; for a restart, tell the user what it's for. Pass
+`force: true` only when it truly can't wait (the pod is wedged, say). The user is
+shown a note when you do.
+
 ## When to scale UP (before you start)
 
 Estimate the peak, then size for it:

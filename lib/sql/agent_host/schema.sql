@@ -46,6 +46,10 @@ CREATE TABLE "conversations" (
   "title"            text NOT NULL,
   "created_at"       bigint NOT NULL,
   "last_activity_at" bigint NOT NULL,
+  -- Last web-service traffic; agent runs never set it.
+  "last_web_activity_at" bigint NULL,
+  -- The web service that traffic was for.
+  "last_web_service" text NULL,
   "model"            text NULL,
   -- Who chose `model`; the agent keeps a user's pick.
   "model_set_by"     text NULL CHECK ("model_set_by" IN ('user', 'agent')),

@@ -50,6 +50,12 @@ import { logger } from "../log.js";
 
 const log = logger("mcp-endpoint");
 
+/** stop_sandbox / restart_sandbox override of the web-service in-use guard. */
+const FORCE_SCHEMA = z
+  .boolean()
+  .optional()
+  .describe("Go ahead even though the user is using a web service. Only when it must happen now, e.g. the pod is wedged.");
+
 
 /** An MCP tool result (the shape the SDK callback returns). */
 export interface ToolResult {
@@ -461,10 +467,11 @@ export async function buildServer(
             "Restart YOUR sandbox pod onto the deployment's current image and your recorded size " +
             "(set_sandbox_resources), and wait until it is back. Your turn continues. /workspace, installed " +
             "modules and /nix/store builds persist; running processes, background jobs and web services STOP " +
-            "and must be restarted. Save state first. Refused while another conversation's run is using the sandbox.",
-          inputSchema: {},
+            "and must be restarted. Save state first. Refused while another conversation's run is using the sandbox, " +
+            "or while the user is using one of its web services (Files, notebook, VS Code, terminal) unless you pass force.",
+          inputSchema: { force: FORCE_SCHEMA },
         },
-        async () => handleRestartSandbox(resources, conversationId) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+        async (args) => handleRestartSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
     if (resources.stopSandbox) {
@@ -476,10 +483,11 @@ export async function buildServer(
             "Stop YOUR sandbox pod now to free its node capacity, instead of waiting for the idle timeout. Call it " +
             "as your LAST action when you are finished: any later sandbox tool call starts the pod again (one pod " +
             "boot). /workspace persists; running processes, background jobs and web services stop. Returns any " +
-            "pending update or size change, which applies when the sandbox next starts.",
-          inputSchema: {},
+            "pending update or size change, which applies when the sandbox next starts. Refused while the user is " +
+            "using one of its web services (Files, notebook, VS Code, terminal); then just end your turn.",
+          inputSchema: { force: FORCE_SCHEMA },
         },
-        async () => handleStopSandbox(resources, conversationId) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+        async (args) => handleStopSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
     if (resources.workspace) {

@@ -50,6 +50,13 @@ const MODEL_SWITCH_NUDGE =
 /** The title a conversation is created with, before the agent's <title> marker names it. */
 export const PLACEHOLDER_TITLE = "New chat";
 
+/** The last web-service traffic on a conversation's sandbox. */
+export interface WebActivity {
+  at: number;
+  /** The service's name, e.g. files or notebook; absent when unknown. */
+  service?: string;
+}
+
 /** The stored fields the router or another replica may change behind this one. */
 export interface RouterMeta extends AccessFacts {
   title: string;
@@ -275,9 +282,11 @@ export interface ConversationStore {
   readAccess?(id: SessionId): Promise<AccessFacts | undefined>;
   /** Raise a conversation's persisted lastActivityAt to `at` without lowering it, whether or not
    *  this replica holds the conversation; optional. */
-  touchActivity?(id: SessionId, at: number): Promise<void>;
+  touchActivity?(id: SessionId, at: number, web?: { service?: string }): Promise<void>;
   /** The persisted lastActivityAt, which another replica's touch may have raised; optional. */
   readLastActivity?(id: SessionId): Promise<number | undefined>;
+  /** Persisted last web-service traffic, from any replica; optional. */
+  readWebActivity?(id: SessionId): Promise<WebActivity | undefined>;
   /** Reconstruct all persisted conversations; optional. */
   listConversations?(): Promise<ConversationMeta[]>;
   /** One persisted conversation by id; throws on failed read. */
@@ -428,7 +437,11 @@ export interface SessionManager {
    *  such as web-service proxy traffic. Recorded in the shared store too, because a long-lived
    *  proxied WebSocket stays on the replica it connected through while the owner (the one that
    *  sweeps) may have moved. */
-  touchById(id: SessionId): void;
+  touchById(id: SessionId, service?: string): void;
+  /** Latest web-service traffic on this sandbox, from any replica. */
+  webActivity?(id: SessionId): Promise<WebActivity | undefined>;
+  /** Show a system note, also prepended to the next prompt. */
+  addNote?(id: SessionId, source: string, text: string): void;
   /** All conversations, newest first. */
   list(): Conversation[];
   /** Set the title from the agent's <title> marker and return the persist promise; a no-op once the
@@ -523,6 +536,8 @@ interface Entry {
   /** Messages still queued in the bridge when this conversation was suspended, for revive() to
    *  re-enqueue. */
   pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
+  /** Last web-service traffic seen by this replica (in memory). */
+  lastWeb?: WebActivity;
   /** Suspend the sandbox when this run ends (in memory). */
   stopAfterRun?: boolean;
   /** The live bridge runs an older model (in memory). */
@@ -1935,15 +1950,41 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       return endedIds.has(id);
     },
 
-    touchById(id) {
+    touchById(id, service) {
       const entry = entries.get(id);
       const at = nowMs();
       if (store.touchActivity) {
         if (entry) entry.lastActivityAt = Math.max(entry.lastActivityAt, at);
-        void store.touchActivity(id, at);
+        void store.touchActivity(id, at, { service });
       } else if (entry) {
         touch(entry); // file-only: no shared store, so only the local copy can be bumped
       }
+      if (entry) entry.lastWeb = { at, service };
+    },
+
+    async webActivity(id) {
+      const entry = entries.get(id);
+      const ids = new Set<SessionId>([id]);
+      if (entry?.parentId) {
+        try {
+          ids.add(rootEntry(entry).id);
+        } catch {
+          ids.add(entry.parentId); // root not on this pod: its persisted row still answers
+        }
+      }
+      let latest: WebActivity | undefined;
+      for (const cid of ids) {
+        // A failed read falls back to what this replica saw.
+        const persisted = await store.readWebActivity?.(cid).catch(() => undefined);
+        for (const w of [entries.get(cid)?.lastWeb, persisted]) {
+          if (w && (!latest || w.at > latest.at)) latest = w;
+        }
+      }
+      return latest;
+    },
+
+    addNote(id, source, text) {
+      entries.get(id)?.bridge?.addNote?.(source, text);
     },
 
     async getBySandboxKey(key) {
