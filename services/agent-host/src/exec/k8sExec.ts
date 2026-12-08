@@ -5,6 +5,7 @@
  */
 
 import { Writable, Readable, PassThrough } from "node:stream";
+import { randomUUID } from "node:crypto";
 import { debugError } from "../debug.js";
 import { logger } from "../log.js";
 import { existsSync } from "node:fs";
@@ -481,6 +482,9 @@ export function createK8sSandboxApiClient(
     command: string[],
     stdin?: Readable,
     signal?: AbortSignal,
+    /** Marks the command's processes so an abort can kill them. */
+    tag?: string,
+    summary = command.join(" "),
   ): Promise<ExecResult> =>
     new Promise((resolve, reject) => {
       const out = sink();
@@ -491,7 +495,7 @@ export function createK8sSandboxApiClient(
       const startedAt = Date.now();
       let stage = "upgrade-pending"; // -> "ws-open" -> settled
       let settled = false;
-      const cmdSummary = command.join(" ").slice(0, 120);
+      const cmdSummary = summary.slice(0, 120);
       const watchdog = setInterval(() => {
         if (settled) return;
         log.warn("exec still running", {
@@ -541,6 +545,12 @@ export function createK8sSandboxApiClient(
           // Closing the pods/exec WebSocket tears down the remote exec, so a cancel ends
           // a long-running command mid-flight.
           const onAbort = () => {
+            // A closed stream leaves the process running, so kill it.
+            if (tag) {
+              execRaw(killCommand(tag)).catch((e: unknown) =>
+                log.warn("kill after abort failed", { pod_name: podName, error: String(e) }),
+              );
+            }
             try {
               (ws as { close?: () => void }).close?.();
             } catch {
@@ -644,8 +654,9 @@ export function createK8sSandboxApiClient(
     mode: "k8s-exec",
 
     execute(req: ExecRequest, signal?: AbortSignal): Promise<ExecResult> {
-      const cmd = wrapCommand(req);
-      return execRaw(cmd, req.stdin === undefined ? undefined : Readable.from([req.stdin]), signal);
+      const tag = `scooter-exec-${randomUUID()}`;
+      const stdin = req.stdin === undefined ? undefined : Readable.from([req.stdin]);
+      return execRaw(wrapCommand(req, tag), stdin, signal, tag, `sh -c ${commandLine(req)}`);
     },
 
     async download(path: string): Promise<string> {
@@ -679,18 +690,37 @@ function posixDirname(p: string): string {
   return i <= 0 ? (i === 0 ? "/" : ".") : p.slice(0, i);
 }
 
-/** Build the argv for an ExecRequest as a `sh -c` invocation: argv form (command + args) is shell-quoted per token, while a bare command with no args is already a shell line and passes through verbatim. */
-function wrapCommand(req: ExecRequest): string[] {
-  const envPrefix = req.env
-    ? Object.entries(req.env).map(([k, v]) => `${k}=${shellQuote(v)}`)
-    : [];
-  const inner =
-    req.args.length === 0
-      ? req.command // already a shell line
-      : [req.command, ...req.args].map(shellQuote).join(" ");
+/** Seconds the in-pod deadline outlasts agent-host's, which fires first. */
+const POD_DEADLINE_GRACE_S = 10;
+/** Seconds between `timeout`'s TERM and its KILL. */
+const KILL_AFTER_S = 5;
+
+/** The request as one shell line; argv form is quoted per token. */
+function commandLine(req: ExecRequest): string {
+  const inner = req.args.length === 0 ? req.command : [req.command, ...req.args].map(shellQuote).join(" ");
   const cd = req.cwd ? `cd ${shellQuote(req.cwd)} && ` : "";
-  const assigns = envPrefix.length ? `${envPrefix.join(" ")} ` : "";
-  return ["sh", "-c", `${cd}${assigns}${inner}`];
+  return `${cd}${inner}`;
+}
+
+/** argv running `req` under coreutils `timeout`, its processes tagged with `tag`. */
+export function wrapCommand(req: ExecRequest, tag: string): string[] {
+  const env = Object.entries(req.env ?? {}).map(([k, v]) => `${k}=${shellQuote(v)}`);
+  const envPrefix = env.length ? `env ${env.join(" ")} ` : "";
+  const secs = req.timeoutMs && req.timeoutMs > 0 ? Math.ceil(req.timeoutMs / 1000) + POD_DEADLINE_GRACE_S : 0;
+  // `tag` is the inner shell's $0, so pkill -f finds it.
+  const run = `sh -c ${shellQuote(commandLine(req))} ${tag}`;
+  return [
+    "sh",
+    "-c",
+    // timeout leads its own process group and forwards TERM to it.
+    `command -v timeout >/dev/null 2>&1 && exec ${envPrefix}timeout -k ${KILL_AFTER_S} ${secs} ${run}; ` +
+      `exec ${envPrefix}${run}`,
+  ];
+}
+
+/** argv sending TERM to every process carrying `tag`. */
+export function killCommand(tag: string): string[] {
+  return ["pkill", "-TERM", "-f", tag];
 }
 
 function shellQuote(s: string): string {

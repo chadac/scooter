@@ -24,6 +24,8 @@ pkgs.mkShell {
     playwright-driver.browsers
     # misc used by scripts/tests
     jq
+    # pgrep/pkill for the sandbox-exec kill tests, since runners may lack procps.
+    procps
     yq-go
     just
     # Atlas owns lib/sql; its dev Postgres is pulled on demand by scripts/atlas-dev.sh.
