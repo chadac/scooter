@@ -349,7 +349,10 @@ let
     ++ (if envValue (envOfDep "agent-host") "AGENT_HOST_DB_LISTEN_HOST" == [ directHost ] then [ ]
         else [ "agent-host AGENT_HOST_DB_LISTEN_HOST is not the server — its LISTEN breaks under transaction pooling" ])
     ++ (if envValue (envOfDep "conversation-router") "AGENT_HOST_DB_HOST" == [ directHost ] then [ ]
-        else [ "conversation-router AGENT_HOST_DB_HOST is not the server — its push loops LISTEN" ]);
+        else [ "conversation-router AGENT_HOST_DB_HOST is not the server — its push loops LISTEN" ])
+    ++ (if builtins.any (nixpkgsLib.hasInfix "kill -INT 1")
+          (poolerDep.spec.template.spec.containers.pgbouncer.lifecycle.preStop.exec.command or [ ]) then [ ]
+        else [ "pooler has no SIGINT preStop — SIGTERM waits on pooled clients until SIGKILL drops their queries" ]);
 
   # With the chat ingress disabled but a host set, PUBLIC_URL and AGENT_MANAGER_URL
   # must still populate from the host while no chat Ingress renders.
