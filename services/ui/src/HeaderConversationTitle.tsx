@@ -4,7 +4,7 @@
  * drawer, and hover-revealed tiles on a row are easy to hit while selecting a conversation.
  */
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Check, EllipsisVertical, FolderInput, FolderPlus, Lock, LockOpen, Pencil, Star, Trash2 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { flushSync } from "react-dom";
@@ -74,6 +74,12 @@ function Actions({ session: s }: { session: Session }) {
   const { currentUser, currentUserAnonymous } = useSessions();
   const [moving, setMoving] = useState(false);
   const [privacy, setPrivacy] = useState(false);
+  // Set when an item opens a surface that must keep focus.
+  const handoff = useRef(false);
+  const handOff = (open: () => void) => () => {
+    handoff.current = true;
+    setTimeout(open);
+  };
   const backed = isServerBacked(s);
   const isPrivate = s.visibility === "private";
   // Star and move are top-level only; subagents are not independently retained.
@@ -106,6 +112,11 @@ function Actions({ session: s }: { session: Session }) {
         <DropdownMenu.Content
           align="end"
           sideOffset={6}
+          // Returning focus to the trigger would dismiss the opened picker.
+          onCloseAutoFocus={(e) => {
+            if (handoff.current) e.preventDefault();
+            handoff.current = false;
+          }}
           className="z-50 min-w-44 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
         >
           {starrable && (
@@ -116,8 +127,8 @@ function Actions({ session: s }: { session: Session }) {
             </DropdownMenu.Item>
           )}
           {movable && (
-            // Deferred so the menu has closed and returned focus before the picker takes it.
-            <DropdownMenu.Item data-testid="session-menu-move" onSelect={() => setTimeout(() => setMoving(true))} className={menuItem}>
+            // Deferred until the menu has closed.
+            <DropdownMenu.Item data-testid="session-menu-move" onSelect={handOff(() => setMoving(true))} className={menuItem}>
               <FolderInput />
               Move to…
             </DropdownMenu.Item>
@@ -125,15 +136,15 @@ function Actions({ session: s }: { session: Session }) {
           {canShare && (
             <DropdownMenu.Item
               data-testid="session-menu-visibility"
-              // Opens the privacy panel after the menu returns focus.
-              onSelect={() => (isPrivate ? setTimeout(() => setPrivacy(true)) : void toggleVisibility(s))}
+              // Opens the privacy panel once the menu has closed.
+              onSelect={() => (isPrivate ? handOff(() => setPrivacy(true))() : void toggleVisibility(s))}
               className={menuItem}
             >
               <Lock />
               {isPrivate ? "Privacy…" : "Make private"}
             </DropdownMenu.Item>
           )}
-          <DropdownMenu.Item data-testid="session-menu-rename" onSelect={() => setTimeout(openRename)} className={menuItem}>
+          <DropdownMenu.Item data-testid="session-menu-rename" onSelect={handOff(openRename)} className={menuItem}>
             <Pencil />
             Rename
           </DropdownMenu.Item>
