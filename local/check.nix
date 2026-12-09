@@ -82,17 +82,30 @@ let
     ++ lib.optional (!(lib.hasInfix "\"copilot\"" (toString (envValue "copilot" "AGENT_MODELS_JSON"))))
       "copilot: the catalog has no copilot-tagged model";
 
-  # dns.forward adds a CoreDNS server block per domain.
+  # dns.forward adds a CoreDNS server block per domain; dns.hosts one per pinned name.
   dnsRender = renders.anthropic.extendModules {
-    modules = [{ scooter.local.dns.forward = { "corp.example.com" = [ "192.168.5.1" ]; "vpn.test" = [ "10.0.0.2" "10.0.0.3" ]; }; }];
+    modules = [{
+      scooter.local.dns.forward = { "corp.example.com" = [ "192.168.5.1" ]; "vpn.test" = [ "10.0.0.2" "10.0.0.3" ]; };
+      scooter.local.dns.hosts."host.k3d.internal" = "192.168.5.2";
+    }];
   };
   dnsData = (lib.findFirst (o: o.kind == "ConfigMap" && o.metadata.name == "coredns-custom") { } dnsRender.config.kubernetes.objects).data or { };
+  dnsOverlap = renders.anthropic.extendModules {
+    modules = [{
+      scooter.local.dns.forward."host.k3d.internal" = [ "10.0.0.2" ];
+      scooter.local.dns.hosts."host.k3d.internal" = "192.168.5.2";
+    }];
+  };
   dns =
-    lib.optional (find "anthropic" "ConfigMap" "coredns-custom" != null) "dns: coredns-custom rendered without dns.forward"
+    lib.optional (find "anthropic" "ConfigMap" "coredns-custom" != null) "dns: coredns-custom rendered without dns.forward or dns.hosts"
     ++ lib.optional (!(lib.hasInfix "corp.example.com:53 {" (dnsData."corp.example.com.server" or "")
                     && lib.hasInfix "forward . 192.168.5.1\n" (dnsData."corp.example.com.server" or "")
-                    && lib.hasInfix "forward . 10.0.0.2 10.0.0.3\n" (dnsData."vpn.test.server" or "")))
-      "dns: coredns-custom does not forward each domain to its nameservers:\n${builtins.toJSON dnsData}";
+                    && lib.hasInfix "forward . 10.0.0.2 10.0.0.3\n" (dnsData."vpn.test.server" or "")
+                    && lib.hasInfix "host.k3d.internal:53 {" (dnsData."host.k3d.internal.server" or "")
+                    && lib.hasInfix "192.168.5.2 host.k3d.internal\n" (dnsData."host.k3d.internal.server" or "")))
+      "dns: coredns-custom does not forward each domain to its nameservers or pin each host:\n${builtins.toJSON dnsData}"
+    ++ lib.optional (builtins.tryEval (builtins.deepSeq dnsOverlap.config.kubernetes.objects null)).success
+      "dns: a name in both dns.forward and dns.hosts rendered instead of failing";
 
   problems = structural ++ perProvider ++ providerWiring ++ dns;
 in

@@ -127,10 +127,13 @@ GPU, so a sandbox size with `gpu` set never schedules there. Ollama on the Mac i
 Metal.
 To let code in a sandbox use that Ollama, open the port to the host (sandboxes can't
 reach private addresses by default) and pass the address in.
-`docker exec k3d-scooter-server-0 getent hosts host.k3d.internal` prints the host's IP.
+k3d's own `host.k3d.internal` entry is gone after k3s restarts, so pin it with
+`local.dns.hosts`. On colima the host is `192.168.5.2`; elsewhere,
+`docker exec k3d-scooter-server-0 getent hosts host.k3d.internal` prints it on a fresh cluster.
 
 ```nix
 scooter = {
+  local.dns.hosts."host.k3d.internal" = "192.168.5.2";
   networkPolicy.extraEgress = [
     {
       to = [ { ipBlock.cidr = "192.168.5.2/32"; } ];

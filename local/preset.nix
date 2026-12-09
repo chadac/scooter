@@ -134,6 +134,17 @@ in
         colima the host is `192.168.5.1`).
       '';
     };
+    dns.hosts = mkOption {
+      type = types.attrsOf types.str;
+      default = { };
+      example = { "host.k3d.internal" = "192.168.5.2"; };
+      description = ''
+        Fixed addresses for names, answered by the cluster's DNS. k3d's own
+        `host.k3d.internal` entry is lost when k3s restarts, and on colima it points at
+        the Docker network's gateway, which doesn't reach the host's loopback; colima's
+        `192.168.5.2` does.
+      '';
+    };
     credentials = mkOption {
       type = types.attrsOf (types.attrsOf (types.submodule {
         options = {
@@ -297,14 +308,27 @@ in
     };
 
     # k3s's CoreDNS imports the `*.server` blocks of this optional ConfigMap.
-    kubernetes.resources.configMaps.coredns-custom = lib.mkIf (cfg.dns.forward != { }) {
+    kubernetes.resources.configMaps.coredns-custom = lib.mkIf (cfg.dns.forward != { } || cfg.dns.hosts != { }) {
       metadata.namespace = "kube-system";
-      data = lib.mapAttrs' (domain: servers: lib.nameValuePair "${domain}.server" ''
-        ${domain}:53 {
-          forward . ${toString servers}
-          cache 30
-        }
-      '') cfg.dns.forward;
+      data =
+        let both = builtins.attrNames (builtins.intersectAttrs cfg.dns.forward cfg.dns.hosts);
+        in
+        if both != [ ] then
+          throw "scooter.local.dns: ${lib.concatStringsSep ", " both} in both dns.forward and dns.hosts"
+        else
+          lib.mapAttrs' (domain: servers: lib.nameValuePair "${domain}.server" ''
+            ${domain}:53 {
+              forward . ${toString servers}
+              cache 30
+            }
+          '') cfg.dns.forward
+          // lib.mapAttrs' (name: address: lib.nameValuePair "${name}.server" ''
+            ${name}:53 {
+              hosts {
+                ${address} ${name}
+              }
+            }
+          '') cfg.dns.hosts;
     };
 
     # The contribs that need no credentials.
