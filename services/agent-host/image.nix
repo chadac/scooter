@@ -1,6 +1,8 @@
 { pkgs, lib, n2c, imageLayers, agentHost, agent
   # Bakes the unfree claude CLI; off keeps the image lean.
 , withClaudeCode ? false
+  # The claude CLI to bake in; nixpkgs' by default, which needs unfree allowed.
+, claudeCode ? pkgs.claude-code
 , extraPackages ? [ ]
 }:
 
@@ -20,7 +22,6 @@ let
   gooseLayer = n2c.buildLayer { deps = [ agent ]; };
 
   # The claude-code CLI's own layer, only when withClaudeCode.
-  claudeCode = pkgs.claude-code;
   claudeLayer = n2c.buildLayer { deps = [ claudeCode ]; };
 in
 n2c.buildImage {

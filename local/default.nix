@@ -4,7 +4,7 @@
 # - the generic app (`nix run .#local`): every provider's render, chosen at `up`;
 # - `scooter.lib.mkLocal { module }`: one render of the caller's configuration, with
 #   the provider it names (`fixedProvider`), so `up` asks for nothing but a credential.
-{ pkgs, lib, version, flake, manifests, agentSandboxVersion, fixedProvider ? "", port ? 8080, credentials ? { }, localImages ? [ ] }:
+{ pkgs, lib, version, flake, manifests, agentSandboxVersion, fixedProvider ? "", port ? 8080, credentials ? { }, localImages ? [ ], buildable ? { } }:
 let
   # Only the build-time placeholders; the script keeps the renders' runtime ones
   # (@AGENT_HOST_CLAUDE_TAG@, @OLLAMA_HOST@, @OLLAMA_MODEL@, @LOCAL_USER@, @LOCAL_EMAIL@)
@@ -13,6 +13,7 @@ let
     "@version@" = version;
     "@flake@" = toString flake;
     "@agentSandboxVersion@" = agentSandboxVersion;
+    "@nixVersion@" = pkgs.nix.version;
     "@fixedProvider@" = fixedProvider;
     "@defaultPort@" = toString port;
     "@manifestsClaudeCode@" = toString (manifests.claude-code or "");
@@ -23,6 +24,7 @@ let
     "@credentials@" = lib.optionalString (credentials != { })
       (toString (pkgs.writeText "scooter-local-credentials.json" (builtins.toJSON credentials)));
     "@localImages@" = lib.concatMapStringsSep "\n" (i: "${i.ref} ${i.copyToDrv}") localImages;
+    "@buildable@" = lib.concatStringsSep "\n" (lib.mapAttrsToList (repo: name: "${repo} ${name}") buildable);
   };
   text = builtins.replaceStrings (builtins.attrNames vars) (builtins.attrValues vars)
     (builtins.readFile ./scooter-local.sh);

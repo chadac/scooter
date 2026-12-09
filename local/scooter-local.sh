@@ -18,6 +18,14 @@ AGENT_SANDBOX_VERSION="@agentSandboxVersion@"
 # Set by scooter.lib.mkLocal for each scooter.images.<name>.local.build: a line of the
 # image's ref in the render and the derivation that writes it out (n2c's copyTo).
 LOCAL_IMAGES="@localImages@"
+# A line per image local.build can build: its registry path in the render and its
+# scooter.images name, so a missing one names the option.
+BUILDABLE="@buildable@"
+# The macOS builder: the flake's nixpkgs Nix. Its /nix volume is keyed on the version: a
+# newer Nix fails on an older one's store ("group 'nixbld' does not exist").
+NIX_VERSION="@nixVersion@"
+NIX_IMAGE="nixos/nix:$NIX_VERSION"
+NIX_VOLUME="scooter-local-nix-$NIX_VERSION"
 
 CLUSTER="${SCOOTER_LOCAL_CLUSTER:-scooter}"
 NAMESPACE="scooter"
@@ -423,7 +431,7 @@ render() {
 # ImagePullBackOff; checked before apply, the way the deploy docs do. `value:`
 # too: the sandbox image reaches the agent-host as SANDBOX_IMAGE, not as a container.
 check_images() {
-  local manifests="$1" missing=0 ref repo tag token
+  local manifests="$1" missing=0 ref repo tag token name build=()
   while read -r ref; do
     repo="${ref#ghcr.io/}"; repo="${repo%%:*}"
     tag="${ref##*:}"
@@ -437,8 +445,15 @@ check_images() {
         "https://ghcr.io/v2/${repo}/manifests/${tag}"; then
       log "MISSING: ${ref}"
       missing=1
+      name=$(awk -v r="${ref%:*}" '$1 == r { print $2 }' <<< "$BUILDABLE")
+      [ -n "$name" ] && build+=("$name")
     fi
   done < <(grep -oE "(image|value): *['\"]?ghcr\.io/[^'\" ]+" "$manifests" | sed -E "s/^(image|value): *['\"]?//" | sort -u)
+  if [ "$missing" = 1 ] && [ ${#build[@]} -gt 0 ]; then
+    log "to build them on this machine instead, add to your scooter.lib.mkLocal module"
+    log "(docs/tutorial/deploying/local.md, \"Images of your own\"):"
+    for name in "${build[@]}"; do log "  scooter.images.${name}.local.build = true;"; done
+  fi
   if [ "$missing" = 1 ]; then
     die "some images are not published for this revision (a commit CI has not published, e.g. a branch). Run scooter-local from main or a release (nix run github:chadac-me/scooter#local), or set SCOOTER_LOCAL_CLAUDE_TAG for the claude image alone."
   fi
@@ -450,8 +465,11 @@ check_images() {
 # Docker VM (colima, Docker Desktop) only shares $HOME with containers.
 image_tar() { local ref="$1" name="${1%:*}"; echo "$STATE/images/${name##*/}-${ref##*:}.tar"; }
 
-# A Mac has no Linux builder: a nixos/nix container in the Docker VM builds the exported
-# derivations instead, keeping its /nix in a volume.
+# Every builder volume, the unversioned one from before included.
+nix_volumes() { docker volume ls -q | grep -E '^scooter-local-nix(-[0-9a-z.]+)?$' || true; }
+
+# A Mac has no Linux builder: a nixos/nix container ($NIX_IMAGE) in the Docker VM builds
+# the exported derivations instead, keeping its /nix in a volume ($NIX_VOLUME).
 build_images() {
   [ -n "$LOCAL_IMAGES" ] || return 0
   local ref drv todo=() keep=()
@@ -485,8 +503,12 @@ build_images() {
     # shellcheck disable=SC2046
     nix-store --export $(nix-store --query --requisites "${drvs[@]}") > "$STATE/images/drvs.nar" \
       || die "exporting the images' derivations failed"
+    # Other Nix versions' stores: their Nix can't share this one's.
+    local v; for v in $(nix_volumes); do
+      [ "$v" = "$NIX_VOLUME" ] || docker volume rm "$v" >/dev/null 2>&1 || true
+    done
     # shellcheck disable=SC2016
-    docker run --rm -v scooter-local-nix:/nix -v "$STATE/images:/work" nixos/nix sh -ec '
+    docker run --rm -v "$NIX_VOLUME:/nix" -v "$STATE/images:/work" "$NIX_IMAGE" sh -ec '
       nix-store --import < /work/drvs.nar >/dev/null
       while [ $# -gt 0 ]; do
         out=$(nix-store --realise "$1")
@@ -668,7 +690,7 @@ cmd_destroy() {
   fi
   rm -rf "$STATE"
   # The nix store local.build uses on a Mac.
-  docker volume rm scooter-local-nix >/dev/null 2>&1 || true
+  local v; for v in $(nix_volumes); do docker volume rm "$v" >/dev/null 2>&1 || true; done
   log "removed $STATE"
 }
 

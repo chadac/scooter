@@ -62,6 +62,11 @@
       # host: the published tags are that build's content hashes.
       # `port` is the default for SCOOTER_LOCAL_PORT, baked in so a GUI launch (which
       # misses a shell's environment) agrees with the terminal.
+      # Registry path -> scooter.images name, for the images local.build can build: `up`
+      # names the option when one of them isn't published.
+      buildableImages = images: nixpkgs.lib.mapAttrs' (name: img: nixpkgs.lib.nameValuePair img.ref.image name)
+        (nixpkgs.lib.filterAttrs (_: img: img.package != null) images);
+
       mkLocal = { system, module, buildSystem ? "x86_64-linux", port ? 8080 }:
         let
           modules = [ ./local/preset.nix { scooter.agent.skills = scooterSkills; } module ];
@@ -91,6 +96,7 @@
           fixedProvider = provider;
           inherit port;
           inherit (render.config.scooter.local) credentials;
+          buildable = buildableImages render.config.scooter.images;
           localImages = map (name: {
             ref = render.config.scooter.images.${name}.ref.fullUrl;
             # The .drv closure, not its outputs: a Mac can't build a Linux image, so
@@ -215,6 +221,7 @@
             inherit lib version agentSandboxVersion;
             flake = self;
             manifests = localManifests;
+            buildable = lib.foldl' (acc: r: acc // buildableImages r.config.scooter.images) { } (lib.attrValues localRenders);
           };
 
           # Tier-1-style config-correctness tests for the dev-environment sandbox
@@ -686,6 +693,21 @@
                 grep -q 'image: scooter-local/agent-broker:' ${l.manifests.anthropic}
                 if grep -q 'ghcr.io/.*/agent-broker:' ${l.manifests.anthropic}; then echo "broker still on ghcr"; exit 1; fi
                 grep -q '^LOCAL_IMAGES="scooter-local/agent-broker:[a-z0-9]\{12\} /nix/store/[^ ]*-copy-to.drv"$' ${l}/bin/scooter-local
+                touch $out
+              '';
+            # agent-host under claude-code: the claude variant, tagged by content, with no
+            # published tag to fill in and no NIXPKGS_ALLOW_UNFREE.
+            local-image-build-claude =
+              let
+                module = { scooter.local.provider = "claude-code"; scooter.images.agent-host.local.build = true; };
+                l = mkLocal { inherit system module; };
+                image = (evalPlatformWith { inherit system; modules = [ ./local/preset.nix module ]; }).config.scooter.images.agent-host;
+              in
+              assert image.claude.enable;
+              hostPkgs.runCommand "local-image-build-claude" { } ''
+                grep -q 'image: scooter-local/agent-host:[a-z0-9]\{12\}$' ${l.manifests.claude-code}
+                if grep -q 'AGENT_HOST_CLAUDE_TAG\|agent-host-claude' ${l.manifests.claude-code}; then echo "still on the published claude image"; exit 1; fi
+                grep -q '^LOCAL_IMAGES="scooter-local/agent-host:[a-z0-9]\{12\} /nix/store/[^ ]*-copy-to.drv"$' ${l}/bin/scooter-local
                 touch $out
               '';
           } // lib.optionalAttrs hostPkgs.stdenv.hostPlatform.isLinux {

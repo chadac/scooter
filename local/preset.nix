@@ -9,6 +9,8 @@
 let
   inherit (lib) mkOption mkDefault types literalExpression;
   cfg = config.scooter.local;
+  agentHost = config.scooter.images.agent-host;
+  inherit (config.scooter.config) buildPkgs;
 
   # The claude-code provider's catalog, by capability.
   claudeModels = {
@@ -254,9 +256,17 @@ in
         };
         # The claude CLI is unfree, so the platform cannot pick this image (or compute
         # its tag) itself; scooter-local fills the tag in at `up` (issue #824).
-        images.agent-host.ref = {
+        images.agent-host.ref = lib.mkIf (!agentHost.local.build) {
           image = mkDefault "${config.scooter.registryPrefix}agent-host-claude";
           tag = lib.mkOverride 20 cfg.agentHostClaudeTag;
+        };
+        # local.build: the claude variant; choosing this provider opts into its unfree CLI.
+        images.agent-host.claude = lib.mkIf agentHost.local.build {
+          enable = true;
+          package = mkDefault (import buildPkgs.path {
+            inherit (buildPkgs.stdenv.hostPlatform) system;
+            config.allowUnfreePredicate = p: lib.getName p == "claude-code";
+          }).claude-code;
         };
       })
       # goose's Anthropic provider on an API key.
