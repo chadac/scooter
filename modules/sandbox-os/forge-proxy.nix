@@ -12,7 +12,9 @@ let
   shim = pkgs.callPackage ../../pkgs/forge-shim {
     lib = pkgs.lib.extend (import ../../nix/package-source.nix);
   };
-  caFile = "/etc/scooter/forge-ca/ca.crt";
+  caDir = "/etc/scooter/forge-ca";
+  # The hosts whose CA went into the bundles; the shim refuses later ones with a restart hint.
+  trustedHosts = "/run/scooter/forge-trusted-hosts";
   # The names NixOS links the system bundle under; every one gets the forge CA.
   bundles = [
     "ssl/certs/ca-certificates.crt"
@@ -33,15 +35,21 @@ in
     system.activationScripts.scooterForgeCa = {
       deps = [ "etc" ];
       text = ''
-        if [ -s ${caFile} ]; then
+        # kubelet swaps the ConfigMap's ..data link atomically: read ca.crt and hosts from one snapshot.
+        src=${caDir}
+        if [ -d "$src/..data" ]; then src=$(readlink -f "$src/..data"); fi
+        mkdir -p "$(dirname ${trustedHosts})"
+        : > ${trustedHosts}
+        if [ -s "$src/ca.crt" ]; then
           ${lib.concatMapStrings (b: ''
             if [ -e /etc/static/${b} ]; then
               tmp=$(mktemp /etc/${b}.XXXXXX)
-              cat /etc/static/${b} ${caFile} > "$tmp"
+              cat /etc/static/${b} "$src/ca.crt" > "$tmp"
               chmod 0444 "$tmp"
               mv -f "$tmp" /etc/${b}
             fi
           '') bundles}
+          if [ -e "$src/hosts" ]; then cat "$src/hosts" > ${trustedHosts}; fi
         fi
       '';
     };
@@ -60,7 +68,8 @@ in
         addr=''${FORGE_PROXY_ADDR:-$(env_of FORGE_PROXY_ADDR)}
         token=''${BROKER_TOKEN_PATH:-$(env_of BROKER_TOKEN_PATH)}
         exec ${lib.getExe shim} -listen 127.0.0.1:3128 -broker "$addr" \
-          -token "''${token:-/var/run/secrets/broker/token}" -hosts /etc/scooter/forge-ca/hosts
+          -token "''${token:-/var/run/secrets/broker/token}" -hosts ${caDir}/hosts \
+          -trusted-hosts ${trustedHosts}
       '';
       serviceConfig = {
         Restart = "always";

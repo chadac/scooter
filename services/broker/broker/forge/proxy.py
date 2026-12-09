@@ -284,9 +284,11 @@ class ForgeProxy:
         if signed is not None:
             # The whole body is in hand, so send it as bytes and let httpx set its length.
             out_headers = [(k, v) for k, v in out_headers if k != "content-length"]
-        if autolink:
-            # The raw response is parsed as JSON, so ask for it uncompressed: with no
-            # header, httpx sends its own `gzip, deflate` and GHES compresses GraphQL.
+        # The body is relayed raw, and with no header httpx would ask for its own
+        # `gzip, deflate`, handing compressed bytes to a client that never accepted them
+        # (plain `curl | jq`). An auto-linked body is parsed as JSON, so it is never compressed.
+        client_accepts = any(k == "accept-encoding" for k, _ in out_headers)
+        if autolink or not client_accepts:
             out_headers = [(k, v) for k, v in out_headers if k != "accept-encoding"]
             out_headers.append(("accept-encoding", "identity"))
 

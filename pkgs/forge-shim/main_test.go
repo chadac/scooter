@@ -192,3 +192,28 @@ func TestNoHostsFileMeansEverythingDirect(t *testing.T) {
 		t.Fatalf("status %d, broker calls %d", resp.StatusCode, len(got))
 	}
 }
+
+func TestHostAddedAfterBootIsRefusedWithRestartHint(t *testing.T) {
+	got := make(chan seen, 1)
+	s := newShim(t, fakeBroker(t, 200, got), nil)
+	s.trustedPath = filepath.Join(t.TempDir(), "trusted-hosts")
+	os.WriteFile(s.trustedPath, []byte("github.com\n"), 0o644)
+	addr := startShim(t, s)
+
+	_, br, resp := connect(t, addr, "api.github.com:443")
+	body, _ := io.ReadAll(io.LimitReader(br, 300))
+	if resp.StatusCode != 503 || len(got) != 0 || !strings.Contains(string(body), "restart the sandbox") {
+		t.Fatalf("status %d, broker calls %d, body %q", resp.StatusCode, len(got), body)
+	}
+	if _, _, resp := connect(t, addr, "github.com:443"); resp.StatusCode != 200 {
+		t.Fatalf("trusted host: status %d", resp.StatusCode)
+	}
+}
+
+func TestNoTrustedHostsFlagTrustsEveryForgeHost(t *testing.T) {
+	got := make(chan seen, 1)
+	s := newShim(t, fakeBroker(t, 200, got), nil)
+	if _, _, resp := connect(t, startShim(t, s), "api.github.com:443"); resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}

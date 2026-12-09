@@ -278,6 +278,27 @@ async def test_an_autolinked_call_asks_upstream_for_an_uncompressed_body(running
     assert links[-1] == Link("github", "pr", "https://github.com/o/r/pull/7", "Zipped")
 
 
+async def test_a_client_without_accept_encoding_gets_an_uncompressed_body(running, ca):
+    """Plain `curl | jq` sends no Accept-Encoding, so it must not be handed gzip."""
+    proxy, seen, _, _, _ = running
+    async with _client(proxy, ca) as c:
+        req = c.build_request("POST", "https://api.github.com/graphql", json={"query": "{ viewer { login } }"})
+        del req.headers["accept-encoding"]
+        r = await c.send(req)
+    assert seen[-1][0].headers["accept-encoding"] == "identity"
+    assert "content-encoding" not in r.headers
+    assert r.json()["data"]
+
+
+async def test_a_client_accept_encoding_is_passed_through(running, ca):
+    proxy, seen, _, _, _ = running
+    async with _client(proxy, ca) as c:
+        r = await c.post("https://api.github.com/graphql", headers={"accept-encoding": "gzip"},
+                         json={"query": "{ viewer { login } }"})
+    assert seen[-1][0].headers["accept-encoding"] == "gzip"
+    assert r.headers["content-encoding"] == "gzip"
+
+
 async def test_the_credential_source_sees_the_request(running, ca):
     """A multi-installation source picks by owner, so it needs the request."""
     proxy = running[0]
