@@ -941,7 +941,7 @@ in
       description = ''
         What the agent may do through this contrib's credential: a catalog of named
         capabilities and allow/deny rule layers over them, checked on every request
-        before the credential is added. Enforced for `type = "tokenproxy"` contribs.
+        before the credential is added.
       '';
       type = types.submodule { inherit (import ./permissions.nix { inherit lib; }) options; };
     };

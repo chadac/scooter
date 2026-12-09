@@ -142,3 +142,48 @@ def test_the_http_proxy_returns_403_naming_the_capability(monkeypatch):
     assert r.headers[DENY_HEADER] == "slack:post is denied (contribs.slack.permissions)"
     assert client.get("/slack/api/conversations.list").status_code == 200
     assert seen == ["/api/conversations.list"]
+
+
+TOOLS = {**SLACK, "post": {**SLACK["post"], "tools": ["slack_respond"]}, "search": {"tools": ["slack_search"]}}
+
+
+async def test_a_tool_is_checked_by_the_capabilities_it_is_bound_to():
+    p = perms({"post": {"effect": "allow", "via": ["mcp"]}, "search": "deny"}, unclassified="deny", caps=TOOLS)
+    assert p.check_tool("slack_respond").allowed
+    assert p.check_tool("slack_search").reason == "slack:search is denied (contribs.slack.permissions)"
+    # Unbound tools run; the requests they make are still checked.
+    assert p.check_tool("slack_react").allowed
+    # A tool's requests count as its bound capability.
+    assert (await p.check(req("GET", "/api/search.messages", via="mcp", tool="slack_search"))).reason.startswith(
+        "slack:search is denied")
+    assert (await p.check(req("POST", "/api/reactions.add", via="mcp", tool="slack_respond"))).allowed
+    assert not (await p.check(req("POST", "/api/reactions.add", via="mcp", tool="slack_react"))).allowed
+
+
+def test_attach_combines_permissions_with_the_providers_policy(tmp_path):
+    from scooter_broker_lib.forge import AllOf, MethodAllowList
+    from scooter_broker_lib.permissions import attach_permissions
+
+    (tmp_path / "slack.json").write_text('{"unclassified": "deny"}')
+    (tmp_path / "bad.json").write_text('{"unclassified": "maybe"}')
+    legacy = MethodAllowList(frozenset({"GET"}), label="slack")
+    out = attach_permissions(
+        [Provider(name="slack", transports=[], forge_policy=legacy), Provider(name="bad", transports=[]),
+         Provider(name="files", transports=[])],
+        str(tmp_path), ["slack", "bad", "gone"],
+    )
+    # An unloadable document drops the provider, never unrestricts it.
+    assert [p.name for p in out] == ["slack", "files"]
+    slack, files = out
+    assert isinstance(slack.forge_policy, AllOf) and slack.forge_policy.policies[0] is legacy
+    assert slack.permissions is slack.forge_policy.policies[1]
+    assert files.permissions is None and files.forge_policy is None
+
+
+async def test_all_of_takes_the_first_denial():
+    from scooter_broker_lib.forge import AllOf, MethodAllowList
+
+    both = AllOf((MethodAllowList(frozenset({"GET", "POST"}), label="slack"), perms(STANDARD)))
+    assert (await both.check(req("GET", "/api/conversations.history", "channel=C1"))).allowed
+    assert not (await both.check(req("DELETE", "/api/chat.delete"))).allowed
+    assert (await both.check(req("GET", "/api/conversations.history", "channel=D1"))).reason.startswith("slack:read.dms")

@@ -79,6 +79,12 @@ let
         default = [ ];
         description = "Request shapes that exercise it; any one matching classifies the request.";
       };
+      tools = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "slack_respond" ];
+        description = "MCP tools that exercise it: a denied tool is refused and unlisted, and the requests a tool makes count toward its capabilities.";
+      };
     };
   };
 
@@ -160,7 +166,7 @@ in
     in
     if ids == [ ] && cfg.profile == [ ] && top.rules == { } && top.unclassified == null then null
     else {
-      capabilities = lib.mapAttrs (_: c: { match = map prune c.match; }) cfg.capabilities;
+      capabilities = lib.mapAttrs (_: c: { match = map prune c.match; } // lib.optionalAttrs (c.tools != [ ]) { inherit (c) tools; }) cfg.capabilities;
       rules = lib.foldl' (acc: l: acc // expand l) { } layers;
       inherit unclassified;
     };

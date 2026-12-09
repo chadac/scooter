@@ -257,38 +257,3 @@ def test_a_plain_http_read_only_api_refuses_writes_end_to_end(tmp_path):
     out = subprocess.run([sys.executable, "-c", READ_ONLY_E2E], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "POST not allowed: inventory is limited to GET, HEAD, OPTIONS | GET"
-
-
-LEDGER = {"url": "https://ledger.example.com", "apiPrefixes": ["/"], "credential": {"kind": "none"},
-          "methods": None, "permissions": True}
-LEDGER_DOC = {
-    "capabilities": {"read": {"match": [{"method": "GET"}]},
-                     "entries.write": {"match": [{"method": "POST", "path": "/v1/entries"}]}},
-    "rules": {"read": "allow", "entries.write": "deny"}, "unclassified": "deny",
-}
-
-
-def ledger(tmp_path, doc: dict | None = LEDGER_DOC):
-    import broker.providers.tokenproxy as m
-
-    if doc is not None:
-        (tmp_path / "ledger.json").write_text(json.dumps(doc))
-    return m.tokenproxy_provider("ledger", LEDGER, str(tmp_path), permissions_dir=str(tmp_path))
-
-
-async def test_permissions_replace_the_method_list(tmp_path):
-    policy = ledger(tmp_path).forge_policy
-
-    def fr(method: str, path: str) -> ForgeRequest:
-        return ForgeRequest(identity=IDENT, provider="ledger", via="http-proxy", method=method,
-                            host="ledger.example.com", path=path, kind="api")
-
-    assert (await policy.check(fr("GET", "/v1/entries"))).allowed
-    d = await policy.check(fr("POST", "/v1/entries"))
-    assert not d.allowed and d.reason == "ledger:entries.write is denied (contribs.ledger.permissions)"
-    assert not (await policy.check(fr("DELETE", "/v1/entries/1"))).allowed
-
-
-def test_a_missing_permissions_file_does_not_build(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        ledger(tmp_path, None)
