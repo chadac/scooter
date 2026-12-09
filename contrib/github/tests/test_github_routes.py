@@ -36,8 +36,10 @@ def test_forge_proxy_intercepts_github_hosts():
     assert {h.host for h in forge.hosts} == {"github.com", "api.github.com", "uploads.github.com"}
     assert [h.host for h in forge.hosts if h.git] == ["github.com"]
     assert isinstance(forge.dialect, GitHubDialect)
-    assert forge.dialect.api_repo("/repos/o/r/pulls") == "o/r"
-    assert forge.dialect.api_repo("/api/v3/repos/o/r") == "o/r"
+    assert forge.dialect.split_repo("/repos/o/r/pulls") == ("o/r", "/pulls")
+    assert forge.dialect.split_repo("/api/v3/repos/o/r") == ("o/r", "")
+    # GitHub may decode the encoded `/`, so nothing below the repo is trusted.
+    assert forge.dialect.split_repo("/repos/a%2Fb/r/pulls") == ("a/b/r", None)
     assert forge.dialect.is_graphql("/graphql")
     assert provider.forge_policy is ALLOW_ALL
 

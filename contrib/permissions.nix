@@ -52,6 +52,12 @@ let
         example = "/api/chat.{postMessage,update}";
         description = "Decoded upstream path glob: `*` within a segment, `**` across, `{a,b}` alternation.";
       };
+      repoPath = mkOption {
+        type = glob;
+        default = null;
+        example = "/pulls/**";
+        description = "On forge contribs, a glob over the API path below the repo (`/repos/o/r` on GitHub, `/projects/<id>` on GitLab); `\"\"` is the repo itself.";
+      };
       params = mkOption {
         type = types.attrsOf (types.either types.str (types.listOf types.str));
         default = { };

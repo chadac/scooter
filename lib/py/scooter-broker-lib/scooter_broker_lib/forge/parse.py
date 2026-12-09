@@ -16,8 +16,8 @@ from .policy import GraphQLOperation, Kind, RefUpdate
 class ForgeDialect(Protocol):
     """A forge's API shape, supplied by the contrib that owns the forge."""
 
-    def api_repo(self, path: str) -> str | None:
-        """The repo an API path names, or None."""
+    def split_repo(self, path: str) -> tuple[str, str | None] | None:
+        """The repo an API path names and the path below it (None if unsafe to read), or None."""
         ...
 
     def is_graphql(self, path: str) -> bool:
@@ -28,7 +28,7 @@ class ForgeDialect(Protocol):
 class GenericDialect:
     """No repo or GraphQL knowledge: requests classify by path alone."""
 
-    def api_repo(self, path: str) -> str | None:
+    def split_repo(self, path: str) -> tuple[str, str | None] | None:
         return None
 
     def is_graphql(self, path: str) -> bool:
@@ -45,6 +45,8 @@ class Classified:
     kind: Kind
     repo: str | None = None
     git_service: str | None = None
+    # The API path below the repo, still percent-encoded; "" at the repo itself.
+    repo_path: str | None = None
 
 
 def classify(
@@ -66,7 +68,10 @@ def classify(
                 service = rest
             return Classified("git", unquote(m.group("repo")).strip("/"), service)
     if any(path.startswith(p) for p in api_prefixes):
-        return Classified("api", dialect.api_repo(path))
+        repo, below = dialect.split_repo(path) or (None, None)
+        if repo is None or not _plain_repo(repo):
+            below = None
+        return Classified("api", repo, repo_path=below)
     return Classified("web")
 
 
@@ -295,3 +300,8 @@ def parse_graphql_body(body: bytes) -> tuple[GraphQLOperation, ...] | None:
         return tuple(ops)
     except (ValueError, AttributeError):
         return None
+
+
+def _plain_repo(repo: str) -> bool:
+    """A decoded repo with nothing left that an upstream could read as another path."""
+    return "%" not in repo and "\\" not in repo and all(s not in ("", ".", "..") for s in repo.split("/"))

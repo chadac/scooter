@@ -63,14 +63,18 @@ class Permissions:
 
     def classify(self, req: ForgeRequest) -> list[str] | None:
         """The ids of every capability the request matches; None when it is ambiguous."""
+        below = None if req.repo_path is None else decoded_path(req.repo_path)
+        if below is None and req.repo_path is not None:
+            return None
+        # A repo segment may encode its own `/` (GitLab), so only `path` matchers lose.
         path = decoded_path(req.path)
-        if path is None:
+        if path is None and below is None:
             return None
         params = _params(req)
         try:
             return [
                 c.id for c in self.capabilities
-                if req.tool in c.tools or any(m.matches(req, path, params) for m in c.match)
+                if req.tool in c.tools or any(m.matches(req, path, below, params) for m in c.match)
             ]
         except _Ambiguous:
             return None
@@ -147,7 +151,7 @@ class Capability:
     tools: frozenset[str] = frozenset()
 
 
-_MATCH_FIELDS = frozenset({"method", "host", "path", "params", "kind", "repo", "git", "graphql"})
+_MATCH_FIELDS = frozenset({"method", "host", "path", "repoPath", "params", "kind", "repo", "git", "graphql"})
 
 
 @dataclass(frozen=True)
@@ -157,6 +161,7 @@ class Match:
     methods: frozenset[str] | None = None
     host: str | None = None
     path: str | None = None
+    repo_path: str | None = None
     params: tuple[tuple[str, tuple[str, ...]], ...] = ()
     kind: str | None = None
     repo: str | None = None
@@ -180,13 +185,14 @@ class Match:
         if service not in (None, "upload-pack", "receive-pack"):
             raise ValueError(f"git.service must be upload-pack or receive-pack, not {service!r}")
         gtype = _opt_str(graphql, "type")
-        for pattern in (_opt_str(raw, "path"), _opt_str(raw, "repo"), _opt_str(git, "ref")):
+        for pattern in (_opt_str(raw, "path"), _opt_str(raw, "repoPath"), _opt_str(raw, "repo"), _opt_str(git, "ref")):
             if pattern is not None:
                 _glob(pattern, "/")
         return cls(
             methods=None if method in (None, "*") else frozenset(m.strip().upper() for m in method.split("|")),
             host=_opt_str(raw, "host"),
             path=_opt_str(raw, "path"),
+            repo_path=_opt_str(raw, "repoPath"),
             params=tuple(sorted((k, _strings(v, f"params.{k}")) for k, v in params.items())),
             kind=_opt_str(raw, "kind"),
             repo=_opt_str(raw, "repo"),
@@ -196,12 +202,14 @@ class Match:
             graphql_field=_opt_str(graphql, "field"),
         )
 
-    def matches(self, req: ForgeRequest, path: str, params: Mapping[str, set[str]] | None) -> bool:
+    def matches(
+        self, req: ForgeRequest, path: str | None, below: str | None, params: Mapping[str, set[str]] | None,
+    ) -> bool:
         if self.methods is not None and req.method.upper() not in self.methods:
             return False
         if self.host is not None and not glob_match(self.host.lower(), req.host.lower(), sep="."):
             return False
-        if self.path is not None and not glob_match(self.path, path):
+        if self.repo_path is not None and (below is None or not glob_match(self.repo_path, below)):
             return False
         if self.kind is not None and req.kind != self.kind:
             return False
@@ -215,6 +223,11 @@ class Match:
             if not any(self._op_matches(op.type, op.fields) for op in req.graphql or ()):
                 return False
         # Last, so only a request that otherwise matches can be ambiguous.
+        if self.path is not None:
+            if path is None:
+                raise _Ambiguous
+            if not glob_match(self.path, path):
+                return False
         for name, globs in self.params:
             values = params.get(name, set()) if params is not None else None
             if values is None or len(values) > 1:

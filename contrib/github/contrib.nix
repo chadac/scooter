@@ -1,84 +1,6 @@
 { lib, ... }:
 let
   clib = import ../lib.nix { inherit lib; };
-  # GitHub's catalog and the layers a deployment composes; none is on by default.
-  # REST paths match github.com and GHES (`/api/v3`) alike.
-  permissions =
-    let
-      layer = clib.permissionLayer;
-      rest = p: "{,/api/v3}/repos/*/*${p}";
-      push = { kind = "git"; git.service = "receive-pack"; };
-    in
-    {
-      capabilities = {
-        "repo.read" = {
-          description = "Clone, fetch and read repositories, issues and pull requests.";
-          match = [
-            { kind = "git"; git.service = "upload-pack"; }
-            { method = "GET|HEAD"; path = rest "{,/**}"; }
-            { graphql.type = "query"; }
-          ];
-          tools = [ "github_pr_summary" "github_attachment" ];
-        };
-        "repo.push" = {
-          description = "Push commits to any branch, by git or the contents and git data APIs.";
-          match = [
-            push
-            { method = "PUT|DELETE"; path = rest "/contents/**"; }
-            { method = "POST|PATCH|DELETE"; path = rest "/git/**"; }
-            { graphql = { type = "mutation"; field = "createCommitOnBranch"; }; }
-          ];
-        };
-        "repo.push.default" = {
-          description = "Push to main or master.";
-          match = [
-            (lib.recursiveUpdate push { git.ref = "refs/heads/{main,master}"; })
-            { method = "PATCH|DELETE"; path = rest "/git/refs/heads/{main,master}"; }
-          ];
-        };
-        "pr.write" = {
-          description = "Open, edit and comment on pull requests and issues.";
-          match = [
-            { method = "POST|PATCH|PUT|DELETE"; path = rest "/{pulls,issues}{,/**}"; }
-            { graphql = { type = "mutation"; field = "{create,update,close,reopen}{PullRequest,Issue}*"; }; }
-            { graphql = { type = "mutation"; field = "{add,update,delete}*{Comment,Review}*"; }; }
-            { graphql = { type = "mutation"; field = "{resolve,unresolve}ReviewThread"; }; }
-          ];
-          tools = [ "github_comment" "github_resolve_thread" ];
-        };
-        "pr.merge" = {
-          description = "Merge pull requests or enable auto-merge.";
-          match = [
-            { method = "PUT"; path = rest "/pulls/*/merge"; }
-            { graphql = { type = "mutation"; field = "{mergePullRequest,enablePullRequestAutoMerge,enqueuePullRequest}"; }; }
-          ];
-        };
-        "actions.run" = {
-          description = "Dispatch, re-run or cancel workflows.";
-          match = [ { method = "POST|PUT|DELETE"; path = rest "/actions/**"; } ];
-        };
-        "repo.admin" = {
-          description = "Change settings, collaborators, hooks, branch protection; delete repos.";
-          match = [
-            { method = "PATCH|DELETE"; path = rest ""; }
-            { method = "POST|PUT|PATCH|DELETE"; path = rest "/{collaborators,hooks,branches/*/protection,keys,environments}{,/**}"; }
-          ];
-        };
-      };
-
-      profiles = {
-        # Everything but pushing to the default branch and administering repos.
-        standard = layer {
-          rules = { "*" = "allow"; "repo.push.default" = "deny"; "repo.admin" = "deny"; };
-          unclassified = "allow";
-        };
-        # A mixin: reads only; nothing is pushed, merged, commented or run.
-        read-only = layer {
-          rules = { "repo.push" = "deny"; "pr.write" = "deny"; "pr.merge" = "deny"; "actions.run" = "deny"; "repo.admin" = "deny"; };
-          unclassified = "deny";
-        };
-      };
-    };
 in
 {
   contribs.github = { config, ... }: {
@@ -281,7 +203,7 @@ in
         };
       };
       # Opt in with `contribs.github.permissions.profile`; forgePolicy still applies.
-      inherit permissions;
+      permissions = import ./permissions.nix { inherit lib; };
       services.webhooks = {
         enable = true;
         pythonDeps = ps: [ ps.pyjwt ps.cryptography ];

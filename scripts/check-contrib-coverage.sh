@@ -41,7 +41,10 @@ done
 for f in contrib/*/*.nix; do
   case "${f##*/}" in
     contrib.nix | deployment.nix | sandbox.nix | module.nix | stubs.nix) ;;
-    *) note "$f is not one of contrib.nix / deployment.nix / sandbox.nix / module.nix / stubs.nix — no eval imports it (see contrib/README.md)" ;;
+    permissions.nix)
+      grep -q "\./permissions\.nix" "${f%/*}/contrib.nix" \
+        || note "$f exists but ${f%/*}/contrib.nix does not import ./permissions.nix" ;;
+    *) note "$f is not one of contrib.nix / deployment.nix / sandbox.nix / module.nix / stubs.nix / permissions.nix — no eval imports it (see contrib/README.md)" ;;
   esac
 done
 
