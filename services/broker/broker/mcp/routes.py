@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
@@ -32,6 +33,11 @@ logger = logging.getLogger(__name__)
 SCOPE_IDENTITY = "scooter_identity"
 
 
+def _origin(url: str) -> tuple[str, str]:
+    parts = urlsplit(url)
+    return parts.scheme, parts.netloc.lower()
+
+
 class _Upstream:
     """Issue a request to a provider's upstream with its credential injected the same way HttpProxy does."""
 
@@ -39,6 +45,14 @@ class _Upstream:
         self._provider = provider
         self._identity = identity
         self._upstream = (upstream or "").rstrip("/")
+
+    def _url(self, path: str) -> str:
+        """`path` under the upstream, or an absolute URL on its origin (GHES serves GraphQL beside /api/v3)."""
+        if not path.startswith(("https://", "http://")):
+            return f"{self._upstream}/{path.lstrip('/')}"
+        if _origin(path) != _origin(self._upstream):
+            raise ValueError(f"{path} is not on {self._provider.name}'s upstream {self._upstream}")
+        return path
 
     async def request(
         self,
@@ -54,7 +68,7 @@ class _Upstream:
                 f"provider {self._provider.name!r} declared MCP tools with no `upstream`; "
                 "set McpTools(upstream=...)"
             )
-        url = f"{self._upstream}/{path.lstrip('/')}"
+        url = self._url(path)
         async with httpx.AsyncClient(timeout=30) as client:
             outbound = client.build_request(
                 method.upper(), url, json=json, params=params, headers=headers

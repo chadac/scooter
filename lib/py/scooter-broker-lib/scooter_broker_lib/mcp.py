@@ -90,7 +90,10 @@ class ToolResult(FastMCPToolResult):
 
 @runtime_checkable
 class UpstreamCaller(Protocol):
-    """Issue a request to the provider's upstream with its credential injected, over the same path `HttpProxy` uses."""
+    """Issue a request to the provider's upstream with its credential injected, over the same path `HttpProxy` uses.
+
+    `path` is relative to the upstream, or an absolute URL on the upstream's own origin.
+    """
 
     async def request(
         self,
