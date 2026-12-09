@@ -41,6 +41,7 @@
     shares.enable = true;
     skills.enable = true;
     slack.enable = true;
+    spinnaker.enable = true;
     ssh.enable = true;
     apikeys.enable = true;
     web-review.enable = true;
