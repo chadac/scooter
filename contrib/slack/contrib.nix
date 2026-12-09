@@ -4,11 +4,7 @@ let
   # Slack's catalog and the layers a deployment composes; none is on by default.
   permissions =
     let
-      # Every shipped effect is a default, so a deployment's own value replaces it.
-      layer = { rules, unclassified }: {
-        rules = lib.mapAttrs (_: lib.mkDefault) rules;
-        unclassified = lib.mkDefault unclassified;
-      };
+      layer = clib.permissionLayer;
       history = "/api/conversations.{history,replies}";
     in
     {
