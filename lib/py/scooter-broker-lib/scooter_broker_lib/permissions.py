@@ -8,15 +8,20 @@ matches, and the strictest effect among them wins.
 from __future__ import annotations
 
 import json
+import logging
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qs
 
 from .forge.methods import decoded_path
-from .forge.policy import Decision, ForgeRequest, Via
+from .forge.policy import AllOf, Decision, ForgeRequest, Via
+from .types import Provider
+
+logger = logging.getLogger(__name__)
 
 Effect = Literal["allow", "deny"]
 EFFECTS: tuple[Effect, ...] = ("allow", "deny")
@@ -38,7 +43,11 @@ class Permissions:
         raw = json.loads(doc) if isinstance(doc, (str, bytes)) else doc
         try:
             caps = tuple(
-                Capability(id=cid, match=tuple(Match.from_json(m) for m in c.get("match") or ()))
+                Capability(
+                    id=cid,
+                    match=tuple(Match.from_json(m) for m in c.get("match") or ()),
+                    tools=frozenset(_strings(c.get("tools") or [], f"{cid}.tools")),
+                )
                 for cid, c in (raw.get("capabilities") or {}).items()
             )
             unknown = set(raw.get("rules") or {}) - {c.id for c in caps}
@@ -58,30 +67,44 @@ class Permissions:
         if path is None:
             return None
         query = parse_qs(req.query, keep_blank_values=True)
-        return [c.id for c in self.capabilities if any(m.matches(req, path, query) for m in c.match)]
+        return [
+            c.id for c in self.capabilities
+            if req.tool in c.tools or any(m.matches(req, path, query) for m in c.match)
+        ]
 
     async def check(self, req: ForgeRequest) -> Decision:
-        where = f"contribs.{self.provider}.permissions"
         caps = self.classify(req)
         if caps is None:
-            return Decision.deny(f"{self.provider}: ambiguous path {req.path} ({where})")
+            return Decision.deny(f"{self.provider}: ambiguous path {req.path} ({self._where})")
         if not caps:
             if self.unclassified == "allow":
                 return Decision.allow()
             return Decision.deny(
                 f"{self.provider}: {req.method} {req.path} matches no capability, "
-                f"and unclassified requests are denied ({where})"
+                f"and unclassified requests are denied ({self._where})"
             )
+        return self._decide(caps, req.via)
+
+    def check_tool(self, tool: str) -> Decision:
+        """Whether an MCP tool may run; one bound to no capability may, and its requests are checked as it makes them."""
+        caps = [c.id for c in self.capabilities if tool in c.tools]
+        return self._decide(caps, "mcp") if caps else Decision.allow()
+
+    @property
+    def _where(self) -> str:
+        return f"contribs.{self.provider}.permissions"
+
+    def _decide(self, caps: list[str], via: Via) -> Decision:
         # A capability with no rule of its own counts as unclassified.
         rules = {c: self.rules.get(c, Rule(self.unclassified)) for c in caps}
-        denied = next((c for c in caps if rules[c].on(req.via) == "deny"), None)
+        denied = next((c for c in caps if rules[c].on(via) == "deny"), None)
         if denied is None:
             return Decision.allow(f"{self.provider}:{','.join(caps)}")
         rule = rules[denied]
         if rule.effect == "allow":
             only = ", ".join(sorted(rule.via or ()))
-            return Decision.deny(f"{self.provider}:{denied} is allowed only via {only}, not {req.via} ({where})")
-        return Decision.deny(f"{self.provider}:{denied} is denied ({where})")
+            return Decision.deny(f"{self.provider}:{denied} is allowed only via {only}, not {via} ({self._where})")
+        return Decision.deny(f"{self.provider}:{denied} is denied ({self._where})")
 
 
 @dataclass(frozen=True)
@@ -114,6 +137,8 @@ class Rule:
 class Capability:
     id: str
     match: tuple[Match, ...] = ()
+    # MCP tools whose calls and requests exercise it.
+    tools: frozenset[str] = frozenset()
 
 
 _MATCH_FIELDS = frozenset({"method", "host", "path", "params", "kind", "repo", "git", "graphql"})
@@ -240,3 +265,26 @@ def _opt_str(raw: Mapping[str, object], key: str) -> str | None:
     if v is not None and not isinstance(v, str):
         raise ValueError(f"{key} must be a string")
     return v
+
+
+def attach_permissions(providers: Iterable[Provider], directory: str, names: Iterable[str]) -> list[Provider]:
+    """Each provider named in `names` with <directory>/<name>.json checked alongside its own policy.
+
+    One whose file fails to load is dropped, so it is absent rather than unrestricted.
+    """
+    names = set(names)
+    out: list[Provider] = []
+    for p in providers:
+        if p.name not in names:
+            out.append(p)
+            continue
+        try:
+            perms = Permissions.from_json(p.name, (Path(directory) / f"{p.name}.json").read_text())
+        except Exception:
+            logger.exception("provider permissions FAILED to load; the provider is now ABSENT", extra={"provider": p.name})
+            continue
+        policy = perms if p.forge_policy is None else AllOf((p.forge_policy, perms))
+        out.append(replace(p, permissions=perms, forge_policy=policy))
+    if missing := names - {p.name for p in out}:
+        logger.warning("permissions for providers that are not running", extra={"providers": sorted(missing)})
+    return out

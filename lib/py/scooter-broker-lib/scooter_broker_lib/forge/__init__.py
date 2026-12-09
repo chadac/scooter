@@ -13,6 +13,7 @@ from .parse import (
 )
 from .policy import (
     ALLOW_ALL,
+    AllOf,
     DENY_HEADER,
     AllowAll,
     Decision,
@@ -28,6 +29,7 @@ from .policy import (
 
 __all__ = [
     "ALLOW_ALL",
+    "AllOf",
     "READ_ONLY_METHODS",
     "DENY_HEADER",
     "AllowAll",

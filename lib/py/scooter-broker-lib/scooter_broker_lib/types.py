@@ -18,6 +18,7 @@ from fastapi import APIRouter
 
 if TYPE_CHECKING:
     from .forge.policy import ForgePolicy, ForgeRequest
+    from .permissions import Permissions
 
 logger = logging.getLogger(__name__)
 
@@ -140,3 +141,5 @@ class Provider:
     on_shutdown: Callable[[], Awaitable[None]] | None = None
     # Checked before the credential goes on any request to this provider's forge (forge/policy.py); None allows all.
     forge_policy: "ForgePolicy | None" = None
+    # contribs.<name>.permissions, also part of forge_policy; set by attach_permissions.
+    permissions: "Permissions | None" = None

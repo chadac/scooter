@@ -1592,13 +1592,13 @@ let
     (res.deployments.agent-broker.spec.template.spec.volumes or [ ]);
   tokenproxyProblems =
     (if (tokenproxyCfg.billing or null) == {
-          url = "https://billing.internal.example.com"; apiPrefixes = [ "/v1/" ]; methods = null; permissions = true;
+          url = "https://billing.internal.example.com"; apiPrefixes = [ "/v1/" ]; methods = null;
           credential = { kind = "header"; headerName = "X-Api-Key"; };
         } then [ ]
      else [ "broker.env.TOKENPROXY_PROVIDERS lacks contribs.billing: ${builtins.toJSON tokenproxyCfg}" ])
     ++ (if (tokenproxyCfg.inventory or null) == {
           url = "http://inventory.tools.svc.cluster.local:8080"; apiPrefixes = [ "/" ];
-          methods = [ "GET" "HEAD" "OPTIONS" ]; permissions = false; credential = { kind = "none"; headerName = null; };
+          methods = [ "GET" "HEAD" "OPTIONS" ]; credential = { kind = "none"; headerName = null; };
         } then [ ]
         else [ "broker.env.TOKENPROXY_PROVIDERS lacks contribs.inventory: ${builtins.toJSON tokenproxyCfg}" ])
     ++ (if builtins.any (v: v.name == "tokenproxy-inventory") (res.deployments.agent-broker.spec.template.spec.volumes or [ ]) then
@@ -1653,13 +1653,16 @@ let
       { what = "an unknown profile"; eval = permWith { capabilities = permCaps; profile = "missing"; }; }
       { what = "an empty layer"; eval = permWith { capabilities = permCaps; profile = [ { } ]; }; }
       { what = "ask, which is not enforced yet"; eval = permWith { capabilities = permCaps; rules."write" = "ask"; }; }
-      { what = "readOnly with permissions"; eval = sysEval { contribs.repo = { enable = true; type = "tokenproxy";
-          tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; readOnly = true; };
-          permissions.unclassified = "deny"; }; }; }
     ])
-    ++ (if !(builtins.tryEval (builtins.deepSeq (sysEval { contribs.brave.permissions.unclassified = "deny"; })
-          .config.kubernetes.resources.deployments.agent-broker.spec true)).success then [ ]
-        else [ "a python contrib's permissions rendered though only tokenproxy enforces them" ]);
+    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" ]; } ] then [ ]
+        else [ "broker.env.PERMISSIONS does not list billing" ])
+    # Tool-only catalogs are fine; unclassified covers the rest.
+    ++ (let d = permDocOf (permWith { capabilities.post = { tools = [ "repo_post" ]; }; rules.post = "allow"; }); in
+        if d.capabilities.post == { match = [ ]; tools = [ "repo_post" ]; } then [ ] else [ "permissions tools: ${builtins.toJSON d}" ])
+    ++ (let r = (sysEval { contribs.brave.permissions.unclassified = "deny"; }).config.kubernetes.resources;
+            d = builtins.fromJSON r.configMaps.scooter-permissions-brave.data."brave.json"; in
+        if d == { capabilities = { }; rules = { }; unclassified = "deny"; } then [ ]
+        else [ "a python contrib's permissions: ${builtins.toJSON d}" ]);
   # databricks: apps and path-only workspaces reach the broker; a host claimed by two
   # forge workspaces, or apps on a path-only one, fails the render.
   databricksWith = ws: (evalPlatform {

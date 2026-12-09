@@ -70,6 +70,8 @@ class ForgeRequest:
     query: str = ""
     # The raw GraphQL body, for the provider to read; None when not GraphQL.
     graphql_body: bytes | None = None
+    # The MCP tool making the request, when via == "mcp".
+    tool: str | None = None
 
     @property
     def is_push(self) -> bool:
@@ -119,6 +121,24 @@ class AllowAll:
 
 
 ALLOW_ALL = AllowAll()
+
+
+@dataclass(frozen=True)
+class AllOf:
+    """Every policy must allow; the first denial wins."""
+
+    policies: tuple[ForgePolicy, ...]
+    name: str = "all-of"
+
+    async def check(self, request: ForgeRequest) -> Decision:
+        reasons = []
+        for policy in self.policies:
+            decision = await policy.check(request)
+            if not decision.allowed:
+                return decision
+            if decision.reason:
+                reasons.append(decision.reason)
+        return Decision.allow("; ".join(reasons))
 
 
 def load_policy(spec: str) -> ForgePolicy:
