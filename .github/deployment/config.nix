@@ -31,6 +31,7 @@
       enable = true;
       backends.bedrock.enable = true;
     };
+    jenkins.enable = true;
     k8s.enable = true;
     kagi.enable = true;
     kanban.enable = true;

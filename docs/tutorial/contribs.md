@@ -312,6 +312,55 @@ that user's own Drive, Calendar and mail. Owners outside `ownerDomains` get a 40
 and never fall back to another identity. The scopes are the write gate: the
 defaults are all `*.readonly`, and Google rejects writes with them.
 
+## Jenkins
+
+A Jenkins behind SSO (SAML, OIDC) has no API token the agent can use, so the broker signs
+its requests with a browser session cookie that you keep fresh from outside the cluster.
+
+```nix
+contribs.jenkins = {
+  enable = true;
+  url = "https://jenkins.example.com";      # include the context path, if any
+  sessionSecret = "jenkins-session";        # the default
+  # allowWrites = false;                    # the default: read-only
+};
+```
+
+The Secret's key `cookie` holds the whole `Cookie` header, e.g. `JSESSIONID.1a2b3c4d=…`:
+
+```bash
+kubectl -n scooter create secret generic jenkins-session \
+  --from-literal=cookie='JSESSIONID.1a2b3c4d=…' \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+The broker re-reads it on every request, so rewriting the Secret takes effect within the
+kubelet's sync (about a minute), with no restart. When the session lapses, Jenkins
+answers with its login page and the agent asks the user to sign in again.
+
+Keeping it signed in is up to you. One pattern that works for SAML is a small job on a
+machine where the user is already signed in to the identity provider:
+
+1. `GET <jenkins>/securityRealm/commenceLogin`, and post the form it returns to the
+   identity provider, sending that browser's identity-provider cookies.
+2. Post the identity provider's form back to `<jenkins>/securityRealm/finishLogin`.
+3. Check the new session with `GET <jenkins>/whoAmI/api/json`, then write only the
+   `JSESSIONID.*` cookie into the Secret.
+
+Submit each form only when its `action` is the URL you expect and it carries
+`SAMLRequest` or `SAMLResponse`, so a login page never receives credentials. Pass the
+cookie and form bodies through files, not command-line arguments.
+
+**Read-only is enforced by the broker.** Jenkins hands out CSRF crumbs to any GET, so the
+cookie alone could build, configure or run scripts. Unless `allowWrites = true`, the
+broker passes only `GET`, `HEAD` and `OPTIONS` on an allowlist: job, view and build pages,
+`api/json|xml`, `consoleText`, `logText/progressiveText`, pipeline stages (`wfapi`),
+`testReport`, `artifact`, the queue and `whoAmI`. Everything else, including any URL with
+a `token` query, gets a 403 with an `X-Scooter-Policy` header saying why. Plugin pages
+such as Blue Ocean's `/blue/rest` are refused too, since plugins can add GET handlers
+that act. `/logout` is refused even with `allowWrites`, since every conversation shares
+the session.
+
 ## Kanban boards
 
 Kanban shows a folder as a board at `/boards`, with each conversation in it as a card.

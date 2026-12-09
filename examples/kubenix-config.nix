@@ -249,6 +249,7 @@
     google.enable = true;
     grafana.enable = true;
     imagegen.enable = true;
+    jenkins.enable = true;
     kagi.enable = true;
     # Static shares: agents publish bundles the broker serves at /s/<uuid>/.
     shares.enable = true;
@@ -395,6 +396,10 @@
         apiKeySecret = { name = "imagegen-gemini"; key = "GEMINI_API_KEY"; };
       };
     };
+
+    # Jenkins behind SSO: read-only unless allowWrites, on a session cookie the
+    # deployment keeps signed in off-cluster (Secret jenkins-session, key cookie).
+    jenkins.url = "https://jenkins.example.com";
 
     # Kanban: new boards' stages, and when stale cards get reminders.
     kanban = {
