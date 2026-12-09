@@ -1625,7 +1625,7 @@ let
   permDocOf = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-repo.data."repo.json";
   permThrows = e: !(builtins.tryEval (builtins.deepSeq (permDocOf e) true)).success;
   permCaps = { "read.a" = { match = [ { method = "GET"; path = "/a"; } ]; }; "read.b" = { }; "write" = { }; };
-  # Slack and GitHub ship layers but enable none, so by default nothing changes.
+  # Slack, GitHub and GitLab ship layers but enable none, so by default nothing changes.
   slackDoc = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-slack.data."slack.json";
   shippedPermProblems =
     (if res.configMaps ? scooter-permissions-slack then [ "slack enforces permissions with no layer chosen" ] else [ ])
@@ -1645,7 +1645,14 @@ let
         && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "pulls.read" "checks.read" "actions.read" "search" ]
         && d.unclassified == "deny"
         && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; } d.capabilities."code.push.default".match
-      then [ ] else [ "github standard + read-only: ${builtins.toJSON d}" ]);
+      then [ ] else [ "github standard + read-only: ${builtins.toJSON d}" ])
+    ++ (if res.configMaps ? scooter-permissions-gitlab then [ "gitlab enforces permissions with no layer chosen" ] else [ ])
+    ++ (let r = (sysEval { contribs.gitlab.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
+            d = builtins.fromJSON r.configMaps.scooter-permissions-gitlab.data."gitlab.json"; in
+      if builtins.all (c: d.rules.${c} == "deny") [ "code.push" "code.push.default" "mrs.write" "mrs.merge" "pipelines.run" "groups.admin" ]
+        && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "mrs.read" "pipelines.read" "users.read" ]
+        && d.unclassified == "deny"
+      then [ ] else [ "gitlab standard + read-only: ${builtins.toJSON d}" ]);
   permProblems =
     (if permDoc == {
           capabilities = {
