@@ -66,10 +66,11 @@ class Permissions:
         below = None if req.repo_path is None else decoded_path(req.repo_path)
         if below is None and req.repo_path is not None:
             return None
-        # A repo segment may encode its own `/` (GitLab), so only `path` matchers lose.
         path = decoded_path(req.path)
-        if path is None and below is None:
-            return None
+        if path is None:
+            if below is None:
+                return None
+            path = _with_encoded_repo(req.path, req.repo_path or "", below)
         params = _params(req)
         try:
             return [
@@ -326,3 +327,13 @@ def _params(req: ForgeRequest) -> dict[str, set[str]] | None:
     for name, values in (*parse_qs(req.query, keep_blank_values=True).items(), *req.body_params.items()):
         params.setdefault(name, set()).update(values)
     return params
+
+
+def _with_encoded_repo(path: str, repo_path: str, below: str) -> str | None:
+    """`path` decoded but for its last segment above `repo_path`, an id the dialect read as one segment (GitLab's `g%2Fp`)."""
+    head = path[: len(path) - len(repo_path)] if repo_path else path
+    parent, _, segment = head.rpartition("/")
+    decoded = decoded_path(parent or "/")
+    if decoded is None:
+        return None
+    return f"{decoded.rstrip('/')}/{segment}{below}"
