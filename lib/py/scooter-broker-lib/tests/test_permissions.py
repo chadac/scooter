@@ -223,7 +223,7 @@ async def test_all_of_takes_the_first_denial():
     assert (await both.check(req("GET", "/api/conversations.history", "channel=D1"))).reason.startswith("slack:read.dms")
 
 
-FORGE = {
+REPO_CAPS = {
     "pulls.write": {"match": [{"method": "POST|PATCH", "repoPath": "/pulls{,/**}"}]},
     "admin": {"match": [{"method": "DELETE", "repoPath": ""}]},
     "search": {"match": [{"path": "/search/**"}]},
@@ -235,7 +235,7 @@ def forge_req(method: str, path: str, repo: str | None, below: str | None) -> Fo
 
 
 async def test_repo_path_matches_below_the_repo_whatever_its_prefix():
-    p = perms({"pulls.write": "deny", "admin": "deny"}, caps=FORGE)
+    p = perms({"pulls.write": "deny", "admin": "deny"}, caps=REPO_CAPS)
     for path in ("/repos/o/r/pulls/1", "/api/v3/repos/o/r/pulls/1"):
         assert p.classify(forge_req("PATCH", path, "o/r", "/pulls/1")) == ["pulls.write"]
     assert p.classify(forge_req("DELETE", "/repos/o/r", "o/r", "")) == ["admin"]
@@ -243,12 +243,13 @@ async def test_repo_path_matches_below_the_repo_whatever_its_prefix():
     assert p.classify(forge_req("POST", "/search/pulls", None, None)) == ["search"]
 
 
-async def test_an_encoded_repo_segment_is_ambiguous_only_to_path_matchers():
+async def test_an_encoded_repo_segment_stays_one_segment():
     gitlab = forge_req("POST", "/api/v4/projects/g%2Fp/pulls", "g/p", "/pulls")
-    p = perms({"pulls.write": "deny"}, caps=FORGE)
+    p = perms({"pulls.write": "deny"}, caps=REPO_CAPS)
     assert p.classify(gitlab) == ["pulls.write"]
-    p = perms(caps={"all": {"match": [{"path": "/api/v4/**"}]}})
-    assert "is ambiguous" in (await p.check(gitlab)).reason
+    # A path matcher sees the id as the one segment GitLab reads.
+    p = perms(caps={"one": {"match": [{"path": "/api/v4/projects/*/pulls"}]}})
+    assert p.classify(gitlab) == ["one"]
     # Below the repo, an encoded separator is still ambiguous to everyone.
     below = forge_req("POST", "/repos/o/r/pulls%2F1", "o/r", "/pulls%2F1")
-    assert "is ambiguous" in (await perms(caps=FORGE).check(below)).reason
+    assert "is ambiguous" in (await perms(caps=REPO_CAPS).check(below)).reason
