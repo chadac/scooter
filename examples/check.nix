@@ -946,6 +946,21 @@ let
       };
       offCtrs = let off = contribOverlayOf awsOffPlatform; in
         if off == null then [ ] else builtins.filter (c: c.name == "sandbox") off.containers;
+      # auth = "token": Jira and Confluence on Data Center sites, each with its own PAT.
+      tokenCfg = { lib, ... }: {
+        auth = lib.mkForce "token";
+        jira = { siteUrl = "https://jira.corp.example.com"; tokenSecret.name = "jira-pat"; };
+        confluence = { siteUrl = "https://confluence.corp.example.com"; tokenSecret = { name = "wiki-pat"; key = "pat"; }; };
+      };
+      tokenEval = evalPlatform {
+        module = { lib, ... }: { imports = [ ./kubenix-config.nix ]; contribs.atlassian = tokenCfg { inherit lib; }; };
+      };
+      tokenEnv = envOf tokenEval "agent-broker";
+      tokenSpec = tokenEval.config.kubernetes.resources.deployments.agent-broker.spec.template.spec;
+      tokenVols = builtins.filter (v: nixpkgsLib.hasPrefix "atlassian-" v.name) (tokenSpec.volumes or [ ]);
+      tokenMounts = builtins.filter (m: nixpkgsLib.hasPrefix "atlassian-" m.name) (tokenSpec.containers.agent-broker.volumeMounts or [ ]);
+      tokenSandbox = let o = contribOverlayOf tokenEval; in
+        if o == null then [ ] else builtins.concatMap (c: c.env or [ ]) (builtins.filter (c: c.name == "sandbox") o.containers);
     in
     (if secretOf brokerEnv "ATLASSIAN_CLIENT_SECRET" == { name = "atlassian-oauth"; key = "ATLASSIAN_CLIENT_SECRET"; } then [ ]
      else [ "broker.env.ATLASSIAN_CLIENT_SECRET is not the atlassian-oauth secret — the atlassian provider stays disabled" ])
@@ -964,6 +979,21 @@ let
         else [ "atlassian-off: the broker still gets Atlassian or Jira env" ])
     ++ (if !(builtins.any (c: hasName (c.env or [ ]) "ATLASSIAN_CLOUD_ID") offCtrs) then [ ]
         else [ "atlassian-off: sandboxPod.extraEnv still sets ATLASSIAN_CLOUD_ID — contrib/atlassian/deployment.nix is not gated on the contrib" ])
+    ++ (if valueOf tokenEnv "ATLASSIAN_AUTH" == "token" && valueOf tokenEnv "ATLASSIAN_PRODUCTS" == "jira confluence"
+          && valueOf tokenEnv "ATLASSIAN_JIRA_FLAVOR" == "dc"
+          && valueOf tokenEnv "ATLASSIAN_CONFLUENCE_SITE_URL" == "https://confluence.corp.example.com"
+          && !(hasName tokenEnv "ATLASSIAN_CLIENT_SECRET") then [ ]
+        else [ "atlassian auth = \"token\" did not give the broker the sites and flavors, or still sent the OAuth client" ])
+    ++ (if map (v: v.secret) tokenVols == [
+          { secretName = "jira-pat"; optional = true; items = [ { key = "JIRA_TOKEN"; path = "token"; } ]; }
+          { secretName = "wiki-pat"; optional = true; items = [ { key = "pat"; path = "token"; } ]; }
+        ] && map (m: m.mountPath) tokenMounts == [ "/var/run/scooter/atlassian/jira" "/var/run/scooter/atlassian/confluence" ]
+        then [ ] else [ "atlassian auth = \"token\" did not mount each product's token at /var/run/scooter/atlassian/<product>: ${builtins.toJSON tokenVols}" ])
+    ++ (if valueOf tokenSandbox "JIRA_SITE_URL" == "https://jira.corp.example.com" && !(hasName tokenSandbox "ATLASSIAN_CLOUD_ID")
+        then [ ] else [ "atlassian auth = \"token\": the sandbox has no JIRA_SITE_URL for the skill, or still a cloud id" ])
+    ++ (if renders { contribs.atlassian = { lib, ... }: nixpkgsLib.recursiveUpdate (tokenCfg { inherit lib; }) {
+          confluence.siteUrl = "https://jira.corp.example.com/wiki"; }; }
+        then [ "Jira and Confluence on one host with different tokenSecrets rendered; the forge proxy can only hold one" ] else [ ])
     ++ (if renders { contribs.atlassian = nixpkgsLib.mkForce { enable = false; }; contribs.jira.enable = true; }
         then [ "contribs.jira.enable = true rendered without contribs.atlassian — an old config ships Jira with no OAuth client and no error" ]
         else [ ])

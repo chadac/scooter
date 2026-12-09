@@ -327,6 +327,8 @@
       siteUrl = "https://example.atlassian.net";
       # Turns on /webhooks/jira; needs JIRA_WEBHOOK_SECRET in the webhooks Secret.
       jira.webhooksEnabled = true;
+      # No OAuth app: auth = "token" with jira/confluence.{siteUrl, tokenSecret},
+      # and `email` for Cloud API tokens (see docs/tutorial/contribs.md).
     };
 
     databricks.workspaces = {

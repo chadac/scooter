@@ -10,6 +10,11 @@ class JiraSettings(ScooterBaseSettings):
     atlassian_client_id: str = ""
     atlassian_client_secret: str = ""
     atlassian_cloud_id: str = ""
+    # contribs.atlassian.auth = "token": the Jira site and its token, Basic with the email.
+    atlassian_auth: str = "oauth"
+    atlassian_email: str = ""
+    atlassian_jira_site_url: str = ""
+    atlassian_tokens_dir: str = "/var/run/scooter/atlassian"
 
     # The site base URL used to build a human /browse/{KEY} link; without it the auto-link falls back to the API `self` URL.
     jira_site_url: str = ""

@@ -251,6 +251,25 @@ the real URLs. Turning a product off stops the proxy authenticating it; the
 app's scopes are still the upper limit. `jira.enable` also ships Jira's agent
 tools, issue links and UI. Configure them here, not under `contribs.jira`.
 
+With no OAuth app, use `auth = "token"`: each product on its own site, with an
+API token (Cloud, sent as Basic `email:token`) or a personal access token (Data
+Center, sent as Bearer when `email` is empty).
+
+```nix
+atlassian = {
+  enable = true;
+  auth = "token";
+  jira = { siteUrl = "https://jira.corp.example.com"; tokenSecret.name = "jira-pat"; };
+  confluence = { siteUrl = "https://confluence.corp.example.com"; tokenSecret.name = "wiki-pat"; };
+};
+```
+
+The forge proxy then intercepts each site's own host, so `curl https://<site>/rest/…`
+works from the sandbox, and the `jira_*` and `confluence_*` tools call the site.
+`siteUrl` must be the hostname the sandbox calls, not an alias. Jira and
+Confluence on one host must share a `tokenSecret`. Jira webhooks still need the
+OAuth app.
+
 To start conversations from Jira comments, see the [Jira webhook](webhooks.md#jira).
 
 ## Google Workspace

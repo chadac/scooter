@@ -68,8 +68,8 @@ def _ctx(responses: dict[str, httpx.Response]) -> ToolContext:
 
 async def test_the_tool_reads_metadata_then_content():
     ctx = _ctx({
-        "rest/api/3/attachment/7": _resp(200, json={"filename": "shot.png", "size": len(PNG)}),
-        "rest/api/3/attachment/content/7": _resp(200, content=PNG),
+        "rest/api/2/attachment/7": _resp(200, json={"filename": "shot.png", "size": len(PNG)}),
+        "rest/api/2/attachment/content/7": _resp(200, content=PNG),
     })
     result = await tools.jira_attachment(ref="jira:7", ctx=ctx)
     assert [c.type for c in result.content] == ["text", "image"]
@@ -77,10 +77,10 @@ async def test_the_tool_reads_metadata_then_content():
 
 
 async def test_an_oversize_file_is_refused_without_downloading_it():
-    ctx = _ctx({"rest/api/3/attachment/7": _resp(200, json={"filename": "dump.bin", "size": 50 * 1024 * 1024})})
+    ctx = _ctx({"rest/api/2/attachment/7": _resp(200, json={"filename": "dump.bin", "size": 50 * 1024 * 1024})})
     result = await tools.jira_attachment(ref="jira:7", ctx=ctx)
     assert result.is_error and "over the 10 MB limit" in result.text
-    assert ctx.upstream.paths == ["rest/api/3/attachment/7"]
+    assert ctx.upstream.paths == ["rest/api/2/attachment/7"]
 
 
 async def test_a_malformed_ref_is_refused():
@@ -129,8 +129,8 @@ async def test_a_new_conversation_fetches_its_images_with_the_bearer(monkeypatch
 
     assert [i["mimeType"] for i in images] == ["image/png"]
     assert seen == [
-        ("/ex/jira/c/rest/api/3/attachment/9", "Bearer t"),
-        ("/ex/jira/c/rest/api/3/attachment/content/9", "Bearer t"),
+        ("/ex/jira/c/rest/api/2/attachment/9", "Bearer t"),
+        ("/ex/jira/c/rest/api/2/attachment/content/9", "Bearer t"),
     ]
 
 

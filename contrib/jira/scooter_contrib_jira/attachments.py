@@ -2,7 +2,7 @@
 
 A ref is `jira:<attachment id>`. Comments name attachments by filename (`!shot.png|thumbnail!`,
 `[^build.log]`), so the webhook resolves names against the issue's `attachment` field. The
-download is `GET /rest/api/3/attachment/content/{id}`, which redirects to Atlassian's media
+download is `GET /rest/api/2/attachment/content/{id}`, which redirects to Atlassian's media
 CDN; that hop goes through the shared SSRF guard without the bearer token.
 """
 
@@ -81,7 +81,7 @@ def _id(ref: str) -> str:
 async def fetch(ref: str, api_get: ApiGet, client: httpx.AsyncClient, *, max_bytes: int) -> tuple[str, Fetched]:
     """Download `ref`: its metadata first, so an oversize file is refused unread, then its content."""
     attachment_id = _id(ref)
-    meta = await api_get(f"rest/api/3/attachment/{attachment_id}")
+    meta = await api_get(f"rest/api/2/attachment/{attachment_id}")
     if meta.status_code == 404:
         raise FetchError(f"attachment {attachment_id}: not found, or the Jira credential can't read its issue")
     if meta.status_code != 200:
@@ -90,5 +90,5 @@ async def fetch(ref: str, api_get: ApiGet, client: httpx.AsyncClient, *, max_byt
     name = str(info.get("filename") or attachment_id)
     if int(info.get("size") or 0) > max_bytes:
         raise FetchError(f"{name} is over the {max_bytes // (1024 * 1024)} MB limit")
-    response = await api_get(f"rest/api/3/attachment/content/{attachment_id}")
+    response = await api_get(f"rest/api/2/attachment/content/{attachment_id}")
     return name, await from_response(client, response, max_bytes=max_bytes)

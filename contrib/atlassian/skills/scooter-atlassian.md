@@ -33,6 +33,29 @@ echo "$ATLASSIAN_CLOUD_ID"   # the site's cloud id
 
 A product missing from `$ATLASSIAN_PRODUCTS` gets no token, so its calls come back 401.
 
+## When `$ATLASSIAN_AUTH` is `token`: call the sites themselves
+
+This deployment has no OAuth app. Each product is reached at its own site with
+the user's API token or Data Center personal access token, so you act as that
+user. There is no cloud id, and `api.atlassian.com` gets no token. The rest of
+this skill still applies with the site as the root:
+
+```bash
+echo "$JIRA_SITE_URL" "$CONFLUENCE_SITE_URL"   # unset = that product is off
+
+curl -s "$JIRA_SITE_URL/rest/api/2/myself"
+curl -s -G "$CONFLUENCE_SITE_URL/rest/api/search" --data-urlencode 'cql=title ~ "runbook"'   # Data Center
+curl -s -G "$CONFLUENCE_SITE_URL/wiki/rest/api/search" --data-urlencode 'cql=title ~ "runbook"'  # Cloud
+```
+
+- Only `/rest/…` on Jira, and `/wiki/…` (Cloud) or `/rest/…` (Data Center) on
+  Confluence, get the token. Repo code and CLIs calling those URLs get it too.
+- A site URL ending in `atlassian.net` is Cloud. Any other site is Data Center:
+  Jira has only REST v2 (wiki-markup strings, not ADF), and Confluence has no
+  `/wiki` prefix and no v2 API. The `confluence_*` tools handle both.
+- A 401 means the token was revoked or has expired; a 403, that the user can't do
+  that. Tell the user.
+
 ## URL shapes
 
 Use the `api.atlassian.com` form. The site's own API URLs

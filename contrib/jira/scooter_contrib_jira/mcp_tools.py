@@ -52,10 +52,11 @@ async def jira_comment(body: str, ctx: ToolContext = ToolContextDep) -> ToolResu
     if target is None:
         return ToolResult.error(
             "Could not determine the Jira issue for this conversation — it has no jira "
-            "link with an issue key. POST to the issue's /comment endpoint on "
-            "api.atlassian.com with an explicit key instead (see scooter-atlassian)."
+            "link with an issue key. POST to the issue's /comment endpoint "
+            "with an explicit key instead (see scooter-atlassian)."
         )
-    # REST v2 accepts a plain-text `body` where v3 requires ADF; the upstream already includes /ex/jira/{cloud_id}.
+    # REST v2 accepts a plain-text `body` where v3 requires ADF, and is the only version on Data Center.
+    # The upstream is /ex/jira/{cloud_id} (OAuth) or the site itself (API token).
     path = f"rest/api/2/issue/{quote(target.issue_key, safe='')}/comment"
     response = await ctx.upstream.request("POST", path, json={"body": body})
     return ToolResult.from_upstream(response, success_text="Commented on the Jira issue.")
