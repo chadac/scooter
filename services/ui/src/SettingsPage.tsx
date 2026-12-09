@@ -20,6 +20,9 @@ import {
   updateScheduledTask,
   deleteScheduledTask,
   loadUsers,
+  loadRoles,
+  addRoleMember,
+  removeRoleMember,
   loadUserSkills,
   createUserSkill,
   updateUserSkill,
@@ -31,12 +34,14 @@ import {
   type ScheduledTaskView,
   type ScheduledTaskInput,
   type UserView,
+  type RoleView,
   type UserSkillView,
   type UserSkillInput,
   type UserHookView,
 } from "./client.js";
-import { viewStore, useSettingsTab, settingsTabList, resolveTab, isBuiltinTab, type BuiltinTab } from "./view.js";
+import { viewStore, useSettingsTab, settingsTabList, resolveTab, isBuiltinTab, ADMIN_ROLE, type BuiltinTab } from "./view.js";
 import { contribSettingsTabs } from "./contribManifest.js";
+import { useSessions } from "./sessions.js";
 import { ContribTabBody } from "./contribTabs.js";
 import { AppearanceSection } from "./AppearanceSection.js";
 import { Button } from "@/components/ui/button";
@@ -977,7 +982,6 @@ function ClaudeAgentSection() {
   );
 }
 
-/** Admin Area — deployment-wide administration. Holds the user directory today. */
 /** Deployment hooks; changes apply to conversations started afterwards. */
 function HooksSection() {
   const [hooks, setHooks] = useState<UserHookView[]>([]);
@@ -1073,9 +1077,192 @@ function HooksSection() {
   );
 }
 
+/** The role entry for a user: their email, else `user:<id>`. */
+function memberOf(u: UserView): string {
+  return u.email ?? `user:${u.id}`;
+}
+
+/** Users not already in the role, matched by email or id. */
+function candidates(users: UserView[], role: RoleView): UserView[] {
+  const taken = new Set([...role.locked, ...role.added.map((a) => a.member)]);
+  return users.filter((u) => !taken.has(`user:${u.id}`) && !(u.email && taken.has(u.email)));
+}
+
+/** A member box that suggests known users as the admin types. */
+function RoleMemberPicker({ role, value, onChange }: { role: RoleView; value: string; onChange: (v: string) => void }) {
+  const [matches, setMatches] = useState<UserView[]>([]);
+  const query = value.trim();
+
+  useEffect(() => {
+    if (query.length < 2) {
+      setMatches([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      void loadUsers(agentHostConfig, query).then((res) => live && setMatches(candidates(res.users, role)));
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query, role]);
+
+  const listId = `role-member-options-${role.name}`;
+  return (
+    <>
+      <input
+        data-testid="role-member-picker"
+        aria-label={`Add a member to ${role.name}`}
+        list={listId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Search users, or type an email or user:<id>"
+        className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-1 text-sm"
+      />
+      <datalist id={listId} data-testid="role-member-options">
+        {matches.map((u) => (
+          <option key={u.id} value={memberOf(u)}>
+            {u.name}
+          </option>
+        ))}
+      </datalist>
+    </>
+  );
+}
+
+/** Roles: groups features name as `role:<name>`. Nix members are locked; admins add more. */
+function RolesSection() {
+  const [roles, setRoles] = useState<RoleView[]>([]);
+  const [configurable, setConfigurable] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await loadRoles(agentHostConfig);
+      setRoles(res.roles);
+      setConfigurable(res.configurable);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const run = async (key: string, action: () => Promise<void>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await action();
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const add = (role: string) =>
+    run(`add:${role}`, async () => {
+      await addRoleMember(agentHostConfig, role, (drafts[role] ?? "").trim());
+      setDrafts((d) => ({ ...d, [role]: "" }));
+    });
+
+  return (
+    <section data-testid="roles-section" className="flex flex-col gap-3">
+      <div>
+        <h2 className="font-medium">Roles</h2>
+        <p className="text-sm text-muted-foreground">
+          Groups of people that other settings refer to as <code>role:&lt;name&gt;</code>, such as who may approve a
+          request. Members from the deployment config can't be removed here.
+        </p>
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {roles.map((r) => (
+            <li key={r.name} data-testid="role-item" data-role={r.name} className="flex list-none flex-col gap-2 rounded-md border p-3">
+              <div>
+                <span className="font-mono font-medium">{r.name}</span>
+                {r.description && <p className="mt-1 text-sm text-foreground/80">{r.description}</p>}
+              </div>
+              <ul className="flex flex-col gap-1">
+                {r.locked.map((m) => (
+                  <li key={`locked:${m}`} data-testid="role-member" data-locked="true" className="flex items-center gap-2 text-sm">
+                    <span className="truncate font-mono">{m}</span>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">from config</span>
+                  </li>
+                ))}
+                {r.added.map((a) => (
+                  <li key={`added:${a.member}`} data-testid="role-member" data-locked="false" className="flex items-center gap-2 text-sm">
+                    <span className="truncate font-mono">{a.member}</span>
+                    <span className="text-xs text-muted-foreground">added by {a.addedBy}</span>
+                    {configurable && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        data-testid="role-member-remove"
+                        disabled={busy === `rm:${r.name}:${a.member}`}
+                        onClick={() => void run(`rm:${r.name}:${a.member}`, () => removeRoleMember(agentHostConfig, r.name, a.member))}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </li>
+                ))}
+                {r.locked.length === 0 && r.added.length === 0 && (
+                  <li className="text-sm text-muted-foreground">No members.</li>
+                )}
+              </ul>
+              {configurable && (
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void add(r.name);
+                  }}
+                >
+                  <RoleMemberPicker
+                    role={r}
+                    value={drafts[r.name] ?? ""}
+                    onChange={(v) => setDrafts((d) => ({ ...d, [r.name]: v }))}
+                  />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    size="xs"
+                    data-testid="role-member-add"
+                    disabled={busy === `add:${r.name}` || !(drafts[r.name] ?? "").trim()}
+                  >
+                    Add
+                  </Button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!loading && !configurable && (
+        <p className="text-xs text-muted-foreground">This deployment has no database, so only the config lists members.</p>
+      )}
+    </section>
+  );
+}
+
+/** Admin Area: deployment-wide administration, shown only to the `admin` role. */
 function AdminAreaSection() {
   return (
     <div data-testid="admin-area" className="flex flex-col gap-6">
+      <RolesSection />
       <UsersSection />
     </div>
   );
@@ -1102,7 +1289,8 @@ export function SettingsPage() {
   // and a deep link to one survives a refresh. An id that is neither built-in nor in the
   // manifest lands on the default tab.
   const contribTabs = contribSettingsTabs();
-  const tabs = useMemo(() => settingsTabList(contribTabs), [contribTabs]);
+  const isAdmin = useSessions().currentUserRoles.includes(ADMIN_ROLE);
+  const tabs = useMemo(() => settingsTabList(contribTabs, isAdmin), [contribTabs, isAdmin]);
   const tab = resolveTab(useSettingsTab(), tabs);
   // A built-in always wins, matching settingsTabList.
   const contribTab = isBuiltinTab(tab) ? undefined : contribTabs[tab];

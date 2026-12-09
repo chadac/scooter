@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request
 from kubernetes import client, config
 from scooter_lib.svcauth import Review, Verifier, bearer_token, parse_allowlist, sandbox_id
 
+from scooter_broker_lib.roles import RoleDirectory
 from scooter_broker_lib.types import Identity
 from ..config import settings
 from .conv_token import CONV_TOKEN_HEADER, ConvTokenError, verify_conv_token
@@ -18,6 +19,21 @@ from .user_assertion import USER_ASSERTION_HEADER, UserAssertionError, verify_us
 logger = logging.getLogger(__name__)
 
 _authn_api: client.AuthenticationV1Api | None = None
+# Set by the app, so a relayed user's Identity carries their roles.
+_roles: RoleDirectory | None = None
+
+
+def set_role_directory(roles: RoleDirectory | None) -> None:
+    global _roles
+    _roles = roles
+
+
+async def _roles_of(request: Request, relayed_user: str | None) -> frozenset[str]:
+    if not relayed_user or _roles is None:
+        return frozenset()
+    # Trusted like X-Scooter-User: only from a relay account.
+    email = request.headers.get(RELAYED_EMAIL_HEADER, "").strip()
+    return await _roles.roles_of(id=relayed_user, email=email)
 
 
 def _api() -> client.AuthenticationV1Api:
@@ -74,6 +90,7 @@ def _sandbox_conversation(username: str) -> str:
 
 
 RELAYED_USER_HEADER = "x-scooter-user"
+RELAYED_EMAIL_HEADER = "x-scooter-user-email"
 
 
 def _csv(raw: str) -> frozenset[str]:
@@ -131,7 +148,7 @@ async def authenticate(request: Request) -> Identity:
         await _check_user_assertion(request, username)
         return Identity(conversation_id="", namespace=settings.sandbox_namespace,
                         service_account=username, is_approver=True,
-                        relayed_user=relayed_user)
+                        relayed_user=relayed_user, roles=await _roles_of(request, relayed_user))
 
     if username in _csv(settings.system_task_service_accounts):
         # The scheduler, running a system task: no conversation and no user, and never an approver.
@@ -142,7 +159,8 @@ async def authenticate(request: Request) -> Identity:
         # A relay account that is not also an approver is still not a sandbox; without
         # the header it names nobody, and user routes refuse it.
         return Identity(conversation_id="", namespace=settings.sandbox_namespace,
-                        service_account=username, relayed_user=relayed_user)
+                        service_account=username, relayed_user=relayed_user,
+                        roles=await _roles_of(request, relayed_user))
 
     conversation_id = _sandbox_conversation(username)
     return Identity(

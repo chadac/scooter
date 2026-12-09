@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from .authz import Authorizer
 from .owner import OwnerResolver
+from .roles import RoleDirectory
 from .store import StoreConfig
 from .user_secrets import SecretBox
 
@@ -34,6 +35,8 @@ class BrokerContext:
     # None only in a test context built without them.
     owners: OwnerResolver | None = None
     user_secrets: SecretBox | None = None
+    # Resolves an approver in a request body to roles.
+    roles: RoleDirectory | None = None
 
     def contrib_store_config(self, contrib: str) -> StoreConfig:
         """`store_config` pointed at `contrib`'s own database.

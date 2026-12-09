@@ -153,6 +153,11 @@ const spawnAgentHost = (name, port, statePath, mirrorPath) =>
     // built-in skill NAMES a personal skill can shadow (the settings form warns on a
     // collision, and with no skills dir there is nothing to collide with).
     SKILLS_DIR: process.env.SKILLS_DIR ?? join(REPO_ROOT, "skills"),
+    // admin-roles.spec.ts signs in as this admin and as a non-admin.
+    SCOOTER_ROLES: JSON.stringify({
+      admin: { description: "Deployment administrators.", members: ["admin@e2e.test"] },
+      "slack-admins": { description: "May approve Slack posts under another name.", members: ["role:admin"] },
+    }),
     // Stand-ins for the scooter.ui.themes ConfigMap.
     THEMES_DIR: join(REPO_ROOT, "test/e2e/support/themes"),
     GOOSE_MODEL: process.env.GOOSE_MODEL ?? "model-default",

@@ -44,6 +44,8 @@ class Identity:
     # A system task run by the scheduler (SYSTEM_TASK_SERVICE_ACCOUNTS), which a contrib's
     # /system routes require through `scooter_broker_lib.system.system_task_identity`.
     is_system_task: bool = False
+    # The relayed user's roles; empty for any other caller.
+    roles: frozenset[str] = frozenset()
 
 
 # ---------------------------------------------------------------------------

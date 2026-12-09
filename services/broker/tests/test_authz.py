@@ -108,3 +108,98 @@ async def test_grant_reraises_invalid_input():
     a = _fga_with_client(_FakeWriteClient(Exception("write_failed_due_to_invalid_input: unknown relation")))
     with pytest.raises(Exception, match="unknown relation"):
         await a.grant(user="user:alice", relation="aproover", obj="aws_account:dev")
+
+
+# --- FGA off: roles are enforced in-process --------------------------------------
+
+
+def test_authorizer_from_settings_enforces_entries_when_given_roles():
+    from scooter_broker_lib.authz import EntryAuthorizer
+    from scooter_broker_lib.roles import RoleDirectory
+
+    class S:
+        fga_enabled = False
+
+    assert isinstance(authorizer_from_settings(S(), RoleDirectory.from_json("{}")), EntryAuthorizer)
+
+
+# --- the model Scooter writes -----------------------------------------------------
+
+
+from broker.core.authz import _types_of, merged_types, model_from_types  # noqa: E402
+
+
+def test_merged_types_add_contrib_types_to_the_core():
+    types = merged_types('{"aws_account": {"approver": ["user", "role#member"]}}')
+    assert types == {
+        "user": {},
+        "role": {"member": ["role#member", "user"]},
+        "aws_account": {"approver": ["role#member", "user"]},
+    }
+
+
+def test_the_model_round_trips_through_its_comparison():
+    types = merged_types('{"aws_account": {"approver": ["user", "role#member"]}}')
+    model = model_from_types(types)
+    assert model["schema_version"] == "1.1"
+    role = next(d for d in model["type_definitions"] if d["type"] == "role")
+    assert role["metadata"]["relations"]["member"]["directly_related_user_types"] == [
+        {"type": "role", "relation": "member"}, {"type": "user"},
+    ]
+    assert _types_of(model["type_definitions"]) == types
+
+
+def test_a_hand_written_relation_never_compares_equal():
+    defs = [{"type": "doc", "relations": {"viewer": {"computed_userset": {"relation": "owner"}}}}]
+    assert _types_of(defs) is None
+
+
+class _FakeModelClient:
+    def __init__(self, latest=None):
+        self.latest = latest
+        self.written = []
+        self.model_id = None
+
+    async def read_latest_authorization_model(self):
+        class R:
+            authorization_model = self.latest
+        return R()
+
+    async def write_authorization_model(self, body):
+        self.written.append(body)
+
+        class R:
+            authorization_model_id = "01HNEWMODEL"
+        return R()
+
+    def set_authorization_model_id(self, value):
+        self.model_id = value
+
+
+async def test_ensure_model_writes_when_the_store_has_none():
+    a = FgaAuthorizer(api_url="http://fga:8080", store_id="s", types=merged_types("{}"))
+    a._client = client = _FakeModelClient()
+    assert await a.ensure_model() == "01HNEWMODEL"
+    assert len(client.written) == 1 and client.model_id == "01HNEWMODEL"
+
+
+async def test_ensure_model_reuses_a_matching_model():
+    from openfga_sdk.models import TypeDefinition
+
+    types = merged_types("{}")
+
+    class Latest:
+        id = "01HOLDMODEL"
+        type_definitions = [TypeDefinition(**d) for d in model_from_types(types)["type_definitions"]]
+
+    a = FgaAuthorizer(api_url="http://fga:8080", store_id="s", types=types)
+    a._client = client = _FakeModelClient(Latest())
+    assert await a.ensure_model() == "01HOLDMODEL"
+    assert client.written == [] and client.model_id == "01HOLDMODEL"
+
+
+async def test_a_pinned_model_is_left_alone():
+    a = FgaAuthorizer(api_url="http://fga:8080", store_id="s", model_id="01HPINNED", types=merged_types("{}"))
+    a._client = client = _FakeModelClient()
+    assert await a.ensure_model() == "01HPINNED"
+    assert client.written == []

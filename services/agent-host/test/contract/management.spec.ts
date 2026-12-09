@@ -19,6 +19,7 @@ import { createMemoryUserThemeStore, type UserThemeStore } from "../../src/theme
 import { parseContribUserApi } from "../../src/api/contribApi.js";
 import { shortId } from "../../src/session/manager.js";
 import { createMemoryIdentityRegistry } from "../../src/session/identityRegistry.js";
+import { RoleDirectory, createMemoryRoleMemberStore, parseRoles } from "../../src/auth/roles.js";
 import type { Conversation, SessionManager, ConversationStore, ConversationLink } from "../../src/session/manager.js";
 import type { AguiServer } from "../../src/agui/server.js";
 import { PRIORITY_INTERRUPT, PRIORITY_NORMAL, type AguiEvent } from "../../src/bridge.js";
@@ -106,6 +107,17 @@ function fakeStore(events: AguiEvent[]): ConversationStore {
 }
 
 const stubServer = { subscribeSSE: vi.fn(async () => {}), broadcast: vi.fn() } as unknown as AguiServer;
+
+/** The caller headers for an admin, and roles that make them one. */
+const ADMIN = { "x-auth-user": "u-admin", "x-auth-email": "Admin@Example.com" };
+const adminRoles = (store = createMemoryRoleMemberStore()) =>
+  new RoleDirectory(
+    parseRoles(JSON.stringify({
+      admin: { description: "Admins", members: ["admin@example.com"] },
+      ops: { description: "Ops", members: ["user:u-ops", "role:admin"] },
+    })),
+    store,
+  );
 
 /** Drive a route through the router with a mock req/res and return {status, json}. */
 async function call(
@@ -460,13 +472,13 @@ describe("management API", () => {
   it("GET /whoami returns the caller's identity (header)", async () => {
     const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     const me = await call(api, "GET", "/whoami", undefined, { "x-auth-user": "alice", "x-auth-email": "a@x.io" });
-    expect(me.json).toEqual({ id: "alice", email: "a@x.io", anonymous: false });
+    expect(me.json).toEqual({ id: "alice", email: "a@x.io", anonymous: false, roles: [] });
   });
 
   it("GET /whoami is anonymous when no header is set", async () => {
     const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     const me = await call(api, "GET", "/whoami");
-    expect(me.json).toEqual({ id: "anonymous", email: null, anonymous: true });
+    expect(me.json).toEqual({ id: "anonymous", email: null, anonymous: true, roles: [] });
   });
 
   it("GET /whoami carries the upload caps in a separate limits block", async () => {
@@ -482,6 +494,7 @@ describe("management API", () => {
       id: "alice",
       email: null,
       anonymous: false,
+      roles: [],
       limits: { maxFileBytes: 100 * 1024 * 1024, maxFilesPerMessage: 2 },
     });
   });
@@ -508,8 +521,11 @@ describe("management API", () => {
         const id = byEmail[email.trim().toLowerCase()];
         return id ? { id } : undefined;
       },
-      list: async () =>
-        Object.entries(byEmail).map(([email, id]) => ({ id, email, name: undefined, updatedAt: undefined })),
+      list: async (limit = 500, query = "") =>
+        Object.entries(byEmail)
+          .filter(([email]) => email.includes(query))
+          .slice(0, limit)
+          .map(([email, id]) => ({ id, email, name: undefined, updatedAt: undefined })),
       close: async () => {},
     }) as never;
 
@@ -543,20 +559,94 @@ describe("management API", () => {
     const api = createManagementApi({
       sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),
       identityStore: fakeIdentity({ "alice@example.com": "user-alice", "bob@example.com": "user-bob" }),
+      roles: adminRoles(),
     });
-    const { status, json } = await call(api, "GET", "/users");
+    const { status, json } = await call(api, "GET", "/users", undefined, ADMIN);
     expect(status).toBe(200);
     expect((json as { configured: boolean }).configured).toBe(true);
     expect((json as { users: Array<{ id: string }> }).users.map((u) => u.id).sort()).toEqual(["user-alice", "user-bob"]);
   });
 
+  it("GET /users?q= returns only matching users for the role picker", async () => {
+    const api = createManagementApi({
+      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),
+      identityStore: fakeIdentity({ "alice@example.com": "user-alice", "bob@example.com": "user-bob" }),
+      roles: adminRoles(),
+    });
+    const { json } = await call(api, "GET", "/users?q=bob", undefined, ADMIN);
+    expect((json as { users: Array<{ id: string }> }).users.map((u) => u.id)).toEqual(["user-bob"]);
+  });
+
   it("GET /users 501s (configured:false via the client) when no identity store is wired", async () => {
-    const noStore = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
-    const res = await call(noStore, "GET", "/users");
+    const noStore = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), roles: adminRoles() });
+    const res = await call(noStore, "GET", "/users", undefined, ADMIN);
     expect(res.status).toBe(501);
     expect((res.json as { error: string }).error).toMatch(/identity store not configured/);
   });
 
+
+  // --- Roles: the admin gate and the Admin Area's member API -----------------------
+
+  it("GET /users is for admins only", async () => {
+    const api = createManagementApi({
+      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),
+      identityStore: fakeIdentity({}), roles: adminRoles(),
+    });
+    expect((await call(api, "GET", "/users", undefined, { "x-auth-user": "bob" })).status).toBe(403);
+    expect((await call(api, "GET", "/users")).status).toBe(403);
+    const unwired = createManagementApi({
+      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),
+      identityStore: fakeIdentity({}),
+    });
+    expect((await call(unwired, "GET", "/users", undefined, ADMIN)).status).toBe(403);
+  });
+
+  it("GET /whoami lists the caller's roles, matched by email or id", async () => {
+    const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), roles: adminRoles() });
+    expect((await call(api, "GET", "/whoami", undefined, ADMIN)).json).toMatchObject({ roles: ["admin", "ops"] });
+    expect((await call(api, "GET", "/whoami", undefined, { "x-auth-user": "u-ops" })).json).toMatchObject({ roles: ["ops"] });
+  });
+
+  it("admins add and remove members, but never the locked ones from config", async () => {
+    const nudges: number[] = [];
+    const store = createMemoryRoleMemberStore();
+    const roles = adminRoles(store);
+    const api = createManagementApi({
+      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),
+      roles, roleMembers: store, onRolesChanged: async () => void nudges.push(1),
+    });
+    const bob = { "x-auth-user": "bob", "x-auth-email": "bob@example.com" };
+
+    expect((await call(api, "POST", "/roles/ops/members", { member: "bob@example.com" }, bob)).status).toBe(403);
+    expect((await call(api, "POST", "/roles/ops/members", { member: "Bob@Example.com" }, ADMIN)).status).toBe(201);
+    expect((await call(api, "POST", "/roles/ops/members", { member: "bob@example.com" }, ADMIN)).status).toBe(409);
+    expect((await call(api, "POST", "/roles/ops/members", { member: "role:admin" }, ADMIN)).status).toBe(400);
+    expect((await call(api, "POST", "/roles/nope/members", { member: "x@y.io" }, ADMIN)).status).toBe(404);
+    expect((await call(api, "POST", "/roles/admin/members", { member: "admin@example.com" }, ADMIN)).status).toBe(409);
+    expect(nudges).toHaveLength(1);
+    // The new member takes effect at once.
+    expect((await call(api, "GET", "/whoami", undefined, bob)).json).toMatchObject({ roles: ["ops"] });
+
+    const listed = await call(api, "GET", "/roles", undefined, ADMIN);
+    expect(listed.json).toMatchObject({
+      configurable: true,
+      roles: [
+        { name: "admin", locked: ["admin@example.com"], added: [] },
+        { name: "ops", locked: ["user:u-ops", "role:admin"], added: [{ member: "bob@example.com", addedBy: "u-admin" }] },
+      ],
+    });
+
+    expect((await call(api, "DELETE", "/roles/admin/members/admin%40example.com", undefined, ADMIN)).status).toBe(409);
+    expect((await call(api, "DELETE", "/roles/ops/members/bob%40example.com", undefined, ADMIN)).status).toBe(204);
+    expect((await call(api, "DELETE", "/roles/ops/members/bob%40example.com", undefined, ADMIN)).status).toBe(404);
+    expect((await call(api, "GET", "/whoami", undefined, bob)).json).toMatchObject({ roles: [] });
+  });
+
+  it("an empty admin role makes nobody admin", async () => {
+    const roles = new RoleDirectory(parseRoles("{}"));
+    const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), roles });
+    expect((await call(api, "GET", "/roles", undefined, ADMIN)).status).toBe(403);
+  });
   it("GET /models returns the catalog (default + available + hints)", async () => {
     const api = createManagementApi({
       sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),

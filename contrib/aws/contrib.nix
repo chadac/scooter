@@ -42,6 +42,9 @@ in
     config = {
       src = ./.;
 
+      # A role approver is its members' userset.
+      fga.types.aws_account.approver = [ "user" "role#member" ];
+
       # Its own database (contrib_aws), so its Atlas history in ./sql is its own.
       # copyFrom moves the rows out of `broker` once. A deployment with
       # scooter.dbMigrate.retireCopiedTables then drops the broker table; copyFrom

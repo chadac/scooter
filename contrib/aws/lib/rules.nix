@@ -41,7 +41,8 @@ let
         default = null;
         description = ''
           `require`/`require_always` only: who may approve what this rule
-          matches. Replaces the account's approvers; null inherits them.
+          matches, as emails, `user:<id>` or `role:<name>`. Replaces the account's
+          approvers; null inherits them.
         '';
       };
     };
@@ -173,8 +174,10 @@ let
         type = types.listOf types.str;
         default = [ ];
         description = ''
-          Who may approve this account's requests (seeded into OpenFGA when
-          scooter.broker.fga.enable is set). Empty falls back to `defaultApprovers`.
+          Who may approve this account's requests: emails (per `approverClaim`),
+          `user:<id>`, or `role:<name>` for everyone in a `scooter.roles` role. Seeded
+          into OpenFGA when scooter.broker.fga.enable is set, and checked in the broker
+          otherwise. Empty falls back to `defaultApprovers`.
         '';
       };
     };
@@ -229,7 +232,7 @@ in
     defaultApprovers = mkOption {
       type = types.listOf types.str;
       default = [ ];
-      description = "Approvers for accounts that set none.";
+      description = "Approvers for accounts that set none, in the same forms as `accounts.<a>.approvers`.";
     };
 
     accounts = mkOption {

@@ -312,3 +312,12 @@ CREATE TABLE "conversation_author_clears" (
 );
 
 CREATE INDEX "conversation_author_clears_by_conversation" ON "conversation_author_clears" ("conversation_id");
+
+-- Members admins added to a declared role; Nix members live in config.
+CREATE TABLE "role_members" (
+  "role"     text   NOT NULL,
+  "member"   text   NOT NULL,
+  "added_by" text   NOT NULL, -- the admin's users.id
+  "added_at" bigint NOT NULL, -- epoch ms
+  PRIMARY KEY ("role", "member")
+);

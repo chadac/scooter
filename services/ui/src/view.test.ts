@@ -77,7 +77,7 @@ describe("tab list and resolution", () => {
   const ECHO = { contrib: "echo", label: "Echo", order: 60 };
 
   it("is the built-ins alone without a manifest", () => {
-    expect(settingsTabList({}).map((t) => t.id)).toEqual(SETTINGS_TABS.map((t) => t.id));
+    expect(settingsTabList({}, true).map((t) => t.id)).toEqual(SETTINGS_TABS.map((t) => t.id));
   });
 
   it("places contrib tabs by order, ties broken by id", () => {
@@ -85,8 +85,13 @@ describe("tab list and resolution", () => {
       echo: ECHO,
       "echo-b": { ...ECHO, order: 15 },
       "echo-a": { ...ECHO, order: 15 },
-    }).map((t) => t.id);
+    }, true).map((t) => t.id);
     expect(ids).toEqual(["tasks", "echo-a", "echo-b", "skills", "hooks", "claude", "appearance", "admin", "echo"]);
+  });
+
+  it("hides the Admin Area from anyone not in the admin role", () => {
+    expect(settingsTabList({}).map((t) => t.id)).not.toContain("admin");
+    expect(resolveTab("admin", settingsTabList({}))).toBe(DEFAULT_TAB);
   });
 
   it("never lets a contrib row shadow a built-in", () => {

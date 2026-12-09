@@ -8,8 +8,9 @@ from contextlib import AsyncExitStack, asynccontextmanager
 import httpx
 from fastapi import Depends, FastAPI, HTTPException
 
-from .auth import authenticate, authenticate_mcp
-from .authz import authorizer_from_settings
+from .auth import authenticate, authenticate_mcp, set_role_directory
+from .authz import FgaAuthorizer, authorizer_from_settings
+from .roles import RoleSync, build_directory
 from .db_unavailable import install_db_unavailable_handler
 from ..config import refresh_settings, settings
 from scooter_broker_lib.autolink import Link, create_link, list_links
@@ -46,12 +47,20 @@ def create_app() -> FastAPI:
     # Passed in rather than hardcoded in the registry so the lib carries no import of this app.
     from .. import providers as builtin_providers
 
+    store_config = settings.store_config()
+    roles = build_directory(settings.scooter_roles, store_config.with_database("agent_host"))
+    set_role_directory(roles)
+    authorizer = authorizer_from_settings(settings, roles)
+    # Only OpenFGA needs role tuples; EntryAuthorizer asks `roles` directly.
+    role_sync = RoleSync(roles, authorizer if isinstance(authorizer, FgaAuthorizer) else None, settings.roles_sync_interval_s)
+
     # The substrate handed to any provider factory that declares a parameter.
     context = BrokerContext(
-        authorizer=authorizer_from_settings(settings),
-        store_config=settings.store_config(),
+        authorizer=authorizer,
+        store_config=store_config,
         owners=OwnerResolver(agent_host_fetcher(settings.agent_host_url)),
         user_secrets=SecretBox(_load_keyring),
+        roles=roles,
     )
     providers = list(discover_providers([builtin_providers], context=context))
 
@@ -79,6 +88,14 @@ def create_app() -> FastAPI:
             if mcp_app is not None:
                 # Awaited here because reading a server's tools is async and create_mcp_app is not.
                 await assert_tool_names_unique(providers)
+            if isinstance(authorizer, FgaAuthorizer):
+                # Before any provider seeds tuples the model must allow.
+                try:
+                    await authorizer.ensure_model()
+                except Exception:
+                    # Checks fail closed until a model exists.
+                    logger.exception("writing the OpenFGA authorization model failed")
+            await role_sync.start()
             for p in providers:
                 if p.on_startup is not None:
                     await p.on_startup()
@@ -91,6 +108,7 @@ def create_app() -> FastAPI:
                 agent_host_url=settings.agent_host_url,
             )
             yield
+            await role_sync.stop()
             if forge_proxy is not None:
                 await forge_proxy.close()
             for p in providers:
@@ -105,6 +123,7 @@ def create_app() -> FastAPI:
     from .default_modules import create_default_modules_router
 
     app.include_router(create_default_modules_router())
+    app.include_router(role_sync.router())
 
     if mcp_app is not None:
         # Mounted rather than included so fastmcp's streaming stays intact.

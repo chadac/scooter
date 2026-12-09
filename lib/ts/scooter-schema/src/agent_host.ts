@@ -166,6 +166,16 @@ export const userHookSettings = pgTable("user_hook_settings", {
 	primaryKey({ columns: [table.owner, table.hookId], name: "user_hook_settings_pkey"}),
 ]);
 
+export const roleMembers = pgTable("role_members", {
+	role: text().notNull(),
+	member: text().notNull(),
+	addedBy: text("added_by").notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	addedAt: bigint("added_at", { mode: "number" }).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.role, table.member], name: "role_members_pkey"}),
+]);
+
 export const conversationJobs = pgTable("conversation_jobs", {
 	conversationId: text("conversation_id").notNull(),
 	jobId: text("job_id").notNull(),

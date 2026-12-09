@@ -8,6 +8,16 @@ let
   cfg = config.scooter;
   bcfg = cfg.broker;
   ccfg = config.contribs.aws;
+  # A `role:` approver must name a role `scooter.roles` declares.
+  approverEntries = a: (a.approvers or [ ])
+    ++ lib.concatMap (r: if r.approvers or null == null then [ ] else r.approvers) (a.approval_rules or [ ]);
+  unknownRoles = lib.unique (lib.concatLists (lib.mapAttrsToList (alias: a:
+    map (e: "${alias}: ${e}") (lib.filter (e: lib.hasPrefix "role:" e && !(cfg.roles ? ${lib.removePrefix "role:" e}))
+      (approverEntries a))) ccfg.renderedAccounts)
+    ++ map (e: "defaultApprovers: ${e}") (lib.filter (e: lib.hasPrefix "role:" e && !(cfg.roles ? ${lib.removePrefix "role:" e})) ccfg.defaultApprovers));
+  checkedAccounts =
+    if unknownRoles == [ ] then ccfg.renderedAccounts
+    else throw "contribs.aws: approvers name roles scooter.roles does not declare: ${lib.concatStringsSep ", " unknownRoles}";
 in
 {
   # The table declaration is gated on the contrib being built rather than on this
@@ -76,7 +86,7 @@ in
       # The account registry, mounted in the broker and in every sandbox.
       kubernetes.resources.configMaps.agent-broker-aws-accounts = {
         metadata = { name = "agent-broker-aws-accounts"; namespace = cfg.namespace; };
-        data."accounts.json" = builtins.toJSON ccfg.renderedAccounts;
+        data."accounts.json" = builtins.toJSON checkedAccounts;
       };
     })
   ];

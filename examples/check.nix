@@ -429,6 +429,8 @@ let
     "contribDbEnv"
     # internal output of modules/schema-gate.nix
     "schemaGate"
+    # internal output of modules/roles.nix
+    "rolesJson"
     # declared per-service module; a deployer overrides a ref, not the tree
     "images" "imagesContentTag"
     # the build itself; set only to patch a package
@@ -1332,6 +1334,38 @@ let
     ++ (if (fgaNoAwsPlatform.config.scooter.postgres.consumers or { }) ? openfga then [ ]
         else [ "fga-without-aws: postgres.consumers.openfga missing — openfga has no database or role" ]);
 
+  # Roles reach both services; FGA_TYPES carries contrib types.
+  rolesPlatform = evalPlatform {
+    module = { ... }: {
+      imports = [ ./kubenix-config.nix ];
+      scooter.roles.ops = { members = [ "ops@example.com" "role:admin" ]; };
+      scooter.broker.fga.enable = true;
+      contribs.aws.defaultApprovers = [ "role:ops" ];
+    };
+  };
+  rolesRes = rolesPlatform.config.kubernetes.resources;
+  rolesEnvOf = d: builtins.concatMap (c: c.env or [ ])
+    (builtins.attrValues (rolesRes.deployments.${d}.spec.template.spec.containers or { }));
+  rolesValue = d: n: (nixpkgsLib.findFirst (e: e.name == n) { value = null; } (rolesEnvOf d)).value;
+  rolesJson = d: builtins.fromJSON (rolesValue d "SCOOTER_ROLES");
+  # Undeclared roles and include cycles must fail the eval.
+  rolesThrows = module: let p = evalPlatform { inherit module; }; in !(builtins.tryEval (builtins.deepSeq
+    [ p.config.scooter.rolesJson p.config.kubernetes.resources.configMaps ] null)).success;
+  rolesProblems =
+    (if (rolesJson "agent-host").ops.members == [ "ops@example.com" "role:admin" ] then [ ]
+     else [ "roles: agent-host.env.SCOOTER_ROLES does not carry scooter.roles" ])
+    ++ (if (rolesJson "agent-broker").approvers.members == [ "role:admin" ] then [ ]
+        else [ "roles: broker.env.SCOOTER_ROLES does not carry scooter.roles" ])
+    ++ (if (builtins.fromJSON (rolesValue "agent-broker" "FGA_TYPES")) ? aws_account then [ ]
+        else [ "roles: broker.env.FGA_TYPES lacks aws's aws_account type — its role approvers can't be written" ])
+    ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ]; scooter.roles.a.members = [ "role:nope" ]; }) then [ ]
+        else [ "roles: an include of an undeclared role evaluates" ])
+    ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ];
+          scooter.roles.a.members = [ "role:b" ]; scooter.roles.b.members = [ "role:a" ]; }) then [ ]
+        else [ "roles: a cycle of role includes evaluates" ])
+    ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ]; contribs.aws.defaultApprovers = [ "role:nope" ]; }) then [ ]
+        else [ "roles: an aws approver naming an undeclared role evaluates" ]);
+
   # The approver allowlist belongs to core auth and shares reads it too, so with aws
   # off and shares on the env must be present and name the agent-host (an empty
   # value authenticates nobody).
@@ -1999,7 +2033,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems ++ databricksProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems ++ databricksProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

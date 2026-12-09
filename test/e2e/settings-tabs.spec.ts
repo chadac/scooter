@@ -22,7 +22,6 @@ const TABS = [
   { id: "skills", label: "Skills" },
   { id: "claude", label: "Bring Your Own Claude" },
   { id: "appearance", label: "Appearance" },
-  { id: "admin", label: "Admin Area" },
 ];
 
 test.describe("settings page tabs", () => {
@@ -116,10 +115,14 @@ test.describe("settings page tabs", () => {
     expect(text, "a JSON parser error must never reach the user").not.toMatch(/Unexpected token|not valid JSON/i);
   });
 
-  test("the Admin Area tab contains the Users directory", async ({ page }) => {
+  test("the Admin Area is hidden from anyone not in the admin role", async ({ chat, page }) => {
+    await chat.open();
     await page.goto("/settings/admin");
-    await expect(page.locator('[data-testid="admin-area"]')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-testid="users-section"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
+    await openTabs(page);
+    await expect(page.locator('[data-testid="settings-tab-tasks"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-tab-admin"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="admin-area"]')).toHaveCount(0);
   });
 
   test("leaving settings returns to chat with the app still consistent", async ({ chat, page }) => {
