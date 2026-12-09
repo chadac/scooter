@@ -54,7 +54,7 @@ def test_the_authorizer_is_the_one_the_app_built(probe, monkeypatch):
 
     sentinel = object()
     # Patched where create_app looks it up, since the name is bound at import.
-    monkeypatch.setattr(app_mod, "authorizer_from_settings", lambda _s: sentinel)
+    monkeypatch.setattr(app_mod, "authorizer_from_settings", lambda _s, _roles=None: sentinel)
 
     app_mod.create_app()
     assert probe["authorizer"] is sentinel

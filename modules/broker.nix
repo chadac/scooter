@@ -138,7 +138,11 @@ in
       authorizationModelId = mkOption {
         type = types.str;
         default = "";
-        description = "OpenFGA authorization-model id (optional; latest used if empty).";
+        description = ''
+          Pin a hand-managed OpenFGA authorization model. Empty (the default) lets the
+          broker write Scooter's own model, the core `user` and `role` types plus each
+          enabled contrib's `fga.types`, whenever the store's latest differs.
+        '';
       };
       image = mkOption {
         type = types.str;
@@ -291,6 +295,8 @@ in
                   { name = "FGA_API_URL"; value = bcfg.fga.apiUrl; }
                   { name = "FGA_STORE_ID"; value = bcfg.fga.storeId; }
                   { name = "FGA_AUTHORIZATION_MODEL_ID"; value = bcfg.fga.authorizationModelId; }
+                  { name = "FGA_TYPES"; value = builtins.toJSON (lib.foldl lib.recursiveUpdate { }
+                      (lib.mapAttrsToList (_: c: c.fga.types) (lib.filterAttrs (_: c: c.enable) config.contribs))); }
                 ]
                 # k8s silently keeps the last of a duplicated env name, so
                 # examples/check.nix asserts this container has none.

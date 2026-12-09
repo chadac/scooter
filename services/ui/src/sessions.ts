@@ -114,6 +114,8 @@ type State = {
   currentUserEmail: string | null;
   /** True when the caller has no ingress identity. */
   currentUserAnonymous: boolean;
+  /** The caller's `scooter.roles` roles from /whoami. */
+  currentUserRoles: string[];
   /** Sidebar Mine/All toggle (default Mine). */
   scope: Scope;
   /** Keyword search over the title and linked-resource names (empty = no search). */
@@ -203,6 +205,7 @@ const freshState = (): State => {
     currentUser: "",
     currentUserEmail: null,
     currentUserAnonymous: true,
+    currentUserRoles: [],
     scope: "mine",
     query: "",
     providerFilter: [],
@@ -225,7 +228,7 @@ const loadState = (): State => {
     // currentUser is re-fetched via /whoami on load rather than persisted.
     return {
       sessions, currentId, currentUser: "", currentUserEmail: null,
-      currentUserAnonymous: true, scope: parsed.scope === "all" ? "all" : "mine",
+      currentUserAnonymous: true, currentUserRoles: [], scope: parsed.scope === "all" ? "all" : "mine",
       // Search and provider filter are transient; the label mode persists like scope.
       query: "", providerFilter: [],
       // Any string is accepted because this module initializes before the contrib manifest lands, and an unknown mode degrades to the title.
@@ -719,11 +722,13 @@ export const sessionStore = {
   },
 
   /** Record the caller's identity from /whoami. */
-  setCurrentUser(user: { id: string; email?: string | null; anonymous?: boolean }) {
+  setCurrentUser(user: { id: string; email?: string | null; anonymous?: boolean; roles?: string[] }) {
     const email = user.email ?? null;
     const anonymous = user.anonymous ?? false;
-    if (state.currentUser === user.id && state.currentUserEmail === email && state.currentUserAnonymous === anonymous) return;
-    setState({ ...state, currentUser: user.id, currentUserEmail: email, currentUserAnonymous: anonymous });
+    const roles = user.roles ?? [];
+    const same = state.currentUser === user.id && state.currentUserEmail === email && state.currentUserAnonymous === anonymous;
+    if (same && state.currentUserRoles.join() === roles.join()) return;
+    setState({ ...state, currentUser: user.id, currentUserEmail: email, currentUserAnonymous: anonymous, currentUserRoles: roles });
   },
 
   /** Flip the sidebar Mine/All filter. */

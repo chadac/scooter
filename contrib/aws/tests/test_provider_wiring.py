@@ -28,7 +28,7 @@ def _aws_env(monkeypatch, tmp_path):
             "account_id": "123456789012",
             "broker_role_arn": "arn:aws:iam::123456789012:role/base",
             "enabled": True,
-            "approvers": ["alice@example.com"],
+            "approvers": ["alice@example.com", "role:aws-admins"],
             "approval_rules": [
                 {"name": "grants", "anchor": True},
                 {"name": "sg/secrets", "effect": "require_always", "actions": ["secretsmanager:GetSecretValue"],
@@ -82,21 +82,66 @@ def test_the_transport_is_mounted_on_the_provider(_aws_env):
     assert [t.name for t in provider.transports] == ["aws-permissions", "grants"]
 
 
+class _Recording(_Sentinel):
+    def __init__(self, existing=()):
+        self.tuples = set(existing)
+        self.granted = []
+        self.revoked = []
+
+    async def grant(self, *, user: str, relation: str, obj: str) -> None:
+        self.granted.append((user, obj))
+        self.tuples.add((user, relation, obj))
+
+    async def revoke(self, *, user: str, relation: str, obj: str) -> None:
+        self.revoked.append((user, obj))
+        self.tuples.discard((user, relation, obj))
+
+    async def read(self, *, relation: str, object_type: str):
+        return [t for t in self.tuples if t[1] == relation and t[2].startswith(f"{object_type}:")]
+
+
 async def test_startup_seeds_account_and_rule_approvers(_aws_env):
     import scooter_contrib_aws.broker_provider as aws_provider
-
-    class _Recording(_Sentinel):
-        def __init__(self):
-            self.granted = []
-
-        async def grant(self, *, user: str, relation: str, obj: str) -> None:
-            self.granted.append((user, obj))
 
     authz = _Recording()
     provider = aws_provider.aws(_context(_aws_env, authz))
     await provider.on_startup()
     await provider.on_shutdown()
+    # A role entry becomes its members' userset.
     assert authz.granted == [
+        ("role:aws-admins#member", "aws_account:dev"),
         ("user:alice@example.com", "aws_account:dev"),
         ("user:sec@example.com", "aws_account:dev/sg/secrets"),
     ]
+
+
+async def test_startup_revokes_approvers_the_registry_dropped(_aws_env):
+    import scooter_contrib_aws.broker_provider as aws_provider
+
+    authz = _Recording({
+        ("user:alice@example.com", "approver", "aws_account:dev"),
+        ("user:gone@example.com", "approver", "aws_account:dev"),
+    })
+    provider = aws_provider.aws(_context(_aws_env, authz))
+    await provider.on_startup()
+    await provider.on_shutdown()
+    assert authz.revoked == [("user:gone@example.com", "aws_account:dev")]
+    assert ("user:alice@example.com", "aws_account:dev") not in authz.granted
+
+
+async def test_role_approvers_are_enforced_without_fga(_aws_env):
+    """FGA off: the EntryAuthorizer checks the seeded entries against the role directory."""
+    import scooter_contrib_aws.broker_provider as aws_provider
+    from scooter_broker_lib.authz import EntryAuthorizer
+    from scooter_broker_lib.roles import RoleDirectory
+
+    roles = RoleDirectory.from_json(json.dumps({"aws-admins": {"description": "", "members": ["Bob@Example.com"]}}))
+    authz = EntryAuthorizer(roles)
+    provider = aws_provider.aws(_context(_aws_env, authz))
+    await provider.on_startup()
+    await provider.on_shutdown()
+    assert await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev")
+    assert await authz.check(user="user:alice@example.com", relation="approver", obj="aws_account:dev")
+    assert not await authz.check(user="user:eve@example.com", relation="approver", obj="aws_account:dev")
+    # Only the rule's own approvers may answer for it.
+    assert not await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev/sg/secrets")

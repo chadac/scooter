@@ -18,7 +18,7 @@ from .store import PermissionStore
 from .config import settings
 from .objects import aws_account_object
 from . import rules
-from scooter_broker_lib.authz import NoopAuthorizer, user_object
+from scooter_broker_lib.authz import NoopAuthorizer, approver_tuple, sync_tuples
 from scooter_broker_lib.autolink import router_headers
 from scooter_broker_lib.context import BrokerContext
 from scooter_broker_lib.grants import Grants
@@ -237,26 +237,27 @@ def aws(ctx: BrokerContext) -> Provider:
     _sweep_task: list[asyncio.Task] = []
 
     async def seed_approver_tuples() -> None:
-        """Idempotently seed FGA approver tuples for accounts and rules."""
+        """Make `approver` tuples match the registry; a role is one userset tuple."""
+        desired: set[tuple[str, str, str]] = set()
         for alias, acct in registry.items():
-            tuples = [(a, aws_account_object(alias)) for a in acct.get("approvers", []) or []]
+            pairs = [(a, aws_account_object(alias)) for a in acct.get("approvers", []) or []]
             try:
-                tuples += rules.rule_approver_tuples(alias, rules.parse_rules(acct.get("approval_rules") or []))
+                pairs += rules.rule_approver_tuples(alias, rules.parse_rules(acct.get("approval_rules") or []))
             except ValueError:
                 logger.exception("malformed approval_rules; not seeding its rules", extra={"account_alias": alias})
-            for approver, obj in tuples:
-                try:
-                    await authorizer.grant(user=user_object(approver), relation="approver", obj=obj)
-                except Exception:
-                    logger.exception(
-                        "failed seeding approver tuple",
-                        extra={"approver": approver, "account_alias": alias, "object": obj},
-                    )
-        # Under NoopAuthorizer grant() does nothing, so the log line would be a lie.
+            desired |= {approver_tuple(entry, obj) for entry, obj in pairs}
+        try:
+            written, deleted = await sync_tuples(
+                authorizer, relation="approver", object_type="aws_account", desired=desired,
+            )
+        except Exception:
+            logger.exception("failed syncing approver tuples", extra={"account_count": len(registry)})
+            return
+        # NoopAuthorizer stores nothing, so there is nothing to report.
         if not isinstance(authorizer, NoopAuthorizer):
             logger.info(
-                "seeded approver tuples from the account registry",
-                extra={"account_count": len(registry)},
+                "synced approver tuples from the account registry",
+                extra={"account_count": len(registry), "written": written, "deleted": deleted},
             )
 
     async def on_startup() -> None:

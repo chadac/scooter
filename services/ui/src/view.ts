@@ -72,12 +72,24 @@ export interface TabRow {
   contrib?: string;
 }
 
+/** The `scooter.roles` role that sees the Admin Area. */
+export const ADMIN_ROLE = "admin";
+
+/** Built-in tabs only admins see. */
+const ADMIN_TABS: ReadonlySet<string> = new Set(["admin"]);
+
 /** The sidebar: built-ins plus the manifest's contrib tabs, by `order` then id. A contrib
- *  tab can never shadow a built-in (the eval refuses the collision; this is the backstop). */
+ *  tab can never shadow a built-in (the eval refuses the collision; this is the backstop).
+ *  Admin-only tabs appear only when `isAdmin`; the agent-host refuses their APIs anyway. */
 export function settingsTabList(
   contribTabs: Record<string, { contrib: string; label: string; order: number }>,
+  isAdmin = false,
 ): TabRow[] {
-  const rows: TabRow[] = SETTINGS_TABS.map((t) => ({ id: t.id, label: t.label, order: t.order }));
+  const rows: TabRow[] = SETTINGS_TABS.filter((t) => isAdmin || !ADMIN_TABS.has(t.id)).map((t) => ({
+    id: t.id,
+    label: t.label,
+    order: t.order,
+  }));
   for (const [id, t] of Object.entries(contribTabs)) {
     if (!isBuiltinTab(id)) rows.push({ id, label: t.label, order: t.order, contrib: t.contrib });
   }

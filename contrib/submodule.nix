@@ -924,6 +924,18 @@ in
       };
     };
 
+    fga.types = mkOption {
+      type = types.attrsOf (types.attrsOf (types.listOf types.str));
+      default = { };
+      example = literalExpression ''{ aws_account.approver = [ "user" "role#member" ]; }'';
+      description = ''
+        OpenFGA types this contrib's tuples use, as `type.relation = [ user types ]`.
+        Every relation is directly assignable; `role#member` lets a `role:<name>` entry
+        stand for everyone in that role. With `scooter.broker.fga.enable`, the broker
+        merges these with the core `user` and `role` types and writes the model.
+      '';
+    };
+
     type = mkOption {
       type = types.enum [ "python" "tokenproxy" ];
       default = "python";

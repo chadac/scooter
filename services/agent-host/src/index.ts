@@ -99,6 +99,7 @@ import type { HookDef, HookRunner } from "./hooks/types.js";
 import { createPgFolderReader } from "./hooks/folderReader.js";
 import { createPgUserHookSettingsStore } from "./hooks/userHookSettingsStore.js";
 import { createPgUserThemeStore } from "./theme/userThemeStore.js";
+import { ADMIN_ROLE, RoleDirectory, createPgRoleMemberStore, parseRoles } from "./auth/roles.js";
 import { createMemoryIdentityRegistry, createPgIdentityRegistry } from "./session/identityRegistry.js";
 import { conversationTree, createMemoryAuthorStore, createPgAuthorStore, isOwnText, steeringAuthor, type Author } from "./session/authorStore.js";
 import {
@@ -1204,6 +1205,20 @@ export async function main(
   const userHookSettings = agentHostDsn ? createPgUserHookSettingsStore({ db: agentHostDb }) : undefined;
   // Without a database the theme choice stays in each browser.
   const userThemes = agentHostDsn ? createPgUserThemeStore({ db: agentHostDb }) : undefined;
+  // Without a database only Nix lists role members.
+  const declaredRoles = parseRoles(process.env.SCOOTER_ROLES);
+  const roleMembers = agentHostDsn ? createPgRoleMemberStore({ db: agentHostDb }) : undefined;
+  const roles = new RoleDirectory(declaredRoles, roleMembers);
+  if (declaredRoles.get(ADMIN_ROLE)!.members.length === 0) {
+    hostLog.warn("scooter.roles.admin lists nobody; the Admin Area is hidden until an admin is configured");
+  }
+  /** Ask the broker to re-read role members and sync OpenFGA now. */
+  const nudgeBrokerRoles = async (): Promise<void> => {
+    const url = (process.env.BROKER_URL ?? "").replace(/\/$/, "");
+    if (!url) return;
+    const res = await fetch(`${url}/roles/sync`, { method: "POST", headers: await brokerAuthHeaders() });
+    if (!res.ok) throw new Error(`broker /roles/sync answered ${res.status}`);
+  };
   const hookFolders = agentHostDsn && (config.hooks ?? []).length > 0 ? createPgFolderReader({ db: agentHostDb }) : undefined;
   const hooksLog = logger("hooks");
   hostLog.info("conversation hooks", {
@@ -2005,6 +2020,9 @@ export async function main(
       sandboxReady: config.fakeSandbox ? async () => true : undefined,
       sandboxOrigins,
       identityStore,
+      roles,
+      roleMembers,
+      onRolesChanged: nudgeBrokerRoles,
       authorStore,
       assets,
       scheduler: schedulerClient,

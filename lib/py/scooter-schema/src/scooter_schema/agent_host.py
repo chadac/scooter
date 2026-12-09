@@ -182,6 +182,18 @@ class Identities(Base):
     scooter_user: Mapped[Optional[str]] = mapped_column(Text)
 
 
+class RoleMembers(Base):
+    __tablename__ = 'role_members'
+    __table_args__ = (
+        PrimaryKeyConstraint('role', 'member', name='role_members_pkey'),
+    )
+
+    role: Mapped[str] = mapped_column(Text, primary_key=True)
+    member: Mapped[str] = mapped_column(Text, primary_key=True)
+    added_by: Mapped[str] = mapped_column(Text, nullable=False)
+    added_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class UserHookSettings(Base):
     __tablename__ = 'user_hook_settings'
     __table_args__ = (

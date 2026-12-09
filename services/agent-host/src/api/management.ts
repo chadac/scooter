@@ -53,6 +53,7 @@ import type { HookDef } from "../hooks/types.js";
 import type { UserHookSettingsStore } from "../hooks/userHookSettingsStore.js";
 import { BUILTIN_THEME_ID, isThemeId, loadDefaultThemeId, loadThemes } from "../theme/themes.js";
 import { isThemeMode, type UserTheme, type UserThemeStore } from "../theme/userThemeStore.js";
+import { ADMIN_ROLE, isAddableMember, normalizeMember, type RoleDirectory, type RoleMemberStore } from "../auth/roles.js";
 
 const log = logger("agent-host");
 
@@ -257,6 +258,12 @@ export interface ManagementDeps {
   identityRegistry?: IdentityRegistry;
   /** Whether a request is the broker, who alone may link accounts. */
   brokerCaller?: (req: IncomingMessage) => Promise<boolean>;
+  /** `scooter.roles` and the DB additions; absent, nobody is admin. */
+  roles?: RoleDirectory;
+  /** Where admins add role members; absent, the Admin Area lists roles read-only. */
+  roleMembers?: RoleMemberStore;
+  /** Tell the broker role members changed, so OpenFGA catches up now. */
+  onRolesChanged?: () => Promise<void>;
   /** Identity store for the email-to-user reverse lookup; absent means the lookup route reports no match. */
   identityStore?: IdentityStore;
   /** Uploaded-image store behind GET /conversations/:id/assets/:assetId; absent means images are off. */
@@ -565,12 +572,18 @@ export function createManagementApi(deps: ManagementDeps): Router {
     r.del("/sandbox-mcp/:name", route as never);
   }
 
+  /** Whether the caller is in the built-in `admin` role. */
+  const isAdmin = async (user: { id: string; email?: string; anonymous: boolean }): Promise<boolean> =>
+    deps.roles ? deps.roles.isIn(user, ADMIN_ROLE) : false;
+  const forbidden = { status: 403, json: { error: "admins only" } };
+
   // The caller per the trusted ingress identity header (anonymous when none).
-  r.get("/whoami", (ctx) => ({
+  r.get("/whoami", async (ctx) => ({
     json: {
       id: ctx.user.id,
       email: ctx.user.email ?? null,
       anonymous: ctx.user.anonymous,
+      roles: deps.roles ? await deps.roles.rolesOf(ctx.user) : [],
       ...(deps.uploadLimits ? { limits: { ...deps.uploadLimits } } : {}),
       ...(deps.defaultLifetimeHours !== undefined ? { retention: { defaultLifetimeHours: deps.defaultLifetimeHours } } : {}),
     },
@@ -650,10 +663,58 @@ export function createManagementApi(deps: ManagementDeps): Router {
 
   // The learned Scooter users (those who have signed in or been mapped via a webhook) for
   // the settings Users page; 501 when no identity store is wired so the UI can hide the page.
-  r.get("/users", async () => {
+  r.get("/users", async (ctx) => {
+    if (!(await isAdmin(ctx.user))) return forbidden;
     if (!deps.identityStore) return { status: 501, json: { error: "identity store not configured" } };
-    const users = await deps.identityStore.list().catch(() => []);
+    // `q` is the role picker's search, kept short for large orgs.
+    const q = (ctx.query.get("q") ?? "").trim();
+    const users = await (q ? deps.identityStore.list(20, q) : deps.identityStore.list()).catch(() => []);
     return { json: { configured: true, users } };
+  });
+
+  // The Admin Area's roles; Nix members are locked.
+  r.get("/roles", async (ctx) => {
+    if (!(await isAdmin(ctx.user))) return forbidden;
+    if (!deps.roles) return { status: 501, json: { error: "roles not configured" } };
+    const { roles, stale } = await deps.roles.list();
+    return { json: { configurable: deps.roleMembers !== undefined, roles, stale } };
+  });
+
+  const rolesChanged = async (): Promise<void> => {
+    await deps.roles?.refresh(true);
+    // A missed nudge only delays OpenFGA until the next sync.
+    await deps.onRolesChanged?.().catch((err) => log.warn("nudging the broker about roles failed", { error: formatError(err) }));
+  };
+
+  r.post("/roles/:name/members", async (ctx) => {
+    if (!(await isAdmin(ctx.user))) return forbidden;
+    if (!deps.roles || !deps.roleMembers) return { status: 501, json: { error: "role members need a database" } };
+    const role = ctx.params.name;
+    if (!deps.roles.has(role)) return { status: 404, json: { error: "no such role" } };
+    const { member } = await ctx.body<{ member?: unknown }>();
+    if (typeof member !== "string" || !isAddableMember(member)) {
+      return { status: 400, json: { error: "member must be an email or user:<id>" } };
+    }
+    const m = normalizeMember(member);
+    if (deps.roles.isLocked(role, m)) return { status: 409, json: { error: "already a member from config" } };
+    const added = await deps.roleMembers.add({ role, member: m, addedBy: ctx.user.id, addedAt: Date.now() });
+    if (!added) return { status: 409, json: { error: "already a member" } };
+    log.info("role member added", { role, member: m, by: ctx.user.id });
+    await rolesChanged();
+    return { status: 201, json: { role, member: m } };
+  });
+
+  r.del("/roles/:name/members/:member", async (ctx) => {
+    if (!(await isAdmin(ctx.user))) return forbidden;
+    if (!deps.roles || !deps.roleMembers) return { status: 501, json: { error: "role members need a database" } };
+    const role = ctx.params.name;
+    const m = normalizeMember(ctx.params.member);
+    if (deps.roles.isLocked(role, m)) return { status: 409, json: { error: "members from config can't be removed here" } };
+    // Stale rows, for undeclared roles, can still be deleted.
+    if (!(await deps.roleMembers.remove(role, m))) return { status: 404, json: { error: "no such member" } };
+    log.info("role member removed", { role, member: m, by: ctx.user.id });
+    await rolesChanged();
+    return { status: 204, json: null };
   });
 
   // The model catalog a UI populates its selector from.

@@ -18,6 +18,15 @@
     # `kubectl create secret generic agent-conv-token-secret --from-literal=secret=$(openssl rand -hex 32)`.
     convTokenSecret = "agent-conv-token-secret";
 
+    # `admin` sees the Admin Area; others are named `role:<name>`.
+    roles = {
+      admin.members = [ "admin@example.com" ];
+      approvers = {
+        description = "May approve AWS access requests.";
+        members = [ "role:admin" ];
+      };
+    };
+
     # An empty registryPrefix means bare local image names for kind/k3s.
     registryPrefix = "";
     pullPolicy = "IfNotPresent";
@@ -314,6 +323,7 @@
       enabled = true;
       description = "Sandbox account for safe read-only exploration (S3, logs).";
       ruleSets = [ "read-only" ];
+      approvers = [ "role:approvers" ];
     };
 
     # Both search providers: not exclusive, one tool each.

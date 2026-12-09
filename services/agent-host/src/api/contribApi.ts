@@ -25,6 +25,8 @@ const log = logger("agent-host");
 
 /** The header the broker reads the relayed user from. */
 export const RELAYED_USER_HEADER = "X-Scooter-User";
+/** The relayed user's email, so the broker can match roles listed by email. */
+export const RELAYED_EMAIL_HEADER = "X-Scooter-User-Email";
 
 /** One contrib whose tab opted into the relay, from CONTRIB_USER_API_JSON. */
 export interface ContribUserApi {
@@ -125,6 +127,7 @@ export function mountContribApi(r: Router, deps: ContribApiDeps): void {
     if (typeof contentType === "string") headers["Content-Type"] = contentType;
     else if (!body?.length) delete headers["Content-Type"];
     headers[RELAYED_USER_HEADER] = ctx.user.id;
+    if (ctx.user.email) headers[RELAYED_EMAIL_HEADER] = ctx.user.email;
 
     const base = await subtree(ctx);
     if (base === null) return { status: 404, json: { error: "not found" } };

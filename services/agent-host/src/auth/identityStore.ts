@@ -7,7 +7,7 @@
  * thrown into the request path.
  */
 
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, ilike, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { webhooks } from "@scooter/schema";
 
@@ -43,8 +43,8 @@ export interface IdentityStore {
   put(id: string, rec: IdentityRecord): Promise<void>;
   /** Reverse lookup: the most recently seen Scooter user id for an email (case-insensitive), or undefined. */
   getByEmail(email: string): Promise<{ id: string } | undefined>;
-  /** List the learned users most-recently-seen first, capped at `limit`, or [] on any error. */
-  list(limit?: number): Promise<UserRecord[]>;
+  /** Learned users most-recently-seen first, capped at `limit`; `query` filters by email, name or id. [] on error. */
+  list(limit?: number, query?: string): Promise<UserRecord[]>;
   close(): Promise<void>;
 }
 
@@ -171,7 +171,8 @@ export function createPgIdentityStore(config: PgIdentityStoreConfig): IdentitySt
         return undefined;
       }
     },
-    async list(limit = 500) {
+    async list(limit = 500, query) {
+      const like = query ? `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : undefined;
       try {
         const rows = await db
           .select({
@@ -181,6 +182,7 @@ export function createPgIdentityStore(config: PgIdentityStoreConfig): IdentitySt
             updatedAt: userIdentity.updatedAt,
           })
           .from(userIdentity)
+          .where(like ? or(ilike(userIdentity.email, like), ilike(userIdentity.name, like), ilike(userIdentity.id, like)) : undefined)
           .orderBy(desc(userIdentity.updatedAt))
           .limit(limit);
         return rows.map((row) => ({

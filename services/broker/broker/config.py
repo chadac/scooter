@@ -73,6 +73,14 @@ class BrokerSettings(ScooterBaseSettings):
     fga_api_url: str = ""             # e.g. http://openfga.agent-manager.svc:8080
     fga_store_id: str = ""
     fga_authorization_model_id: str = ""
+    # Contribs' OpenFGA types, merged with the core into the model.
+    fga_types: str = "{}"
+
+    # --- User roles ---------------------------------------------------------
+    # `scooter.roles` as JSON {name: {description, members}}.
+    scooter_roles: str = "{}"
+    # Seconds between role-tuple syncs, besides each agent-host nudge.
+    roles_sync_interval_s: float = 300.0
 
     # --- Sandbox-adjacent settings --------------------------------------------
     # A mounted directory of `.nix` files served unauthenticated as the deployment's

@@ -559,6 +559,8 @@ export interface Whoami {
   limits?: { maxFileBytes?: number; maxFilesPerMessage?: number };
   /** Unfiled conversations' idle lifetime in hours, 0 forever. */
   retention?: { defaultLifetimeHours?: number };
+  /** The caller's `scooter.roles` roles; `admin` shows the Admin Area. */
+  roles?: string[];
 }
 
 /** Fetch the caller's identity, falling back to anonymous if unreachable. */
@@ -651,10 +653,11 @@ export interface UsersResult {
   users: UserView[];
 }
 
-/** List the learned Scooter users (501 = no identity store). */
-export async function loadUsers(config: AgentHostConfig): Promise<UsersResult> {
+/** List the learned Scooter users, or up to 20 matching `query` (501 = no identity store). */
+export async function loadUsers(config: AgentHostConfig, query?: string): Promise<UsersResult> {
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/users`, {
+    const q = query ? `?q=${encodeURIComponent(query)}` : "";
+    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/users${q}`, {
       headers: authHeaders(config),
     });
     if (res.status === 501) return { configured: false, users: [] };
@@ -1099,4 +1102,42 @@ export async function saveUserTheme(config: AgentHostConfig, choice: Partial<The
     body: JSON.stringify(choice),
   });
   if (!res.ok) throw new Error(`saving the theme failed: HTTP ${res.status}`);
+}
+
+/** A role as the Admin Area lists it: `locked` members come from Nix, `added` from admins. */
+export interface RoleView {
+  name: string;
+  description: string;
+  locked: string[];
+  added: { member: string; addedBy: string; addedAt: number }[];
+}
+
+/** GET /roles; `configurable` is false without a database, so members are read-only. */
+export interface RolesResult {
+  configurable: boolean;
+  roles: RoleView[];
+}
+
+export async function loadRoles(config: AgentHostConfig): Promise<RolesResult> {
+  const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/roles`, { headers: authHeaders(config) });
+  if (!res.ok) await skillError(res);
+  const body = (await res.json()) as Partial<RolesResult>;
+  return { configurable: body.configurable ?? false, roles: body.roles ?? [] };
+}
+
+export async function addRoleMember(config: AgentHostConfig, role: string, member: string): Promise<void> {
+  const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/roles/${encodeURIComponent(role)}/members`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...authHeaders(config) },
+    body: JSON.stringify({ member }),
+  });
+  if (!res.ok) await skillError(res);
+}
+
+export async function removeRoleMember(config: AgentHostConfig, role: string, member: string): Promise<void> {
+  const res = await fetch(
+    `${config.baseUrl.replace(/\/$/, "")}/roles/${encodeURIComponent(role)}/members/${encodeURIComponent(member)}`,
+    { method: "DELETE", headers: authHeaders(config) },
+  );
+  if (!res.ok) await skillError(res);
 }
