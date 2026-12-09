@@ -253,3 +253,18 @@ async def test_success_names_where_the_comment_landed():
     ctx = _ctx(links=[_PR], responses=[httpx.Response(201, json={"html_url": url})])
     res = await tools.github_comment(body="hi", ctx=ctx)
     assert "o/r#1078" in res.text and url in res.text
+
+
+async def test_the_comment_is_signed_when_a_signature_is_configured(monkeypatch):
+    monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", "— ExampleBot")
+    ctx = _ctx(links=[_link(ref={"owner": "o", "repo": "r", "number": 7})],
+               responses=[_review_comment(), _graphql(False), httpx.Response(201, json={})])
+    await tools.github_comment(body="hi", in_reply_to=55, ctx=ctx)
+    assert ctx.upstream.calls[-1]["json"] == {"body": "hi\n\n— ExampleBot"}
+
+
+async def test_unset_posts_the_body_as_given(monkeypatch):
+    monkeypatch.delenv("SCOOTER_COMMENT_SIGNATURE", raising=False)
+    ctx = _ctx(links=[_PR], responses=[httpx.Response(201, json={})])
+    await tools.github_comment(body="hi\n", ctx=ctx)
+    assert ctx.upstream.calls[-1]["json"] == {"body": "hi\n"}

@@ -370,6 +370,8 @@
       installationId = "7890123";
       owners = [ "my-user" "my-org" ];
       privateKeySecret = { name = "github-app-key"; key = "private-key"; };
+      # Appended to the agent's comments, so they read apart from the user's.
+      commentSignature = "— ExampleBot";
       # Users link their own GitHub account on Settings → GitHub.
       userAuth = {
         enable = true;

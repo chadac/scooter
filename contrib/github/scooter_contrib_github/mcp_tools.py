@@ -8,6 +8,7 @@ import httpx
 from fastmcp import FastMCP
 
 from scooter_broker_lib.attachments import attachment_tool
+from scooter_broker_lib.forge import signature
 from scooter_broker_lib.links import first_target, links_for, ref_of, resource_type_is
 from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult, gate
 from scooter_broker_lib.refs import GithubTarget, parse_github_resource_id, parse_github_url
@@ -211,7 +212,7 @@ async def github_comment(
         if in_reply_to is not None
         else f"{base}/issues/{resolved.number}/comments"
     )
-    response = await ctx.upstream.request("POST", path, json={"body": body})
+    response = await ctx.upstream.request("POST", path, json={"body": signature.sign(body)})
     return ToolResult.from_upstream(response, success_text=_posted_text(resolved, response))
 
 

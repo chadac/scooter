@@ -10,6 +10,7 @@ import httpx
 import hashlib
 import hmac
 import logging
+import os
 import re
 from collections import OrderedDict
 
@@ -63,6 +64,10 @@ async def _is_self_authored(actor: dict, body: str) -> bool:
     if policy.is_ignored_user(login):
         return True
     if policy.is_own_ack(body):
+        return True
+    # Posting as its user, the agent shares the user's login; its signature tells them apart.
+    sig = os.environ.get("SCOOTER_COMMENT_SIGNATURE", "").strip()
+    if sig and (body or "").rstrip().endswith(sig):
         return True
 
     own_login = await get_app_login()

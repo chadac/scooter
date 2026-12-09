@@ -79,6 +79,14 @@ exactly which repos it can reach.
     contribs.github.owners = [ "my-user" "my-org" ];
     ```
 
+6. When the agent posts as a user (a `tokenSecret` or a linked account), its comments
+   look like that user's own. `commentSignature` appends a line to each comment,
+   review and reply it posts, and webhooks then ignore comments ending with it:
+
+    ```nix
+    contribs.github.commentSignature = "— ExampleBot";
+    ```
+
 ## GitLab
 
 GitLab uses a token: a personal, group or project access token with the `api` scope.

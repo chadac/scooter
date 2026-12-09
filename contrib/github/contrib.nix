@@ -65,6 +65,20 @@ in
         description = "Enable webhooks.";
       };
 
+      commentSignature = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        example = "— ExampleBot";
+        description = ''
+          A line appended to every GitHub comment, review and reply the agent posts
+          (via `gh`, the REST API through the forge proxy, or `github_comment`), once.
+          With `tokenSecret` the agent posts as the token's user; the signature tells
+          its comments apart, and webhooks drop comments that end with it so the agent
+          is not fed its own replies. Empty (the default) changes nothing. Sets
+          `SCOOTER_COMMENT_SIGNATURE` on the broker and webhooks.
+        '';
+      };
+
       prNotifications = lib.mkOption {
         type = lib.types.enum [ "actionable" "all" ];
         default = "actionable";
@@ -185,6 +199,7 @@ in
           GITHUB_COMMIT_NAME = lib.mkIf (config.commitAs != null) config.commitAs.name;
           GITHUB_COMMIT_EMAIL = lib.mkIf (config.commitAs != null) config.commitAs.email;
           GITHUB_FORGE_POLICY = lib.mkIf (config.forgePolicy != "") config.forgePolicy;
+          SCOOTER_COMMENT_SIGNATURE = lib.mkIf (config.commentSignature != "") config.commentSignature;
         };
       };
       services.webhooks = {
@@ -198,6 +213,7 @@ in
           GITHUB_APP_ID = config.appId;
           GITHUB_APP_OWNERS = lib.concatStringsSep "," config.owners;
           GITHUB_APP_PRIVATE_KEY = lib.mkIf (config.privateKeySecret != null) config.privateKeySecret;
+          SCOOTER_COMMENT_SIGNATURE = lib.mkIf (config.commentSignature != "") config.commentSignature;
         };
       };
     };

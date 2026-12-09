@@ -139,3 +139,19 @@ class TestFallbackWithoutAppCredentials:
              patch.object(trigger_policy, "ignore_usernames", "Scooter-Chadac-Me[bot], noisy"):
             await gh._handle_review_comment(review_comment(_bot()))
         assert not forwarded.called, "matched case-insensitively"
+
+
+class TestSignedCommentsFromTheUsersLogin:
+    """With a token, the agent posts as its user; the signature marks its own comments."""
+
+    @pytest.mark.asyncio
+    async def test_a_signed_comment_is_dropped(self, identified, monkeypatch):
+        monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", "— ExampleBot")
+        await gh._handle_comment(issue_comment(_human(), body="Fixed.\n\n— ExampleBot"))
+        assert not identified.called
+
+    @pytest.mark.asyncio
+    async def test_the_users_own_unsigned_comment_still_reaches_the_agent(self, identified, monkeypatch):
+        monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", "— ExampleBot")
+        await gh._handle_comment(issue_comment(_human(), body="— ExampleBot, please fix the test"))
+        assert identified.called
