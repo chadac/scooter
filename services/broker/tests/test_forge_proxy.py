@@ -483,3 +483,61 @@ def test_leaf_for_an_unconstrained_host_does_not_verify(ca):
     t.join()
     assert "err" in result, "a leaf outside the name constraints verified"
 
+
+
+# --- comment signature ----------------------------------------------------------
+
+_SIG = "— ExampleBot"
+_ADD_COMMENT = "mutation CommentCreate($input: AddCommentInput!) { addComment(input: $input) { commentEdge { node { url } } } }"
+
+
+async def test_a_REST_comment_is_signed_and_resized(running, ca, monkeypatch):
+    monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", _SIG)
+    proxy, seen, _, _, _ = running
+    async with _client(proxy, ca) as c:
+        r = await c.post("https://api.github.com/repos/o/r/issues/7/comments", json={"body": "looks good"})
+    assert r.status_code == 200
+    req, body = seen[-1]
+    assert json.loads(body) == {"body": f"looks good\n\n{_SIG}"}
+    assert req.headers["content-length"] == str(len(body))
+
+
+async def test_an_edit_that_echoes_a_signed_body_is_not_signed_twice(running, ca, monkeypatch):
+    monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", _SIG)
+    proxy, seen, _, _, _ = running
+    sent = json.dumps({"body": f"looks better\n\n{_SIG}"}).encode()
+    async with _client(proxy, ca) as c:
+        await c.patch("https://api.github.com/repos/o/r/issues/comments/9", content=sent,
+                      headers={"content-type": "application/json"})
+    assert seen[-1][1] == sent
+
+
+async def test_a_gh_pr_comment_graphql_mutation_is_signed(running, ca, monkeypatch):
+    monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", _SIG)
+    proxy, seen, _, _, _ = running
+    async with _client(proxy, ca) as c:
+        await c.post("https://api.github.com/graphql",
+                     json={"query": _ADD_COMMENT, "variables": {"input": {"subjectId": "X", "body": "done"}}})
+    assert json.loads(seen[-1][1])["variables"]["input"]["body"] == f"done\n\n{_SIG}"
+
+
+async def test_an_oversized_comment_is_413_and_never_reaches_upstream(running, ca, monkeypatch):
+    monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", _SIG)
+    monkeypatch.setattr(proxy_mod, "_GRAPHQL_LIMIT", 64)
+    proxy, seen, _, _, _ = running
+    async with _client(proxy, ca) as c:
+        r = await c.post("https://api.github.com/repos/o/r/issues/7/comments", json={"body": "x" * 200})
+    assert r.status_code == 413
+    assert seen == []
+
+
+async def test_other_writes_and_an_unset_signature_pass_through_byte_identical(running, ca, monkeypatch):
+    proxy, seen, _, _, _ = running
+    plain = b'{"body":  "plain\\n\\n"}'
+    async with _client(proxy, ca) as c:
+        await c.post("https://api.github.com/repos/o/r/issues/7/comments", content=plain,
+                     headers={"content-type": "application/json"})
+        monkeypatch.setenv("SCOOTER_COMMENT_SIGNATURE", _SIG)
+        await c.post("https://api.github.com/repos/o/r/pulls", json={"title": "T", "body": "pr text"})
+    assert seen[-2][1] == plain
+    assert json.loads(seen[-1][1]) == {"title": "T", "body": "pr text"}

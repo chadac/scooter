@@ -32,6 +32,7 @@ from scooter_broker_lib.forge import (
     denial_message,
     enforce,
     parse_graphql_body,
+    signature,
 )
 from scooter_broker_lib.types import Identity, Provider
 from scooter_lib.logging_config import format_error
@@ -252,6 +253,15 @@ class ForgeProxy:
                     return False
             graphql_body = b"".join(prefix)
             graphql = parse_graphql_body(graphql_body)
+        elif has_body and c.kind == "api" and signature.wants_rest(method, path):
+            # A comment body, read whole so it can be signed below; comments are small.
+            size = 0
+            async for chunk in io.body():
+                prefix.append(chunk)
+                size += len(chunk)
+                if size > _GRAPHQL_LIMIT:
+                    await io.send_simple(413, "comment request too large for the forge proxy")
+                    return False
 
         forge_req = ForgeRequest(
             identity=identity, provider=route.provider.name, via="forge-proxy",
@@ -270,6 +280,10 @@ class ForgeProxy:
         autolink = self._wants_autolink(forge, method, path, graphql)
         drop = tuple(p.lower() for p in forge.drop_header_prefixes)
         out_headers = [(k, v) for k, v in headers if k not in _DROP_REQUEST and not k.startswith(drop)]
+        signed = _signed_body(method, path, graphql, prefix) if has_body else None
+        if signed is not None:
+            # The whole body is in hand, so send it as bytes and let httpx set its length.
+            out_headers = [(k, v) for k, v in out_headers if k != "content-length"]
         if autolink:
             # The raw response is parsed as JSON, so ask for it uncompressed: with no
             # header, httpx sends its own `gzip, deflate` and GHES compresses GraphQL.
@@ -286,7 +300,8 @@ class ForgeProxy:
         url = httpx.URL(f"{base}{target}")
         client = route.host.client or self.upstream
         outbound = client.build_request(
-            method, url, headers=out_headers, content=content() if has_body else None,
+            method, url, headers=out_headers,
+            content=(signed if signed is not None else content()) if has_body else None,
         )
         if c.kind != "web" and route.provider.credential is not None:
             cred = await route.provider.credential.get(identity, forge_req)
@@ -359,6 +374,15 @@ class ForgeProxy:
         for link in links:
             if link.url:
                 await post_link(self.agent_host_url, conversation_id, link)
+
+
+def _signed_body(method: str, path: str, graphql, prefix: list[bytes]) -> bytes | None:
+    """The comment body with the deployment's signature appended, or None to forward it as sent."""
+    if graphql is not None:
+        return signature.sign_graphql_body(b"".join(prefix)) if signature.wants_graphql(graphql) else None
+    if signature.wants_rest(method, path) and prefix:
+        return signature.sign_rest_body(b"".join(prefix))
+    return None
 
 
 def _graphql_variables(body: bytes | None) -> dict:
