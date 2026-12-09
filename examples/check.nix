@@ -1625,9 +1625,9 @@ let
   permDocOf = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-repo.data."repo.json";
   permThrows = e: !(builtins.tryEval (builtins.deepSeq (permDocOf e) true)).success;
   permCaps = { "read.a" = { match = [ { method = "GET"; path = "/a"; } ]; }; "read.b" = { }; "write" = { }; };
-  # Slack ships layers but enables none, so by default nothing changes.
+  # Slack and GitHub ship layers but enable none, so by default nothing changes.
   slackDoc = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-slack.data."slack.json";
-  slackPermProblems =
+  shippedPermProblems =
     (if res.configMaps ? scooter-permissions-slack then [ "slack enforces permissions with no layer chosen" ] else [ ])
     ++ (let d = slackDoc (sysEval { contribs.slack.permissions = {
           profile = [ "standard" "tools-only" ];
@@ -1637,7 +1637,16 @@ let
           "files.read" = "allow"; "post" = { effect = "allow"; via = [ "mcp" ]; }; "post.as-other" = "deny";
           "read.channels" = "deny"; "read.dms" = "deny"; "read.users" = "allow";
         } && d.unclassified == "deny"
-      then [ ] else [ "slack standard + tools-only, with read.users allowed: ${builtins.toJSON d}" ]);
+      then [ ] else [ "slack standard + tools-only, with read.users allowed: ${builtins.toJSON d}" ])
+    ++ (if res.configMaps ? scooter-permissions-github then [ "github enforces permissions with no layer chosen" ] else [ ])
+    ++ (let r = (sysEval { contribs.github.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
+            d = builtins.fromJSON r.configMaps.scooter-permissions-github.data."github.json"; in
+      if d.rules == {
+          "actions.run" = "deny"; "pr.merge" = "deny"; "pr.write" = "deny"; "repo.admin" = "deny";
+          "repo.push" = "deny"; "repo.push.default" = "deny"; "repo.read" = "allow";
+        } && d.unclassified == "deny"
+        && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; } d.capabilities."repo.push.default".match
+      then [ ] else [ "github standard + read-only: ${builtins.toJSON d}" ]);
   permProblems =
     (if permDoc == {
           capabilities = {
@@ -1676,7 +1685,7 @@ let
             d = builtins.fromJSON r.configMaps.scooter-permissions-brave.data."brave.json"; in
         if d == { capabilities = { }; rules = { }; unclassified = "deny"; } then [ ]
         else [ "a python contrib's permissions: ${builtins.toJSON d}" ])
-    ++ slackPermProblems;
+    ++ shippedPermProblems;
   # databricks: apps and path-only workspaces reach the broker; a host claimed by two
   # forge workspaces, or apps on a path-only one, fails the render.
   databricksWith = ws: (evalPlatform {
