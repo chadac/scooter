@@ -22,7 +22,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from fastmcp.server.middleware import Middleware
 
 from scooter_broker_lib.autolink import list_links, router_headers
-from scooter_broker_lib.forge import DENY_HEADER, api_forge_request, denial_message, enforce
+from scooter_broker_lib.forge import DENY_HEADER, api_forge_request, denial_message, enforce, find_forge_hosts
 from scooter_broker_lib.mcp import ToolContext, collect_mcp_servers, gate_for, tool_context
 from scooter_broker_lib.types import Identity, Provider
 from scooter_lib.logging_config import format_error
@@ -46,12 +46,22 @@ class _Upstream:
         self._identity = identity
         self._upstream = (upstream or "").rstrip("/")
 
+    def _origins(self) -> set[tuple[str, str]]:
+        """The upstream's origin and each of the provider's forge API hosts, which its credential already covers."""
+        origins = {_origin(self._upstream)}
+        forge = find_forge_hosts(self._provider)
+        for h in forge.hosts if forge else ():
+            # A host with its own upstream is reached through the forge proxy only.
+            if h.api_prefixes and not h.upstream:
+                origins.add(("https", h.host.lower()))
+        return origins
+
     def _url(self, path: str) -> str:
-        """`path` under the upstream, or an absolute URL on its origin (GHES serves GraphQL beside /api/v3)."""
+        """`path` under the upstream, or an absolute URL on its origin or one of the provider's forge API hosts."""
         if not path.startswith(("https://", "http://")):
             return f"{self._upstream}/{path.lstrip('/')}"
-        if _origin(path) != _origin(self._upstream):
-            raise ValueError(f"{path} is not on {self._provider.name}'s upstream {self._upstream}")
+        if _origin(path) not in self._origins():
+            raise ValueError(f"{path} is not on {self._provider.name}'s upstream {self._upstream} or its forge hosts")
         return path
 
     async def request(
