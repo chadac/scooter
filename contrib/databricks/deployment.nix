@@ -16,6 +16,8 @@ in
     ];
     scooter.sandboxPod.extraEnv = [
       { name = "DATABRICKS_WORKSPACES"; value = builtins.toJSON (lib.mapAttrs (_: w: w.host) ccfg.workspaces); }
+      { name = "DATABRICKS_APPS"; value = builtins.toJSON (lib.mapAttrs (_: w: w.apps) ccfg.workspaces); }
+      { name = "DATABRICKS_PATH_ONLY"; value = builtins.toJSON (lib.attrNames (lib.filterAttrs (_: w: !w.forge) ccfg.workspaces)); }
       { name = "DATABRICKS_TOKEN"; value = "scooter-forge-proxy"; }
     ];
   };

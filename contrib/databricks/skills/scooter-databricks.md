@@ -14,8 +14,13 @@ triggers:
 # Databricks workspaces (scooter-databricks)
 
 This sandbox reaches the user's Databricks workspaces as the user. The broker's
-forge proxy adds a short-lived token for each workspace's `/api/` paths; there
-is no token to find, and `DATABRICKS_TOKEN` is a placeholder the proxy replaces.
+forge proxy adds a short-lived token for each workspace's `/api/` and
+`/serving-endpoints/` paths, and for every path of the Databricks Apps in
+`DATABRICKS_APPS` (`{"<name>": ["https://<app>.databricksapps.com"]}`, e.g.
+`$APP/logz/batch`, `POST $APP/invocations`). There is no token to find, and
+`DATABRICKS_TOKEN` is a placeholder the proxy replaces. `"*"` in that list means
+every app the workspace had when the broker started. Other app hosts are
+unreachable: ask the user to add them (or, with `"*"`, to restart the broker).
 
 ```bash
 echo "$DATABRICKS_WORKSPACES" | jq .     # {"<name>": "https://…", …}
@@ -27,6 +32,13 @@ curl -s "$H/api/2.0/sql/warehouses" | jq '.warehouses[] | {id, name, state}'
 The SDK and CLI work with `DATABRICKS_HOST=$H` (the placeholder token is already
 set): `DATABRICKS_HOST=$H python -c 'from databricks.sdk import WorkspaceClient; print(WorkspaceClient().current_user.me().user_name)'`.
 `agent-broker databricks-<name>/api/2.0/…` works too.
+
+**Workspaces in `DATABRICKS_PATH_ONLY` work only through `agent-broker`.** They
+are extra identities (another user, a service principal) on a host that another
+workspace owns, so `curl "$H/…"` and the SDK act as *that* workspace. Use
+`agent-broker databricks-<name>/api/2.0/… [curl args]`, e.g.
+`agent-broker databricks-<name>/api/2.0/apps/<app> -X PATCH -H 'content-type: application/json' -d '{…}'`.
+Their Databricks Apps aren't reachable from the sandbox.
 
 **Pick the workspace deliberately.** Ask which one if the user hasn't said. Never
 write to, run jobs in, or change a production workspace without the user saying

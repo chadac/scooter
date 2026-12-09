@@ -332,8 +332,20 @@
     };
 
     databricks.workspaces = {
-      dev.host = "https://example-dev.cloud.databricks.com";
-      prod.host = "https://example-prod.cloud.databricks.com";
+      dev = {
+        host = "https://example-dev.cloud.databricks.com";
+        # Every app the workspace lists at broker startup.
+        apps = [ "*" ];
+      };
+      prod = {
+        host = "https://example-prod.cloud.databricks.com";
+        apps = [ "https://example-app-1234.aws.databricksapps.com" ];
+      };
+      # A service principal on prod's host, reached only as agent-broker databricks-prod-sp/….
+      prod-sp = {
+        host = "https://example-prod.cloud.databricks.com";
+        forge = false;
+      };
     };
     # Each conversation's first call to a workspace asks its owner for 4h of access.
     databricks.grantHours = 4;

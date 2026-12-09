@@ -1583,6 +1583,30 @@ let
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // policy; }; })
       .config.kubernetes.resources.deployments.agent-broker.spec true)).success;
 
+  # databricks: apps and path-only workspaces reach the broker; a host claimed by two
+  # forge workspaces, or apps on a path-only one, fails the render.
+  databricksWith = ws: (evalPlatform {
+    module = { lib, ... }: { imports = [ ./kubenix-config.nix ]; contribs.databricks.workspaces = lib.mkForce ws; };
+  }).config.kubernetes.resources;
+  databricksRenders = ws: (builtins.tryEval (builtins.deepSeq
+    (contribEnvValue (deployEnv (databricksWith ws) "agent-broker") "DATABRICKS_PATH_ONLY") true)).success;
+  databricksProblems =
+    (if contribEnvValue brokerEnv "DATABRICKS_PATH_ONLY" == builtins.toJSON [ "prod-sp" ] then [ ]
+     else [ "broker.env.DATABRICKS_PATH_ONLY is not [\"prod-sp\"]" ])
+    ++ (if (builtins.fromJSON (contribEnvValue brokerEnv "DATABRICKS_APPS")).dev or null == [ "*" ] then [ ]
+        else [ "broker.env.DATABRICKS_APPS lacks dev's \"*\"" ])
+    ++ (if !(databricksRenders {
+          a.host = "https://shared.cloud.databricks.com";
+          b.host = "shared.cloud.databricks.com/";
+        }) then [ ] else [ "databricks: two forge workspaces on one host should fail the render" ])
+    ++ (if !(databricksRenders {
+          a = { host = "https://a.cloud.databricks.com"; apps = [ "https://x.databricksapps.com" ]; };
+          b = { host = "https://b.cloud.databricks.com"; apps = [ "x.databricksapps.com" ]; };
+        }) then [ ] else [ "databricks: one app on two forge workspaces should fail the render" ])
+    ++ (if !(databricksRenders {
+          a = { host = "https://a.cloud.databricks.com"; forge = false; apps = [ "*" ]; };
+        }) then [ ] else [ "databricks: apps on a forge = false workspace should fail the render" ]);
+
   k8sProblems =
     (if (builtins.head (k8sEnv "K8S_ENABLED" ++ [ { value = ""; } ])).value == "true" then [ ]
      else [ "contribs.k8s with clusters did not set K8S_ENABLED=true on the broker" ])
@@ -1975,7 +1999,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems ++ databricksProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

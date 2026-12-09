@@ -10,6 +10,10 @@ from scooter_lib.settings import ScooterBaseSettings
 class DatabricksSettings(ScooterBaseSettings):
     # JSON {name: host}.
     databricks_workspaces: str = "{}"
+    # JSON {name: [app URL or "*"]}: Databricks Apps reached with that workspace's token.
+    databricks_apps: str = "{}"
+    # JSON [name]: workspaces reached only by path (agent-broker), not through the forge proxy.
+    databricks_path_only: str = "[]"
     databricks_tokens_dir: str = "/var/run/scooter/databricks"
     # How long an approval lasts; 0 sends every call without asking.
     databricks_grant_minutes: int = 0
@@ -18,3 +22,12 @@ class DatabricksSettings(ScooterBaseSettings):
     def workspaces(self) -> dict[str, str]:
         raw = json.loads(self.databricks_workspaces or "{}")
         return {str(k): str(v).strip().rstrip("/") for k, v in raw.items() if str(v).strip()}
+
+    @property
+    def apps(self) -> dict[str, list[str]]:
+        raw = json.loads(self.databricks_apps or "{}")
+        return {str(k): [str(a).strip().rstrip("/") for a in v if str(a).strip()] for k, v in raw.items()}
+
+    @property
+    def path_only(self) -> set[str]:
+        return {str(n) for n in json.loads(self.databricks_path_only or "[]")}

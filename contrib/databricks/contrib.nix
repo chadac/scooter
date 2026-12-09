@@ -13,6 +13,29 @@ in
             example = "https://acme-dev.cloud.databricks.com";
             description = "The workspace URL.";
           };
+          options.apps = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            example = [ "https://my-app-1234.aws.databricksapps.com" ];
+            description = ''
+              Databricks App URLs reached with this workspace's token and grant
+              (every path, e.g. /logz and /invocations). Exact hosts, or "*" for
+              every app the workspace lists (GET /api/2.0/apps) when the broker
+              starts; an app created later needs a broker restart. An app another
+              workspace lists stays with that workspace.
+            '';
+          };
+          options.forge = mkOption {
+            type = types.bool;
+            default = true;
+            description = ''
+              Intercept the workspace host (and its apps) in the sandbox's forge
+              proxy. A host belongs to one forge workspace only, so a second
+              identity on a host another workspace claims (e.g. a service
+              principal's token) sets this false: it is then reached only as
+              `agent-broker databricks-<name>/…`, and lists no apps.
+            '';
+          };
         });
         default = { };
         example = { dev.host = "https://acme-dev.cloud.databricks.com"; };
@@ -42,26 +65,42 @@ in
       };
     };
 
-    config = {
-      src = ./.;
+    config =
+      let
+        # "https://Foo.x:443/p" -> "foo.x", as the broker sees it.
+        hostname = u: lib.toLower (lib.head (lib.splitString ":" (lib.head (lib.splitString "/" (lib.last (lib.splitString "://" u))))));
+        forgeHosts = lib.concatMap (w: map hostname ([ w.host ] ++ lib.remove "*" w.apps))
+          (lib.attrValues (lib.filterAttrs (_: w: w.forge) config.workspaces));
+        pathOnly = lib.attrNames (lib.filterAttrs (_: w: !w.forge) config.workspaces);
+      in
+      {
+        src = ./.;
 
-      # Its own database (contrib_databricks), for the grants.
-      db = {
-        enable = true;
-        tables.databricks_grants = { };
-      };
-
-      services.broker = {
-        enable = true;
-        env = {
-          DATABRICKS_WORKSPACES = builtins.toJSON (lib.mapAttrs (_: w: w.host) config.workspaces);
-          DATABRICKS_TOKENS_DIR = "/var/run/scooter/databricks";
-          DATABRICKS_GRANT_MINUTES = toString (builtins.floor (config.grantHours * 60));
+        # Its own database (contrib_databricks), for the grants.
+        db = {
+          enable = true;
+          tables.databricks_grants = { };
         };
+
+        services.broker = {
+          enable = true;
+          env = {
+            DATABRICKS_WORKSPACES = builtins.toJSON (lib.mapAttrs (_: w: w.host) config.workspaces);
+            DATABRICKS_APPS = builtins.toJSON (lib.mapAttrs (_: w: w.apps) config.workspaces);
+            # A throw, since kubenix has no `assertions` option.
+            DATABRICKS_PATH_ONLY =
+              if forgeHosts != lib.unique forgeHosts then
+                throw "contribs.databricks: a host or app belongs to two workspaces with forge = true; set forge = false on all but one"
+              else if lib.any (w: !w.forge && w.apps != [ ]) (lib.attrValues config.workspaces) then
+                throw "contribs.databricks: a workspace with forge = false cannot list apps"
+              else builtins.toJSON pathOnly;
+            DATABRICKS_TOKENS_DIR = "/var/run/scooter/databricks";
+            DATABRICKS_GRANT_MINUTES = toString (builtins.floor (config.grantHours * 60));
+          };
+        };
+        # Workspace access is approved in-conversation, at /databricks/approvals.
+        approvals = lib.mkIf (config.grantHours > 0) { grants = true; };
+        skills."scooter-databricks.md" = ./skills/scooter-databricks.md;
       };
-      # Workspace access is approved in-conversation, at /databricks/approvals.
-      approvals = lib.mkIf (config.grantHours > 0) { grants = true; };
-      skills."scooter-databricks.md" = ./skills/scooter-databricks.md;
-    };
   };
 }
