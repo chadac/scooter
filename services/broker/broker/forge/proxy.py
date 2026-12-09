@@ -34,7 +34,7 @@ from scooter_broker_lib.forge import (
     parse_graphql_body,
     signature,
 )
-from scooter_broker_lib.types import Identity, Provider
+from scooter_broker_lib.types import Identity, Provider, RefreshableSource
 from scooter_lib.logging_config import format_error
 
 from .ca import LeafIssuer
@@ -301,19 +301,39 @@ class ForgeProxy:
         base = route.host.upstream.rstrip("/") or f"{self.upstream_scheme}://{host}"
         url = httpx.URL(f"{base}{target}")
         client = route.host.client or self.upstream
-        outbound = client.build_request(
-            method, url, headers=out_headers,
-            content=(signed if signed is not None else content()) if has_body else None,
-        )
-        if c.kind != "web" and route.provider.credential is not None:
-            cred = await route.provider.credential.get(identity, forge_req)
+        source = route.provider.credential if c.kind != "web" else None
+
+        async def build() -> tuple[httpx.Request, str | None]:
+            outbound = client.build_request(
+                method, url, headers=out_headers,
+                content=(signed if signed is not None else content()) if has_body else None,
+            )
+            if source is None:
+                return outbound, None
+            cred = await source.get(identity, forge_req)
             if c.kind == "git":
                 forge.inject_git(outbound, cred)
             else:
                 cred.inject(outbound)
+            return outbound, cred.value
 
+        # Only a request whose whole body is already read can be sent twice.
+        replayable = not has_body or graphql_body is not None or signed is not None
+        # A refused body read ahead, relayed as is when no new token arrives.
+        refused: bytes | None = None
         try:
+            outbound, sent = await build()
             upstream = await client.send(outbound, stream=True)
+            if (upstream.status_code == 401 and replayable and sent is not None
+                    and isinstance(source, RefreshableSource)):
+                try:
+                    refused = b"".join([chunk async for chunk in upstream.aiter_raw()])
+                finally:
+                    await upstream.aclose()
+                if await source.refresh(sent):
+                    outbound, _ = await build()
+                    upstream = await client.send(outbound, stream=True)
+                    refused = None
         except httpx.HTTPError as e:
             logger.warning("forge upstream failed", extra={"host": host, "path": path, "error": format_error(e)})
             await io.send_simple(502, f"forge upstream {host} failed: {type(e).__name__}")
@@ -325,7 +345,7 @@ class ForgeProxy:
             ]
             await io.send(h11.Response(status_code=upstream.status_code, headers=resp_headers))
             body = bytearray() if autolink else None
-            async for chunk in upstream.aiter_raw():
+            async for chunk in _once(refused) if refused is not None else upstream.aiter_raw():
                 if body is not None and len(body) < _GRAPHQL_LIMIT:
                     body += chunk
                 await io.send(h11.Data(data=chunk))
@@ -385,6 +405,10 @@ def _signed_body(method: str, path: str, graphql, prefix: list[bytes]) -> bytes 
     if signature.wants_rest(method, path) and prefix:
         return signature.sign_rest_body(b"".join(prefix))
     return None
+
+
+async def _once(data: bytes) -> AsyncIterator[bytes]:
+    yield data
 
 
 def _graphql_variables(body: bytes | None) -> dict:

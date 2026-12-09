@@ -37,9 +37,11 @@ let
   fieldVal = tree: n: f:
     let r = builtins.tryEval (builtins.deepSeq (tree.${n}.${f} or null) (tree.${n}.${f} or null));
     in if r.success then { ok = r.value; } else null;
-  # name -> the deployment options a deployer actually set on it.
+  # name -> the deployment options a deployer actually set on it. Only the registry's own
+  # fields: one a preset adds to every contrib (scooter-local's `local`) has no baseline.
   deployerSet = n: lib.filter (f: fieldVal config.contribs n f != fieldVal bareContribs n f)
-    (lib.subtractLists (specFields ++ readOnlyFields n) (lib.attrNames config.contribs.${n}));
+    (lib.subtractLists (specFields ++ readOnlyFields n)
+      (lib.intersectLists (lib.attrNames (bareContribs.${n} or { })) (lib.attrNames config.contribs.${n})));
   # Only in-tree contribs have a baseline; one a deployment imports itself is skipped.
   unshippedConfigured = lib.filter (n: bareContribs ? ${n} && deployerSet n != [ ])
     (lib.attrNames (lib.filterAttrs (_: c: !c.enable) config.contribs));

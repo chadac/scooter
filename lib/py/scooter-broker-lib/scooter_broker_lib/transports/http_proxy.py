@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from ..autolink import Link, LinkRule, post_link
 from ..forge.hosts import api_forge_request
 from ..forge.policy import DENY_HEADER, denial_message, enforce
-from ..types import AuthDependency, Identity, Provider, Transport
+from ..types import AuthDependency, Identity, Provider, RefreshableSource, Transport
 from scooter_lib.logging_config import format_error
 
 logger = logging.getLogger(__name__)
@@ -70,14 +70,16 @@ class HttpProxy(Transport):
             }
             body = await request.body()
             async with httpx.AsyncClient(timeout=30) as client:
-                # The credential mutates the built request in place, so a provider can set several auth headers.
-                outbound = client.build_request(
-                    request.method,
-                    f"{upstream}/{path}",
-                    headers=headers,
-                    content=body or None,
-                    params=dict(request.query_params),
-                )
+                def build() -> httpx.Request:
+                    return client.build_request(
+                        request.method,
+                        f"{upstream}/{path}",
+                        headers=headers,
+                        content=body or None,
+                        params=dict(request.query_params),
+                    )
+
+                outbound = build()
                 forge_req = api_forge_request(
                     provider, identity, via="http-proxy",
                     method=request.method, url=outbound.url, body=body,
@@ -90,11 +92,20 @@ class HttpProxy(Transport):
                             status_code=403,
                             headers={DENY_HEADER: decision.reason or "denied"},
                         )
+                cred = None
                 if credential_source is not None:
+                    # The credential mutates the built request in place, so a provider can set several auth headers.
                     cred = await credential_source.get(identity, forge_req)
                     cred.inject(outbound)
                 try:
                     upstream_resp = await client.send(outbound)
+                    # The body is buffered, so a refused token can be replaced and the request sent once more.
+                    if (upstream_resp.status_code == 401 and cred is not None
+                            and isinstance(credential_source, RefreshableSource)
+                            and await credential_source.refresh(cred.value)):
+                        outbound = build()
+                        (await credential_source.get(identity, forge_req)).inject(outbound)
+                        upstream_resp = await client.send(outbound)
                 except httpx.TransportError as e:
                     return _upstream_failure(provider.name, outbound, e)
 

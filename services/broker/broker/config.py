@@ -56,6 +56,9 @@ class BrokerSettings(ScooterBaseSettings):
     # credential}}; each one's token is the file <tokenproxy_dir>/<name>/token.
     tokenproxy_providers: str = "{}"
     tokenproxy_dir: str = "/var/run/scooter/tokenproxy"
+    # The ones that ask the host for a new token, as JSON {name: {name, key}} of the
+    # Secret to refresh (scooter-local's `contribs.<name>.local.refresh`).
+    tokenproxy_refresh: str = "{}"
 
     # --- The shared `broker` database ---------------------------------------
     # Components for the platform Postgres database named `broker`, which every broker

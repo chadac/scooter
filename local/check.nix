@@ -107,7 +107,28 @@ let
     ++ lib.optional (builtins.tryEval (builtins.deepSeq dnsOverlap.config.kubernetes.objects null)).success
       "dns: a name in both dns.forward and dns.hosts rendered instead of failing";
 
-  problems = structural ++ perProvider ++ providerWiring ++ dns;
+  # contribs.<name>.local.refresh names that tokenproxy's Secret to the broker.
+  refreshRender = renders.anthropic.extendModules {
+    modules = [{
+      contribs = {
+        sso = { enable = true; type = "tokenproxy"; local.refresh = true;
+                tokenproxy = { url = "https://sso.example.com"; credential.secret = { name = "sso-tokens"; key = "session"; }; }; };
+        plain = { enable = true; type = "tokenproxy";
+                  tokenproxy = { url = "https://plain.example.com"; credential.secret = { name = "plain-token"; key = "token"; }; }; };
+      };
+    }];
+  };
+  brokerEnv = r: name:
+    let
+      broker = lib.findFirst (o: o.kind == "Deployment" && o.metadata.name == "agent-broker") { } r.config.kubernetes.objects;
+      hits = builtins.filter (e: e.name == name) ((builtins.head broker.spec.template.spec.containers).env or [ ]);
+    in if hits == [ ] then null else (builtins.head hits).value;
+  refresh =
+    lib.optional (brokerEnv renders.anthropic "TOKENPROXY_REFRESH" != null) "refresh: TOKENPROXY_REFRESH set with no contrib opting in"
+    ++ lib.optional ((let v = brokerEnv refreshRender "TOKENPROXY_REFRESH"; in if v == null then null else builtins.fromJSON v) != { sso = { name = "sso-tokens"; key = "session"; }; })
+      "refresh: TOKENPROXY_REFRESH is not just sso's Secret: ${toString (brokerEnv refreshRender "TOKENPROXY_REFRESH")}";
+
+  problems = structural ++ perProvider ++ providerWiring ++ dns ++ refresh;
 in
 # The verdict lives in an attribute, not around the derivation: `nix flake show`
 # reads only `type` and `name`, and each render it would otherwise force is a full

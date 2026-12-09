@@ -44,10 +44,29 @@ let
     # mkLocal sets the tag: the content hash of the build for the Docker VM's Linux.
     config.ref.image = lib.mkIf config.local.build (lib.mkOverride 40 "scooter-local/${name}");
   };
+
+  # contribs.<name>.local.refresh: one more option on every contrib.
+  localContrib = { config, ... }: {
+    options.local.refresh = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        For a `type = "tokenproxy"` contrib whose token a person must sign in again for,
+        such as an SSO session: when it is missing, a JWT about to expire, or refused with a
+        401, the broker asks `scooter-local refresher` for `tokenproxy.credential.secret`
+        and sends the request once more after the new value is mounted.
+      '';
+    };
+  };
+
+  refreshing = lib.filterAttrs (_: c: c.enable && c.type == "tokenproxy" && c.local.refresh) config.contribs;
 in
 {
   options.scooter.images = mkOption {
     type = types.attrsOf (types.submoduleWith { modules = [ localImage ]; });
+  };
+  options.contribs = mkOption {
+    type = types.attrsOf (types.submoduleWith { modules = [ localContrib ]; });
   };
 
   options.scooter.local = {
@@ -160,7 +179,22 @@ in
             type = types.nullOr types.str;
             default = null;
             example = "databricks auth token --profile dev -o json | jq -r .access_token";
-            description = "A `bash -c` command whose stdout is the value. Runs on the host, with its PATH.";
+            description = ''
+              A `bash -c` command whose stdout is the value. Runs on the host, with its PATH,
+              no stdin, and a time limit (`SCOOTER_LOCAL_CREDENTIAL_TIMEOUT` seconds, default
+              120), so a command waiting on a sign-in can't stall the sync.
+            '';
+          };
+          login = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            example = "databricks auth login --profile dev";
+            description = ''
+              A `bash -c` command that signs in again, opening a browser if it must. It runs
+              only when the broker asks for this key (`scooter-local refresher`) and the
+              `command` fails or returns the value the Secret already has; then the `command`
+              runs once more. Limited to `SCOOTER_LOCAL_LOGIN_TIMEOUT` seconds (default 150).
+            '';
           };
           fix = mkOption {
             type = types.nullOr types.str;
@@ -182,6 +216,20 @@ in
         `command`. `scooter-local up` writes them before deploying and `scooter-local
         sync` refreshes them. A source that fails keeps the key's current value; a
         changed Secret restarts the Deployments that read it as env.
+
+        A broker credential that opts into refreshing (a `tokenproxy` contrib's
+        `local.refresh`, say) asks `scooter-local refresher` for its key when the
+        token is missing, expiring or refused, and retries the request once the new
+        value is mounted.
+      '';
+    };
+    refresherPort = mkOption {
+      type = types.port;
+      default = 47321;
+      description = ''
+        The port `scooter-local refresher` listens on (`SCOOTER_LOCAL_REFRESHER_PORT`
+        overrides it at run time) and the broker reaches at `host.k3d.internal`, through
+        `scooter.broker.credentialRefresh.url`.
       '';
     };
     assetsHostPath = mkOption {
@@ -201,6 +249,12 @@ in
         namespace = mkDefault "scooter";
         ui.enable = mkDefault true;
         broker.enable = mkDefault true;
+        # `scooter-local refresher` on the host; a credential asks only if it opts in.
+        broker.credentialRefresh.url = mkDefault "http://host.k3d.internal:${toString cfg.refresherPort}";
+        broker.extraEnv = lib.optional (refreshing != { }) {
+          name = "TOKENPROXY_REFRESH";
+          value = builtins.toJSON (lib.mapAttrs (_: c: c.tokenproxy.credential.secret) refreshing);
+        };
 
         # SECURITY: one user on their own machine. The router trusts whatever identity
         # header arrives (none: the `anonymous` user), so this must only ever be

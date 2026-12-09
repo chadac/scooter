@@ -148,6 +148,79 @@ def test_create_app_alone_serves_it_end_to_end(tmp_path):
     assert out.stdout.strip() == "https://billing.example.com/v1/invoices Bearer s3cret"
 
 
+def test_refresh_opts_into_the_host_refresh(monkeypatch, tmp_path):
+    from broker.config import settings
+    import broker.providers.tokenproxy as m
+    from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
+
+    monkeypatch.setenv("CREDENTIAL_REFRESH_URL", "http://host.example.com:47321")
+    spec = {"url": "https://sso.example.com", "apiPrefixes": ["/"],
+            "credential": {"kind": "bearer"}}
+    monkeypatch.setattr(settings, "tokenproxy_providers", json.dumps({"sso": spec, **PROVIDERS}))
+    monkeypatch.setattr(settings, "tokenproxy_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "tokenproxy_refresh", json.dumps({"sso": {"name": "sso-tokens", "key": "session"}}))
+    importlib.reload(m)
+    try:
+        src = registry._REGISTRY["tokenproxy:sso"]().credential
+        assert isinstance(src, RefreshingTokenSource)
+        assert src.endpoint == "http://host.example.com:47321/sso-tokens/session"
+        assert src.path == tmp_path / "sso" / "token"
+        assert type(build("billing").credential).__name__ == "FileTokenSource"
+    finally:
+        for name in ("sso", *PROVIDERS):
+            registry._REGISTRY.pop(f"tokenproxy:{name}", None)
+
+
+E2E_REFRESH = """
+import os
+import httpx
+from fastapi.testclient import TestClient
+
+from broker.core.app import create_app
+from broker.core.auth import authenticate
+from scooter_broker_lib.types import Identity
+
+token = os.environ["TOKEN_FILE"]
+seen = []
+real = httpx.AsyncClient
+
+def handler(req):
+    if req.url.host == "host.example.com":
+        # The host signs the user in and the new value reaches the mounted Secret.
+        seen.append("POST " + req.url.path)
+        open(token, "w").write("new")
+        return httpx.Response(202)
+    seen.append(req.headers.get("authorization"))
+    ok = req.headers.get("authorization") == "Bearer new"
+    return httpx.Response(200 if ok else 401, json={"ok": ok})
+
+httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+app = create_app()
+app.dependency_overrides[authenticate] = lambda: Identity(conversation_id="c", namespace="ns", service_account="sa")
+resp = TestClient(app).get("/sso/v1/me")
+assert resp.status_code == 200, (resp.status_code, resp.text)
+print(seen)
+"""
+
+
+def test_a_refused_token_is_refreshed_end_to_end(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "sso").mkdir()
+    (tmp_path / "sso" / "token").write_text("old\n")
+    spec = {"url": "https://sso.example.com", "apiPrefixes": ["/"],
+            "credential": {"kind": "bearer"}}
+    env = {**os.environ, "TOKENPROXY_PROVIDERS": json.dumps({"sso": spec}), "TOKENPROXY_DIR": str(tmp_path),
+           "TOKENPROXY_REFRESH": json.dumps({"sso": {"name": "sso-tokens", "key": "session"}}),
+           "CREDENTIAL_REFRESH_URL": "http://host.example.com:47321", "CREDENTIAL_REFRESH_TIMEOUT": "10",
+           "TOKEN_FILE": str(tmp_path / "sso" / "token")}
+    out = subprocess.run([sys.executable, "-c", E2E_REFRESH], env=env, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "['Bearer old', 'POST /sso-tokens/session', 'Bearer new']"
+
+
 READ_ONLY_E2E = """
 import httpx
 from fastapi.testclient import TestClient

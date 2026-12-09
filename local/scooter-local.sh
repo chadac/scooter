@@ -13,6 +13,13 @@ MANIFESTS_OLLAMA="@manifestsOllama@"
 MANIFESTS_COPILOT="@manifestsCopilot@"
 # Set by scooter.lib.mkLocal: scooter.local.credentials as JSON (empty for the generic app).
 CREDENTIALS="@credentials@"
+# A credential command that waits on a person (a browser sign-in) must not stall the sync.
+CREDENTIAL_TIMEOUT="${SCOOTER_LOCAL_CREDENTIAL_TIMEOUT:-120}"
+# A `login` runs only when the broker asks for a key, so someone is likely at the browser.
+LOGIN_TIMEOUT="${SCOOTER_LOCAL_LOGIN_TIMEOUT:-150}"
+REFRESHER_PORT="${SCOOTER_LOCAL_REFRESHER_PORT:-@refresherPort@}"
+PYTHON="@python@"
+REFRESHER="@refresher@"
 # The agent-sandbox release the platform targets (same as test/support/cluster-up.sh).
 AGENT_SANDBOX_VERSION="@agentSandboxVersion@"
 # Set by scooter.lib.mkLocal for each scooter.images.<name>.local.build: a line of the
@@ -51,6 +58,8 @@ scooter-local ${VERSION} — Scooter on this machine (k3d + the published images
   scooter-local destroy    delete the cluster and everything in it
   scooter-local status     cluster, pods, the URL and any stale credential
   scooter-local sync       refresh the Secrets in scooter.local.credentials from their sources
+  scooter-local refresh S K  refresh one key now, running its \`login\` if the command alone fails
+  scooter-local refresher  serve the broker's requests to refresh a key (keep it running)
   scooter-local logs [D]   follow a deployment's log (default agent-host; e.g. agent-broker)
   scooter-local config     choose the provider or credential again (then \`up\` applies it)
   scooter-local kubeconfig print the kubeconfig path, for kubectl
@@ -68,6 +77,10 @@ Environment:
   GITHUB_COPILOT_TOKEN     the GitHub token of a Copilot seat, to skip the prompt
   SCOOTER_LOCAL_CLAUDE_TAG the agent-host-claude image tag, instead of resolving it
   SCOOTER_LOCAL_K3D_ARGS   extra arguments for \`k3d cluster create\` (e.g. --agents 1)
+  SCOOTER_LOCAL_CREDENTIAL_TIMEOUT  seconds a credential command may run (default 120)
+  SCOOTER_LOCAL_LOGIN_TIMEOUT       seconds a credential's \`login\` may run (default 150)
+  SCOOTER_LOCAL_REFRESHER_ADDR      the refresher's address (default: what host.k3d.internal reaches)
+  SCOOTER_LOCAL_REFRESHER_PORT      the refresher's port (default @refresherPort@)
   SCOOTER_LOCAL_CA_BUNDLE  a full CA bundle (PEM) for the cluster's nodes, e.g. one with a
                            TLS-intercepting proxy's CA in it; used when the cluster is created
 EOF
@@ -548,34 +561,69 @@ ensure_conv_token() {
 
 # --- credentials (scooter.local.credentials) ---------------------------------
 
+credential_field() { jq -r --arg s "$1" --arg k "$2" --arg f "$3" '.[$s][$k][$f] // empty' "$CREDENTIALS"; }
+
+# Sets `value` and `err` from <secret>.<key>'s file or command; $3 is a private scratch dir.
+read_credential() {
+  local file command
+  file=$(credential_field "$1" "$2" file)
+  command=$(credential_field "$1" "$2" command)
+  value="" err=""
+  if [ -n "$file" ]; then
+    if [ -r "$file" ]; then value=$(cat "$file"); else err="$file is unreadable"; fi
+  elif [ -n "$command" ]; then
+    if value=$(timeout -k 5 "$CREDENTIAL_TIMEOUT" bash -c "$command" 2>"$3/stderr" </dev/null); then :
+    elif [ $? -eq 124 ]; then
+      value="" err="the command timed out after ${CREDENTIAL_TIMEOUT}s"
+    else
+      value="" err="the command failed: $(tail -n 1 "$3/stderr")"
+    fi
+  else
+    err="neither file nor command is set"
+  fi
+  value="${value%"${value##*[![:space:]]}"}"
+  [ -n "$value" ] || [ -n "$err" ] || err="the source is empty"
+}
+
+# The status entry `scooter-local status` shows for <secret>/<key>, merged into $2 (JSON).
+credential_status() {
+  local fix; fix=$(credential_field "${1%%/*}" "${1#*/}" fix)
+  jq --arg id "$1" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg err "$err" --arg fix "$fix" \
+    '.[$id] = {ok: ($err == ""), checked: $at}
+      + (if $err == "" then {} else {error: $err} end)
+      + (if $fix == "" then {} else {fix: $fix} end)' <<<"$2"
+}
+
+# The Deployments that read Secret $1 as env, which a changed value reaches only on a restart.
+env_readers() {
+  kubectl -n "$NAMESPACE" get deploy -o json | jq -r --arg s "$1" \
+    '.items[] | select([.spec.template.spec | (.containers + (.initContainers // []))[]
+      | ((.env // [])[].valueFrom.secretKeyRef.name?), ((.envFrom // [])[].secretRef.name?)]
+      | index($s)) | .metadata.name'
+}
+
+restart_deployments() {
+  local d
+  for d in $(printf '%s\n' "$@" | sort -u); do
+    log "restarting $d (it reads a changed Secret as env)"
+    kubectl -n "$NAMESPACE" rollout restart "deploy/$d" >/dev/null
+  done
+}
+
 # A failing source keeps the key's current value, so a working token is never blanked.
 # Mounted Secrets reach their pods without a restart; env-reading Deployments need one.
 sync_credentials() {
   [ -s "$CREDENTIALS" ] || return 0
-  local dir status now secret key file command fix value err old out d
+  local dir status secret key fix value err old out d
   local restart=()
   dir=$(mktemp -d) && chmod 700 "$dir"
   status='{}'
-  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   while read -r secret; do
     old=$(kubectl -n "$NAMESPACE" get secret "$secret" -o json 2>/dev/null || echo '{}')
     local args=()
     while read -r key; do
-      file=$(jq -r --arg s "$secret" --arg k "$key" '.[$s][$k].file // empty' "$CREDENTIALS")
-      command=$(jq -r --arg s "$secret" --arg k "$key" '.[$s][$k].command // empty' "$CREDENTIALS")
-      fix=$(jq -r --arg s "$secret" --arg k "$key" '.[$s][$k].fix // empty' "$CREDENTIALS")
-      value="" err=""
-      if [ -n "$file" ]; then
-        if [ -r "$file" ]; then value=$(cat "$file"); else err="$file is unreadable"; fi
-      elif [ -n "$command" ]; then
-        if ! value=$(bash -c "$command" 2>"$dir/stderr" </dev/null); then
-          value="" err="the command failed: $(tail -n 1 "$dir/stderr")"
-        fi
-      else
-        err="neither file nor command is set"
-      fi
-      value="${value%"${value##*[![:space:]]}"}"
-      [ -n "$value" ] || [ -n "$err" ] || err="the source is empty"
+      fix=$(credential_field "$secret" "$key" fix)
+      read_credential "$secret" "$key" "$dir"
       if [ -z "$err" ]; then
         printf %s "$value" > "$dir/value"
       else
@@ -586,10 +634,7 @@ sync_credentials() {
         mv "$dir/value" "$dir/$secret.$key"
         args+=(--from-file="$key=$dir/$secret.$key")
       fi
-      status=$(jq --arg id "$secret/$key" --arg at "$now" --arg err "$err" --arg fix "$fix" \
-        '.[$id] = {ok: ($err == ""), checked: $at}
-          + (if $err == "" then {} else {error: $err} end)
-          + (if $fix == "" then {} else {fix: $fix} end)' <<<"$status")
+      status=$(credential_status "$secret/$key" "$status")
     done < <(jq -r --arg s "$secret" '.[$s] | keys[]' "$CREDENTIALS")
     [ "${#args[@]}" -gt 0 ] || continue
     # `up` rewrites the kubeconfig as it starts; a refresher reading it mid-write fails once.
@@ -601,19 +646,68 @@ sync_credentials() {
     [ -n "$out" ] || log "WARN: could not write the $secret Secret" >&2
     case "$out" in
       *unchanged*|"") ;;
-      *) while read -r d; do restart+=("$d"); done < <(kubectl -n "$NAMESPACE" get deploy -o json | jq -r --arg s "$secret" \
-           '.items[] | select([.spec.template.spec | (.containers + (.initContainers // []))[]
-             | ((.env // [])[].valueFrom.secretKeyRef.name?), ((.envFrom // [])[].secretRef.name?)]
-             | index($s)) | .metadata.name') ;;
+      *) while read -r d; do restart+=("$d"); done < <(env_readers "$secret") ;;
     esac
   done < <(jq -r 'keys[]' "$CREDENTIALS")
   rm -rf "$dir"
   mkdir -p "$STATE" && printf '%s\n' "$status" > "$STATE/credentials.json"
   [ "${#restart[@]}" -gt 0 ] || return 0
-  for d in $(printf '%s\n' "${restart[@]}" | sort -u); do
-    log "restarting $d (it reads a changed Secret as env)"
-    kubectl -n "$NAMESPACE" rollout restart "deploy/$d" >/dev/null
-  done
+  restart_deployments "${restart[@]}"
+}
+
+# One key, for the broker: its command; if that fails or changes nothing, its `login` and the
+# command again. Only this key of the Secret is written.
+refresh_credential() {
+  local secret="$1" key="$2" dir old login value err status out d
+  dir=$(mktemp -d) && chmod 700 "$dir"
+  old=$(kubectl -n "$NAMESPACE" get secret "$secret" -o json 2>/dev/null \
+    | jq -r --arg k "$key" '.data[$k] // empty' | base64 -d) || old=""
+  read_credential "$secret" "$key" "$dir"
+  login=$(credential_field "$secret" "$key" login)
+  if [ -n "$login" ] && { [ -n "$err" ] || [ "$value" = "$old" ]; }; then
+    log "$secret/$key: ${err:-the value has not changed}; running its login"
+    if ! timeout -k 5 "$LOGIN_TIMEOUT" bash -c "$login" </dev/null >&2; then
+      log "WARN: $secret/$key: the login failed or took over ${LOGIN_TIMEOUT}s" >&2
+    fi
+    read_credential "$secret" "$key" "$dir"
+  fi
+  if [ -z "$err" ]; then
+    # Through stdin and files, never argv, where any local user could read it.
+    printf %s "$value" | base64 | tr -d '\n' | jq -Rn --arg k "$key" '{data: {($k): input}}' > "$dir/patch"
+    if [ -z "$old" ] && ! kubectl -n "$NAMESPACE" get secret "$secret" >/dev/null 2>&1; then
+      printf %s "$value" > "$dir/value"
+      out=$(kubectl -n "$NAMESPACE" create secret generic "$secret" --from-file="$key=$dir/value" 2>&1) || err="$out"
+    else
+      out=$(kubectl -n "$NAMESPACE" patch secret "$secret" --type merge --patch-file "$dir/patch" 2>&1) || err="$out"
+    fi
+  fi
+  rm -rf "$dir"
+  mkdir -p "$STATE"
+  status=$(cat "$STATE/credentials.json" 2>/dev/null || echo '{}')
+  credential_status "$secret/$key" "$status" > "$STATE/credentials.json.new" && mv "$STATE/credentials.json.new" "$STATE/credentials.json"
+  if [ -n "$err" ]; then
+    log "WARN: $secret/$key: $err; keeping its current value" >&2
+    return 1
+  fi
+  if [ "$value" = "$old" ]; then
+    log "$secret/$key: unchanged"
+    return 0
+  fi
+  log "$secret/$key: updated"
+  local readers=()
+  while read -r d; do readers+=("$d"); done < <(env_readers "$secret")
+  [ "${#readers[@]}" -eq 0 ] || restart_deployments "${readers[@]}"
+}
+
+# Where the refresher listens: the address host.k3d.internal reaches. Docker Desktop and
+# colima forward it to the Mac's loopback; on Linux it is the k3d network's gateway.
+refresher_addr() {
+  if [ -n "${SCOOTER_LOCAL_REFRESHER_ADDR:-}" ]; then echo "$SCOOTER_LOCAL_REFRESHER_ADDR"; return; fi
+  case "$(uname -s)" in
+    Darwin) echo 127.0.0.1 ;;
+    *) docker network inspect "k3d-$CLUSTER" -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' 2>/dev/null \
+         | tr ' ' '\n' | grep -m1 -E '^[0-9.]+$' || echo 127.0.0.1 ;;
+  esac
 }
 
 apply() {
@@ -724,6 +818,22 @@ cmd_sync() {
   sync_credentials
 }
 
+cmd_refresh() {
+  [ $# -eq 2 ] || die "usage: scooter-local refresh <secret> <key>"
+  [ -s "$CREDENTIALS" ] || die "no scooter.local.credentials in this build"
+  jq -e --arg s "$1" --arg k "$2" '.[$s][$k]' "$CREDENTIALS" >/dev/null || die "no credential $1/$2 in scooter.local.credentials"
+  cluster_running || die "the cluster is not running"
+  refresh_credential "$1" "$2"
+}
+
+cmd_refresher() {
+  [ -s "$CREDENTIALS" ] || die "no scooter.local.credentials in this build"
+  [ -n "$PYTHON" ] || die "this build has no refresher"
+  local addr; addr=$(refresher_addr)
+  log "refresher listening on $addr:$REFRESHER_PORT for scooter.local.credentials (Ctrl-C stops it)"
+  exec "$PYTHON" -I "$REFRESHER" --addr "$addr" --port "$REFRESHER_PORT" --credentials "$CREDENTIALS" -- "$0" refresh
+}
+
 cmd_logs() {
   cluster_running || die "the cluster is not running"
   local target="${1:-agent-host}"
@@ -761,6 +871,8 @@ main() {
     destroy|delete) cmd_destroy ;;
     status) cmd_status ;;
     sync) cmd_sync ;;
+    refresh) shift; cmd_refresh "$@" ;;
+    refresher) cmd_refresher ;;
     logs) shift; cmd_logs "$@" ;;
     kubectl) shift; cmd_kubectl "$@" ;;
     config|configure) cmd_config ;;

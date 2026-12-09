@@ -95,7 +95,7 @@
           manifests = { ${provider} = render.config.kubernetes.resultYAML; };
           fixedProvider = provider;
           inherit port;
-          inherit (render.config.scooter.local) credentials;
+          inherit (render.config.scooter.local) credentials refresherPort;
           buildable = buildableImages render.config.scooter.images;
           localImages = map (name: {
             ref = render.config.scooter.images.${name}.ref.fullUrl;
@@ -688,6 +688,14 @@
                 acme-broker = platform.config.scooter.config.contribs.packages.acme.broker;
                 local = mkLocal { inherit system module; };
               };
+            # scooter.local.credentials on the host: the command timeout, `refresh` and the refresher.
+            local-credentials = hostPkgs.runCommand "local-credentials" {
+              nativeBuildInputs = with hostPkgs; [ python3 jq coreutils ];
+            } ''
+              REFRESHER=${./local/refresher.py} python3 -I ${./local/tests/test_refresher.py}
+              bash ${./local/tests/credentials.sh} ${./local/scooter-local.sh}
+              touch $out
+            '';
             # images.<name>.local.build: the broker from the cluster's own image, the rest from ghcr.
             local-image-build =
               let l = mkLocal { inherit system; module = { scooter.local.provider = "anthropic"; scooter.images.agent-broker.local.build = true; }; };
@@ -729,6 +737,7 @@
                           credentials.github-pat.token.file = "/run/secrets/github_token";
                         };
                         environmentFile = "/run/secrets/scooter-local";
+                        credentials.refresher.enable = true;
                       };
                       boot.loader.grub.enable = false;
                       fileSystems."/" = { device = "/dev/disk/by-label/nixos"; fsType = "ext4"; };
@@ -739,10 +748,13 @@
                 svc = os.config.systemd.services.scooter-local.serviceConfig;
                 sync = os.config.systemd.services.scooter-local-sync.serviceConfig;
                 watched = os.config.systemd.paths.scooter-local-sync.pathConfig.PathChanged;
+                refresher = os.config.systemd.services.scooter-local-refresher.serviceConfig;
               in
               hostPkgs.runCommand "local-nixos-module-check" {
                 start = svc.ExecStart; stop = svc.ExecStop; sync = sync.ExecStart; watched = toString watched;
+                refresher = refresher.ExecStart;
               } ''
+                case "$refresher" in */bin/scooter-local\ refresher) ;; *) echo "the refresher ExecStart is $refresher" >&2; exit 1 ;; esac
                 case "$sync" in */bin/scooter-local\ sync) ;; *) echo "the sync ExecStart is $sync" >&2; exit 1 ;; esac
                 [ "$watched" = /run/secrets/github_token ] || { echo "the path unit watches '$watched'" >&2; exit 1; }
                 case "$start" in */bin/scooter-local\ up) ;; *) echo "ExecStart is $start" >&2; exit 1 ;; esac

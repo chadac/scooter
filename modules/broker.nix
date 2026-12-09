@@ -41,6 +41,31 @@ in
       '';
     };
 
+    # Where a refreshable credential asks for a new token (scooter_broker_lib.sources.refreshing).
+    credentialRefresh = {
+      url = mkOption {
+        type = types.str;
+        default = "";
+        example = "http://host.k3d.internal:47321";
+        description = ''
+          Base URL the broker POSTs `<url>/<secret>/<key>` to when a credential that opts in
+          (a `tokenproxy` contrib with scooter-local's `local.refresh`, or a contrib using
+          `RefreshingTokenSource`) is missing, about to expire, or refused with a 401. Whatever
+          answers should write a new value to that Secret key, signing the user in if it must;
+          the broker waits for the mounted file to change, then retries the request once.
+          `scooter-local refresher` is one such host. Empty turns refreshing off.
+        '';
+      };
+      timeout = mkOption {
+        type = types.ints.positive;
+        default = 180;
+        description = ''
+          Seconds a request waits for the new token. A Secret change takes up to about a
+          minute to reach the mounted file, and a browser sign-in takes longer.
+        '';
+      };
+    };
+
     # --- How a contrib reaches the broker Deployment ------------------------
     # A contrib's deployment.nix adds env, volumes and annotations to the
     # Deployment declared here through these seams, gated on its own `enable`.
@@ -289,6 +314,9 @@ in
                   { name = "BROKER_DB_SSLMODE"; value = cfg.postgres.sslmode; }
                 ++ [
                   { name = "FORGE_PROXY_PORT"; value = toString bcfg.forgeProxy.port; }
+                ] ++ lib.optionals (bcfg.credentialRefresh.url != "") [
+                  { name = "CREDENTIAL_REFRESH_URL"; value = bcfg.credentialRefresh.url; }
+                  { name = "CREDENTIAL_REFRESH_TIMEOUT"; value = toString bcfg.credentialRefresh.timeout; }
                 ] ++ lib.optionals bcfg.fga.enable [
                   # Settings for the authorizer core/authz.py hands to every provider.
                   { name = "FGA_ENABLED"; value = "true"; }

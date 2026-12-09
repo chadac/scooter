@@ -84,6 +84,12 @@ in
       '';
     };
 
+    credentials.refresher.enable = mkEnableOption ''
+      `scooter-local refresher`, which serves the broker's requests to refresh a key of
+      `scooter.local.credentials` (its command, then its `login`). It runs as root without
+      a display, so a `login` that opens a browser can't work here
+    '';
+
     docker.enable = mkOption {
       type = types.bool;
       default = true;
@@ -129,6 +135,17 @@ in
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${lib.getExe cfg.package} sync";
+      };
+    };
+    systemd.services.scooter-local-refresher = mkIf (credentials != { } && cfg.credentials.refresher.enable) {
+      description = "Refresh a scooter-local Secret when the broker asks";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "scooter-local.service" ];
+      inherit (config.systemd.services.scooter-local) environment path;
+      serviceConfig = {
+        ExecStart = "${lib.getExe cfg.package} refresher";
+        Restart = "always";
+        RestartSec = 5;
       };
     };
     systemd.timers.scooter-local-sync = mkIf refresh {

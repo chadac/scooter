@@ -90,6 +90,15 @@ class CredentialSource(Protocol):
         ...
 
 
+@runtime_checkable
+class RefreshableSource(Protocol):
+    """A credential source that can ask for a new secret after the upstream refused one (sources/refreshing.py)."""
+
+    async def refresh(self, stale: str) -> bool:
+        """Get a value other than `stale`; True once there is one, so the caller retries its request once."""
+        ...
+
+
 # ---------------------------------------------------------------------------
 # Transport (the injection method)
 # ---------------------------------------------------------------------------

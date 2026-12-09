@@ -48,6 +48,8 @@ and takes a few minutes; later runs take about a minute.
 | `scooter-local destroy` | Delete the cluster and everything in it. |
 | `scooter-local status` | The cluster's state, its pods, the URL, and any stale [credential](#credentials-from-the-host). |
 | `scooter-local sync` | Refresh the Secrets in [`scooter.local.credentials`](#credentials-from-the-host) from their sources. |
+| `scooter-local refresh <secret> <key>` | Refresh one key now, running its `login` if the command alone fails. |
+| `scooter-local refresher` | Serve the broker's requests to [sign in again](#signing-in-again-when-a-token-expires). |
 | `scooter-local logs [deploy]` | Follow a deployment's log: the agent-host's by default, or e.g. `agent-broker`. |
 | `scooter-local config` | Choose the provider or credential again; the next `up` applies it. |
 | `scooter-local kubeconfig` | The kubeconfig path, for `kubectl` against the cluster. |
@@ -227,6 +229,8 @@ files or commands on your machine, so the values never enter the Nix store:
 - A Secret that changed restarts the Deployments that read it as env. Pods that mount
   it, like the Databricks broker, see the new value without a restart.
 - `scooter-local status` lists each key, and for a stale one the error and its `fix`.
+- A command gets 120 seconds (`SCOOTER_LOCAL_CREDENTIAL_TIMEOUT`), so one waiting on a
+  sign-in nobody sees can't hold up the others.
 
 To keep short-lived tokens fresh, run `sync` on a schedule. The NixOS module does this
 with a timer (`services.scooter-local.credentials.refreshInterval`, default `5min`)
@@ -245,6 +249,58 @@ launchd.agents.scooter-local-sync = {
 ```
 
 launchd and systemd give commands a minimal PATH, so name programs by absolute path.
+
+### Signing in again when a token expires
+
+Some tokens can't be renewed unattended: an SSO session, or an OAuth refresh token that
+has itself expired. A scheduled `sync` then keeps failing until you sign in by hand.
+Instead, the broker can ask your machine for a new token at the moment it needs one,
+and `scooter-local refresher` answers by running the sign-in:
+
+```nix
+scooter.local.credentials.databricks-tokens.dev = {
+  command = "databricks auth token --profile dev -o json | jq -r .access_token";
+  login = "databricks auth login --profile dev";   # opens the browser
+};
+```
+
+1. A credential that opts in (a [`tokenproxy`](../writing-a-contrib/index.md) contrib's
+   `contribs.<name>.local.refresh`, or a contrib built on `RefreshingTokenSource`) finds its token
+   missing, a JWT within a minute of expiring, or refused with a 401.
+2. The broker POSTs `http://host.k3d.internal:47321/<secret>/<key>`
+   (`scooter.broker.credentialRefresh.url`, which the preset sets).
+3. The refresher runs `scooter-local refresh <secret> <key>`: the key's `command`; if
+   that fails or returns the value the Secret already has, its `login`, then the
+   `command` again. Only that key is written.
+4. The broker waits for the new value to reach the mounted Secret, up to 180 seconds
+   (`scooter.broker.credentialRefresh.timeout`), then sends the request once more.
+   If none comes, the agent gets the original 401.
+
+A key refreshes once at a time, and not again within 30 seconds of its last attempt, so
+a dismissed sign-in doesn't reopen for every queued request. The refresher accepts only
+the keys in `scooter.local.credentials` and returns nothing but a status code.
+
+Keep it running next to `up`. On macOS, Docker Desktop and colima forward
+`host.k3d.internal` to the Mac's loopback, where the refresher listens:
+
+```nix
+# home-manager
+launchd.agents.scooter-local-refresher = {
+  enable = true;
+  config = {
+    ProgramArguments = [ "${scooterLocal}/bin/scooter-local" "refresher" ];
+    KeepAlive = true;
+    StandardErrorPath = "/Users/you/Library/Logs/scooter-local-refresher.log";
+  };
+};
+```
+
+On Linux, `host.k3d.internal` is the k3d network's gateway, and the refresher binds
+that address (`SCOOTER_LOCAL_REFRESHER_ADDR` and `SCOOTER_LOCAL_REFRESHER_PORT` override
+it). The NixOS module runs it with `services.scooter-local.credentials.refresher.enable`,
+as root and without a display, so there only a `command` that can renew on its own helps.
+A request through the forge proxy is sent again only when it has no body (or a GraphQL
+one); others get the 401, and the expiry check before the next request takes over.
 
 ### Images of your own
 
