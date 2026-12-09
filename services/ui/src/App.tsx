@@ -32,7 +32,7 @@ import { useSandboxStatus } from "./SandboxPanel.js";
 import { Thread } from "@/components/assistant-ui/thread";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SCOOTER_MARK } from "./brandMark.js";
+import { AboutPopover } from "./AboutPopover.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
 /** The Thread in an error boundary keyed to the render tick, so a transient runtime crash recovers on the next frame. */
@@ -155,9 +155,7 @@ export function App() {
                 <Menu />
               </Button>
             )}
-            <span className="text-[15px] leading-none" aria-hidden>{SCOOTER_MARK}</span>
-            {/* The wordmark gives way below sm, so the title and its actions fit a phone header. */}
-            <span className="hidden text-[13.5px] font-semibold tracking-tight sm:inline">scooter</span>
+            <AboutPopover wordmark />
             <ViewSwitcher current={chat ? "chat" : route.viewId} />
             {chat && <HeaderConversationTitle actions />}
           </div>

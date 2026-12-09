@@ -18,7 +18,7 @@ buildNpmPackage {
   version = "0.0.0";
   src = fs.toSource {
     root = ../..;
-    fileset = fs.unions ([ (fs.fromSource (lib.cleanPackageSource ./.)) ] ++ contribUi);
+    fileset = fs.unions ([ (fs.fromSource (lib.cleanPackageSource ./.)) ../../VERSION ] ++ contribUi);
   };
   sourceRoot = "source/services/ui";
 

@@ -22,7 +22,7 @@ import { canStartSession, familyOf } from "./family.js";
 import { ChatSwitcher, stepMember } from "./ChatSwitcher.js";
 import { startSession } from "./sessionActions.js";
 import { appPathFor, CHAT_QUERY, chatQueryId } from "./chatRoute.js";
-import { SCOOTER_MARK } from "./brandMark.js";
+import { AboutPopover } from "./AboutPopover.js";
 import { CompactContext, densityStore, useDensity } from "./density.js";
 
 // Whether the conversation stream has delivered its first full list, which is what lets
@@ -215,7 +215,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
         <div className="flex h-dvh flex-col" data-testid="chat-page" data-density={density} data-conversation-id={conversationId} data-active-chat={activeId}>
           <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b bg-header px-3 text-sm">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="text-[15px] leading-none" aria-hidden>{SCOOTER_MARK}</span>
+              <AboutPopover />
               {members.length > 0 && <ChatSwitcher members={members} activeId={activeId} onSelect={select} onNew={startNew} />}
               {starting && (
                 <span data-testid="chat-page-starting" className="shrink-0 text-xs text-muted-foreground">
