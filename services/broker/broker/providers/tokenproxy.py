@@ -10,7 +10,8 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from scooter_broker_lib.forge import ForgeHost, ForgeHosts, MethodAllowList
+from scooter_broker_lib.forge import ForgeHost, ForgeHosts, ForgePolicy, MethodAllowList
+from scooter_broker_lib.permissions import Permissions
 from scooter_broker_lib.registry import register_provider
 from scooter_broker_lib.sources.file_token import FileTokenSource
 from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
@@ -21,8 +22,18 @@ from scooter_broker_lib.types import CredentialSource, Provider, Transport
 from ..config import settings
 
 
+def _policy(name: str, spec: dict, permissions_dir: str) -> ForgePolicy | None:
+    if spec.get("permissions"):
+        # A missing file leaves the provider absent, never unrestricted.
+        doc = (Path(permissions_dir) / f"{name}.json").read_text()
+        return Permissions.from_json(name, doc)
+    methods = spec.get("methods")
+    return MethodAllowList(frozenset(methods), label=name) if methods is not None else None
+
+
 def tokenproxy_provider(
     name: str, spec: dict, tokens_dir: str, agent_host_url: str = "", refresh: dict | None = None,
+    permissions_dir: str = "",
 ) -> Provider:
     url = str(spec["url"]).rstrip("/")
     cred = spec.get("credential") or {}
@@ -41,14 +52,15 @@ def tokenproxy_provider(
     parts = urlsplit(url)
     if parts.scheme == "https" and parts.hostname:
         transports.insert(0, ForgeHosts(hosts=[ForgeHost(parts.hostname, api_prefixes=tuple(spec["apiPrefixes"]))]))
-    methods = spec.get("methods")
-    policy = MethodAllowList(frozenset(methods), label=name) if methods is not None else None
+    policy = _policy(name, spec, permissions_dir)
     return Provider(name=name, credential=credential, transports=transports, forge_policy=policy)
 
 
 def _register(name: str, spec: dict, refresh: dict | None) -> None:
     def factory() -> Provider:
-        return tokenproxy_provider(name, spec, settings.tokenproxy_dir, settings.agent_host_url, refresh)
+        return tokenproxy_provider(
+            name, spec, settings.tokenproxy_dir, settings.agent_host_url, refresh, settings.permissions_dir,
+        )
 
     # Its own key space, so a reload replaces it and it can never replace a built-in.
     factory.__name__ = f"tokenproxy:{name}"

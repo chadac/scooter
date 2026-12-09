@@ -1,0 +1,167 @@
+# `contribs.<name>.permissions`: a capability catalog plus allow/deny rule layers,
+# folded here into the JSON the broker enforces (scooter_broker_lib.permissions).
+{ lib }:
+
+let
+  inherit (lib) mkOption types literalExpression;
+
+  effect = types.enum [ "allow" "deny" ];
+  strictness = { allow = 0; deny = 1; };
+  vias = [ "forge-proxy" "http-proxy" "mcp" ];
+
+  rule = types.either effect (types.submodule {
+    options = {
+      effect = mkOption { type = effect; description = "`allow` or `deny`."; };
+      via = mkOption {
+        type = types.nullOr (types.listOf (types.enum vias));
+        default = null;
+        example = [ "mcp" ];
+        description = "The channels the effect holds on; on any other the capability is denied. `null` is all.";
+      };
+    };
+  });
+
+  layerOptions = {
+    rules = mkOption {
+      type = types.attrsOf rule;
+      default = { };
+      example = { "read.*" = "deny"; "read.channels" = "allow"; };
+      description = ''
+        Effects keyed by capability id or glob (`*` any run, `?` one character). Within a
+        layer the most specific key wins: an exact id, then the glob with more literal
+        characters, then the stricter effect.
+      '';
+    };
+    unclassified = mkOption {
+      type = types.nullOr effect;
+      default = null;
+      description = "The effect for a request that matches no capability; `null` keeps the earlier layers'.";
+    };
+  };
+
+  layer = types.submodule { options = layerOptions; };
+
+  glob = types.nullOr types.str;
+  match = types.submodule {
+    options = {
+      method = mkOption { type = glob; default = null; example = "GET|POST"; description = "Methods, `|`-separated; `*` or `null` is any."; };
+      host = mkOption { type = glob; default = null; example = "*.example.com"; description = "Upstream host glob."; };
+      path = mkOption {
+        type = glob;
+        default = null;
+        example = "/api/chat.{postMessage,update}";
+        description = "Decoded upstream path glob: `*` within a segment, `**` across, `{a,b}` alternation.";
+      };
+      params = mkOption {
+        type = types.attrsOf (types.either types.str (types.listOf types.str));
+        default = { };
+        example = { channel = [ "D*" "G*" ]; };
+        description = "Query parameters that must be present, each matching a glob (a list is any of).";
+      };
+      kind = mkOption { type = types.nullOr (types.enum [ "git" "api" "web" ]); default = null; description = "Forge request kind."; };
+      repo = mkOption { type = glob; default = null; example = "acme/terraform-*"; description = "`owner/name` glob, on forge contribs."; };
+      git = {
+        service = mkOption { type = types.nullOr (types.enum [ "upload-pack" "receive-pack" ]); default = null; description = "Fetch or push."; };
+        ref = mkOption { type = glob; default = null; example = "refs/heads/release/*"; description = "Glob over any ref a push updates."; };
+      };
+      graphql = {
+        type = mkOption { type = glob; default = null; example = "mutation"; description = "`query`, `mutation` or both as `query|mutation`."; };
+        field = mkOption { type = glob; default = null; example = "createPullRequest*"; description = "Top-level field glob."; };
+      };
+    };
+  };
+
+  capability = types.submodule {
+    options = {
+      description = mkOption { type = types.str; default = ""; description = "What the capability lets the agent do."; };
+      match = mkOption {
+        type = types.listOf match;
+        default = [ ];
+        description = "Request shapes that exercise it; any one matching classifies the request.";
+      };
+    };
+  };
+
+  isGlob = k: lib.hasInfix "*" k || lib.hasInfix "?" k;
+  globRegex = k: builtins.replaceStrings [ "\\*" "\\?" ] [ ".*" "." ] (lib.escapeRegex k);
+  literals = k: lib.stringLength (builtins.replaceStrings [ "*" "?" ] [ "" "" ] k);
+  effectOf = r: if builtins.isString r then r else r.effect;
+  ruleJson = r: if builtins.isString r || r.via == null then effectOf r else { inherit (r) effect via; };
+
+  # Drop nulls and empty sets, so the broker sees only the fields a matcher sets.
+  prune = v:
+    if builtins.isAttrs v then
+      lib.filterAttrs (_: x: x != null && x != { }) (lib.mapAttrs (_: prune) v)
+    else v;
+in
+{
+  options = {
+    capabilities = mkOption {
+      type = types.attrsOf capability;
+      default = { };
+      example = literalExpression ''
+        { "invoices.write" = { description = "Create or change invoices";
+            match = [ { method = "POST|PUT|PATCH|DELETE"; path = "/v1/invoices/**"; } ]; }; }
+      '';
+      description = ''
+        The catalog: named capabilities and the requests that exercise them. A request
+        matching several is checked against each, and the strictest effect wins.
+      '';
+    };
+    profiles = mkOption {
+      type = types.attrsOf layer;
+      default = { };
+      description = "Named rule layers, for `profile` to compose.";
+    };
+    profile = mkOption {
+      type = types.coercedTo (types.either types.str layer) lib.toList (types.listOf (types.either types.str layer));
+      default = [ ];
+      example = literalExpression ''[ "standard" { rules."read.*" = "deny"; } ]'';
+      description = ''
+        The layers in force, folded left to right: a later layer's effect replaces an
+        earlier one's per capability. Each is a name from `profiles` or an inline layer.
+      '';
+    };
+  } // layerOptions;
+
+  # The broker's JSON for contrib `name`: layers folded left to right, or null when unset.
+  render = name: cfg: extraLayers:
+    let
+      where = "contribs.${name}.permissions";
+      ids = builtins.attrNames cfg.capabilities;
+      named = l:
+        if builtins.isString l then
+          cfg.profiles.${l} or (throw "${where}.profile: no layer `${l}` in profiles (have: ${lib.concatStringsSep ", " (builtins.attrNames cfg.profiles)})")
+        else l;
+      top = { inherit (cfg) rules unclassified; };
+      layers = extraLayers ++ map named cfg.profile ++ lib.optional (top.rules != { } || top.unclassified != null) top;
+
+      keyIds = k:
+        if !isGlob k then
+          (if cfg.capabilities ? ${k} then [ k ] else throw "${where}: rule for unknown capability `${k}`")
+        else
+          let hits = builtins.filter (id: builtins.match (globRegex k) id != null) ids; in
+          if hits != [ ] then hits else throw "${where}: rule glob `${k}` matches no capability";
+      rank = k: r: { exact = !isGlob k; lit = literals k; strict = strictness.${effectOf r}; };
+      better = a: b:
+        if a.rank.exact != b.rank.exact then a.rank.exact
+        else if a.rank.lit != b.rank.lit then a.rank.lit > b.rank.lit
+        else a.rank.strict >= b.rank.strict;
+      # One layer's keys, expanded to the best-ranked rule per capability id.
+      expand = l:
+        let
+          hits = lib.concatLists (lib.mapAttrsToList
+            (k: r: map (id: { inherit id r; rank = rank k r; }) (keyIds k)) l.rules);
+          best = lib.foldl' (acc: h: if acc ? ${h.id} && better acc.${h.id} h then acc else acc // { ${h.id} = h; }) { } hits;
+        in
+        if l.rules == { } && l.unclassified == null then throw "${where}: a layer sets neither rules nor unclassified"
+        else lib.mapAttrs (_: h: ruleJson h.r) best;
+      unclassified = lib.foldl' (acc: l: if l.unclassified != null then l.unclassified else acc) "allow" layers;
+    in
+    if ids == [ ] && cfg.profile == [ ] && top.rules == { } && top.unclassified == null then null
+    else {
+      capabilities = lib.mapAttrs (_: c: { match = map prune c.match; }) cfg.capabilities;
+      rules = lib.foldl' (acc: l: acc // expand l) { } layers;
+      inherit unclassified;
+    };
+}

@@ -1,0 +1,144 @@
+"""Permissions: classifying requests into capabilities, then strictest-wins over their rules."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from scooter_broker_lib.forge import DENY_HEADER, ForgeRequest, GraphQLOperation, RefUpdate
+from scooter_broker_lib.permissions import Permissions, glob_match
+from scooter_broker_lib.transports.http_proxy import HttpProxy
+from scooter_broker_lib.types import Identity, Provider
+
+IDENT = Identity(conversation_id="c1", namespace="ns", service_account="system:serviceaccount:ns:sandbox-c1")
+
+SLACK = {
+    "read.channels": {"match": [{"method": "GET|POST", "path": "/api/conversations.{history,replies}"}]},
+    "read.dms": {"match": [{"path": "/api/conversations.{history,replies}", "params": {"channel": ["D*", "G*"]}}]},
+    "post": {"match": [{"method": "POST", "path": "/api/chat.{postMessage,update}"}]},
+    "post.as-other": {"match": [{"method": "POST", "path": "/api/chat.postMessage", "params": {"username": "*"}}]},
+}
+STANDARD = {"read.channels": "allow", "post": "allow", "read.dms": "deny", "post.as-other": "deny"}
+
+
+def perms(rules: dict | None = None, unclassified: str = "allow", caps: dict = SLACK) -> Permissions:
+    return Permissions.from_json("slack", {"capabilities": caps, "rules": rules or {}, "unclassified": unclassified})
+
+
+def req(method: str, path: str, query: str = "", *, via: str = "http-proxy", kind: str = "api", **kw) -> ForgeRequest:
+    return ForgeRequest(identity=IDENT, provider="slack", via=via, method=method, host="slack.com",  # type: ignore[arg-type]
+                        path=path, query=query, kind=kind, **kw)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("pattern", "value", "want"), [
+    ("/repos/*", "/repos/a", True),
+    ("/repos/*", "/repos/a/b", False),
+    ("/repos/**", "/repos/a/b", True),
+    ("/api/chat.{postMessage,update}", "/api/chat.update", True),
+    ("/api/chat.{postMessage,update}", "/api/chat.delete", False),
+    ("/a?c", "/abc", True),
+    ("/a.c", "/abc", False),
+])
+def test_globs(pattern, value, want):
+    assert glob_match(pattern, value) is want
+
+
+async def test_a_dm_read_matches_both_capabilities_and_the_strictest_wins():
+    p = perms(STANDARD)
+    dm = req("GET", "/api/conversations.history", "channel=D123")
+    assert p.classify(dm) == ["read.channels", "read.dms"]
+    d = await p.check(dm)
+    assert not d.allowed and d.reason == "slack:read.dms is denied (contribs.slack.permissions)"
+    assert (await p.check(req("GET", "/api/conversations.history", "channel=C123"))).allowed
+
+
+async def test_params_match_the_query():
+    p = perms(STANDARD)
+    assert not (await p.check(req("POST", "/api/chat.postMessage", "username=ceo"))).allowed
+    assert (await p.check(req("POST", "/api/chat.postMessage", "channel=C1"))).allowed
+
+
+async def test_unclassified_decides_requests_matching_nothing():
+    assert (await perms().check(req("GET", "/api/users.list"))).allowed
+    d = await perms(unclassified="deny").check(req("GET", "/api/users.list"))
+    assert d.reason == ("slack: GET /api/users.list matches no capability, "
+                        "and unclassified requests are denied (contribs.slack.permissions)")
+
+
+async def test_a_capability_without_a_rule_counts_as_unclassified():
+    p = perms({"read.channels": "allow"}, "deny")
+    assert not (await p.check(req("POST", "/api/chat.update"))).allowed
+
+
+async def test_via_limits_where_an_allow_holds():
+    p = perms({"post": {"effect": "allow", "via": ["mcp"]}}, "deny")
+    d = await p.check(req("POST", "/api/chat.update"))
+    assert not d.allowed and "allowed only via mcp, not http-proxy" in d.reason
+    assert (await p.check(req("POST", "/api/chat.update", via="mcp"))).allowed
+
+
+async def test_an_ambiguous_path_is_denied_even_when_unclassified_allows():
+    d = await perms().check(req("POST", "/api%2fchat.postMessage"))
+    assert not d.allowed and "ambiguous path" in d.reason
+
+
+FORGE = {
+    "repo.read": {"match": [{"kind": "git", "git": {"service": "upload-pack"}}, {"method": "GET", "path": "/repos/**"}]},
+    "repo.push": {"match": [{"kind": "git", "git": {"service": "receive-pack"}}]},
+    "repo.push.release": {"match": [{"kind": "git", "git": {"service": "receive-pack", "ref": "refs/heads/release/*"}}]},
+    "infra.write": {"match": [{"method": "POST|PATCH|PUT|DELETE", "repo": "acme/terraform-*"}]},
+    "pr.create": {"match": [{"graphql": {"type": "mutation", "field": "createPullRequest"}}]},
+}
+
+
+async def test_forge_fields():
+    p = perms({"repo.read": "allow", "repo.push": "allow"}, "deny", FORGE)
+    push = dict(kind="git", git_service="git-receive-pack")
+    feature = RefUpdate("0" * 40, "a" * 40, "refs/heads/feature")
+    release = RefUpdate("b" * 40, "a" * 40, "refs/heads/release/1.2")
+    assert (await p.check(req("POST", "/acme/x.git/git-receive-pack", **push, ref_updates=(feature,)))).allowed
+    d = await p.check(req("POST", "/acme/x.git/git-receive-pack", **push, ref_updates=(feature, release)))
+    assert d.reason.startswith("slack:repo.push.release is denied")
+    assert not (await p.check(req("PATCH", "/repos/acme/terraform-aws", repo="acme/terraform-aws"))).allowed
+    assert (await p.check(req("GET", "/repos/acme/terraform-aws", repo="acme/terraform-aws"))).allowed
+    gql = req("POST", "/graphql", graphql=(GraphQLOperation("mutation", None, ("createPullRequest",)),))
+    assert p.classify(gql) == ["pr.create"]
+    assert p.classify(req("POST", "/graphql", graphql=(GraphQLOperation("query", None, ("repository",)),))) == []
+
+
+@pytest.mark.parametrize(("bad", "msg"), [
+    ({"capabilities": {"x": {"match": [{"body": {}}]}}}, "unknown match field"),
+    ({"capabilities": {"x": {"match": [{"git": {"service": "push"}}]}}}, "git.service"),
+    ({"capabilities": {"x": {"match": [{"path": "/{a"}]}}}, "unbalanced"),
+    ({"rules": {"x": "allow"}}, "unknown capabilities"),
+    ({"capabilities": {"x": {}}, "rules": {"x": "ask"}}, "effect must be"),
+    ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "allow", "via": ["ssh"]}}}, "via must"),
+    ({"unclassified": "ask"}, "unclassified must be"),
+])
+def test_bad_documents_fail_to_load(bad, msg):
+    with pytest.raises(ValueError, match=msg):
+        Permissions.from_json("p", bad)
+
+
+def test_the_http_proxy_returns_403_naming_the_capability(monkeypatch):
+    seen = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r.url.path)
+        return httpx.Response(200, json={"ok": True})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    proxy = HttpProxy(upstream="https://slack.com")
+    provider = Provider(name="slack", credential=None, transports=[proxy], forge_policy=perms({"post": "deny"}))
+    app = FastAPI()
+    app.include_router(proxy.routes(provider, lambda: IDENT), prefix="/slack")
+    client = TestClient(app)
+
+    r = client.post("/slack/api/chat.postMessage")
+    assert r.status_code == 403
+    assert r.headers[DENY_HEADER] == "slack:post is denied (contribs.slack.permissions)"
+    assert client.get("/slack/api/conversations.list").status_code == 200
+    assert seen == ["/api/conversations.list"]

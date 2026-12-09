@@ -1592,13 +1592,13 @@ let
     (res.deployments.agent-broker.spec.template.spec.volumes or [ ]);
   tokenproxyProblems =
     (if (tokenproxyCfg.billing or null) == {
-          url = "https://billing.internal.example.com"; apiPrefixes = [ "/v1/" ]; methods = null;
+          url = "https://billing.internal.example.com"; apiPrefixes = [ "/v1/" ]; methods = null; permissions = true;
           credential = { kind = "header"; headerName = "X-Api-Key"; };
         } then [ ]
      else [ "broker.env.TOKENPROXY_PROVIDERS lacks contribs.billing: ${builtins.toJSON tokenproxyCfg}" ])
     ++ (if (tokenproxyCfg.inventory or null) == {
           url = "http://inventory.tools.svc.cluster.local:8080"; apiPrefixes = [ "/" ];
-          methods = [ "GET" "HEAD" "OPTIONS" ]; credential = { kind = "none"; headerName = null; };
+          methods = [ "GET" "HEAD" "OPTIONS" ]; permissions = false; credential = { kind = "none"; headerName = null; };
         } then [ ]
         else [ "broker.env.TOKENPROXY_PROVIDERS lacks contribs.inventory: ${builtins.toJSON tokenproxyCfg}" ])
     ++ (if builtins.any (v: v.name == "tokenproxy-inventory") (res.deployments.agent-broker.spec.template.spec.volumes or [ ]) then
@@ -1617,6 +1617,49 @@ let
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // policy; }; })
       .config.kubernetes.resources.deployments.agent-broker.spec true)).success;
 
+
+  # contribs.billing.permissions: folded into its own ConfigMap, mounted for the broker.
+  permDoc = builtins.fromJSON (res.configMaps.scooter-permissions-billing.data."billing.json" or "null");
+  permWith = perms: sysEval { contribs.repo = { enable = true; type = "tokenproxy";
+      tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; }; permissions = perms; }; };
+  permDocOf = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-repo.data."repo.json";
+  permThrows = e: !(builtins.tryEval (builtins.deepSeq (permDocOf e) true)).success;
+  permCaps = { "read.a" = { match = [ { method = "GET"; path = "/a"; } ]; }; "read.b" = { }; "write" = { }; };
+  permProblems =
+    (if permDoc == {
+          capabilities = {
+            "invoices.draft".match = [ { method = "POST"; params.status = "draft"; path = "/v1/invoices"; } ];
+            "invoices.read".match = [ { method = "GET"; path = "/v1/invoices/**"; } ];
+            "refunds.create".match = [ { method = "POST"; path = "/v1/refunds/**"; } ];
+          };
+          rules = { "invoices.draft" = "allow"; "invoices.read" = "allow"; "refunds.create" = "deny"; };
+          unclassified = "deny";
+        } then [ ] else [ "scooter-permissions-billing is not the folded billing permissions: ${builtins.toJSON permDoc}" ])
+    ++ (if builtins.any (v: v.name == "scooter-permissions" && v.projected.sources == [ { configMap.name = "scooter-permissions-billing"; } ])
+          (res.deployments.agent-broker.spec.template.spec.volumes or [ ])
+          && builtins.any (m: m.name == "scooter-permissions" && m.mountPath == "/etc/scooter/permissions") (brokerCtr.volumeMounts or [ ])
+        then [ ] else [ "broker does not mount scooter-permissions-billing at /etc/scooter/permissions" ])
+    # Exact beats glob within a layer; a later layer beats both; `via` survives.
+    ++ (let d = permDocOf (permWith { capabilities = permCaps; profile = [
+            { rules = { "read.*" = "deny"; "read.a" = "allow"; "*" = "allow"; }; }
+            { rules."write" = { effect = "allow"; via = [ "mcp" ]; }; }
+          ]; }); in
+        if d.rules == { "read.a" = "allow"; "read.b" = "deny"; "write" = { effect = "allow"; via = [ "mcp" ]; }; }
+          && d.unclassified == "deny"
+        then [ ] else [ "permissions fold: ${builtins.toJSON d}" ])
+    ++ map (c: "permissions accepted ${c.what}") (builtins.filter (c: !(permThrows c.eval)) [
+      { what = "a rule for an unknown capability"; eval = permWith { capabilities = permCaps; rules."nope" = "deny"; }; }
+      { what = "a glob matching nothing"; eval = permWith { capabilities = permCaps; rules."raed.*" = "deny"; }; }
+      { what = "an unknown profile"; eval = permWith { capabilities = permCaps; profile = "missing"; }; }
+      { what = "an empty layer"; eval = permWith { capabilities = permCaps; profile = [ { } ]; }; }
+      { what = "ask, which is not enforced yet"; eval = permWith { capabilities = permCaps; rules."write" = "ask"; }; }
+      { what = "readOnly with permissions"; eval = sysEval { contribs.repo = { enable = true; type = "tokenproxy";
+          tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; readOnly = true; };
+          permissions.unclassified = "deny"; }; }; }
+    ])
+    ++ (if !(builtins.tryEval (builtins.deepSeq (sysEval { contribs.brave.permissions.unclassified = "deny"; })
+          .config.kubernetes.resources.deployments.agent-broker.spec true)).success then [ ]
+        else [ "a python contrib's permissions rendered though only tokenproxy enforces them" ]);
   # databricks: apps and path-only workspaces reach the broker; a host claimed by two
   # forge workspaces, or apps on a path-only one, fails the render.
   databricksWith = ws: (evalPlatform {
@@ -2033,7 +2076,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems ++ databricksProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

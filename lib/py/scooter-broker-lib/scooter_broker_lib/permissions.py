@@ -1,0 +1,242 @@
+"""Provider permissions: a catalog of capabilities, an allow/deny rule per capability, and the check every request gets.
+
+Nix folds `contribs.<name>.permissions` into one JSON document per contrib
+(`Permissions.from_json`). A request is classified into every capability it
+matches, and the strictest effect among them wins.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Literal
+from urllib.parse import parse_qs
+
+from .forge.methods import decoded_path
+from .forge.policy import Decision, ForgeRequest, Via
+
+Effect = Literal["allow", "deny"]
+EFFECTS: tuple[Effect, ...] = ("allow", "deny")
+VIAS: tuple[Via, ...] = ("forge-proxy", "http-proxy", "mcp")
+
+
+@dataclass(frozen=True)
+class Permissions:
+    """A ForgePolicy: a contrib's capabilities, their rules, and the effect for requests matching none."""
+
+    provider: str
+    capabilities: tuple[Capability, ...]
+    rules: Mapping[str, Rule]
+    unclassified: Effect = "allow"
+    name: str = "permissions"
+
+    @classmethod
+    def from_json(cls, provider: str, doc: str | bytes | Mapping[str, object]) -> "Permissions":
+        raw = json.loads(doc) if isinstance(doc, (str, bytes)) else doc
+        try:
+            caps = tuple(
+                Capability(id=cid, match=tuple(Match.from_json(m) for m in c.get("match") or ()))
+                for cid, c in (raw.get("capabilities") or {}).items()
+            )
+            unknown = set(raw.get("rules") or {}) - {c.id for c in caps}
+            if unknown:
+                raise ValueError(f"rules for unknown capabilities {sorted(unknown)}")
+            unclassified = raw.get("unclassified", "allow")
+            if unclassified not in EFFECTS:
+                raise ValueError(f"unclassified must be one of {EFFECTS}, not {unclassified!r}")
+            rules = {cid: Rule.from_json(r) for cid, r in (raw.get("rules") or {}).items()}
+        except ValueError as e:
+            raise ValueError(f"contribs.{provider}.permissions: {e}") from None
+        return cls(provider=provider, capabilities=caps, rules=rules, unclassified=unclassified)
+
+    def classify(self, req: ForgeRequest) -> list[str] | None:
+        """The ids of every capability the request matches; None when its path is ambiguous."""
+        path = decoded_path(req.path)
+        if path is None:
+            return None
+        query = parse_qs(req.query, keep_blank_values=True)
+        return [c.id for c in self.capabilities if any(m.matches(req, path, query) for m in c.match)]
+
+    async def check(self, req: ForgeRequest) -> Decision:
+        where = f"contribs.{self.provider}.permissions"
+        caps = self.classify(req)
+        if caps is None:
+            return Decision.deny(f"{self.provider}: ambiguous path {req.path} ({where})")
+        if not caps:
+            if self.unclassified == "allow":
+                return Decision.allow()
+            return Decision.deny(
+                f"{self.provider}: {req.method} {req.path} matches no capability, "
+                f"and unclassified requests are denied ({where})"
+            )
+        # A capability with no rule of its own counts as unclassified.
+        rules = {c: self.rules.get(c, Rule(self.unclassified)) for c in caps}
+        denied = next((c for c in caps if rules[c].on(req.via) == "deny"), None)
+        if denied is None:
+            return Decision.allow(f"{self.provider}:{','.join(caps)}")
+        rule = rules[denied]
+        if rule.effect == "allow":
+            only = ", ".join(sorted(rule.via or ()))
+            return Decision.deny(f"{self.provider}:{denied} is allowed only via {only}, not {req.via} ({where})")
+        return Decision.deny(f"{self.provider}:{denied} is denied ({where})")
+
+
+@dataclass(frozen=True)
+class Rule:
+    effect: Effect
+    # The channels the effect holds on; on any other the capability is denied.
+    via: frozenset[str] | None = None
+
+    @classmethod
+    def from_json(cls, raw: object) -> "Rule":
+        if isinstance(raw, str):
+            raw = {"effect": raw}
+        if not isinstance(raw, dict):
+            raise ValueError(f"a rule must be an effect or {{effect, via}}, not {raw!r}")
+        effect = raw.get("effect")
+        if effect not in EFFECTS:
+            raise ValueError(f"effect must be one of {EFFECTS}, not {effect!r}")
+        via = raw.get("via")
+        if via is not None:
+            via = frozenset(_strings(via, "via"))
+            if not via <= set(VIAS):
+                raise ValueError(f"via must be among {VIAS}, not {sorted(via)}")
+        return cls(effect=effect, via=via)
+
+    def on(self, via: str) -> Effect:
+        return self.effect if self.via is None or via in self.via else "deny"
+
+
+@dataclass(frozen=True)
+class Capability:
+    id: str
+    match: tuple[Match, ...] = ()
+
+
+_MATCH_FIELDS = frozenset({"method", "host", "path", "params", "kind", "repo", "git", "graphql"})
+
+
+@dataclass(frozen=True)
+class Match:
+    """One request shape; a field left as None matches anything."""
+
+    methods: frozenset[str] | None = None
+    host: str | None = None
+    path: str | None = None
+    params: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    kind: str | None = None
+    repo: str | None = None
+    git_service: str | None = None
+    git_ref: str | None = None
+    graphql_types: frozenset[str] | None = None
+    graphql_field: str | None = None
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, object]) -> "Match":
+        unknown = set(raw) - _MATCH_FIELDS
+        if unknown:
+            raise ValueError(f"unknown match field(s) {sorted(unknown)}")
+        method = _opt_str(raw, "method")
+        git = raw.get("git") or {}
+        graphql = raw.get("graphql") or {}
+        params = raw.get("params") or {}
+        if not isinstance(git, dict) or not isinstance(graphql, dict) or not isinstance(params, dict):
+            raise ValueError("git, graphql and params must be objects")
+        service = _opt_str(git, "service")
+        if service not in (None, "upload-pack", "receive-pack"):
+            raise ValueError(f"git.service must be upload-pack or receive-pack, not {service!r}")
+        gtype = _opt_str(graphql, "type")
+        for pattern in (_opt_str(raw, "path"), _opt_str(raw, "repo"), _opt_str(git, "ref")):
+            if pattern is not None:
+                _glob(pattern, "/")
+        return cls(
+            methods=None if method in (None, "*") else frozenset(m.strip().upper() for m in method.split("|")),
+            host=_opt_str(raw, "host"),
+            path=_opt_str(raw, "path"),
+            params=tuple(sorted((k, _strings(v, f"params.{k}")) for k, v in params.items())),
+            kind=_opt_str(raw, "kind"),
+            repo=_opt_str(raw, "repo"),
+            git_service=service,
+            git_ref=_opt_str(git, "ref"),
+            graphql_types=None if gtype is None else frozenset(gtype.split("|")),
+            graphql_field=_opt_str(graphql, "field"),
+        )
+
+    def matches(self, req: ForgeRequest, path: str, query: Mapping[str, list[str]]) -> bool:
+        if self.methods is not None and req.method.upper() not in self.methods:
+            return False
+        if self.host is not None and not glob_match(self.host.lower(), req.host.lower(), sep="."):
+            return False
+        if self.path is not None and not glob_match(self.path, path):
+            return False
+        for name, globs in self.params:
+            if not any(glob_match(g, v, sep=None) for v in query.get(name, ()) for g in globs):
+                return False
+        if self.kind is not None and req.kind != self.kind:
+            return False
+        if self.repo is not None and (req.repo is None or not glob_match(self.repo, req.repo)):
+            return False
+        if self.git_service is not None and req.git_service != f"git-{self.git_service}":
+            return False
+        if self.git_ref is not None and not any(glob_match(self.git_ref, u.ref) for u in req.ref_updates or ()):
+            return False
+        if self.graphql_types is not None or self.graphql_field is not None:
+            return any(self._op_matches(op.type, op.fields) for op in req.graphql or ())
+        return True
+
+    def _op_matches(self, op_type: str, fields: tuple[str, ...]) -> bool:
+        if self.graphql_types is not None and op_type not in self.graphql_types:
+            return False
+        return self.graphql_field is None or any(glob_match(self.graphql_field, f, sep=None) for f in fields)
+
+
+def glob_match(pattern: str, value: str, *, sep: str | None = "/") -> bool:
+    return _glob(pattern, sep).fullmatch(value) is not None
+
+
+@lru_cache(maxsize=1024)
+def _glob(pattern: str, sep: str | None) -> re.Pattern[str]:
+    """`*` stays within a `sep` segment, `**` crosses them, `?` is one character, `{a,b}` alternates."""
+    one = "." if sep is None else f"[^{re.escape(sep)}]"
+    out, i, depth = [], 0, 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        if c == "*":
+            out.append(f"{one}*")
+        elif c == "?":
+            out.append(one)
+        elif c == "{":
+            out.append("(?:")
+            depth += 1
+        elif c == "}" and depth:
+            out.append(")")
+            depth -= 1
+        elif c == "," and depth:
+            out.append("|")
+        else:
+            out.append(re.escape(c))
+        i += 1
+    if depth:
+        raise ValueError(f"unbalanced '{{' in glob {pattern!r}")
+    return re.compile("".join(out), re.DOTALL)
+
+
+def _strings(raw: object, what: str) -> tuple[str, ...]:
+    items = raw if isinstance(raw, list) else [raw]
+    if not all(isinstance(s, str) for s in items):
+        raise ValueError(f"{what} must be a string or a list of strings")
+    return tuple(items)
+
+
+def _opt_str(raw: Mapping[str, object], key: str) -> str | None:
+    v = raw.get(key)
+    if v is not None and not isinstance(v, str):
+        raise ValueError(f"{key} must be a string")
+    return v

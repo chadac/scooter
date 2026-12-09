@@ -21,6 +21,8 @@ in
       { name = "TOKENPROXY_PROVIDERS"; value = builtins.toJSON (lib.mapAttrs (name: c: {
           inherit (c.tokenproxy) url apiPrefixes;
           methods = methodsOf name c.tokenproxy;
+          # The broker then requires <PERMISSIONS_DIR>/<name>.json.
+          permissions = config.scooter.permissions.documents ? ${name};
           credential = { inherit (c.tokenproxy.credential) kind headerName; };
         }) proxies); }
       { name = "TOKENPROXY_DIR"; value = dir; }
