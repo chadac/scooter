@@ -38,6 +38,7 @@ describe("parseTheme", () => {
 
   it.each([
     ["the built-in id", "scooter", pair],
+    ["the Warm Paper Dark id", "warm-paper-dark", pair],
     ["a bad id", "Bad_Id", pair],
     ["no name", "t", { variants: pair.variants }],
     ["no variants", "t", { name: "T", variants: [] }],
@@ -87,6 +88,7 @@ describe("loadDefaultThemeId", () => {
   it("names a loaded theme or the built-in", async () => {
     expect(await loadDefaultThemeId(at("solarized\n"), [solarized], () => {})).toBe("solarized");
     expect(await loadDefaultThemeId(at("scooter"), [solarized], () => {})).toBe("scooter");
+    expect(await loadDefaultThemeId(at("warm-paper-dark"), [solarized], () => {})).toBe("warm-paper-dark");
   });
 
   it("is the built-in when unset", async () => {

@@ -35,7 +35,7 @@ test.describe("settings — appearance", () => {
   test("lists the built-in theme and the deployment's", async ({ browser }) => {
     const page = await pageAs(browser, uniqueUser());
     await openAppearance(page);
-    for (const id of ["scooter", "ocean", "midnight"]) {
+    for (const id of ["scooter", "warm-paper-dark", "ocean", "midnight"]) {
       await expect(page.locator(`[data-testid="theme-option-${id}"]`), id).toBeVisible();
     }
     await expect(page.locator('[data-testid="theme-option-scooter"]')).toHaveAttribute("aria-checked", "true");
@@ -94,6 +94,29 @@ test.describe("settings — appearance", () => {
     await save;
     expect(saves.map((b) => JSON.parse(b))).toEqual([{ themeId: "ocean" }]);
     await page.context().close();
+  });
+
+  test("Warm Paper Dark is built in, pins dark and follows the account", async ({ browser }) => {
+    const user = uniqueUser();
+    const page = await pageAs(browser, user);
+    await openAppearance(page);
+    await page.locator('[data-testid="theme-mode-light"]').click();
+    const save = page.waitForResponse(
+      (r) => r.url().endsWith("/user-theme") && r.request().method() === "PATCH" && r.request().postData()?.includes("warm-paper-dark") === true,
+    );
+    await page.locator('[data-testid="theme-option-warm-paper-dark"]').click();
+    await save;
+
+    await expect.poll(() => isDark(page)).toBe(true);
+    expect(await background(page)).toBe("#1c1917");
+    await expect(page.getByRole("button", { name: "Theme: Warm Paper Dark" })).toBeDisabled();
+    await page.context().close();
+
+    const other = await pageAs(browser, user);
+    await openAppearance(other);
+    await expect(other.locator('[data-testid="theme-option-warm-paper-dark"]')).toHaveAttribute("aria-checked", "true");
+    await expect.poll(() => background(other)).toBe("#1c1917");
+    await other.context().close();
   });
 
   test("a single-variant theme pins its appearance and the header toggle names it", async ({ browser }) => {

@@ -33,6 +33,67 @@ export const BUILTIN_THEME: Theme = {
   ],
 };
 
+/** Warm Paper's dark twin: stone surfaces, every text token AA on every surface. */
+export const WARM_PAPER_DARK: Theme = {
+  id: "warm-paper-dark",
+  name: "Warm Paper Dark",
+  variants: [
+    {
+      appearance: "dark",
+      // Sets every token `.dark` does, so no Solarized value shows through.
+      tokens: {
+        background: "#1c1917",
+        foreground: "#ece8df",
+        card: "#292524",
+        "card-foreground": "#ece8df",
+        popover: "#292524",
+        "popover-foreground": "#ece8df",
+        primary: "#ece8df",
+        "primary-foreground": "#1c1917",
+        secondary: "#2c2825",
+        "secondary-foreground": "#ece8df",
+        muted: "#2c2825",
+        "muted-foreground": "#aaa49c",
+        accent: "#3d3834",
+        "accent-foreground": "#ece8df",
+        destructive: "#f2827a",
+        success: "#a3c25a",
+        warning: "#e0b04a",
+        // Dividers stay quiet; control outlines need 3:1.
+        border: "#3d3834",
+        input: "#7d766f",
+        ring: "#6cb4ee",
+        brand: "#6cb4ee",
+        "brand-foreground": "#1c1917",
+        "status-active": "#6cb4ee",
+        "status-question": "#f27db5",
+        header: "#171412",
+        chat: "#201d1a",
+        "chart-1": "#6cb4ee",
+        "chart-2": "#5fc4b8",
+        "chart-3": "#a3c25a",
+        "chart-4": "#e0b04a",
+        "chart-5": "#f0946a",
+        sidebar: "#171412",
+        "sidebar-foreground": "#ece8df",
+        "sidebar-primary": "#ece8df",
+        "sidebar-primary-foreground": "#171412",
+        "sidebar-accent": "#3d3834",
+        "sidebar-accent-foreground": "#ece8df",
+        "sidebar-border": "#3d3834",
+        "sidebar-ring": "#6cb4ee",
+      },
+    },
+  ],
+};
+
+/** Shipped with the UI, listed before the deployment's; agent-host reserves their ids. */
+export const BUILTIN_THEMES: readonly Theme[] = [BUILTIN_THEME, WARM_PAPER_DARK];
+
+function isBuiltin(id: string | undefined): boolean {
+  return BUILTIN_THEMES.some((t) => t.id === id);
+}
+
 const MODE_KEY = "scooter-theme";
 const THEME_KEY = "scooter-theme-id";
 const CSS_KEY = "scooter-theme-css";
@@ -52,7 +113,7 @@ export interface ThemeState {
   themeId?: string;
   /** scooter.ui.defaultTheme. */
   defaultId: string;
-  /** The built-in first, then the deployment's. */
+  /** The built-ins first, then the deployment's. */
   themes: readonly Theme[];
   /** Whether the deployment's themes have been fetched yet. */
   loaded: boolean;
@@ -101,7 +162,7 @@ let state: ThemeState = {
   mode: isMode(storedMode) ? storedMode : "system",
   themeId: read(THEME_KEY) ?? undefined,
   defaultId: BUILTIN_THEME.id,
-  themes: [BUILTIN_THEME],
+  themes: BUILTIN_THEMES,
   loaded: false,
 };
 
@@ -151,7 +212,7 @@ function paint(appearance: Appearance, css: string | undefined) {
 /** Converge <html> to the state; idempotent. */
 function apply() {
   // Unfetched deployment theme: keep index.html's cached paint.
-  if (!state.loaded && state.themeId !== BUILTIN_THEME.id) {
+  if (!state.loaded && !isBuiltin(state.themeId)) {
     const cache = readCache();
     const appearance = cache.fixed ?? modeAppearance(state.mode);
     paint(appearance, cache[appearance]);
@@ -201,7 +262,7 @@ export const themeStore = {
   },
   /** The deployment's themes and default, from GET /themes. */
   setThemes(themes: readonly Theme[], defaultId: string = BUILTIN_THEME.id) {
-    update({ themes: [BUILTIN_THEME, ...themes.filter((t) => t.id !== BUILTIN_THEME.id)], defaultId, loaded: true });
+    update({ themes: [...BUILTIN_THEMES, ...themes.filter((t) => !isBuiltin(t.id))], defaultId, loaded: true });
   },
   /** Take the account's saved choice without saving it back; no theme follows the default. */
   adopt(choice: Partial<ThemeChoice>) {

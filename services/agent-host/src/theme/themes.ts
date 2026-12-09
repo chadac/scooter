@@ -2,6 +2,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import builtinThemeIds from "./builtin-themes.json" with { type: "json" };
+
 export type Appearance = "light" | "dark";
 
 export interface ThemeVariant {
@@ -15,8 +17,10 @@ export interface Theme {
   variants: ThemeVariant[];
 }
 
-/** The UI's own theme; deployment themes can't shadow it. */
+/** The UI's own theme, and the fallback default. */
 export const BUILTIN_THEME_ID = "scooter";
+/** Themes the UI ships (services/ui/src/theme.ts); deployment themes can't shadow them. modules/platform.nix reads the same file. */
+export const BUILTIN_THEME_IDS: readonly string[] = builtinThemeIds;
 
 const ID = /^[a-z][a-z0-9-]{0,63}$/;
 const TOKEN = /^[a-z][a-z0-9-]{0,63}$/;
@@ -32,7 +36,7 @@ export function isThemeId(v: unknown): v is string {
 /** Validate a theme's JSON; `id` is its file name. */
 export function parseTheme(id: string, raw: unknown): Theme {
   if (!ID.test(id)) throw new ThemeError(`id must match ${ID}`);
-  if (id === BUILTIN_THEME_ID) throw new ThemeError(`"${BUILTIN_THEME_ID}" is the built-in theme`);
+  if (BUILTIN_THEME_IDS.includes(id)) throw new ThemeError(`"${id}" is a built-in theme`);
   if (typeof raw !== "object" || raw === null) throw new ThemeError("not a JSON object");
   const { name, variants } = raw as { name?: unknown; variants?: unknown };
   if (typeof name !== "string" || name.trim() === "" || name.length > 64) {
@@ -100,7 +104,7 @@ export async function loadDefaultThemeId(dir: string, themes: Theme[], warn: (ms
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return BUILTIN_THEME_ID;
     throw e;
   }
-  if (id === BUILTIN_THEME_ID || themes.some((t) => t.id === id)) return id;
+  if (BUILTIN_THEME_IDS.includes(id) || themes.some((t) => t.id === id)) return id;
   warn(`default theme ${id} isn't a loaded theme; using ${BUILTIN_THEME_ID}`);
   return BUILTIN_THEME_ID;
 }

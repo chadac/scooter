@@ -162,9 +162,11 @@ let
   } // lib.optionalAttrs (contextLimitOf id != null) { contextLimit = contextLimitOf id; }) modelIds);
   hasModels = modelIds != [ ];
 
+  # The same list agent-host reserves (BUILTIN_THEME_IDS).
+  uiBuiltinThemes = lib.importJSON ../services/agent-host/src/theme/builtin-themes.json;
   uiDefaultTheme = let id = cfg.ui.defaultTheme; in
-    if id == "scooter" || cfg.ui.themes ? ${id} then id
-    else throw "scooter.ui.defaultTheme is \"${id}\", which is neither \"scooter\" nor a key of scooter.ui.themes (${lib.concatStringsSep ", " (lib.attrNames cfg.ui.themes)}).";
+    if builtins.elem id uiBuiltinThemes || cfg.ui.themes ? ${id} then id
+    else throw "scooter.ui.defaultTheme is \"${id}\", which is neither a built-in (${lib.concatStringsSep ", " uiBuiltinThemes}) nor a key of scooter.ui.themes (${lib.concatStringsSep ", " (lib.attrNames cfg.ui.themes)}).";
 
   # agent.env is set on the agent-host and, with agent.envPassthrough, forwarded to goose;
   # a name the platform already sets would be silently shadowed by k8s, so it throws.
@@ -733,7 +735,7 @@ in
       '';
       description = ''
         UI color themes offered in Settings → Appearance next to the built-in `scooter`
-        theme, keyed by id (a lowercase slug). Each is a JSON file (a path, read at eval
+        and `warm-paper-dark` themes, keyed by id (a lowercase slug). Each is a JSON file (a path, read at eval
         time) or an attrset of the same shape: `name`, and `variants`, one per appearance
         (one for a single theme, or one `light` and one `dark`), each with `appearance`
         and `tokens`, a map from CSS token names without the `--` (`background`,
@@ -750,8 +752,9 @@ in
       default = "scooter";
       example = "acme";
       description = ''
-        The theme users see until they pick one in Settings → Appearance: `scooter` (the
-        built-in) or a key of `ui.themes`, for branding. Users who haven't picked follow
+        The theme users see until they pick one in Settings → Appearance: a built-in
+        (`scooter`, or `warm-paper-dark`, a dark-only Warm Paper) or a key of `ui.themes`,
+        for branding. Users who haven't picked follow
         it when it changes; a user who picks a theme, this one included, keeps it.
 
         Rendered into the `agent-ui-themes` ConfigMap, so changing it applies on the next

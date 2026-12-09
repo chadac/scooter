@@ -99,6 +99,44 @@ describe("theme store", () => {
     expect(activeTheme().id).toBe("nord");
   });
 
+  it("lists Warm Paper Dark after the built-in, and a deployment theme can't shadow it", async () => {
+    const { themeStore } = await load();
+    expect(themeStore.get().themes.map((t) => t.id)).toEqual(["scooter", "warm-paper-dark"]);
+    themeStore.setThemes([NORD, { ...NIGHT, id: "warm-paper-dark" }]);
+    expect(themeStore.get().themes.map((t) => t.id)).toEqual(["scooter", "warm-paper-dark", "nord"]);
+    expect(themeStore.get().themes[1].name).toBe("Warm Paper Dark");
+  });
+
+  it("Warm Paper Dark pins dark and paints its tokens, leaving the built-in untouched", async () => {
+    const { themeStore, WARM_PAPER_DARK } = await load();
+    themeStore.setThemes([]);
+    themeStore.setMode("light");
+    themeStore.setTheme("warm-paper-dark");
+    expect(html().classList.contains("dark")).toBe(true);
+    expect(style()).toContain("--background:#1c1917;");
+    expect(style()).toContain("--muted-foreground:#aaa49c;");
+    expect(cache()).toEqual({ fixed: "dark", dark: style() });
+    expect(Object.keys(WARM_PAPER_DARK.variants[0].tokens).length).toBeGreaterThan(30);
+    themeStore.setTheme("scooter");
+    expect(html().classList.contains("dark")).toBe(false);
+    expect(style()).toBe("");
+  });
+
+  it("paints Warm Paper Dark before the deployment's themes arrive", async () => {
+    localStorage.setItem("scooter-theme-id", "warm-paper-dark");
+    const { themeStore } = await load();
+    expect(themeStore.get().loaded).toBe(false);
+    expect(html().classList.contains("dark")).toBe(true);
+    expect(style()).toContain("--background:#1c1917;");
+  });
+
+  it("follows a deployment default of Warm Paper Dark", async () => {
+    const { themeStore, activeTheme } = await load();
+    themeStore.setThemes([NORD], "warm-paper-dark");
+    expect(activeTheme().id).toBe("warm-paper-dark");
+    expect(html().classList.contains("dark")).toBe(true);
+  });
+
   it("saves user picks through onChange, but not an adopted account choice", async () => {
     const { themeStore } = await load();
     const save = vi.fn();
