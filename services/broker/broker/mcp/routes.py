@@ -89,6 +89,7 @@ class _Upstream:
             forge_req = api_forge_request(
                 self._provider, self._identity, via="mcp",
                 method=outbound.method, url=outbound.url, body=outbound.content,
+                content_type=outbound.headers.get("content-type", ""),
             )
             if forge_req is not None:
                 forge_req = replace(forge_req, tool=self._tool)

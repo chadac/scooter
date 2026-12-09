@@ -62,20 +62,26 @@ class Permissions:
         return cls(provider=provider, capabilities=caps, rules=rules, unclassified=unclassified)
 
     def classify(self, req: ForgeRequest) -> list[str] | None:
-        """The ids of every capability the request matches; None when its path is ambiguous."""
+        """The ids of every capability the request matches; None when it is ambiguous."""
         path = decoded_path(req.path)
         if path is None:
             return None
-        query = parse_qs(req.query, keep_blank_values=True)
-        return [
-            c.id for c in self.capabilities
-            if req.tool in c.tools or any(m.matches(req, path, query) for m in c.match)
-        ]
+        params = _params(req)
+        try:
+            return [
+                c.id for c in self.capabilities
+                if req.tool in c.tools or any(m.matches(req, path, params) for m in c.match)
+            ]
+        except _Ambiguous:
+            return None
 
     async def check(self, req: ForgeRequest) -> Decision:
         caps = self.classify(req)
         if caps is None:
-            return Decision.deny(f"{self.provider}: ambiguous path {req.path} ({self._where})")
+            return Decision.deny(
+                f"{self.provider}: {req.method} {req.path} is ambiguous: an encoded path, "
+                f"or parameters repeated or in a body that is not form or JSON ({self._where})"
+            )
         if not caps:
             if self.unclassified == "allow":
                 return Decision.allow()
@@ -190,16 +196,13 @@ class Match:
             graphql_field=_opt_str(graphql, "field"),
         )
 
-    def matches(self, req: ForgeRequest, path: str, query: Mapping[str, list[str]]) -> bool:
+    def matches(self, req: ForgeRequest, path: str, params: Mapping[str, set[str]] | None) -> bool:
         if self.methods is not None and req.method.upper() not in self.methods:
             return False
         if self.host is not None and not glob_match(self.host.lower(), req.host.lower(), sep="."):
             return False
         if self.path is not None and not glob_match(self.path, path):
             return False
-        for name, globs in self.params:
-            if not any(glob_match(g, v, sep=None) for v in query.get(name, ()) for g in globs):
-                return False
         if self.kind is not None and req.kind != self.kind:
             return False
         if self.repo is not None and (req.repo is None or not glob_match(self.repo, req.repo)):
@@ -209,7 +212,15 @@ class Match:
         if self.git_ref is not None and not any(glob_match(self.git_ref, u.ref) for u in req.ref_updates or ()):
             return False
         if self.graphql_types is not None or self.graphql_field is not None:
-            return any(self._op_matches(op.type, op.fields) for op in req.graphql or ())
+            if not any(self._op_matches(op.type, op.fields) for op in req.graphql or ()):
+                return False
+        # Last, so only a request that otherwise matches can be ambiguous.
+        for name, globs in self.params:
+            values = params.get(name, set()) if params is not None else None
+            if values is None or len(values) > 1:
+                raise _Ambiguous
+            if not any(glob_match(g, v, sep=None) for v in values for g in globs):
+                return False
         return True
 
     def _op_matches(self, op_type: str, fields: tuple[str, ...]) -> bool:
@@ -288,3 +299,17 @@ def attach_permissions(providers: Iterable[Provider], directory: str, names: Ite
     if missing := names - {p.name for p in out}:
         logger.warning("permissions for providers that are not running", extra={"providers": sorted(missing)})
     return out
+
+
+class _Ambiguous(Exception):
+    """A params matcher cannot tell which value the upstream will read."""
+
+
+def _params(req: ForgeRequest) -> dict[str, set[str]] | None:
+    """Query and body parameters together; None when the body's are unknown."""
+    if req.body_params is None:
+        return None
+    params: dict[str, set[str]] = {}
+    for name, values in (*parse_qs(req.query, keep_blank_values=True).items(), *req.body_params.items()):
+        params.setdefault(name, set()).update(values)
+    return params

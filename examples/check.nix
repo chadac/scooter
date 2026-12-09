@@ -1625,6 +1625,19 @@ let
   permDocOf = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-repo.data."repo.json";
   permThrows = e: !(builtins.tryEval (builtins.deepSeq (permDocOf e) true)).success;
   permCaps = { "read.a" = { match = [ { method = "GET"; path = "/a"; } ]; }; "read.b" = { }; "write" = { }; };
+  # Slack ships layers but enables none, so by default nothing changes.
+  slackDoc = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-slack.data."slack.json";
+  slackPermProblems =
+    (if res.configMaps ? scooter-permissions-slack then [ "slack enforces permissions with no layer chosen" ] else [ ])
+    ++ (let d = slackDoc (sysEval { contribs.slack.permissions = {
+          profile = [ "standard" "tools-only" ];
+          profiles.standard.rules."read.users" = "allow";
+        }; }); in
+      if d.rules == {
+          "files.read" = "allow"; "post" = { effect = "allow"; via = [ "mcp" ]; }; "post.as-other" = "deny";
+          "read.channels" = "deny"; "read.dms" = "deny"; "read.users" = "allow";
+        } && d.unclassified == "deny"
+      then [ ] else [ "slack standard + tools-only, with read.users allowed: ${builtins.toJSON d}" ]);
   permProblems =
     (if permDoc == {
           capabilities = {
@@ -1655,14 +1668,15 @@ let
       { what = "ask, which is not enforced yet"; eval = permWith { capabilities = permCaps; rules."write" = "ask"; }; }
     ])
     ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" ]; } ] then [ ]
-        else [ "broker.env.PERMISSIONS does not list billing" ])
+        else [ "broker.env.PERMISSIONS does not list billing alone" ])
     # Tool-only catalogs are fine; unclassified covers the rest.
     ++ (let d = permDocOf (permWith { capabilities.post = { tools = [ "repo_post" ]; }; rules.post = "allow"; }); in
         if d.capabilities.post == { match = [ ]; tools = [ "repo_post" ]; } then [ ] else [ "permissions tools: ${builtins.toJSON d}" ])
     ++ (let r = (sysEval { contribs.brave.permissions.unclassified = "deny"; }).config.kubernetes.resources;
             d = builtins.fromJSON r.configMaps.scooter-permissions-brave.data."brave.json"; in
         if d == { capabilities = { }; rules = { }; unclassified = "deny"; } then [ ]
-        else [ "a python contrib's permissions: ${builtins.toJSON d}" ]);
+        else [ "a python contrib's permissions: ${builtins.toJSON d}" ])
+    ++ slackPermProblems;
   # databricks: apps and path-only workspaces reach the broker; a host claimed by two
   # forge workspaces, or apps on a path-only one, fails the render.
   databricksWith = ws: (evalPlatform {

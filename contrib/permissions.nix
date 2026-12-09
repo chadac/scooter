@@ -164,7 +164,8 @@ in
         else lib.mapAttrs (_: h: ruleJson h.r) best;
       unclassified = lib.foldl' (acc: l: if l.unclassified != null then l.unclassified else acc) "allow" layers;
     in
-    if ids == [ ] && cfg.profile == [ ] && top.rules == { } && top.unclassified == null then null
+    # A catalog with no layer in force changes nothing, so the broker skips it.
+    if layers == [ ] then null
     else {
       capabilities = lib.mapAttrs (_: c: { match = map prune c.match; } // lib.optionalAttrs (c.tools != [ ]) { inherit (c) tools; }) cfg.capabilities;
       rules = lib.foldl' (acc: l: acc // expand l) { } layers;

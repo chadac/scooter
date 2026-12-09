@@ -88,6 +88,7 @@ def api_forge_request(
     method: str,
     url: httpx.URL,
     body: bytes | None = None,
+    content_type: str = "",
 ) -> "ForgeRequest | None":
     """The ForgeRequest for an API call the broker makes for a provider.
 
@@ -95,7 +96,7 @@ def api_forge_request(
     (a plain-http tokenproxy, say) gets a generic API request so its policy still runs.
     """
     from .parse import classify, parse_graphql_body
-    from .policy import ForgeRequest
+    from .policy import ForgeRequest, body_params
 
     forge = find_forge_hosts(provider)
     if forge is None:
@@ -129,4 +130,5 @@ def api_forge_request(
         git_service=c.git_service,
         graphql=graphql,
         graphql_body=graphql_body,
+        body_params=body_params(content_type, body),
     )

@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from scooter_broker_lib.forge import DENY_HEADER, ForgeRequest, GraphQLOperation, RefUpdate
+from scooter_broker_lib.forge import DENY_HEADER, ForgeRequest, GraphQLOperation, RefUpdate, body_params
 from scooter_broker_lib.permissions import Permissions, glob_match
 from scooter_broker_lib.transports.http_proxy import HttpProxy
 from scooter_broker_lib.types import Identity, Provider
@@ -60,6 +60,40 @@ async def test_params_match_the_query():
     assert (await p.check(req("POST", "/api/chat.postMessage", "channel=C1"))).allowed
 
 
+async def test_params_match_a_form_or_json_body():
+    p = perms(STANDARD)
+    form = body_params("application/x-www-form-urlencoded", b"channel=D123&limit=5")
+    assert not (await p.check(req("POST", "/api/conversations.history", body_params=form))).allowed
+    as_json = body_params("application/json; charset=utf-8", b'{"channel": "C1", "username": "ceo"}')
+    d = await p.check(req("POST", "/api/chat.postMessage", body_params=as_json))
+    assert d.reason == "slack:post.as-other is denied (contribs.slack.permissions)"
+
+
+@pytest.mark.parametrize(("query", "params"), [
+    # Which channel the upstream reads is unknown.
+    ("channel=C1", {"channel": ("D1",)}),
+    ("channel=C1&channel=D1", {}),
+    ("", None),
+])
+async def test_parameters_a_matcher_cannot_read_are_ambiguous(query, params):
+    d = await perms(STANDARD).check(req("POST", "/api/conversations.history", query, body_params=params))
+    assert not d.allowed and "is ambiguous" in d.reason
+
+
+async def test_an_unread_body_only_matters_to_a_params_matcher():
+    # chat.delete is matched by no params matcher, so its unreadable body is fine.
+    assert (await perms(STANDARD).check(req("POST", "/api/chat.delete", body_params=None))).allowed
+
+
+def test_body_params_reads_only_form_and_json_objects():
+    assert body_params("application/json", b'{"n": 1, "ok": true, "to": ["a", "b"]}') == {
+        "n": ("1",), "ok": ("true",), "to": ("a", "b")}
+    assert body_params("", b"") == {}
+    assert body_params("multipart/form-data; boundary=x", b"--x") is None
+    assert body_params("application/json", b"[1]") is None
+    assert body_params("application/x-www-form-urlencoded", b"\xff") is None
+
+
 async def test_unclassified_decides_requests_matching_nothing():
     assert (await perms().check(req("GET", "/api/users.list"))).allowed
     d = await perms(unclassified="deny").check(req("GET", "/api/users.list"))
@@ -81,7 +115,7 @@ async def test_via_limits_where_an_allow_holds():
 
 async def test_an_ambiguous_path_is_denied_even_when_unclassified_allows():
     d = await perms().check(req("POST", "/api%2fchat.postMessage"))
-    assert not d.allowed and "ambiguous path" in d.reason
+    assert not d.allowed and "is ambiguous" in d.reason
 
 
 FORGE = {
