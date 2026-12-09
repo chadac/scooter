@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from scooter_broker_lib import registry
-from scooter_broker_lib.forge import find_forge_hosts
+from scooter_broker_lib.forge import ForgeRequest, MethodAllowList, find_forge_hosts
 from scooter_broker_lib.transports.http_proxy import HttpProxy
 from scooter_broker_lib.types import Identity
 
@@ -20,7 +20,7 @@ PROVIDERS = {
     "metrics": {"url": "https://metrics.example.com", "apiPrefixes": ["/"],
                 "credential": {"kind": "header", "headerName": "X-Api-Key"}},
     "inventory": {"url": "http://inventory.tools.svc.cluster.local:8080", "apiPrefixes": ["/"],
-                  "credential": {"kind": "none"}},
+                  "methods": ["GET", "HEAD", "OPTIONS"], "credential": {"kind": "none"}},
 }
 
 
@@ -63,6 +63,19 @@ async def test_kind_none_sends_no_credential(tokens):
     req = httpx.Request("GET", "http://inventory.tools.svc.cluster.local:8080/items")
     (await build("inventory").credential.get(IDENT)).inject(req)
     assert "authorization" not in req.headers
+
+
+def test_no_methods_means_no_policy(tokens):
+    assert build("billing").forge_policy is None
+
+
+async def test_methods_become_an_allow_list_named_for_the_contrib(tokens):
+    policy = build("inventory").forge_policy
+    assert isinstance(policy, MethodAllowList)
+    fr = ForgeRequest(identity=IDENT, provider="inventory", via="forge-proxy", method="DELETE",
+                      host="inventory.tools.svc.cluster.local", path="/items/1", kind="api")
+    d = await policy.check(fr)
+    assert not d.allowed and d.reason == "DELETE not allowed: inventory is limited to GET, HEAD, OPTIONS"
 
 
 def test_none_without_config(monkeypatch):
@@ -133,3 +146,41 @@ def test_create_app_alone_serves_it_end_to_end(tmp_path):
     out = subprocess.run([sys.executable, "-c", E2E], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "https://billing.example.com/v1/invoices Bearer s3cret"
+
+
+READ_ONLY_E2E = """
+import httpx
+from fastapi.testclient import TestClient
+
+from broker.core.app import create_app
+from broker.core.auth import authenticate
+from scooter_broker_lib.types import Identity
+
+sent = []
+real = httpx.AsyncClient
+
+def handler(req):
+    sent.append(req.method)
+    return httpx.Response(200, json={"ok": True})
+
+httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+app = create_app()
+app.dependency_overrides[authenticate] = lambda: Identity(conversation_id="c", namespace="ns", service_account="sa")
+client = TestClient(app)
+denied = client.post("/inventory/items", json={"name": "x"})
+assert denied.status_code == 403, (denied.status_code, denied.text)
+assert client.get("/inventory/items").status_code == 200
+print(denied.headers["x-scooter-policy"], "|", ",".join(sent))
+"""
+
+
+def test_a_plain_http_read_only_api_refuses_writes_end_to_end(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "TOKENPROXY_PROVIDERS": json.dumps({"inventory": PROVIDERS["inventory"]}),
+           "TOKENPROXY_DIR": str(tmp_path)}
+    out = subprocess.run([sys.executable, "-c", READ_ONLY_E2E], env=env, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "POST not allowed: inventory is limited to GET, HEAD, OPTIONS | GET"

@@ -955,6 +955,24 @@ in
             example = [ "/v1/" ];
             description = "Paths on that host that get the token; any other path passes through untouched.";
           };
+          readOnly = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Allow only `GET`, `HEAD` and `OPTIONS`; any other method gets a 403 with an
+              `X-Scooter-Policy` header naming the refusal. Covers every path on the host,
+              not only `apiPrefixes`. Shorthand for `methods = [ "GET" "HEAD" "OPTIONS" ]`.
+            '';
+          };
+          methods = mkOption {
+            type = types.nullOr (types.listOf (types.strMatching "[A-Z]+"));
+            default = null;
+            example = [ "GET" "HEAD" "POST" ];
+            description = ''
+              The HTTP methods the agent may send; any other gets a 403 with an `X-Scooter-Policy`
+              header. `null` allows all. Set this or `readOnly`, not both.
+            '';
+          };
           credential = {
             kind = mkOption {
               type = types.enum [ "bearer" "header" "basic" "none" ];

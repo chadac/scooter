@@ -1,6 +1,7 @@
 """Forge access without handing the agent a token: the policy hook, request parsing and the forge-proxy transport."""
 
 from .hosts import ForgeHost, ForgeHosts, GraphQLLinkRule, api_forge_request, find_forge_hosts
+from .methods import READ_ONLY_METHODS, MethodAllowList, decoded_path
 from .parse import (
     Classified,
     ForgeDialect,
@@ -27,6 +28,7 @@ from .policy import (
 
 __all__ = [
     "ALLOW_ALL",
+    "READ_ONLY_METHODS",
     "DENY_HEADER",
     "AllowAll",
     "Classified",
@@ -37,6 +39,7 @@ __all__ = [
     "ForgePolicy",
     "ForgeRequest",
     "GraphQLLinkRule",
+    "MethodAllowList",
     "GenericDialect",
     "GraphQLOperation",
     "PushHeadReader",
@@ -44,6 +47,7 @@ __all__ = [
     "audit",
     "denial_message",
     "classify",
+    "decoded_path",
     "enforce",
     "api_forge_request",
     "find_forge_hosts",

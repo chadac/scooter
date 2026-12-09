@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from scooter_broker_lib.forge import ForgeHost, ForgeHosts
+from scooter_broker_lib.forge import ForgeHost, ForgeHosts, MethodAllowList
 from scooter_broker_lib.registry import register_provider
 from scooter_broker_lib.sources.file_token import FileTokenSource
 from scooter_broker_lib.sources.static_token import StaticTokenSource
@@ -33,7 +33,9 @@ def tokenproxy_provider(name: str, spec: dict, tokens_dir: str, agent_host_url: 
     parts = urlsplit(url)
     if parts.scheme == "https" and parts.hostname:
         transports.insert(0, ForgeHosts(hosts=[ForgeHost(parts.hostname, api_prefixes=tuple(spec["apiPrefixes"]))]))
-    return Provider(name=name, credential=credential, transports=transports)
+    methods = spec.get("methods")
+    policy = MethodAllowList(frozenset(methods), label=name) if methods is not None else None
+    return Provider(name=name, credential=credential, transports=transports, forge_policy=policy)
 
 
 def _register(name: str, spec: dict) -> None:

@@ -1558,13 +1558,13 @@ let
     (res.deployments.agent-broker.spec.template.spec.volumes or [ ]);
   tokenproxyProblems =
     (if (tokenproxyCfg.billing or null) == {
-          url = "https://billing.internal.example.com"; apiPrefixes = [ "/v1/" ];
+          url = "https://billing.internal.example.com"; apiPrefixes = [ "/v1/" ]; methods = null;
           credential = { kind = "header"; headerName = "X-Api-Key"; };
         } then [ ]
      else [ "broker.env.TOKENPROXY_PROVIDERS lacks contribs.billing: ${builtins.toJSON tokenproxyCfg}" ])
     ++ (if (tokenproxyCfg.inventory or null) == {
           url = "http://inventory.tools.svc.cluster.local:8080"; apiPrefixes = [ "/" ];
-          credential = { kind = "none"; headerName = null; };
+          methods = [ "GET" "HEAD" "OPTIONS" ]; credential = { kind = "none"; headerName = null; };
         } then [ ]
         else [ "broker.env.TOKENPROXY_PROVIDERS lacks contribs.inventory: ${builtins.toJSON tokenproxyCfg}" ])
     ++ (if builtins.any (v: v.name == "tokenproxy-inventory") (res.deployments.agent-broker.spec.template.spec.volumes or [ ]) then
@@ -1575,7 +1575,13 @@ let
         else [ "broker.volumes tokenproxy-billing is not billing-token's api-key as `token`: ${builtins.toJSON tokenproxyVol}" ])
     ++ (if builtins.any (m: m.name == "tokenproxy-billing" && m.mountPath == "/var/run/scooter/tokenproxy/billing")
           (brokerCtr.volumeMounts or [ ]) then [ ]
-        else [ "broker.volumeMounts tokenproxy-billing not at /var/run/scooter/tokenproxy/billing" ]);
+        else [ "broker.volumeMounts tokenproxy-billing not at /var/run/scooter/tokenproxy/billing" ])
+    # The same contrib renders with `methods` alone, so the failure is the readOnly + methods throw.
+    ++ (if (tokenproxyRenders { methods = [ "GET" "PROPFIND" ]; }) && !(tokenproxyRenders { readOnly = true; methods = [ "GET" ]; }) then [ ]
+        else [ "tokenproxy did not render with methods alone, or rendered with both readOnly and methods" ]);
+  tokenproxyRenders = policy: (builtins.tryEval (builtins.deepSeq (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
+      tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // policy; }; })
+      .config.kubernetes.resources.deployments.agent-broker.spec true)).success;
 
   k8sProblems =
     (if (builtins.head (k8sEnv "K8S_ENABLED" ++ [ { value = ""; } ])).value == "true" then [ ]

@@ -46,6 +46,17 @@ image rebuild. The token is re-read from the mounted Secret on every request.
 `none`. A plain `http://` URL, such as a Service in the cluster, works too: it is
 reached only as `agent-broker billing/…`, since the forge proxy intercepts TLS alone.
 
+`tokenproxy.readOnly = true` allows only `GET`, `HEAD` and `OPTIONS`;
+`tokenproxy.methods = [ "GET" "PROPFIND" ]` names the methods instead (set one, not both).
+Any other method gets a 403 whose `X-Scooter-Policy` header names the refusal, on every
+path of the host and on both the proxy and `agent-broker`.
+
+A Python contrib gets the same check from `scooter_broker_lib.forge`:
+`forge_policy=MethodAllowList.read_only(allow=[("POST", "/api/search")])` adds method and
+path pairs, matched on `decoded_path(request.path)`: the path decoded until it stops
+changing, or `None` when an encoded separator, `;`, `\` or dot segment would let the
+upstream read a different one. Match your own path rules on it, not on the raw path.
+
 ## Layout
 
 ```
