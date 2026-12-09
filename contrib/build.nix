@@ -16,6 +16,17 @@ let
 
   enabledServices = c: lib.filterAttrs (_: s: s.enable) c.services;
 
+  # Each shipped profile alone and stacked in pairs, as the broker would load it,
+  # for the contrib's tests to check sample requests against (scooter_broker_lib.permission_tables).
+  perms = import ./permissions.nix { inherit lib; };
+  profileStacks = name: c:
+    let
+      ids = builtins.attrNames c.permissions.profiles;
+      stacks = map (p: [ p ]) ids ++ lib.concatMap (a: map (b: [ a b ]) (lib.remove a ids)) ids;
+      only = stack: c.permissions // { profile = stack; rules = { }; unclassified = null; };
+    in
+    lib.listToAttrs (map (s: lib.nameValuePair (lib.concatStringsSep "+" s) (perms.render name (only s) [ ])) stacks);
+
   # What pythonDeps receives: nixpkgs plus `scooterContrib.<name>` for the contribs
   # targeting this service, nested so a contrib cannot shadow a nixpkgs package.
   pkgsFor = svc: python3Packages // {
@@ -72,6 +83,10 @@ let
         broker
         webhooks
       ]) ++ checkDepsFor c svc;
+
+      env = lib.optionalAttrs (c.permissions.profiles != { }) {
+        SCOOTER_PERMISSION_PROFILES = builtins.toFile "${name}-permission-profiles.json" (builtins.toJSON (profileStacks name c));
+      };
 
       meta.description = "Scooter contrib module: ${name} (${svc})";
     };
