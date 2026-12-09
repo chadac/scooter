@@ -13,11 +13,16 @@ in an Acme comment.
 ## Where a contrib lives
 
 Contribs are built **into Scooter's images**. The broker image contains every contrib's
-broker half, and the webhooks image contains every webhooks half. So a contrib lives in
-the Scooter source tree, not in your deployment flake, and there are two ways to ship one:
+broker half, and the webhooks image contains every webhooks half. There are three ways to
+ship one:
 
 - **Upstream it.** Open a PR against [chadac-me/scooter](https://github.com/chadac-me/scooter).
   Once it merges and CI publishes the images, any deployment can enable it.
+- **Keep it in your deployment.** Put it in your deployment flake, with the same layout,
+  and your deployment builds the images that carry it. This suits a contrib that is
+  yours alone, such as one for an internal service. See
+  [`examples/custom-contrib`](https://github.com/chadac-me/scooter/tree/main/examples/custom-contrib)
+  and [`contrib/README.md`](https://github.com/chadac-me/scooter/blob/main/contrib/README.md#a-contrib-outside-this-repo).
 - **Run a fork.** Add the contrib in your fork. The fork's `publish-images` workflow
   pushes images to `ghcr.io/<you>/scooter/`. Then point your deployment at the fork:
 
@@ -31,7 +36,7 @@ the Scooter source tree, not in your deployment flake, and there are two ways to
     scooter.registryPrefix = "ghcr.io/<you>/scooter/";
     ```
 
-Either way, work inside the repo's dev shell (`nix develop`). See
+Upstream or in a fork, work inside the repo's dev shell (`nix develop`). See
 [`CONTRIBUTING.md`](https://github.com/chadac-me/scooter/blob/main/CONTRIBUTING.md).
 
 ## The parts of a contrib

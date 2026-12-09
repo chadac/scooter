@@ -669,6 +669,16 @@
             local-manifests = import ./local/check.nix { pkgs = hostPkgs; inherit lib; renders = localRenders; };
             # `scooter.lib.mkLocal` on the template's configuration: the declared shape builds.
             local-example = mkLocal { inherit system; module = ./local/template/scooter.nix; };
+            # examples/custom-contrib against this tree: acme built (its tests run) and its deployment.
+            example-custom-contrib =
+              let
+                module = { imports = [ (import ./examples/custom-contrib/contribs.nix self) ./examples/custom-contrib/scooter.nix ]; };
+                platform = evalPlatform { module = { imports = [ ./local/preset.nix module ]; }; };
+              in
+              hostPkgs.linkFarm "example-custom-contrib" {
+                acme-broker = platform.config.scooter.config.contribs.packages.acme.broker;
+                local = mkLocal { inherit system module; };
+              };
             # images.<name>.local.build: the broker from the cluster's own image, the rest from ghcr.
             local-image-build =
               let l = mkLocal { inherit system; module = { scooter.local.provider = "anthropic"; scooter.images.agent-broker.local.build = true; }; };

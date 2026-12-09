@@ -106,8 +106,13 @@ in
           type = types.listOf types.raw;
           default = [ ../.github/deployment/config.nix ];
           defaultText = literalExpression "[ ./.github/deployment/config.nix ]";
-          internal = true;
-          description = "The contrib config the broker, webhooks and sandbox images are built with.";
+          description = ''
+            The contrib config the broker, webhooks and sandbox images are built with.
+            Setting it replaces the published set, so a deployment adding a contrib of its
+            own lists `"''${scooter}/.github/deployment/config.nix"`, the contrib's
+            `contrib.nix`, and `{ contribs.<name>.enable = true; }`
+            (`examples/custom-contrib`).
+          '';
         };
 
         mkScooterTask = mkOption {

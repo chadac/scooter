@@ -40,7 +40,8 @@ let
   # name -> the deployment options a deployer actually set on it.
   deployerSet = n: lib.filter (f: fieldVal config.contribs n f != fieldVal bareContribs n f)
     (lib.subtractLists (specFields ++ readOnlyFields n) (lib.attrNames config.contribs.${n}));
-  unshippedConfigured = lib.filter (n: deployerSet n != [ ])
+  # Only in-tree contribs have a baseline; one a deployment imports itself is skipped.
+  unshippedConfigured = lib.filter (n: bareContribs ? ${n} && deployerSet n != [ ])
     (lib.attrNames (lib.filterAttrs (_: c: !c.enable) config.contribs));
   # A `throw` forced from the same leaf as `legacyRoot`, for the same reasons.
   shipGate = v:

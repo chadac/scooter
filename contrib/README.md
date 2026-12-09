@@ -117,6 +117,32 @@ on `broker`/`webhooks` — doing so would create a build cycle, since a service
 depends on the contribs injected into it. Whichever group a service loads pulls
 in only the matching module; the other is never imported in that image.
 
+## A contrib outside this repo
+
+A deployment's own contrib, one that never comes here, lives in the deployment's flake
+with the same layout. It goes in two places, the same two this repo's contribs do:
+
+```nix
+# a module in the deployment's evalPlatform / mkLocal
+{
+  # the platform eval: its options and deployment half (modules/platform.nix does
+  # this for the in-tree ones off all-modules.nix)
+  imports = [ ./contribs/acme/contrib.nix ./contribs/acme/deployment.nix ];
+  # the image builds: setting this replaces the default, so list the published set too
+  scooter.config.deploymentModules = [
+    "${scooter}/.github/deployment/config.nix"
+    ./contribs/acme/contrib.nix
+    { contribs.acme.enable = true; }
+  ];
+}
+```
+
+The broker, webhooks and sandbox images then carry it, built by the deployment. The
+worked example is `examples/custom-contrib`, and the `example-custom-contrib` check
+builds it here, so a change that breaks this route fails this repo's CI. Out of the
+repo, a contrib can't reach `../lib.nix`, and its `ui/*.tsx` aren't in the compiled UI
+bundle; its UI metadata (brand row, tool cards) still reaches the UI.
+
 ## The contrib declaration (`contrib/<name>/contrib.nix`)
 
 Each contrib is a **module**, and `contribs.<name>` is a typed submodule with a
@@ -212,7 +238,8 @@ asserted.
 #### A sandbox half outside this repo
 
 A deployment can declare a contrib of its own, from its own flake, through
-`deploymentModules`, and give it a sandbox half like any other:
+`deploymentModules` ([A contrib outside this repo](#a-contrib-outside-this-repo)),
+and give it a sandbox half like any other:
 
 ```nix
 # my-deployment/contribs/acme/contrib.nix
