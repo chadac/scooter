@@ -160,7 +160,7 @@ async def test_no_graphql_check_when_not_replying_in_a_thread():
     """A PR-level comment needs no resolution check."""
     ctx = _ctx(links=[_link(ref={"owner": "o", "repo": "r", "number": 7})])
     await tools.github_comment(body="hi", ctx=ctx)
-    assert all(c["path"] != "graphql" for c in ctx.upstream.calls)
+    assert all(not c["path"].endswith("graphql") for c in ctx.upstream.calls)
 
 
 async def test_ctx_is_not_exposed_to_the_model():

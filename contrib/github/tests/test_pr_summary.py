@@ -79,8 +79,15 @@ async def test_defaults_to_the_linked_pr():
     res, ctx = await _summary()
     assert res.is_error is False
     call = ctx.upstream.calls[0]
-    assert call["path"] == "graphql"
+    assert call["path"] == "https://api.github.com/graphql"
     assert call["json"]["variables"] == {"owner": "o", "repo": "r", "number": 7}
+
+
+async def test_on_GHES_graphql_is_beside_the_REST_api_not_under_it(monkeypatch):
+    monkeypatch.setenv("GITHUB_HOST", "ghe.example.com")
+    res, ctx = await _summary()
+    assert res.is_error is False
+    assert ctx.upstream.calls[0]["path"] == "https://ghe.example.com/api/graphql"
 
 
 async def test_a_linked_ISSUE_is_skipped_for_a_later_pr():

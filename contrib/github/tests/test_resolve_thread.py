@@ -39,6 +39,14 @@ async def test_a_thread_the_agent_answered_last_is_resolved():
     assert ctx.upstream.calls[-1]["json"]["variables"] == {"id": "T_1"}
 
 
+async def test_on_GHES_both_graphql_calls_go_to_api_graphql(monkeypatch):
+    monkeypatch.setenv("GITHUB_HOST", "ghe.example.com")
+    res, ctx = await _resolve(_threads(), _resolved())
+    assert res.is_error is False
+    graphql = [c["path"] for c in ctx.upstream.calls if c["path"].endswith("graphql")]
+    assert graphql == ["https://ghe.example.com/api/graphql"] * 2
+
+
 async def test_a_thread_where_the_reviewer_spoke_last_is_refused():
     res, ctx = await _resolve(_threads(viewer_last=False), _resolved())
     assert res.is_error is True and "@carol has the last word" in res.text

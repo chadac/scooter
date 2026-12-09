@@ -8,6 +8,8 @@ from scooter_broker_lib.mcp import ToolResult, UpstreamCaller
 from scooter_broker_lib.refs import GithubTarget
 
 from . import merge_readiness
+from .config import GitHubSettings
+from .forge import graphql_url
 
 # Unresolved threads listed by name; the rest are counted.
 MAX_LISTED_THREADS = 20
@@ -18,7 +20,7 @@ async def fetch_pr_summary(upstream: UpstreamCaller, target: GithubTarget) -> To
     """Fetch and render the PR, surfacing an upstream or GraphQL error verbatim."""
     response = await upstream.request(
         "POST",
-        "graphql",
+        graphql_url(GitHubSettings().github_host),
         json={
             "query": merge_readiness.QUERY,
             "variables": {"owner": target.owner, "repo": target.repo, "number": target.number},
