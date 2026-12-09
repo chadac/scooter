@@ -28,6 +28,7 @@ from scooter_broker_lib.forge import (
     ForgeHosts,
     ForgeRequest,
     PushHeadReader,
+    body_params,
     classify,
     denial_message,
     enforce,
@@ -268,6 +269,8 @@ class ForgeProxy:
             method=method, host=host, path=path, query=query, kind=c.kind,
             repo=c.repo, git_service=c.git_service, ref_updates=ref_updates, graphql=graphql,
             graphql_body=graphql_body,
+            # A streamed body is unread, so its fields are unknown.
+            body_params=body_params(hmap.get("content-type", ""), b"".join(prefix)) if prefix or not has_body else None,
         )
         decision = await enforce(route.provider.forge_policy, forge_req)
         if not decision.allowed:

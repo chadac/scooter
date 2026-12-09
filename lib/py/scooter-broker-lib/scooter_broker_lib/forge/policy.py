@@ -8,9 +8,12 @@ a deployment narrows that by supplying its own `ForgePolicy` (`load_policy`).
 from __future__ import annotations
 
 import importlib
+import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, runtime_checkable
+from urllib.parse import parse_qs
 
 from ..types import Identity
 
@@ -72,6 +75,8 @@ class ForgeRequest:
     graphql_body: bytes | None = None
     # The MCP tool making the request, when via == "mcp".
     tool: str | None = None
+    # Form or JSON body fields; None when the body is unread or neither.
+    body_params: Mapping[str, tuple[str, ...]] | None = field(default_factory=dict)
 
     @property
     def is_push(self) -> bool:
@@ -199,3 +204,26 @@ DENY_HEADER = "X-Scooter-Policy"
 
 def denial_message(decision: Decision) -> str:
     return f"denied by the Scooter forge policy: {decision.reason or 'not allowed'}"
+
+
+def body_params(content_type: str, body: bytes | None) -> dict[str, tuple[str, ...]] | None:
+    """A form or JSON-object body's fields as strings; None for any other body."""
+    if not body:
+        return {}
+    ctype = content_type.split(";", 1)[0].strip().lower()
+    try:
+        if ctype == "application/x-www-form-urlencoded":
+            form = parse_qs(body.decode(), keep_blank_values=True, strict_parsing=True)
+            return {k: tuple(v) for k, v in form.items()}
+        if ctype == "application/json":
+            doc = json.loads(body)
+            if isinstance(doc, dict):
+                return {k: _strings(v) for k, v in doc.items()}
+    except ValueError:  # bad UTF-8, form or JSON
+        pass
+    return None
+
+
+def _strings(value: object) -> tuple[str, ...]:
+    values = value if isinstance(value, list) else [value]
+    return tuple(v if isinstance(v, str) else json.dumps(v) for v in values)
