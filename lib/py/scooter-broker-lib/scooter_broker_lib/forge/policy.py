@@ -64,6 +64,8 @@ class ForgeRequest:
     kind: Kind
     # "owner/repo" (GitHub) or the full project path or numeric id (GitLab), when the path names one.
     repo: str | None = None
+    # The API path below `repo`, still percent-encoded; "" at the repo itself.
+    repo_path: str | None = None
     # "git-upload-pack" (fetch) or "git-receive-pack" (push) for kind == "git".
     git_service: str | None = None
     # A push's ref updates; None when not a push, or when the request could not be parsed.

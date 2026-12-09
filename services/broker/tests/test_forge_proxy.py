@@ -22,9 +22,9 @@ from scooter_broker_lib.types import Identity, Provider
 class _GitHubish:
     """Stand-in contrib dialect: `/repos/<o>/<r>` and `/graphql`."""
 
-    def api_repo(self, path):
+    def split_repo(self, path):
         p = path.strip("/").split("/")
-        return f"{p[1]}/{p[2]}" if len(p) >= 3 and p[0] == "repos" else None
+        return (f"{p[1]}/{p[2]}", "".join("/" + s for s in p[3:])) if len(p) >= 3 and p[0] == "repos" else None
 
     def is_graphql(self, path):
         return path == "/graphql"
@@ -33,10 +33,10 @@ class _GitHubish:
 class _GitLabish:
     """Stand-in contrib dialect: `/api/v4/projects/<id>`."""
 
-    def api_repo(self, path):
+    def split_repo(self, path):
         from urllib.parse import unquote
         p = path.strip("/").split("/")
-        return unquote(p[3]) if len(p) >= 4 and p[:3] == ["api", "v4", "projects"] else None
+        return (unquote(p[3]), "".join("/" + s for s in p[4:])) if len(p) >= 4 and p[:3] == ["api", "v4", "projects"] else None
 
     def is_graphql(self, path):
         return path == "/api/graphql"

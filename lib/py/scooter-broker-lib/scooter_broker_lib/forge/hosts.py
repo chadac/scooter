@@ -127,6 +127,7 @@ def api_forge_request(
         query=query,
         kind=c.kind,
         repo=c.repo,
+        repo_path=c.repo_path,
         git_service=c.git_service,
         graphql=graphql,
         graphql_body=graphql_body,

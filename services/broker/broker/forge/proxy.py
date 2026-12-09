@@ -267,7 +267,7 @@ class ForgeProxy:
         forge_req = ForgeRequest(
             identity=identity, provider=route.provider.name, via="forge-proxy",
             method=method, host=host, path=path, query=query, kind=c.kind,
-            repo=c.repo, git_service=c.git_service, ref_updates=ref_updates, graphql=graphql,
+            repo=c.repo, repo_path=c.repo_path, git_service=c.git_service, ref_updates=ref_updates, graphql=graphql,
             graphql_body=graphql_body,
             # A streamed body is unread, so its fields are unknown.
             body_params=body_params(hmap.get("content-type", ""), b"".join(prefix)) if prefix or not has_body else None,

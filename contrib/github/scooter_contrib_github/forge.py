@@ -12,14 +12,19 @@ if TYPE_CHECKING:
 
 DOTCOM = "github.com"
 # GHES serves REST under /api/v3; github.com on api.github.com.
-_API_REPO = re.compile(r"^/(?:api/v3/)?repos/(?P<owner>[^/]+)/(?P<name>[^/]+)")
+_API_REPO = re.compile(r"^/(?:api/v3/)?repos/(?P<owner>[^/]+)/(?P<name>[^/]+)(?P<rest>/.*)?$")
 
 
 @dataclass(frozen=True)
 class GitHubDialect:
-    def api_repo(self, path: str) -> str | None:
+    def split_repo(self, path: str) -> tuple[str, str | None] | None:
         m = _API_REPO.match(path if path.startswith("/") else "/" + path)
-        return f"{unquote(m.group('owner'))}/{unquote(m.group('name'))}" if m else None
+        if not m:
+            return None
+        owner, name = unquote(m.group("owner")), unquote(m.group("name"))
+        # GitHub may decode an encoded `/`, reading another repo than ours.
+        below = None if "/" in owner or "/" in name else m.group("rest") or ""
+        return f"{owner}/{name}", below
 
     def is_graphql(self, path: str) -> bool:
         return ("/" + path.lstrip("/")) in ("/graphql", "/api/graphql")

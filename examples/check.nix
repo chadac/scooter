@@ -1641,11 +1641,10 @@ let
     ++ (if res.configMaps ? scooter-permissions-github then [ "github enforces permissions with no layer chosen" ] else [ ])
     ++ (let r = (sysEval { contribs.github.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
             d = builtins.fromJSON r.configMaps.scooter-permissions-github.data."github.json"; in
-      if d.rules == {
-          "actions.run" = "deny"; "pr.merge" = "deny"; "pr.write" = "deny"; "repo.admin" = "deny";
-          "repo.push" = "deny"; "repo.push.default" = "deny"; "repo.read" = "allow";
-        } && d.unclassified == "deny"
-        && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; } d.capabilities."repo.push.default".match
+      if builtins.all (c: d.rules.${c} == "deny") [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]
+        && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "pulls.read" "checks.read" "actions.read" "search" ]
+        && d.unclassified == "deny"
+        && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; } d.capabilities."code.push.default".match
       then [ ] else [ "github standard + read-only: ${builtins.toJSON d}" ]);
   permProblems =
     (if permDoc == {

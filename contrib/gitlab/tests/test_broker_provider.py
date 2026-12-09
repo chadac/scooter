@@ -99,8 +99,8 @@ def test_forge_proxy_intercepts_gitlab_com(monkeypatch):
     [host] = forge.hosts
     assert (host.host, host.git, host.api_prefixes) == ("gitlab.com", True, ("/api/",))
     assert forge.git_username == "oauth2"
-    assert forge.dialect.api_repo("/api/v4/projects/g%2Fsub%2Fp/merge_requests") == "g/sub/p"
-    assert forge.dialect.api_repo("/api/v4/projects/42") == "42"
+    assert forge.dialect.split_repo("/api/v4/projects/g%2Fsub%2Fp/merge_requests") == ("g/sub/p", "/merge_requests")
+    assert forge.dialect.split_repo("/api/v4/projects/42") == ("42", "")
     assert forge.dialect.is_graphql("/api/graphql")
     assert provider.forge_policy is ALLOW_ALL
 
