@@ -283,8 +283,16 @@ export function pollForReadyPod(ref: SandboxRef, deps: ResolveReadyPodDeps): Pro
     timer = setTimeout(() => {
       // Not extended: the poll itself ends now, with the fuller answer.
       if (Date.now() >= shared.until) return;
-      if (shared.lastRunning) resolve(shared.lastRunning);
-      else reject(noReadyPodError(ref, shared.reason));
+      if (shared.lastRunning) return resolve(shared.lastRunning);
+      // Callers that keep joining keep the shared poll from expiring, so record this failure here.
+      const status = podWaitStatus(ref);
+      setPodWaitStatus(ref, {
+        since: status?.since ?? Date.now(),
+        checkedAt: Date.now(),
+        reason: shared.reason,
+        failedAt: Date.now(),
+      });
+      reject(noReadyPodError(ref, shared.reason));
     }, Math.max(0, until - Date.now()));
     timer.unref?.();
   });

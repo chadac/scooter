@@ -86,6 +86,30 @@ describe("bridge setup watchdog (setupTimeoutMs)", () => {
     await bridge.stop();
   });
 
+  it("says why the sandbox is holding setup up (#1506)", async () => {
+    const { agent, exec, client } = setup();
+    agent.setScript(finishes());
+    const bridge = createSessionBridge({
+      config: CONFIG,
+      exec,
+      acpClient: client,
+      setupTimeoutMs: 30,
+      deathRetryMax: 0,
+      sandboxWaiting: () => "the sandbox pod has not been Ready for 5m (pod Pending; FailedAttachVolume x9: …)",
+      loadHistory: async () => (await sleep(120), []),
+    });
+    const events = collect(bridge);
+    await bridge.start();
+    void bridge.prompt({ threadId: "t1", text: "hello" });
+    await sleep(250);
+
+    const err = events.find((e) => e.type === "RUN_ERROR") as { code?: string; message?: string } | undefined;
+    expect(err?.code).toBe("setup_timeout");
+    expect(err?.message).toMatch(/not been Ready for 5m \(pod Pending; FailedAttachVolume x9/);
+    expect(err?.message).not.toMatch(/MCP servers or session creation/);
+    await bridge.stop();
+  });
+
   it("retries while the ended run's setup still hangs, and that setup cannot disturb the retry", async () => {
     const { agent, exec, client, closes } = setup();
     agent.setScript(finishes());

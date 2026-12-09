@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 
 import { pollForReadyPod } from "../../src/exec/k8sExec.js";
+import { failedPodWait } from "../../src/exec/podReadiness.js";
 import type { SandboxRef } from "../../src/types.js";
 
 const pod = (ready: boolean) => ({
@@ -42,5 +43,22 @@ describe("shared ready-pod wait", () => {
     await expect(short).rejects.toThrow(/call wait_for_sandbox, then retry/);
     ready = true;
     expect((await long).status?.phase).toBe("Running");
+  });
+
+  it("records a short caller's failure though a longer wait keeps the poll alive (#1506)", async () => {
+    const ref: SandboxRef = { name: "conv-f4ultd", namespace: "agent-manager" };
+    let ready = false;
+    const deps = {
+      listCandidates: async () => [pod(ready) as never],
+      sleep: () => new Promise<void>((r) => setTimeout(r, 5)),
+      diagnose: async () => "pod Pending (ContainerCreating); FailedAttachVolume x3: not ready for workloads",
+    };
+    const long = pollForReadyPod(ref, { ...deps, deadlineMs: 60_000 });
+    expect(failedPodWait(ref)).toBeUndefined();
+    await expect(pollForReadyPod(ref, { ...deps, deadlineMs: 20 })).rejects.toThrow(/FailedAttachVolume/);
+    expect(failedPodWait(ref)).toMatch(/FailedAttachVolume x3/);
+    ready = true;
+    await long;
+    expect(failedPodWait(ref)).toBeUndefined();
   });
 });

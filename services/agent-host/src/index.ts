@@ -2650,6 +2650,10 @@ export async function main(
       conversationId,
       sandboxReady,
       sandboxNotReady: () => failedPodWait(sandbox),
+      sandboxWaiting: () => {
+        const w = podWaitStatus(sandbox);
+        return w && formatPodWait(w);
+      },
       config: {
         cwd,
         skillsDir: config.skillsDir,

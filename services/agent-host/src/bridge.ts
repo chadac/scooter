@@ -457,6 +457,8 @@ export interface BridgeDeps {
   sandboxReady?: () => Promise<void>;
   /** Why the pod wait failed; retries can't help while set. */
   sandboxNotReady?: () => string | undefined;
+  /** The pod wait in progress, e.g. "the sandbox pod has not been Ready for 5m (…)". */
+  sandboxWaiting?: () => string | undefined;
   /** The ACP client, or an async factory that creates one on first start(), wrapped into a
    *  one-entry provider registry; mutually exclusive with `acpProviders`. */
   acpClient?: AcpClient | (() => Promise<AcpClient>);
@@ -1219,12 +1221,13 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           waited_ms: setupTimeoutMs,
           retryable: true,
         });
+        const waiting = deps.sandboxWaiting?.();
         emit({
           type: "RUN_ERROR",
           message:
             `The agent session wasn't ready within ${Math.round(setupTimeoutMs / 1000)}s ` +
-            "(sandbox start, MCP servers or session creation). Nothing was sent to the agent; " +
-            "the run will be retried.",
+            (waiting ? `: ${waiting}. ` : "(sandbox start, MCP servers or session creation). ") +
+            "Nothing was sent to the agent; the run will be retried.",
           code: "setup_timeout",
         });
         st.retryable = true;
