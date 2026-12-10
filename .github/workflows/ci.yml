@@ -1846,7 +1846,8 @@ jobs:
   # names the test with `flake-test: <playwright -g pattern>` and may add
   # `flake-specs: <spec files>` for flakes that only reproduce under cross-spec
   # contention, in which case those files run together instead of the whole suite
-  # filtered to the pattern.
+  # filtered to the pattern. `flake-runner: vitest` runs a unit test instead
+  # (scripts/flake-focus-vitest.sh), in the same report shape.
   flake-focus:
     name: flake focus (targeted ×20)
     if: contains(github.event.pull_request.labels.*.name, 'flake-check')
@@ -1883,7 +1884,7 @@ jobs:
       # cross-spec load recreates the flake. N is the budget the script resolved —
       # the mode's default unless the PR body raised it with `flake-repeat:`.
       - name: e2e ×N (contention — flake-specs)
-        if: steps.pat.outputs.mode == 'contention'
+        if: steps.pat.outputs.runner == 'playwright' && steps.pat.outputs.mode == 'contention'
         env:
           CI: "1"
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
@@ -1894,7 +1895,7 @@ jobs:
 
       # Targeted path: hammer just the matching test N×.
       - name: e2e ×N (targeted)
-        if: steps.pat.outputs.mode == 'targeted'
+        if: steps.pat.outputs.runner == 'playwright' && steps.pat.outputs.mode == 'targeted'
         env:
           CI: "1"
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
@@ -1903,6 +1904,18 @@ jobs:
         # never fires under retries=0, so every repetition gets a full trace.zip
         # under test-results/.
         run: nix develop --command bash -c 'npm install && npm run test:e2e -- -g "$FLAKE_PATTERN" --repeat-each="$FLAKE_REPEAT" --trace on --reporter=list,json'
+
+      # Vitest has no --repeat-each, so the script loops and merges the runs into
+      # the Playwright JSON shape the verdict below reads.
+      - name: vitest ×N
+        if: steps.pat.outputs.runner == 'vitest'
+        env:
+          CI: "1"
+          FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
+          FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
+          FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_MODE: ${{ steps.pat.outputs.mode }}
+        run: nix develop --command bash -c 'npm install && scripts/flake-focus-vitest.sh "$PLAYWRIGHT_JSON_OUTPUT_NAME"'
 
       # Resolves `flake-test:` against the report, since a green job under
       # `flake-specs:` can pass having never executed the flaky test; plain `node`
@@ -1916,10 +1929,12 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
+          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
         run: |
           set -euo pipefail
           node scripts/flake-focus-report.mjs "$PLAYWRIGHT_JSON_OUTPUT_NAME" \
-            --pattern "$FLAKE_PATTERN" --target fast --mode "$FLAKE_MODE" > /dev/null
+            --pattern "$FLAKE_PATTERN" --target fast --mode "$FLAKE_MODE" \
+            --runner "$FLAKE_RUNNER" > /dev/null
 
       # The control runs the same test with the same budget on the PR's base commit
       # (only when the PR's own run came back clean) because "0 failures in 20 runs"
@@ -1936,6 +1951,8 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_MODE: ${{ steps.pat.outputs.mode }}
+          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/flake-baseline.json
           # A different Postgres port: `pg_ctl` daemonizes, so the first run's database
@@ -1950,7 +1967,10 @@ jobs:
           cd ../baseline
           # Same commands and repetition counts, or the two rates are incomparable —
           # including a budget the PR raised, which is the whole point of raising it.
-          if [ -n "$FLAKE_SPECS" ]; then
+          # The PR's copy of the vitest script, since the base may predate it.
+          if [ "$FLAKE_RUNNER" = vitest ]; then
+            nix develop --command bash -c 'npm install && "$GITHUB_WORKSPACE/scripts/flake-focus-vitest.sh" "$PLAYWRIGHT_JSON_OUTPUT_NAME"' || true
+          elif [ -n "$FLAKE_SPECS" ]; then
             nix develop --command bash -c 'npm install && npm run test:e2e -- --repeat-each="$FLAKE_REPEAT" --reporter=list,json $FLAKE_SPECS' || true
           else
             nix develop --command bash -c 'npm install && npm run test:e2e -- -g "$FLAKE_PATTERN" --repeat-each="$FLAKE_REPEAT" --reporter=list,json' || true
@@ -1967,20 +1987,23 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
+          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
           HAS_FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'e2e-full-flake-check') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
-          # Only nag about the full target when this PR isn't already running it.
-          suggest=(--suggest-full); [ "$HAS_FULL_LABEL" = "true" ] && suggest=()
+          # Only nag about the full target when this PR isn't already running it,
+          # and never for a vitest flake, which the full target cannot run.
+          suggest=(--suggest-full)
+          if [ "$HAS_FULL_LABEL" = "true" ] || [ "$FLAKE_RUNNER" = vitest ]; then suggest=(); fi
           # Absent when the control was skipped; the comment then has no control section.
           base=()
           [ -f flake-baseline.json ] && base=(--baseline flake-baseline.json --baseline-ref "$BASE_REF@${BASE_SHA:0:7}")
           node scripts/flake-focus-report.mjs "$PLAYWRIGHT_JSON_OUTPUT_NAME" \
             --pattern "$FLAKE_PATTERN" --target fast --mode "$FLAKE_MODE" \
-            --specs "$FLAKE_SPECS" --run-url "$RUN_URL" \
+            --runner "$FLAKE_RUNNER" --specs "$FLAKE_SPECS" --run-url "$RUN_URL" \
             "${suggest[@]}" "${base[@]}" > flake-comment.md
           cat flake-comment.md >> "$GITHUB_STEP_SUMMARY"
           # One section of the shared CI comment; advisory per .github/ci-gates.yml,

@@ -23,11 +23,15 @@
 #                            alone even when specs are named (the bigger default
 #                            budget), `contention` requires specs
 #
+# `flake-runner: vitest` (fast job only): `flake-specs:` is required and names the
+# files, since vitest collects every project before filtering; `flake-test:` is the
+# `-t` filter, which `flake-mode: contention` drops.
+#
 # The two repeat keys are deliberately per-target: a repetition on the fast stack
 # is a browser against fakes, while a full one boots a real sandbox pod on the
 # shared fleet, so one number must not silently apply to both.
 #
-# Emits `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=` and `repeat=`
+# Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=` and `repeat=`
 # to $GITHUB_OUTPUT, and fails when the label is set but no `flake-test:` line
 # exists, or when a tuning key is malformed.
 set -euo pipefail
@@ -76,14 +80,33 @@ fi
 echo "Focused flake pattern: '$pattern'"
 echo "pattern=$pattern" >>"$GITHUB_OUTPUT"
 
-# Optional `flake-specs:` line, sanitised to `test/e2e/*.spec.ts` tokens so a
+runner_raw="$(pr_key 'flake-runner')"
+case "${runner_raw,,}" in
+  ""|playwright) runner=playwright ;;
+  vitest)        runner=vitest ;;
+  *)
+    echo "::error::'flake-runner: $runner_raw' is not valid — use 'playwright' or 'vitest'."
+    exit 1
+    ;;
+esac
+if (( full_target )) && [[ "$runner" == vitest ]]; then
+  echo "::error::'flake-runner: vitest' runs on the fast flake check only; the" \
+       "'e2e-full-flake-check' label runs Playwright on k3d. Drop that label."
+  exit 1
+fi
+echo "Focused flake runner: '$runner'"
+echo "runner=$runner" >>"$GITHUB_OUTPUT"
+
+# Optional `flake-specs:` line, sanitised to spec paths inside the checkout so a
 # malformed body cannot inject shell args.
 specs_raw="$(pr_key 'flake-specs')"
 specs=""
 if [[ -n "$specs_raw" ]]; then
   for tok in $specs_raw; do
     tok="${tok#\`}"; tok="${tok%\`}"        # strip wrapping backticks
-    if [[ "$tok" =~ ^test/e2e/[A-Za-z0-9._/-]+\.spec\.ts$ ]]; then
+    if [[ "$runner" == playwright && "$tok" =~ ^test/e2e/[A-Za-z0-9._/-]+\.spec\.ts$ ]] \
+      || [[ "$runner" == vitest && "$tok" =~ ^[A-Za-z0-9_][A-Za-z0-9._/-]*\.(spec|test)\.(ts|mjs)$ \
+            && "$tok" != *..* && "$tok" != test/e2e/* ]]; then
       specs="${specs:+$specs }$tok"
     else
       echo "::warning::ignoring non-spec flake-specs token: '$tok'"
@@ -92,6 +115,12 @@ if [[ -n "$specs_raw" ]]; then
 fi
 echo "Focused flake specs: '${specs}'"
 echo "specs=$specs" >>"$GITHUB_OUTPUT"
+
+if [[ "$runner" == vitest && -z "$specs" ]]; then
+  echo "::error::'flake-runner: vitest' needs a 'flake-specs: <files>' line naming the" \
+       "test file(s), e.g. 'flake-specs: services/agent-host/test/contract/x.spec.ts'."
+  exit 1
+fi
 
 # The full target runs an allowlist (test/e2e/full-specs.json), so emit the
 # intersection; whether an empty intersection is fatal depends on the mode
@@ -130,7 +159,8 @@ esac
 
 if [[ -z "$mode" ]]; then
   mode=targeted
-  [[ -n "$specs_here" ]] && mode=contention
+  # Vitest's specs say which files to run, not that they need contention.
+  [[ -n "$specs_here" && "$runner" == playwright ]] && mode=contention
   # A PR that named specs asked for contention, so an empty intersection is a
   # mistake to report, not a quiet downgrade to the targeted path. Only an
   # explicit `flake-mode: targeted` buys that downgrade (handled above).
@@ -156,6 +186,8 @@ if [[ "$mode" == contention ]]; then
     exit 1
   fi
 fi
+# Vitest always runs the named files; targeted only adds the `-t` filter.
+[[ "$runner" == vitest ]] && specs_run="$specs"
 echo "Focused flake mode: '$mode' (specs to run: '${specs_run}')"
 echo "mode=$mode" >>"$GITHUB_OUTPUT"
 echo "specs_run=$specs_run" >>"$GITHUB_OUTPUT"

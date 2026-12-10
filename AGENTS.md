@@ -156,6 +156,19 @@ flake-mode: targeted                          # force the path: targeted | conte
 cross-spec contention, and CI runs those files together instead of the lone `-g`
 match.
 
+**A vitest flake** (a unit or contract test) adds `flake-runner: vitest`. There
+`flake-specs:` is **required** and names the test file(s) to run, `flake-test:` is
+vitest's `-t` filter, and `flake-mode: contention` drops the filter to run those
+files whole. It runs on the fast job only, with the same budget, control and
+verdict:
+
+```
+flake-runner: vitest
+flake-test: returns before create\(\) lands
+flake-specs: services/agent-host/test/contract/coldStartQueue.spec.ts
+flake-repeat: 60
+```
+
 The last three lines **tune the experiment**, and exist because a default budget
 that never makes the flake fire produces the `⚠️ no power` verdict below, which
 proves nothing. They live in the PR description so raising the budget on your own
@@ -237,7 +250,7 @@ with the PR skips the push — for a test-only fix, all of them.
 | Label | Job | Runs against |
 |---|---|---|
 | `full-ci` | the whole merge-queue suite | see "CI tiers" above |
-| `flake-check` | flake focus (targeted ×20) | **fast** — fake stack |
+| `flake-check` | flake focus (targeted ×20) | **fast** — fake stack, or vitest with `flake-runner: vitest` |
 | `e2e-full-flake-check` | flake focus full (k3d, targeted ×5) | **full** — a real k3d cluster |
 | `e2e-full` | e2e full (k3d) | the whole full suite, once (the nightly sweeps it ×5) |
 

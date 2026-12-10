@@ -144,6 +144,12 @@ describe("renderMarkdown", () => {
 
   // The body is a section of the shared comment, and comment-sections.mjs owns the
   // markers.
+  it("names vitest's `-t` filter and files for a vitest run", () => {
+    const body = md(["passed"], { runner: "vitest", specs: "services/x/a.spec.ts" });
+    expect(body).toContain("targeted (`-t` in `services/x/a.spec.ts`)");
+    expect(body).not.toContain("fake stack");
+  });
+
   it("names its target in the heading and carries no hidden marker", () => {
     expect(md(["passed"], { target: "full" })).toContain("flake focus (full)");
     expect(md(["passed"], { target: "fast" })).not.toContain("<!--");

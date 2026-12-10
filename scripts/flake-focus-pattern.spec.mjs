@@ -177,3 +177,35 @@ describe("the repetition budget", () => {
     expect(run("flake-test: a test\nflake-full-repeat: 101", FULL).ok).toBe(false);
   });
 });
+
+describe("flake-runner: vitest", () => {
+  const SPEC = "services/agent-host/test/contract/coldStartQueue.spec.ts";
+
+  it("runs the named files with the `-t` filter by default", () => {
+    const { ok, outputs } = run(`flake-test: a test\nflake-runner: vitest\nflake-specs: ${SPEC}`);
+    expect(ok).toBe(true);
+    expect(outputs).toMatchObject({ runner: "vitest", mode: "targeted", specs_run: SPEC, repeat: "20" });
+  });
+
+  it("defaults to playwright", () => {
+    expect(run("flake-test: a test").outputs.runner).toBe("playwright");
+  });
+
+  it("requires `flake-specs:`, since vitest would otherwise collect every project", () => {
+    const { ok, log } = run("flake-test: a test\nflake-runner: vitest");
+    expect(ok).toBe(false);
+    expect(log).toContain("flake-specs");
+  });
+
+  it("drops spec tokens that leave the checkout or name an e2e spec", () => {
+    const { outputs } = run(
+      `flake-test: a test\nflake-runner: vitest\nflake-specs: ../x.spec.ts /etc/y.spec.ts test/e2e/z.spec.ts $(id).spec.ts ${SPEC}`,
+    );
+    expect(outputs.specs_run).toBe(SPEC);
+  });
+
+  it("is refused on the full target and for an unknown runner", () => {
+    expect(run(`flake-test: a test\nflake-runner: vitest\nflake-specs: ${SPEC}`, FULL).ok).toBe(false);
+    expect(run("flake-test: a test\nflake-runner: jest").ok).toBe(false);
+  });
+});

@@ -11,6 +11,7 @@
 //     --pattern <p>      the PR's `flake-test:` line (a playwright -g pattern)
 //     --target fast|full
 //     --mode targeted|contention
+//     --runner playwright|vitest  names the filter and target in the comment
 //     --specs "<a> <b>"  the `flake-specs:` files, when mode=contention
 //     --run-url <url>    link back to the workflow run
 //     --suggest-full     add the full-target nudge on green
@@ -227,6 +228,7 @@ export function renderMarkdown(summary, opts = {}) {
   const {
     target = "fast",
     mode = "targeted",
+    runner = "playwright",
     specs = "",
     runUrl = "",
     suggestFull = false,
@@ -235,7 +237,12 @@ export function renderMarkdown(summary, opts = {}) {
     history = null,
     historyRef = "main",
   } = opts;
-  const targetLabel = target === "full" ? "full target — real k3d cluster" : "fast target — fake stack";
+  const targetLabel =
+    runner === "vitest"
+      ? "vitest"
+      : target === "full"
+        ? "full target — real k3d cluster"
+        : "fast target — fake stack";
   const control = compareToBaseline(summary, baseline);
   const baseRefLabel = baselineRef ? ` (\`${baselineRef}\`)` : "";
   // Set once the "raise it to N / N is past the cap" clause has been rendered, so
@@ -332,7 +339,9 @@ export function renderMarkdown(summary, opts = {}) {
         history?.rate > 0 ? ` ${budgetAdvice(target, history.rate, `nightly \`${historyRef}\``)}` : "";
       sized = sizedClause !== "";
       L.push(
-        target === "full"
+        runner === "vitest"
+          ? `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". Raise the repetitions with \`${key}: <n>\` in the PR description (cap ${cap}), or add \`flake-mode: contention\` with more \`flake-specs:\` files so it runs alongside other tests.${sizedClause}`
+          : target === "full"
           ? `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". This is already the strongest target there is, so the experiment itself is the knob: raise the repetitions with \`${key}: <n>\` in the PR description (cap ${cap}), or add \`flake-specs:\` so the test runs under cross-spec contention rather than alone.${sizedClause}`
           : `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". Raise the repetitions with \`${key}: <n>\` in the PR description (cap ${cap}), add \`flake-specs:\` so it runs under contention, or — if it was seen on the nightly \`e2e-full\` — use the \`e2e-full-flake-check\` label, since the fast stack cannot produce those conditions at all.${sizedClause}`,
       );
@@ -421,7 +430,7 @@ export function renderMarkdown(summary, opts = {}) {
 
   L.push("", "<sub>");
   L.push(
-    `Mode: **${mode === "contention" ? `contention (\`${specs}\`)` : "targeted (`-g`)"}** · ${targetLabel}${runUrl ? ` · [run log & traces](${runUrl})` : ""}`,
+    `Mode: **${mode === "contention" ? `contention (\`${specs}\`)` : runner === "vitest" ? `targeted (\`-t\` in \`${specs}\`)` : "targeted (`-g`)"}** · ${targetLabel}${runUrl ? ` · [run log & traces](${runUrl})` : ""}`,
   );
   if (summary.verdict === "fixed") {
     L.push(
@@ -469,7 +478,7 @@ function main(argv) {
     const body = [
       `### ⚠️ flake focus (${args.target || "fast"}) — no report to summarise`,
       "",
-      `The run produced no readable Playwright JSON report (\`${err.message}\`), so whether \`${pattern}\` reproduced is unknown. See the job log${args.runUrl ? ` — [run](${args.runUrl})` : ""}.`,
+      `The run produced no readable ${args.runner === "vitest" ? "vitest" : "Playwright"} JSON report (\`${err.message}\`), so whether \`${pattern}\` reproduced is unknown. See the job log${args.runUrl ? ` — [run](${args.runUrl})` : ""}.`,
       "",
     ].join("\n");
     process.stdout.write(body);
