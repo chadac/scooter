@@ -13,9 +13,9 @@ from scooter_broker_lib.types import Identity, Provider
 from scooter_contrib_aws.grants import AwsGrants
 from scooter_contrib_aws.models import RequestStatus
 
-from test_authz_gate import READ, FakeAuthorizer, _service
+from test_authz_gate import READ, READ_OBJ, FakeAuthorizer, _service
 
-ALICE = ("user:alice@x", "approver", "aws_account:dev")
+ALICE = ("user:alice@x", "approver", READ_OBJ)
 
 
 def as_(user: str, conversation: str = "c1", **kw) -> dict:

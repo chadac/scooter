@@ -8,16 +8,11 @@ let
   cfg = config.scooter;
   bcfg = cfg.broker;
   ccfg = config.contribs.aws;
-  # A `role:` approver must name a role `scooter.roles` declares.
-  approverEntries = a: (a.approvers or [ ])
-    ++ lib.concatMap (r: if r.approvers or null == null then [ ] else r.approvers) (a.approval_rules or [ ]);
-  unknownRoles = lib.unique (lib.concatLists (lib.mapAttrsToList (alias: a:
-    map (e: "${alias}: ${e}") (lib.filter (e: lib.hasPrefix "role:" e && !(cfg.roles ? ${lib.removePrefix "role:" e}))
-      (approverEntries a))) ccfg.renderedAccounts)
-    ++ map (e: "defaultApprovers: ${e}") (lib.filter (e: lib.hasPrefix "role:" e && !(cfg.roles ? ${lib.removePrefix "role:" e})) ccfg.defaultApprovers));
-  checkedAccounts =
-    if unknownRoles == [ ] then ccfg.renderedAccounts
-    else throw "contribs.aws: approvers name roles scooter.roles does not declare: ${lib.concatStringsSep ", " unknownRoles}";
+  # Each account with its permissions folded in.
+  accounts = import ./lib/render.nix { inherit lib; } {
+    inherit (cfg.permissions) defaultApprovers;
+    roles = builtins.attrNames cfg.roles ++ [ "admin" ];
+  } ccfg;
 in
 {
   # The table declaration is gated on the contrib being built rather than on this
@@ -49,7 +44,7 @@ in
 
         # The registry is a mounted file, so this hash is what makes an account edit roll the pod.
         podAnnotations."checksum/aws-accounts" =
-          builtins.hashString "sha256" (builtins.toJSON ccfg.renderedAccounts);
+          builtins.hashString "sha256" (builtins.toJSON accounts);
 
         # IRSA: the broker pod assumes each account's base role via this role.
         serviceAccountAnnotations = lib.optionalAttrs (ccfg.serviceAccountRoleArn != "") {
@@ -86,7 +81,7 @@ in
       # The account registry, mounted in the broker and in every sandbox.
       kubernetes.resources.configMaps.agent-broker-aws-accounts = {
         metadata = { name = "agent-broker-aws-accounts"; namespace = cfg.namespace; };
-        data."accounts.json" = builtins.toJSON checkedAccounts;
+        data."accounts.json" = builtins.toJSON accounts;
       };
     })
   ];

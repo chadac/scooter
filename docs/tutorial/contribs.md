@@ -221,16 +221,29 @@ contribs.aws = {
     enabled = true;
     # The agent reads this to pick the right account, so always set it.
     description = "Sandbox account for read-only exploration (S3, CloudWatch logs).";
-    # Grant read-only requests without a human (secret reads still need one).
-    ruleSets = [ "read-only" ];
   };
+
+  # Grant reads without a human; writes and secret reads still need one.
+  permissions.profile = [ "standard" ];
 };
+```
+
+By default every grant needs a person to approve it in the conversation (the
+`guarded` profile). An account's own `profile` replaces `permissions.profile` for it,
+say `accounts.dev.profile = [ "standard" ];` while the rest stay `guarded`. `permissions` decides, for each part of a grant, whether it's
+granted at once (`allow`), needs a person (`ask`) or is refused (`deny`), and how
+long it lasts (`ttl`). A `forAccounts` layer applies rules to some accounts only:
+
+```nix
+contribs.aws.permissions.profile = [
+  "standard"
+  { forAccounts = [ "prod-*" ]; rules."*" = { effect = "ask"; ttl = "1h"; }; }
+];
 ```
 
 The [`accounts` option](../reference/options/index.md) documents every per-account
 field, including `allowed_policy` (the ceiling on what can ever be granted) and
-`ruleSets` (what's granted without approval; secret reads always need one by
-default).
+`approvers` (who answers this account's asks).
 
 ## Atlassian (Jira and Confluence) and Airtable
 

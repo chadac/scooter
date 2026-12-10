@@ -79,7 +79,7 @@ class AwsGrants:
 
     async def may_act(self, grant: GrantView, verb: str, who: Approver) -> bool:
         approver = self.service.resolve_approver(_principal(who), fallback="")
-        return bool(approver) and await self.service.may_manage(request_id=grant.id, approver=approver)
+        return bool(approver) and await self.service.may_manage(request_id=grant.id, approver=approver, approver_id=who.id)
 
     async def act(self, grant: GrantView, verb: str, who: Approver, minutes: int | None) -> GrantChange:
         approver = self.service.resolve_approver(_principal(who), fallback="")

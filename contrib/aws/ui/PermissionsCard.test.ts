@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { allowedActionCount, grantOf, obligationsOf, statementsOf } from "./PermissionsCard.js";
+import { allowedActionCount, durationOf, grantOf, grantedOf, obligationsOf, statementsOf } from "./PermissionsCard.js";
 
 const DATA = {
   account: "dev",
@@ -23,9 +23,18 @@ const DATA = {
   write_actions: ["kms:ScheduleKeyDeletion"],
   parent_request_id: null,
   obligations: [
-    { id: "0", rules: ["secrets-guard/secret-values"], parts: ["secretsmanager:GetSecretValue on *"], approved_by: "sec@x" },
-    { id: "1", rules: ["account default"], parts: [], approved_by: null },
+    {
+      id: "secrets.read",
+      rules: ["secrets.read"],
+      parts: ["secretsmanager:GetSecretValue on *"],
+      approved_by: "sec@x",
+      description: "Read secret values and parameters.",
+      ttl: 900,
+      denied: false,
+    },
+    { id: "write", rules: ["write"], parts: [], approved_by: null, ttl: 3600, denied: true },
   ],
+  granted: [{ part: "kms:Describe* on arn:aws:kms:k", capabilities: ["read"], expires_at: "2026-12-10T20:00:00+00:00" }],
 };
 
 describe("grantOf", () => {
@@ -74,11 +83,44 @@ describe("statementsOf", () => {
   });
 });
 
+describe("grantedOf", () => {
+  it("reads the live parts and when each ends", () => {
+    expect(grantOf(DATA)?.granted).toEqual([
+      { part: "kms:Describe* on arn:aws:kms:k", expiresAt: "2026-12-10T20:00:00+00:00" },
+    ]);
+    expect(grantedOf([{ part: "a", expires_at: null }, { nope: 1 }])).toEqual([{ part: "a", expiresAt: null }]);
+    expect(grantedOf(undefined)).toEqual([]);
+  });
+});
+
+describe("durationOf", () => {
+  it("uses the largest whole unit", () => {
+    expect(durationOf(900)).toBe("15m");
+    expect(durationOf(28800)).toBe("8h");
+    expect(durationOf(86400)).toBe("1d");
+    expect(durationOf(90)).toBe("90s");
+    expect(durationOf(null)).toBe("");
+  });
+});
+
 describe("obligationsOf", () => {
   it("reads each approval and who gave it", () => {
     expect(grantOf(DATA)?.obligations).toEqual([
-      { rules: ["secrets-guard/secret-values"], parts: ["secretsmanager:GetSecretValue on *"], approvedBy: "sec@x" },
-      { rules: ["account default"], parts: [], approvedBy: null },
+      {
+        rules: ["secrets.read"],
+        parts: ["secretsmanager:GetSecretValue on *"],
+        approvedBy: "sec@x",
+        description: "Read secret values and parameters.",
+        ttl: 900,
+        denied: false,
+      },
+      { rules: ["write"], parts: [], approvedBy: null, description: "", ttl: 3600, denied: true },
+    ]);
+  });
+
+  it("reads an older request's obligations, which have no ttl", () => {
+    expect(obligationsOf([{ rules: ["account default"], parts: [], approved_by: null }])).toEqual([
+      { rules: ["account default"], parts: [], approvedBy: null, description: "", ttl: null, denied: false },
     ]);
   });
 

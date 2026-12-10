@@ -1,14 +1,15 @@
 """IAM policy guardrails: validate, bound-check, classify, summarize.
 
 Pure functions gating every request: structural and prod-account checks, then
-per-account allowlist coverage. The `deny` approval rules (rules.py) replace the
-old global deny list, and the permission boundary on every dynamic role (see
-iam.py) is the AWS-enforced ceiling on top.
+per-account allowlist coverage. contribs.aws.permissions (permissions.py) then
+decides each part, and the permission boundary on every dynamic role (see iam.py)
+is the AWS-enforced ceiling on top.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 
 from .models import RiskLevel
@@ -67,6 +68,12 @@ def validate_policy(policy_document: dict, target_account: str = "") -> list[str
         if effect != "Allow":
             errors.append(f"{prefix}: Only 'Allow' effect is supported (got '{effect}')")
             continue
+        # Inverted forms can't be split per action and resource.
+        for key in ("NotAction", "NotResource", "Principal", "NotPrincipal"):
+            if key in stmt:
+                errors.append(f"{prefix}: '{key}' is not supported; list the Action and Resource instead")
+        if "aws:currenttime" in json.dumps(stmt.get("Condition") or {}).lower():
+            errors.append(f"{prefix}: a Condition on aws:CurrentTime is not allowed; the broker sets each part's expiry")
 
         actions = _normalize_actions(stmt.get("Action", []))
         if not actions:

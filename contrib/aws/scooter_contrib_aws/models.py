@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 
@@ -60,20 +61,53 @@ class PermissionRequest:
     credentials_issued_at: str | None = None
     expires_at: str | None = None
 
-    # rules.Obligation JSON, fixed at request time; None on older requests.
+    # permissions.Obligation JSON, fixed at request time; None on older requests.
     approval_obligations: list[dict[str, Any]] | None = None
+    # permissions.GrantPart JSON; None on older requests.
+    parts: list[dict[str, Any]] | None = None
     # {approver, approved_at, obligations} rows from aws_request_approvals.
     approvals: list[dict[str, Any]] = field(default_factory=list)
 
 
 def obligation_status(req: PermissionRequest) -> list[dict[str, Any]]:
-    """Each obligation with its approver, or None while waiting."""
+    """Each obligation with its approver, and whether denied or waiting."""
     approvals = getattr(req, "approvals", None) or []
+    parts = getattr(req, "parts", None)
     out = []
     for o in getattr(req, "approval_obligations", None) or []:
         by = next((a["approver"] for a in approvals if o["id"] in a.get("obligations", [])), None)
-        out.append({"id": o["id"], "rules": o["rules"], "parts": o.get("parts", []), "approved_by": by})
+        needing = [p for p in parts or [] if o["id"] in p.get("obligations", [])]
+        denied = by is None and bool(needing) and all(p.get("denied") for p in needing)
+        # Older requests have no parts.
+        open_ = by is None and (parts is None or any(p.get("live_from") is None and not p.get("denied") for p in needing))
+        out.append({
+            "id": o["id"], "rules": o["rules"], "parts": o.get("parts", []), "approved_by": by,
+            "description": o.get("description", ""), "ttl": o.get("ttl"), "denied": denied, "waiting": open_,
+        })
     return out
+
+
+def waiting(req: PermissionRequest) -> list[dict[str, Any]]:
+    """The obligations nobody has approved or denied yet."""
+    return [o for o in obligation_status(req) if o["waiting"]]
+
+
+def live_parts(req: PermissionRequest) -> list[dict[str, Any]]:
+    """The live parts, each with when it ends."""
+    from .permissions import GrantPart
+
+    now = datetime.now(timezone.utc)
+    parts = [GrantPart.from_json(p) for p in getattr(req, "parts", None) or []]
+    return [{"part": p.label(), "capabilities": p.capabilities, "expires_at": p.expires_at} for p in parts if p.live(now)]
+
+
+def duration(seconds: int | None) -> str:
+    if not seconds:
+        return ""
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size and seconds % size == 0:
+            return f"{seconds // size}{unit}"
+    return f"{seconds}s"
 
 
 @dataclass
@@ -96,20 +130,28 @@ def approval_message(req: PermissionRequest) -> str:
     if req.policy_summary:
         lines.append(req.policy_summary)
     lines.append(f"Reason: {req.justification or '(none)'}")
-    waiting = [", ".join(o["rules"]) for o in obligation_status(req) if o["approved_by"] is None]
-    if getattr(req, "approvals", None) and waiting:
-        lines.append(f"Still needs approval for: {'; '.join(waiting)}")
+    asks = [f"{', '.join(o['rules'])} for {duration(o['ttl'])}" for o in waiting(req)]
+    if asks:
+        lines.append(f"Needs approval for: {'; '.join(asks)}")
+    if live_parts(req):
+        lines.append("Already granted: " + "; ".join(p["part"] for p in live_parts(req)))
     return "\n".join(lines)
 
 
 def decision_message(req: PermissionRequest) -> str | None:
     """What the agent is told once a human decides, or None while still pending."""
     if req.status == RequestStatus.ACTIVE:
-        return (
-            f"Your AWS request {req.request_id} for {req.target_account} was approved by "
-            f"{req.approved_by or 'a human'}. The credentials are live: run "
-            f"`aws --profile {req.target_account} ...`."
+        live = "; ".join(f"{p['part']} until {p['expires_at'] or 'revoked'}" for p in live_parts(req))
+        out = (
+            f"Your AWS request {req.request_id} for {req.target_account} is live, approved by "
+            f"{req.approved_by or 'a human'}: {live or 'nothing yet'}. Run `aws --profile {req.target_account} ...`."
         )
+        if req.denied_by:
+            reason = f" ({req.deny_reason})" if req.deny_reason else ""
+            out += f" {req.denied_by} denied the rest{reason}; don't re-request it without asking the user."
+        if rest := waiting(req):
+            out += f" Still waiting for approval of {', '.join(o['id'] for o in rest)}."
+        return out
     if req.status == RequestStatus.DENIED:
         reason = f" Reason: {req.deny_reason}" if req.deny_reason else ""
         return (
@@ -141,4 +183,5 @@ def approval_data(req: PermissionRequest) -> dict[str, Any]:
         "requested_at": getattr(req, "requested_at", "") or None,
         "parent_request_id": getattr(req, "parent_request_id", None),
         "obligations": obligation_status(req),
+        "granted": live_parts(req),
     }

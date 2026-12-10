@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from scooter_contrib_aws.iam import IamProvisioner
-from scooter_contrib_aws.models import RequestStatus, StsCredentials, approval_message
+from scooter_contrib_aws.models import RequestStatus, StsCredentials, approval_message, waiting
 from scooter_contrib_aws.service import ApprovalCheck, PermissionService, ServiceConfig, RequestError
 from scooter_contrib_aws.store import PermissionStore
 from scooter_broker_lib.store import StoreConfig
@@ -29,6 +29,12 @@ class FakeIam(IamProvisioner):
     def assume_dynamic_role(self, *, target_account, role_arn, request_id, duration_seconds):
         return StsCredentials("AKIA", "s", "t", "us-east-1", "2030-01-01T00:00:00Z")
 
+    def update_dynamic_policy(self, *, target_account, policy_arn, policy_document):
+        pass
+
+    def attach_managed_policy(self, *, target_account, role_arn, policy_arn):
+        pass
+
     def delete_dynamic_policy(self, *, target_account, policy_arn):
         return True
 
@@ -36,13 +42,15 @@ class FakeIam(IamProvisioner):
         return True
 
 
-from rule_sets import compiled
+from perms import approved_by, ask, capability, edit, shipped  # noqa: E402
 
 REGISTRY = {
     "dev": {"account_id": "123", "broker_role_arn": "arn:base", "enabled": True,
             "allowed_policy": {"Statement": [{"Action": ["s3:*"], "Resource": ["*"]}]},
-            "approval_rules": compiled()},
+            "permissions": approved_by(shipped("guarded"), ["acct@x"])},
 }
+# A read on dev is asked of the `read` capability's approvers.
+READ_OBJ = "aws_account:dev/read"
 READ = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::b/*"}]}
 
 
@@ -77,7 +85,7 @@ async def _pending(svc):
 
 
 async def test_approve_allowed_when_user_is_account_approver(tmp_path):
-    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:dev")})
+    authz = FakeAuthorizer({("user:alice", "approver", READ_OBJ)})
     svc = await _service(tmp_path, authz)
     req = await _pending(svc)
     out = await svc.approve(request_id=req.request_id, approver="alice")
@@ -86,7 +94,7 @@ async def test_approve_allowed_when_user_is_account_approver(tmp_path):
 
 
 async def test_approve_denied_when_user_not_approver_for_account(tmp_path):
-    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod")})
+    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod/read")})
     svc = await _service(tmp_path, authz)
     req = await _pending(svc)
     with pytest.raises(RequestError):
@@ -113,18 +121,18 @@ async def test_noop_authorizer_allows_approve(tmp_path):
 # --- can_approve: read-only, per viewer ---
 
 async def test_can_approve_true_for_account_approver(tmp_path):
-    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:dev")})
+    authz = FakeAuthorizer({("user:alice", "approver", READ_OBJ)})
     svc = await _service(tmp_path, authz)
     req = await _pending(svc)
-    assert await svc.can_approve(request_id=req.request_id, approver="alice") == ApprovalCheck(True, None, "pending")
+    assert await svc.can_approve(request_id=req.request_id, approver="alice") == ApprovalCheck(True, None, "pending", True)
     assert (await svc._store.get(req.request_id)).status == RequestStatus.PENDING
 
 
 async def test_can_approve_false_when_not_approver_for_account(tmp_path):
-    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod")})
+    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod/read")})
     svc = await _service(tmp_path, authz)
     req = await _pending(svc)
-    assert await svc.can_approve(request_id=req.request_id, approver="alice") == ApprovalCheck(False, "not_eligible", "pending")
+    assert await svc.can_approve(request_id=req.request_id, approver="alice") == ApprovalCheck(False, "not_eligible", "pending", True)
 
 
 async def test_can_approve_false_for_unknown_request(tmp_path):
@@ -139,7 +147,7 @@ async def test_can_approve_false_when_authz_unreachable(tmp_path):
 
     svc = await _service(tmp_path, BoomAuthorizer(set()))
     req = await _pending(svc)
-    assert await svc.can_approve(request_id=req.request_id, approver="alice") == ApprovalCheck(False, "error", "pending")
+    assert await svc.can_approve(request_id=req.request_id, approver="alice") == ApprovalCheck(False, "error", "pending", True)
 
 
 async def test_can_approve_true_with_noop_authorizer(tmp_path):
@@ -155,7 +163,7 @@ async def test_can_approve_true_with_noop_authorizer(tmp_path):
 async def test_check_wraps_the_bare_approver_to_match_the_seeded_user_tuple(tmp_path):
     class RecordingAuthorizer(FakeAuthorizer):
         def __init__(self):
-            super().__init__({("user:alice", "approver", "aws_account:dev")})
+            super().__init__({("user:alice", "approver", READ_OBJ)})
             self.checked: list[str] = []
 
         async def check(self, *, user, relation, obj):
@@ -172,7 +180,7 @@ async def test_check_wraps_the_bare_approver_to_match_the_seeded_user_tuple(tmp_
 
 async def test_dict_approver_resolves_to_the_email_claim_then_matches(tmp_path):
     # The agent-host sends a full identity dict, from which resolve_approver() picks the email claim.
-    authz = FakeAuthorizer({("user:alice@x", "approver", "aws_account:dev")})
+    authz = FakeAuthorizer({("user:alice@x", "approver", READ_OBJ)})
     svc = await _service(tmp_path, authz)
     req = await _pending(svc)
     resolved = svc.resolve_approver(
@@ -184,20 +192,17 @@ async def test_dict_approver_resolves_to_the_email_claim_then_matches(tmp_path):
 
 
 # --- obligations: several approver groups ----------------------------------
-from rule_sets import rule  # noqa: E402
-
 SECRETS = {"Version": "2012-10-17", "Statement": [
     {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": "prod/db"},
     {"Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::b/*"},
 ]}
 MULTI = {
     "multi": {"account_id": "1", "broker_role_arn": "arn:base", "enabled": True,
-              "approval_rules": compiled(before=[
-                  rule("account/secrets", "require_always", ["secretsmanager:GetSecretValue"], approvers=["sec"]),
-              ])},
+              "permissions": edit(shipped("standard"), rules={
+                  "secrets.read": ask(900, approvers=["sec"]), "write": ask(approvers=["ops"])})},
 }
-SEC = ("user:sec", "approver", "aws_account:multi/account/secrets")
-OPS = ("user:ops", "approver", "aws_account:multi")
+SEC = ("user:sec", "approver", "aws_account:multi/secrets.read")
+OPS = ("user:ops", "approver", "aws_account:multi/write")
 
 
 async def _multi(tmp_path, allowed):
@@ -213,15 +218,17 @@ async def _multi(tmp_path, allowed):
     return svc, req, notified
 
 
-async def test_a_request_needing_two_groups_stays_pending_after_one(tmp_path):
+async def test_a_request_needing_two_groups_is_partly_live_after_one(tmp_path):
     svc, req, notified = await _multi(tmp_path, {SEC, OPS})
-    assert [o["rules"] for o in req.approval_obligations] == [["account/secrets"], ["account default"]]
+    assert [o["rules"] for o in req.approval_obligations] == [["secrets.read"], ["write"]]
 
     out = await svc.approve(request_id=req.request_id, approver="ops")
-    assert out.status == RequestStatus.PENDING
+    # The write is live; the secret awaits its approver.
+    assert out.status == RequestStatus.ACTIVE
     assert len(notified) == 2, "the interrupt is raised again for the remaining approver"
-    assert "Still needs approval for: account/secrets" in approval_message(out)
-    assert await svc.can_approve(request_id=req.request_id, approver="ops") == ApprovalCheck(False, "already_approved", "pending")
+    assert "Needs approval for: secrets.read for 15m" in approval_message(out)
+    assert "Already granted: s3:PutObject on arn:aws:s3:::b/*" in approval_message(out)
+    assert await svc.can_approve(request_id=req.request_id, approver="ops") == ApprovalCheck(False, "already_approved", "active", True)
     assert (await svc.can_approve(request_id=req.request_id, approver="sec")).can_approve is True
 
     out = await svc.approve(request_id=req.request_id, approver="sec")
@@ -229,19 +236,19 @@ async def test_a_request_needing_two_groups_stays_pending_after_one(tmp_path):
     assert out.approved_by == "ops, sec"
 
 
-async def test_require_always_cant_be_satisfied_by_another_rules_approver(tmp_path):
+async def test_one_groups_approver_cant_answer_anothers(tmp_path):
     svc, req, _ = await _multi(tmp_path, {OPS})
     await svc.approve(request_id=req.request_id, approver="ops")
     with pytest.raises(RequestError):
         await svc.approve(request_id=req.request_id, approver="ops")
-    assert (await svc._store.get(req.request_id)).status == RequestStatus.PENDING
+    assert [o["id"] for o in waiting(await svc._store.get(req.request_id))] == ["secrets.read"]
 
 
 async def test_an_ineligible_approver_is_refused(tmp_path):
     svc, req, _ = await _multi(tmp_path, {SEC, OPS})
     with pytest.raises(RequestError):
         await svc.approve(request_id=req.request_id, approver="mallory")
-    assert await svc.can_approve(request_id=req.request_id, approver="mallory") == ApprovalCheck(False, "not_eligible", "pending")
+    assert await svc.can_approve(request_id=req.request_id, approver="mallory") == ApprovalCheck(False, "not_eligible", "pending", True)
 
 
 async def test_anyone_eligible_for_any_obligation_can_deny(tmp_path):
@@ -250,26 +257,17 @@ async def test_anyone_eligible_for_any_obligation_can_deny(tmp_path):
     assert out.status == RequestStatus.DENIED
 
 
-async def test_a_request_from_before_obligations_needs_one_account_approval(tmp_path):
-    svc = await _service(tmp_path, FakeAuthorizer({("user:alice", "approver", "aws_account:dev")}))
-    req = await _pending(svc)
-    await svc._store.update(req.request_id, approval_obligations=None)
-    out = await svc.approve(request_id=req.request_id, approver="alice")
-    assert out.status == RequestStatus.ACTIVE
-
-
-async def test_a_registry_without_approval_rules_is_refused(tmp_path):
+async def test_a_registry_without_permissions_is_refused(tmp_path):
     svc = await _service(tmp_path, NoopAuthorizer())
     svc._registry = {"raw": {"enabled": True}}
-    with pytest.raises(RequestError, match="approval_rules"):
+    with pytest.raises(RequestError, match="has no permissions"):
         await svc.request(conversation_id="c1", target_account="raw", justification="x", policy_document=READ)
 
 
-async def test_deny_rejects_the_request_even_after_an_earlier_allow(tmp_path):
+async def test_a_guard_denies_the_request_whatever_else_allows_it(tmp_path):
     svc = await _service(tmp_path, NoopAuthorizer())
-    svc._registry = {"d": {"enabled": True, "approval_rules": [
-        rule("a", "allow", ["kms:*"]), rule("blocked/kms", "deny", ["kms:Delete*"]),
-    ]}}
+    svc._registry = {"d": {"enabled": True, "permissions": edit(
+        shipped("standard"), capabilities={"kms-all": capability(["kms:*"])}, rules={"kms-all": "allow"})}}
     doc = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "kms:*", "Resource": "*"}]}
-    with pytest.raises(RequestError, match="blocked/kms"):
+    with pytest.raises(RequestError, match="guard.key-destruction"):
         await svc.request(conversation_id="c1", target_account="d", justification="x", policy_document=doc)

@@ -31,10 +31,12 @@ scooter-aws accounts
 ```
 
 This prints each available account with its `description` (what it's for),
-`account_id`, what policies are allowed, and `auto_approve_read_only` (whether a
-read-only request there is granted with no human). Read the descriptions, pick
-the account that matches the task, and use its alias as `--profile` below. Prefer
-an `auto_approve_read_only` account for read-only work — it's instant.
+`account_id`, what policies are allowed, and `permissions`: for each capability
+(`read`, `write`, `secrets.read`, …) whether it is granted at once (`allow`),
+needs a person (`ask`) or is refused (`deny`), and its `ttl` in seconds. Read the
+descriptions, pick the account that matches the task, and use its alias as
+`--profile` below. For read-only work, prefer an account where `read` is `allow`:
+it's instant.
 
 ## How to request
 
@@ -53,6 +55,8 @@ scooter-aws request \
 ```
 
 Request the **least privilege** that does the job — narrow actions + resources.
+If an account guards resources by tag, a `Condition` requiring a different tag
+(`"StringEquals": {"aws:ResourceTag/team": "search"}`) keeps your request clear of it.
 A tightly-scoped request is more likely to be auto-approved or quickly approved.
 (`--managed <arn>` requests an allowlisted managed policy instead of/along with
 an inline one.)
@@ -78,16 +82,22 @@ Deny. So:
   Do NOT send the literal text `$CONVERSATION_URL` (the requester can't click
   that). If `echo "$CONVERSATION_URL"` prints nothing, omit the link and say the
   approval is pending "in this conversation," describing what you asked for.
-- **Read-only requests may be auto-approved.** If the account is configured for
-  it, a purely read-only policy (all `Get*`/`List*`/`Describe*` actions, no
-  managed-policy ARNs) is granted immediately with no human — you'll get creds
-  right away. Anything with a write action always needs a human, and so do
-  secret reads (`secretsmanager:GetSecretValue`, `ssm:GetParameter*`,
-  `kms:Decrypt`), so keep those in a separate request when you can.
-- **Some requests need more than one approver.** The approval card shows which
-  approvals are still waiting; the request stays pending until all are given.
-- Once approved, use it: `aws --profile <account-alias> s3 ls …`. Credentials
-  are short-lived; the profile refreshes them for you automatically.
+- **Each part of a request is decided on its own.** Every action × resource
+  (and managed policy) counts toward the capabilities it touches, and the
+  strictest wins. Parts the account `allow`s are live at once; the rest wait
+  for a person. So a request for reads plus a secret comes back **partly
+  granted**: the reads work right away, and the secret goes live when someone
+  approves it. Secret reads (`secretsmanager:GetSecretValue`,
+  `ssm:GetParameter*`, `kms:Decrypt`) always need a person on the shipped
+  profiles. A request touching a `deny` capability is refused whole.
+- **Each part lasts its own time**, from when it went live: say reads for 8h
+  and a secret for 15m. IAM ends each one itself. When a part has run out,
+  run the same `request` again: parts still live carry over unchanged, and only
+  what lapsed is asked for again.
+- **Some requests need more than one approver.** Each capability that asks is
+  its own approval, and the card shows which are still waiting.
+- Once something is live, use it: `aws --profile <account-alias> s3 ls …`.
+  Credentials are short-lived; the profile refreshes them for you automatically.
 
 ## After you request: how to WAIT for approval
 
@@ -106,7 +116,8 @@ request comes back `pending`, so:
    human. Don't silently re-request the same thing.
 
 To check a request yourself (say, after a restart), run `scooter-aws status
-<request_id>`, which prints `"status": "pending" | "active" | "denied"`.
+<request_id>`, which prints `"status": "pending" | "active" | "denied"`, the
+parts `granted` with when each ends, and the approvals still `waiting`.
 
 ## Need MORE permissions than you asked for? — `escalate`
 
@@ -118,11 +129,12 @@ scooter-aws escalate <request_id> --profile <account-alias> \
     --policy more.json --justification "also need s3:PutObject to upload the build"
 ```
 
-`escalate` creates a new request linked to the parent and, **once a human approves it**,
+`escalate` creates a new request linked to the parent and, **once any of it is live**,
 SUPERSEDES the old one — so exactly one grant is live per account (your old, narrower
-grant is replaced cleanly, and its IAM role is torn down). Escalation needs approval like
-any request. Your existing grant keeps working while the escalation is pending, and if the
-escalation is **denied** your original grant is left untouched.
+grant is replaced cleanly, and its IAM role is torn down). Approved parts of the old grant
+that are still live carry over, so you aren't asked for them again. Your existing grant
+keeps working while the escalation waits, and if the escalation is **denied** before
+any of it is live, your original grant is left untouched.
 
 The `--policy` you pass is the FULL policy you now need (state the complete scope, not just
 the delta) — the approved grant is exactly that policy.
@@ -146,5 +158,6 @@ scooter-aws refresh <request_id>
 
 - Don't retry a denied request in a loop — if denied, explain what you needed and
   ask the human what scope they'd accept.
-- Don't ask for `*`/`service:*` when you only need to read — over-broad requests
-  won't auto-approve and slow you down.
+- Don't ask for `*`/`service:*` when you only need to read — an action broader
+  than any capability needs a person, and one that could touch a denied
+  capability (`kms:*`, `iam:*`) is refused outright.

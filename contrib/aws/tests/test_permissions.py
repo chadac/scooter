@@ -1,0 +1,253 @@
+"""contribs.aws.permissions in Python: globs, verdicts per part, obligations and the expiring policy."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from perms import ask, capability, edit, shipped
+from scooter_contrib_aws import permissions
+from scooter_contrib_aws.permissions import AccountPermissions, GrantPart, Part, action_covers, action_overlaps, glob_covers, glob_overlaps
+
+
+# --- glob algebra ----------------------------------------------------------
+@pytest.mark.parametrize("p,q,want", [
+    ("abc", "abc", True),
+    ("a*", "*c", True),
+    ("a*", "b*", False),
+    ("a?c", "abc", True),
+    ("a?c", "ac", False),
+    ("*", "", True),
+    ("get*", "*value", True),
+    ("[ab]", "zzz", True),  # brackets fail closed
+])
+def test_glob_overlaps(p, q, want):
+    assert glob_overlaps(p, q) is want
+
+
+@pytest.mark.parametrize("rule_glob,req,want", [
+    ("get*", "getobject", True),
+    ("get*", "get*", True),
+    ("get*", "g*", False),
+    ("*", "*", True),
+    ("?", "*", False),  # a rule `?` doesn't cover a request `*`
+    ("?", "a", True),
+    ("a*b", "a*b", True),
+    ("[ab]", "a", False),  # brackets fail closed
+])
+def test_glob_covers(rule_glob, req, want):
+    assert glob_covers(rule_glob, req) is want
+
+
+def test_actions_match_service_and_verb_separately():
+    assert not action_covers("s3:?", "s3:*")
+    # `*` can't swallow the colon.
+    assert not action_overlaps("kms:Delete*", "*:GetSecret*")
+    assert action_overlaps("kms:Delete*", "kms:*")
+    assert action_covers("*:Get*", "S3:GETOBJECT")  # case-insensitive
+
+
+
+
+# --- verdicts --------------------------------------------------------------
+def perms(stack="guarded", **kw) -> AccountPermissions:
+    return AccountPermissions.from_json("dev", edit(shipped(stack), **kw))
+
+
+def verdict(p: AccountPermissions, action: str, resource: str = "*"):
+    return p.decide(Part(action=action, resource=resource))
+
+
+@pytest.mark.parametrize("action", [
+    "iam:CreateRole", "iam:PassRole", "guardduty:DeletePublishingDestination",
+    "KMS:ScheduleKeyDeletion", "kms:*", "iam:*", "*:Delete*",
+])
+def test_anything_that_could_touch_a_guard_is_denied(action):
+    v = verdict(perms("standard"), action)
+    assert v.effect == "deny"
+    assert all(c.startswith("guard.") for c in v.capabilities)
+
+
+def test_a_secret_read_asks_although_reads_are_allowed():
+    v = verdict(perms("standard"), "secretsmanager:GetSecretValue")
+    assert (v.effect, v.capabilities, v.ttl) == ("ask", ("secrets.read",), 900)
+
+
+def test_an_allowed_part_lasts_for_its_capabilitys_ttl():
+    v = verdict(perms("standard"), "s3:GetObject", "arn:aws:s3:::b/*")
+    assert (v.effect, v.capabilities, v.ttl) == ("allow", ("read",), 28800)
+
+
+def test_a_broad_action_takes_unclassified_as_well():
+    # s3:* touches read (allowed) but read doesn't cover it.
+    v = verdict(perms("standard"), "s3:*")
+    assert v.effect == "ask" and "unclassified" in v.capabilities and "write" in v.capabilities
+
+
+def test_an_action_no_capability_names_is_unclassified():
+    assert verdict(perms("standard"), "sts:AssumeRole").capabilities == ("unclassified",)
+    assert verdict(perms("standard+read-only"), "sts:AssumeRole").effect == "deny"
+
+
+def test_the_shortest_ttl_of_the_capabilities_touched_wins():
+    p = perms("standard", rules={"write": ask(ttl=600)})
+    assert verdict(p, "s3:*").ttl == 600
+
+
+def test_a_resource_scoped_capability_covers_only_its_resources():
+    p = perms("guarded", capabilities={"deploy": capability(["sts:AssumeRole"], ["arn:aws:iam::1:role/deploy-*"])},
+              rules={"deploy": {"effect": "allow", "ttl": 1800}})
+    assert verdict(p, "sts:AssumeRole", "arn:aws:iam::1:role/deploy-api").effect == "allow"
+    assert verdict(p, "sts:AssumeRole", "arn:aws:iam::1:role/admin").effect == "ask"
+    # Overlapping without being covered asks as unclassified.
+    assert verdict(p, "sts:AssumeRole", "*").capabilities == ("unclassified",)
+
+
+def test_a_managed_policy_matches_by_arn_case_sensitively():
+    p = perms("guarded", capabilities={"ro": capability(arns=["arn:aws:iam::aws:policy/ReadOnly*"])},
+              rules={"ro": "allow"})
+    assert p.decide(Part(arn="arn:aws:iam::aws:policy/ReadOnlyAccess")).effect == "allow"
+    assert p.decide(Part(arn="arn:aws:iam::aws:policy/readonlyaccess")).capabilities == ("unclassified",)
+
+
+def test_a_malformed_document_is_refused():
+    with pytest.raises(ValueError, match="unknown capabilities"):
+        AccountPermissions.from_json("dev", {"capabilities": {}, "rules": {"x": "allow"}})
+    with pytest.raises(ValueError, match="iam.actions or iam.managedPolicyArns"):
+        AccountPermissions.from_json("dev", {"capabilities": {"x": {"match": [{"path": "/x"}]}}})
+
+
+# --- plans and obligations -------------------------------------------------
+def test_each_asking_capability_is_one_obligation_over_its_parts():
+    p = perms("standard", rules={"secrets.read": ask(900, approvers=["role:security"], self_approve=False)})
+    grant, needed, errors = permissions.plan(p, permissions.request_parts({"Statement": [
+        {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "secretsmanager:GetSecretValue"], "Resource": "*"},
+    ]}, []))
+    assert errors == []
+    assert [(g.action, g.obligations) for g in grant] == [
+        ("s3:GetObject", []), ("s3:PutObject", ["write"]), ("secretsmanager:GetSecretValue", ["secrets.read"])]
+    by = {o.id: o for o in needed}
+    # No approvers anywhere: the owner approves.
+    assert by["write"].objects == [] and by["write"].ttl == 3600
+    assert by["secrets.read"].objects == ["aws_account:dev/secrets.read"]
+    assert by["secrets.read"].self_approve is False
+    assert by["secrets.read"].parts == ["secretsmanager:GetSecretValue on *"]
+
+
+def test_a_denied_part_is_an_error_naming_its_capability():
+    _, _, errors = permissions.plan(perms("standard"), [Part(action="iam:PassRole", resource="*")])
+    assert errors == ["'iam:PassRole on *' is denied by guard.iam-escalation (contribs.aws.permissions on dev)"]
+
+
+def test_approver_tuples_cover_each_ask_with_approvers():
+    p = perms("standard", rules={"write": ask(approvers=["a@x", "role:ops"])}, unclassified=ask(approvers=["u@x"]))
+    assert sorted(permissions.approver_tuples(p)) == [
+        ("a@x", "aws_account:dev/write"), ("role:ops", "aws_account:dev/write"), ("u@x", "aws_account:dev/unclassified")]
+
+
+# --- the policy IAM enforces -----------------------------------------------
+NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+
+
+def part(action, resource="*", statement=0, ttl=3600, live=True, **kw):
+    p = GrantPart(action=action, resource=resource, statement=statement, ttl=ttl, **kw)
+    if live:
+        p.start(NOW)
+    return p
+
+
+def test_each_expiry_is_its_own_statement_condition():
+    doc = {"Statement": [{"Effect": "Allow", "Action": ["ec2:Describe*", "secretsmanager:GetSecretValue"],
+                          "Resource": "*", "Sid": "x", "Condition": {"StringEquals": {"aws:RequestedRegion": "us-east-1"}}}]}
+    out = permissions.live_policy(doc, [part("ec2:Describe*", ttl=86400), part("secretsmanager:GetSecretValue", ttl=900)], NOW)
+    assert out == {"Version": "2012-10-17", "Statement": [
+        {"Effect": "Allow", "Action": ["ec2:Describe*"], "Resource": ["*"], "Condition": {
+            "StringEquals": {"aws:RequestedRegion": "us-east-1"}, "DateLessThan": {"aws:CurrentTime": "2026-12-11T12:00:00Z"}}},
+        {"Effect": "Allow", "Action": ["secretsmanager:GetSecretValue"], "Resource": ["*"], "Condition": {
+            "StringEquals": {"aws:RequestedRegion": "us-east-1"}, "DateLessThan": {"aws:CurrentTime": "2026-12-10T12:15:00Z"}}},
+    ]}
+    # The request's own statement is untouched.
+    assert "DateLessThan" not in doc["Statement"][0]["Condition"]
+
+
+def test_actions_sharing_resources_and_expiry_share_a_statement():
+    doc = {"Statement": [{"Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ["arn:a", "arn:b"]}]}
+    parts = [part(a, r) for a in ("s3:GetObject", "s3:ListBucket") for r in ("arn:a", "arn:b")]
+    out = permissions.live_policy(doc, parts, NOW)
+    assert [(s["Action"], s["Resource"]) for s in out["Statement"]] == [(["s3:GetObject", "s3:ListBucket"], ["arn:a", "arn:b"])]
+
+
+def test_waiting_denied_and_lapsed_parts_are_left_out():
+    doc = {"Statement": [{"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": "*"}]}
+    lapsed = part("s3:DeleteObject")
+    lapsed.expires_at = (NOW - timedelta(seconds=1)).isoformat()
+    out = permissions.live_policy(doc, [part("s3:GetObject"), part("s3:PutObject", live=False), lapsed], NOW)
+    assert [s["Action"] for s in out["Statement"]] == [["s3:GetObject"]]
+    assert permissions.live_policy(doc, [part("s3:PutObject", live=False)], NOW) is None
+
+
+def test_a_pinned_part_has_no_expiry_condition():
+    p = part("s3:GetObject")
+    p.expires_at = None
+    out = permissions.live_policy({"Statement": [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "*"}]}, [p], NOW)
+    assert "Condition" not in out["Statement"][0]
+    assert permissions.grant_expiry([p, part("s3:PutObject")], NOW) == (True, None)
+
+
+def test_the_grant_lasts_as_long_as_its_longest_part():
+    assert permissions.grant_expiry([part("a:b", ttl=900), part("c:d", ttl=7200)], NOW) == (True, (NOW + timedelta(hours=2)).isoformat())
+    assert permissions.grant_expiry([part("a:b", live=False)], NOW) == (False, None)
+
+
+# --- overlap and tags ------------------------------------------------------
+def test_the_verdict_doesnt_depend_on_catalog_order():
+    doc = shipped("standard")
+    flipped = {**doc, "capabilities": dict(reversed(list(doc["capabilities"].items())))}
+    fwd, rev = AccountPermissions.from_json("dev", doc), AccountPermissions.from_json("dev", flipped)
+    for action in ("s3:GetObject", "secretsmanager:GetSecretValue", "s3:*", "kms:*", "ec2:Describe*", "sts:AssumeRole"):
+        a, b = verdict(fwd, action), verdict(rev, action)
+        assert (a.effect, sorted(a.capabilities), a.ttl) == (b.effect, sorted(b.capabilities), b.ttl), action
+
+
+
+
+def tagged(stmt_condition=None, action="ec2:TerminateInstances"):
+    stmt = {"Effect": "Allow", "Action": action, "Resource": "*"}
+    if stmt_condition:
+        stmt["Condition"] = stmt_condition
+    return permissions.request_parts({"Statement": [stmt]}, [])[0]
+
+
+def payments(**kw):
+    caps = {"payments.write": {"match": [{"iam": {"actions": ["*:Put*", "*:Delete*", "*:Terminate*"],
+                                                  "resourceTags": {"Team": "payments"}}}]}}
+    return perms("standard", capabilities=caps,
+                 rules={"payments.write": ask(approvers=["role:payments"], self_approve=False),
+                        "write": {"effect": "allow", "ttl": 3600}}, **kw)
+
+
+def test_a_statement_scoped_to_the_tag_touches_the_tagged_capability():
+    v = payments().decide(tagged({"StringEquals": {"aws:ResourceTag/team": "payments"}}))
+    assert (v.effect, v.capabilities) == ("ask", ("payments.write",))
+
+
+def test_a_statement_not_scoped_to_the_tag_may_reach_tagged_resources():
+    v = payments().decide(tagged())
+    assert (v.effect, v.capabilities) == ("ask", ("payments.write",))
+
+
+def test_a_statement_scoped_to_another_tag_value_is_clear_of_it():
+    v = payments().decide(tagged({"StringEquals": {"aws:ResourceTag/team": "search"}}))
+    assert (v.effect, v.capabilities) == ("allow", ("write",))
+
+
+def test_a_like_condition_must_stay_within_the_tag():
+    assert payments().decide(tagged({"StringLike": {"aws:ResourceTag/team": "pay*"}})).effect == "ask"
+    assert payments().decide(tagged({"StringLike": {"aws:ResourceTag/team": "search-*"}})).effect == "allow"
+
+
+def test_tag_scope_is_part_of_what_an_approval_carries_to():
+    a = permissions.plan(payments(), [tagged({"StringEquals": {"aws:ResourceTag/team": "payments"}})])[0][0]
+    b = permissions.plan(payments(), [tagged({"StringEquals": {"aws:ResourceTag/team": "search"}})])[0][0]
+    assert a.key() != b.key()

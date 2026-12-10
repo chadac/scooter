@@ -29,11 +29,12 @@ def _aws_env(monkeypatch, tmp_path):
             "broker_role_arn": "arn:aws:iam::123456789012:role/base",
             "enabled": True,
             "approvers": ["alice@example.com", "role:aws-admins"],
-            "approval_rules": [
-                {"name": "grants", "anchor": True},
-                {"name": "sg/secrets", "effect": "require_always", "actions": ["secretsmanager:GetSecretValue"],
-                 "resources": ["*"], "managed_policy_arns": [], "approvers": ["sec@example.com"]},
-            ],
+            # As Nix folds it, with the account's approvers.
+            "permissions": {
+                "capabilities": {"secrets.read": {"match": [{"iam": {"actions": ["secretsmanager:GetSecretValue"]}}]}},
+                "rules": {"secrets.read": {"effect": "ask", "ttl": 900, "approvers": ["sec@example.com"]}},
+                "unclassified": {"effect": "ask", "approvers": ["alice@example.com", "role:aws-admins"]},
+            },
         }
     }))
     monkeypatch.setenv("AWS_ENABLED", "true")
@@ -110,8 +111,10 @@ async def test_startup_seeds_account_and_rule_approvers(_aws_env):
     # A role entry becomes its members' userset.
     assert authz.granted == [
         ("role:aws-admins#member", "aws_account:dev"),
+        ("role:aws-admins#member", "aws_account:dev/unclassified"),
         ("user:alice@example.com", "aws_account:dev"),
-        ("user:sec@example.com", "aws_account:dev/sg/secrets"),
+        ("user:alice@example.com", "aws_account:dev/unclassified"),
+        ("user:sec@example.com", "aws_account:dev/secrets.read"),
     ]
 
 
@@ -143,5 +146,6 @@ async def test_role_approvers_are_enforced_without_fga(_aws_env):
     assert await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev")
     assert await authz.check(user="user:alice@example.com", relation="approver", obj="aws_account:dev")
     assert not await authz.check(user="user:eve@example.com", relation="approver", obj="aws_account:dev")
-    # Only the rule's own approvers may answer for it.
-    assert not await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev/sg/secrets")
+    # Only the capability's own approvers may answer for it.
+    assert not await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev/secrets.read")
+    assert await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev/unclassified")

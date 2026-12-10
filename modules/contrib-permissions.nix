@@ -13,8 +13,9 @@ let
     inherit (cfg.permissions) defaultApprovers;
     roles = builtins.attrNames cfg.roles ++ [ "admin" ];
   };
+  # A grants contrib (AWS) enforces its own.
   docs = lib.filterAttrs (_: d: d != null) (lib.mapAttrs (name: c: render name c.permissions (baseLayers c))
-    (lib.filterAttrs (_: c: c.enable) config.contribs));
+    (lib.filterAttrs (_: c: c.enable && !c.permissions.grants) config.contribs));
   configMap = name: "scooter-permissions-${name}";
   asks = lib.any (d: lib.any (r: builtins.isAttrs r && r.effect == "ask") (builtins.attrValues d.rules)) (builtins.attrValues docs);
 in

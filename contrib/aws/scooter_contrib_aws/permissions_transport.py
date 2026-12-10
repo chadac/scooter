@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from .models import APPROVAL_KIND, PermissionRequest, RequestStatus, StsCredentials, approval_data, approval_message, decision_message
+from .models import APPROVAL_KIND, PermissionRequest, RequestStatus, StsCredentials, approval_data, approval_message, decision_message, live_parts, waiting
 from .service import NotPending, PermissionService, RequestError
 from scooter_broker_lib.types import AuthDependency, Identity, Provider, Transport
 
@@ -35,6 +35,9 @@ def _request_view(req: PermissionRequest, creds: StsCredentials | None = None) -
         "parent_request_id": req.parent_request_id,
         # The approval-window prose, carried on the view so the agent-host's re-raise after a rollout words it the same.
         "message": approval_message(req),
+        # What is live, and what still waits for a person.
+        "granted": live_parts(req),
+        "waiting": [o["id"] for o in waiting(req)],
     }
     if creds is not None:
         out["credentials"] = {
@@ -45,6 +48,12 @@ def _request_view(req: PermissionRequest, creds: StsCredentials | None = None) -
             "expires_at": creds.expires_at,
         }
     return out
+
+
+def _id_of(body: dict) -> str | None:
+    """The answering user's id, for the owner check."""
+    who = body.get("approver")
+    return who.get("id") if isinstance(who, dict) else None
 
 
 def _decision_view(req: PermissionRequest) -> dict[str, Any]:
@@ -165,7 +174,7 @@ class AwsPermissions(Transport):
             if not conversation_id:
                 raise HTTPException(status_code=400, detail="conversation_id required")
             reqs = await _svc().list_for_conversation(conversation_id)
-            pend = [r for r in reqs if r.status == RequestStatus.PENDING]
+            pend = [r for r in reqs if r.status in (RequestStatus.PENDING, RequestStatus.ACTIVE) and waiting(r)]
             # kind+data let the re-raised window draw the same detail card.
             return {"requests": [{**_request_view(r), "kind": APPROVAL_KIND, "data": approval_data(r)} for r in pend]}
 
@@ -198,7 +207,7 @@ class AwsPermissions(Transport):
         @router.post("/aws/{request_id}/can-approve")
         async def can_approve(request_id: str, identity: Identity = Depends(authed), body: dict = Body(default={})):
             approver = _svc().resolve_approver(body.get("approver"), fallback=identity.conversation_id)
-            check = await _svc().can_approve(request_id=request_id, approver=approver)
+            check = await _svc().can_approve(request_id=request_id, approver=approver, approver_id=_id_of(body))
             # `pending: false` makes the agent-host drop the card for everyone.
             return {"can_approve": check.can_approve, "pending": check.pending, "reason": check.reason}
 
@@ -207,7 +216,7 @@ class AwsPermissions(Transport):
             _admin_or_403(identity)
             approver = _svc().resolve_approver(body.get("approver"), fallback=identity.conversation_id)
             try:
-                req = await _svc().approve(request_id=request_id, approver=approver)
+                req = await _svc().approve(request_id=request_id, approver=approver, approver_id=_id_of(body))
             except RequestError as e:
                 raise _refused("approve", request_id, approver, e)
             return _decision_view(req)
@@ -217,7 +226,8 @@ class AwsPermissions(Transport):
             _admin_or_403(identity)
             approver = _svc().resolve_approver(body.get("approver"), fallback=identity.conversation_id)
             try:
-                req = await _svc().deny(request_id=request_id, approver=approver, reason=body.get("reason"))
+                req = await _svc().deny(
+                    request_id=request_id, approver=approver, reason=body.get("reason"), approver_id=_id_of(body))
             except RequestError as e:
                 raise _refused("deny", request_id, approver, e)
             return _decision_view(req)

@@ -455,8 +455,9 @@ Three consequences worth knowing:
 
 **`contrib/aws` is the worked example**, and it is worth reading as a pair:
 `contrib.nix` declares the seven options (`accounts`, `region`, `externalId`,
-`brokerPrincipalArn`, `serviceAccountRoleArn`, `roleTtlHours`, `approverClaim`), and
-`deployment.nix` turns them into the account-registry ConfigMap, the `AWS_*` env, the
+`brokerPrincipalArn`, `serviceAccountRoleArn`, `roleTtlHours`, `approverClaim`) and
+ships `permissions.nix`, and `deployment.nix` turns them into the account-registry
+ConfigMap (each account with its permissions folded by `lib/render.nix`), the `AWS_*` env, the
 rollout annotation and the IRSA annotation — ~40 references inside
 `modules/broker.nix` before #599, and a second option tree before this.
 

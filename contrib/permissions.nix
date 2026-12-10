@@ -23,7 +23,10 @@ let
         type = types.nullOr (types.strMatching "[0-9]+[smhd]");
         default = null;
         example = "8h";
-        description = "For `ask`: how long an approval lasts in the conversation. `null` is 1h.";
+        description = ''
+          For `ask`: how long an approval lasts in the conversation. On a contrib that hands
+          out grants (AWS), also for `allow`: how long the access granted lasts. `null` is 1h.
+        '';
       };
       approvers = mkOption {
         type = types.nullOr (types.listOf types.str);
@@ -55,9 +58,18 @@ let
       '';
     };
     unclassified = mkOption {
-      type = types.nullOr (types.enum [ "allow" "deny" ]);
+      type = types.nullOr effect;
       default = null;
-      description = "The effect for a request that matches no capability; `null` keeps the earlier layers'.";
+      description = ''
+        The effect for a request that matches no capability; `null` keeps the earlier layers'.
+        `ask` is only for a contrib that hands out grants (AWS).
+      '';
+    };
+    forAccounts = mkOption {
+      type = types.nullOr (types.listOf types.str);
+      default = null;
+      example = [ "prod-*" ];
+      description = "AWS: the account alias globs this layer applies to. `null` is every account.";
     };
   };
 
@@ -95,6 +107,35 @@ let
       graphql = {
         type = mkOption { type = glob; default = null; example = "mutation"; description = "`query`, `mutation` or both as `query|mutation`."; };
         field = mkOption { type = glob; default = null; example = "createPullRequest*"; description = "Top-level field glob."; };
+      };
+      iam = {
+        actions = mkOption {
+          type = types.nullOr (types.listOf types.str);
+          default = null;
+          example = [ "s3:Put*" "*:Delete*" ];
+          description = "AWS: IAM action globs, matched per service and verb, case-insensitively.";
+        };
+        resources = mkOption {
+          type = types.nullOr (types.listOf types.str);
+          default = null;
+          example = [ "arn:aws:s3:::deploy-*" ];
+          description = "AWS: IAM resource globs, with `actions`. `null` is any resource.";
+        };
+        managedPolicyArns = mkOption {
+          type = types.nullOr (types.listOf types.str);
+          default = null;
+          example = [ "arn:aws:iam::aws:policy/ReadOnlyAccess" ];
+          description = "AWS: managed-policy ARN globs, set instead of `actions`.";
+        };
+        resourceTags = mkOption {
+          type = types.nullOr (types.attrsOf (types.either types.str (types.listOf types.str)));
+          default = null;
+          example = { team = "payments"; };
+          description = ''
+            AWS, with `actions`: resource tag globs. A statement requiring a matching
+            `aws:ResourceTag/<key>` is covered; one not requiring it may still touch them.
+          '';
+        };
       };
     };
   };
@@ -160,20 +201,35 @@ rec {
       default = [ ];
       description = "Who may approve this contrib's `ask` rules that name no approvers of their own.";
     };
+    grants = mkOption {
+      type = types.bool;
+      default = false;
+      internal = true;
+      description = ''
+        Set by a contrib that enforces these itself on the grants it hands out (AWS), rather
+        than the broker on each request: matchers use `iam`, and layers may set `forAccounts`.
+      '';
+    };
   } // layerOptions;
 
-  # The broker's JSON for contrib `name`: layers folded left to right, or null when unset.
-  # `roles`, when given, are the declared role names an approver may name.
-  renderWith = { defaultApprovers ? [ ], roles ? null }: name: cfg: extraLayers:
+  # The broker's JSON for contrib `name`, or null when unset.
+  renderWith = { defaultApprovers ? [ ], roles ? null, account ? null, approvers ? [ ] }: name: cfg: extraLayers:
     let
       where = "contribs.${name}.permissions";
+      inherit (cfg) grants;
       ids = builtins.attrNames cfg.capabilities;
       named = l:
         if builtins.isString l then
           cfg.profiles.${l} or (throw "${where}.profile: no layer `${l}` in profiles (have: ${lib.concatStringsSep ", " (builtins.attrNames cfg.profiles)})")
         else l;
       top = { inherit (cfg) rules unclassified; };
-      layers = extraLayers ++ map named cfg.profile ++ lib.optional (top.rules != { } || top.unclassified != null) top;
+      applies = l:
+        let globs = l.forAccounts or null; in
+        if globs == null then true
+        else if !grants then throw "${where}: forAccounts is only for contribs that hand out grants (AWS)"
+        else account == null || lib.any (g: builtins.match (globRegex g) account != null) globs;
+      layers = builtins.filter applies
+        (extraLayers ++ map named cfg.profile ++ lib.optional (top.rules != { } || top.unclassified != null) top);
 
       keyIds = k:
         if !isGlob k then
@@ -195,42 +251,65 @@ rec {
         in
         if l.rules == { } && l.unclassified == null then throw "${where}: a layer sets neither rules nor unclassified"
         else lib.mapAttrs (id: h: ruleJson id h.r) best;
-      unclassified = lib.foldl' (acc: l: if l.unclassified != null then l.unclassified else acc) "allow" layers;
+      unclassifiedEffect = lib.foldl' (acc: l: if l.unclassified != null then l.unclassified else acc) "allow" layers;
 
       ruleJson = id: r:
         let
           o = if builtins.isString r then { effect = r; via = null; ttl = null; approvers = null; selfApprove = null; } else r;
           at = "${where}.rules.${id}";
-          askOnly = builtins.filter (f: o.${f} != null) [ "ttl" "approvers" "selfApprove" ];
-          approvers = if o.approvers != null then o.approvers else if cfg.approvers != [ ] then cfg.approvers else defaultApprovers;
-          undeclared = builtins.filter (a: roles != null && lib.hasPrefix "role:" a && !(builtins.elem (lib.removePrefix "role:" a) roles)) approvers;
+          # A grant's `allow` lasts for a ttl too.
+          lasts = grants && o.effect == "allow";
+          askOnly = builtins.filter (f: o.${f} != null) ([ "approvers" "selfApprove" ] ++ lib.optional (!lasts) "ttl");
+          resolved = lib.findFirst (l: l != [ ]) [ ] [ (if o.approvers != null then o.approvers else [ ]) approvers cfg.approvers defaultApprovers ];
+          undeclared = builtins.filter (a: roles != null && lib.hasPrefix "role:" a && !(builtins.elem (lib.removePrefix "role:" a) roles)) resolved;
           selfApprove = o.selfApprove != false;
-          ttl = let m = builtins.match "([0-9]+)([smhd])" o.ttl; in lib.toInt (builtins.head m) * seconds.${builtins.elemAt m 1};
+          ttl = if o.ttl == null then null else
+            let m = builtins.match "([0-9]+)([smhd])" o.ttl; in lib.toInt (builtins.head m) * seconds.${builtins.elemAt m 1};
         in
-        if o.effect != "ask" then
+        if grants && o.via != null then throw "${at}: via is for providers checked per request, not grants"
+        else if o.effect != "ask" then
           (if askOnly != [ ] then throw "${at}: ${lib.concatStringsSep ", " askOnly} are for ask, not ${o.effect}"
+           else if lasts && ttl != null then { effect = "allow"; inherit ttl; }
            else if o.via == null then o.effect else { inherit (o) effect via; })
         else if undeclared != [ ] then throw "${at}: approver `${builtins.head undeclared}` is not a role in scooter.roles"
-        else if !selfApprove && approvers == [ ] then throw "${at}: selfApprove = false needs approvers, or nobody could approve it"
+        else if !selfApprove && resolved == [ ] then throw "${at}: selfApprove = false needs approvers, or nobody could approve it"
         else lib.filterAttrs (_: v: v != null) {
           effect = "ask";
           inherit (o) via;
-          ttl = if o.ttl == null then null else ttl;
-          approvers = if approvers == [ ] then null else approvers;
+          inherit ttl;
+          approvers = if resolved == [ ] then null else resolved;
           selfApprove = if selfApprove then null else false;
         };
       folded = lib.foldl' (acc: l: acc // expand l) { } layers;
       asks = id: builtins.isAttrs (folded.${id} or null) && folded.${id}.effect == "ask";
+
+      # Only a grants contrib matches IAM, and only IAM.
+      checkMatch = id: m:
+        let
+          set = builtins.attrNames (prune m);
+          iam = (prune m).iam or { };
+        in
+        if !grants then
+          (if builtins.elem "iam" set then throw "${where}.capabilities.${id}: iam matchers are for contribs that hand out grants (AWS)" else prune m)
+        else if set != [ "iam" ] then throw "${where}.capabilities.${id}: a grant matcher sets only `iam`"
+        else if (iam ? actions) == (iam ? managedPolicyArns) then throw "${where}.capabilities.${id}: set exactly one of iam.actions and iam.managedPolicyArns"
+        else if (iam ? resources || iam ? resourceTags) && !(iam ? actions) then throw "${where}.capabilities.${id}: iam.resources and iam.resourceTags need iam.actions"
+        else prune m;
+      checkCapability = id: c:
+        if grants && c.tools != [ ] then throw "${where}.capabilities.${id}: tools are for providers checked per request, not grants"
+        else if grants && id == "unclassified" then throw "${where}.capabilities: `unclassified` is reserved"
+        else { match = map (checkMatch id) c.match; }
+          // lib.optionalAttrs (c.tools != [ ]) { inherit (c) tools; }
+          # The approval card says what is being asked for.
+          // lib.optionalAttrs ((grants || asks id) && c.description != "") { inherit (c) description; };
     in
     # A catalog with no layer in force changes nothing, so the broker skips it.
     if layers == [ ] then null
+    else if !grants && unclassifiedEffect == "ask" then throw "${where}: unclassified = \"ask\" is only for contribs that hand out grants (AWS)"
     else {
-      capabilities = lib.mapAttrs (id: c: { match = map prune c.match; }
-        // lib.optionalAttrs (c.tools != [ ]) { inherit (c) tools; }
-        # The approval card says what is being asked for.
-        // lib.optionalAttrs (asks id && c.description != "") { inherit (c) description; }) cfg.capabilities;
+      capabilities = lib.mapAttrs checkCapability cfg.capabilities;
       rules = folded;
-      inherit unclassified;
+      unclassified = if grants && unclassifiedEffect == "ask" then ruleJson "unclassified" "ask" else unclassifiedEffect;
     };
   render = renderWith { };
 }

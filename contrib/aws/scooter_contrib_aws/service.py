@@ -13,16 +13,17 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-from . import policy, rules
+from . import permissions, policy
 from scooter_broker_lib.authz import Authorizer, NoopAuthorizer, user_object
 
 from .objects import aws_account_object
 from .iam import IamProvisioner
-from .models import PermissionRequest, RequestStatus, RiskLevel, StsCredentials
+from .models import PermissionRequest, RequestStatus, RiskLevel, StsCredentials, waiting
+from .permissions import GrantPart, Obligation
 from .store import PermissionStore
 
 
-# `approved_by` when the approval rules grant without a human.
+# `approved_by` when the permissions grant without a human.
 AUTO_APPROVE_PRINCIPAL = "system:auto-approve"
 
 # Re-vend an STS token this many seconds before its expiry so status() never hands out one that expires mid-call.
@@ -30,6 +31,9 @@ _CREDS_REFRESH_SKEW = 300
 
 # A request whose teardown keeps failing is forced to EXPIRED once its creds lapsed longer ago than this.
 _FORCE_EXPIRE_GRACE_HOURS = 2
+
+# STS session bounds; role chaining caps it at an hour.
+_STS_MIN, _STS_MAX = 900, 3600
 
 
 def _now() -> str:
@@ -73,11 +77,8 @@ def _aws_error_reasons(exc: Exception, *, context: str) -> list[str]:
 
 @dataclass
 class ServiceConfig:
-    """Durations (seconds) by risk, the role TTL (hours) and the broker principal."""
+    """Grant length cap, broker principal and approver claim."""
 
-    duration_low: int = 3600
-    duration_medium: int = 1800
-    duration_high: int = 900
     role_ttl_hours: int = 12
     broker_principal_arn: str = ""  # the broker IRSA role ARN the dynamic roles trust
     # Which identity claim ("email" | "id" | "name") an approver is authorized by; must match how the FGA `approver` tuples are seeded.
@@ -99,10 +100,8 @@ class ApprovalCheck:
     can_approve: bool
     reason: str | None = None  # not_pending | already_approved | not_eligible | error
     status: str | None = None  # None for an unknown request
-
-    @property
-    def pending(self) -> bool:
-        return self.status == RequestStatus.PENDING.value
+    # An ask still waits, though parts may be live.
+    pending: bool = False
 
 
 class NotPending(RequestError):
@@ -128,6 +127,7 @@ class PermissionService:
         on_request=None,  # async (PermissionRequest) -> None that asks the host to raise the approval interrupt
         on_withdraw=None,  # async (PermissionRequest) -> None that asks the host to drop a superseded or revoked interrupt
         authorizer: Authorizer | None = None,  # per-account approve/deny gate; None means NoopAuthorizer
+        owners=None,  # OwnerResolver: who approves an ask with no approvers
     ) -> None:
         self._store = store
         self._iam = iam
@@ -136,6 +136,7 @@ class PermissionService:
         self._on_request = on_request
         self._on_withdraw = on_withdraw
         self._authz: Authorizer = authorizer or NoopAuthorizer()
+        self._owners = owners
         # request_id -> StsCredentials, in-memory only.
         self._creds: dict[str, StsCredentials] = {}
 
@@ -145,14 +146,18 @@ class PermissionService:
         for name, acct in self._registry.items():
             if not acct.get("enabled", False):
                 continue
+            try:
+                summary = self._permissions_for(name).summary()
+            except RequestError:
+                summary = None  # requests to it are refused with the reason
             out[name] = {
                 "account_id": acct.get("account_id"),
                 # Human-written summary the agent uses to pick the right account.
                 "description": acct.get("description", ""),
                 "allowed_policy": acct.get("allowed_policy"),
                 "allowed_managed_policies": acct.get("allowed_managed_policies", []),
-                # Lets the agent prefer an account where a read-only request needs no human.
-                "auto_approve_read_only": bool(acct.get("auto_approve_read_only", False)),
+                # Each capability's effect and ttl here.
+                "permissions": summary,
             }
         return out
 
@@ -169,12 +174,10 @@ class PermissionService:
         parent_request_id: str | None = None,
     ) -> PermissionRequest:
         managed_policy_arns = managed_policy_arns or []
-        risk, summary, needed = self._vet(target_account, policy_document, managed_policy_arns)
+        risk, summary, parts, needed = self._vet(target_account, policy_document, managed_policy_arns)
 
-        request_id = uuid.uuid4().hex[:12]
-        # IAM provisioning is deferred to _provision so a request always appears as pending even when the account's broker IAM is not set up yet.
         req = PermissionRequest(
-            request_id=request_id,
+            request_id=uuid.uuid4().hex[:12],
             conversation_id=conversation_id,
             target_account=target_account,
             justification=justification,
@@ -186,39 +189,48 @@ class PermissionService:
             conversation_url=conversation_url,
             parent_request_id=parent_request_id,
             requested_at=_now(),
-            iam_policy_arn=None,
-            approval_obligations=[o.to_json() for o in needed] or None,
         )
+        now = datetime.now(timezone.utc)
+        await self._carry_over(req, parts, now)
+        for p in parts:
+            if not p.obligations and p.live_from is None:
+                p.start(now)
+        waiting_parts = [p for p in parts if p.live_from is None]
+        needed = [o for o in needed if any(o.id in p.obligations for p in waiting_parts)]
+        for o in needed:
+            o.parts = [p.label() for p in waiting_parts if o.id in p.obligations]
+        req.approval_obligations = [o.to_json() for o in needed] or None
+        req.parts = [p.to_json() for p in parts]
         await self._store.insert(req)
 
-        # Cancel older pending siblings now; active ones keep working until this request is approved.
+        # Live grants keep working until this one is live.
         await self._supersede_pending_siblings(req)
 
-        if not needed:
+        if permissions.grant_expiry(parts, now)[0]:
             logger.info(
-                "auto-approving request",
+                "granting the allowed parts of a request",
                 extra={
                     "conversation_id": req.conversation_id,
-                    "request_id": request_id,
+                    "request_id": req.request_id,
                     "target_account": target_account,
-                    "auto_approve_reason": "approval_rules",
+                    "waiting": [o.id for o in needed],
                 },
             )
-            return await self._provision(req, approver=AUTO_APPROVE_PRINCIPAL)
-
-        await self._notify(req)
+            req = await self._provision(req, parts, approver=AUTO_APPROVE_PRINCIPAL)
+        if needed:
+            await self._notify(req)
         return req
 
     def _vet(
         self, target_account: str, policy_document: dict | None, managed_policy_arns: list[str],
-    ) -> tuple[RiskLevel, str, list[rules.Obligation]]:
-        """Check a policy against the account's bounds and rules: its risk, summary and obligations."""
+    ) -> tuple[RiskLevel, str, list[GrantPart], list[Obligation]]:
+        """Check bounds and permissions; return risk, summary, parts, obligations."""
         acct = self._registry.get(target_account)
         if acct is None or not acct.get("enabled", False):
             raise RequestError([f"Account '{target_account}' is not available"])
         if policy_document is None and not managed_policy_arns:
             raise RequestError(["Must supply policy_document and/or managed_policy_arns"])
-        account_rules = self._rules_for(target_account)
+        perms = self._permissions_for(target_account)
 
         # Managed-policy ARNs must be allowlisted for the account.
         allowed_managed = set(acct.get("allowed_managed_policies", []))
@@ -231,32 +243,44 @@ class PermissionService:
             errors += policy.validate_policy(policy_document, target_account)
             allowed_policy = acct.get("allowed_policy") or {"Statement": [{"Action": ["*"], "Resource": ["*"]}]}
             errors += policy.validate_policy_within_bounds(policy_document, allowed_policy)
-        parts = rules.request_parts(policy_document, managed_policy_arns)
-        errors += rules.denials(account_rules, parts)
         if errors:
             raise RequestError(errors)
+        parts, needed, denied = permissions.plan(perms, permissions.request_parts(policy_document, managed_policy_arns))
+        if denied:
+            raise RequestError(denied)
 
         risk = RiskLevel.LOW
         summary = ""
         if policy_document is not None:
             risk = policy.classify_risk(policy_document, target_account)
             summary = policy.summarize_policy(policy_document)
+        return risk, summary, parts, needed
 
-        needed = rules.obligations(target_account, account_rules, parts)
-        return risk, summary, needed
-
-    def _rules_for(self, target_account: str) -> list[rules.Rule]:
-        """The account's approval rules; refuses a registry rendered without them."""
-        raw = self._registry[target_account].get("approval_rules")
+    def _permissions_for(self, target_account: str) -> permissions.AccountPermissions:
+        """The account's permissions; refuses a registry rendered without them."""
+        raw = self._registry[target_account].get("permissions")
         if raw is None:
             raise RequestError([
-                f"Account '{target_account}' has no approval_rules; the account registry must be "
+                f"Account '{target_account}' has no permissions; the account registry must be "
                 "rendered by the contribs.aws Nix module"
             ])
         try:
-            return rules.parse_rules(raw)
+            return permissions.AccountPermissions.from_json(target_account, raw)
         except ValueError as e:
             raise RequestError([str(e)]) from e
+
+    async def _carry_over(self, req: PermissionRequest, parts: list[GrantPart], now: datetime) -> None:
+        """Keep a replaced grant's still-live approved parts live."""
+        live: dict[tuple, GrantPart] = {}
+        for sib in await self._siblings(req):
+            if sib.status == RequestStatus.ACTIVE:
+                for p in map(GrantPart.from_json, sib.parts or []):
+                    if p.obligations and p.live(now):
+                        live[p.key()] = p
+        for p in parts:
+            old = live.get(p.key())
+            if p.obligations and old is not None and set(p.obligations) <= set(old.obligations):
+                p.live_from, p.expires_at = old.live_from, old.expires_at
 
     async def _notify(self, req: PermissionRequest) -> None:
         # Best-effort notify so the agent-host raises the approval interrupt; a failure must not fail the request.
@@ -307,20 +331,51 @@ class PermissionService:
             return approver[len("user:"):] if approver.startswith("user:") else approver
         return fallback
 
+    async def _owner(self, conversation_id: str) -> str | None:
+        """The conversation's owner, None when unknown; fails closed."""
+        if self._owners is None:
+            return None
+        try:
+            access = await self._owners.access(conversation_id)
+        except Exception:
+            logger.exception("owner lookup failed", extra={"conversation_id": conversation_id})
+            return None
+        return access.owner if access else None
+
     # --- approve / deny (approver) ----------------------------------------
-    def _obligations(self, req: PermissionRequest) -> list[rules.Obligation]:
+    def _obligations(self, req: PermissionRequest) -> list[Obligation]:
         """Stored obligations; older requests need one account approval."""
         if req.approval_obligations is None:
-            return [rules.Obligation(id="0", rules=[rules.ACCOUNT_DEFAULT],
-                                     objects=[aws_account_object(req.target_account)])]
-        return [rules.Obligation.from_json(o) for o in req.approval_obligations]
+            return [Obligation(id="0", rules=["account default"], objects=[aws_account_object(req.target_account)])]
+        return [Obligation.from_json(o) for o in req.approval_obligations]
 
-    async def _eligible(self, approver: str, obligations: list[rules.Obligation]) -> list[str]:
+    def _open(self, req: PermissionRequest) -> list[Obligation]:
+        """The obligations still waiting for an answer."""
+        if req.approval_obligations is None and req.parts is None:
+            return [] if req.approvals else self._obligations(req)
+        ids = {o["id"] for o in waiting(req)}
+        return [o for o in self._obligations(req) if o.id in ids]
+
+    async def _eligible(
+        self, approver: str, obligations: list[Obligation], conversation_id: str, approver_id: str | None = None,
+    ) -> list[str]:
         """Obligation ids `approver` may satisfy; FGA errors propagate."""
         user = user_object(approver)
         allowed: dict[str, bool] = {}
+        owner: str | None = None
+        looked_up = False
         out: list[str] = []
         for o in obligations:
+            if not o.objects or not o.self_approve:
+                if not looked_up:
+                    owner, looked_up = await self._owner(conversation_id), True
+                is_owner = bool(approver_id) and approver_id == owner
+                if is_owner and not o.self_approve:
+                    continue
+                if not o.objects:
+                    if is_owner:
+                        out.append(o.id)
+                    continue
             for obj in o.objects:
                 if obj not in allowed:
                     allowed[obj] = await self._authz.check(user=user, relation="approver", obj=obj)
@@ -330,33 +385,47 @@ class PermissionService:
         return out
 
     @staticmethod
-    def _unmet(req: PermissionRequest, obligations: list[rules.Obligation]) -> list[rules.Obligation]:
-        done = {i for a in req.approvals for i in a.get("obligations", [])}
-        return [o for o in obligations if o.id not in done]
+    def _parts(req: PermissionRequest) -> list[GrantPart]:
+        return [GrantPart.from_json(p) for p in req.parts or []]
 
-    async def _provision(self, req: PermissionRequest, approver: str) -> PermissionRequest:
-        """Provision the inline policy, dynamic role and creds for an approved request and mark it active, recording `approver` as approved_by."""
-        approved_at = _now()
-        role_expires_at = (
-            datetime.now(timezone.utc) + timedelta(hours=self._config.role_ttl_hours)
-        ).isoformat()
-        duration = self._duration_for(req.risk_level)
+    def _sts_duration(self, until: str | None) -> int:
+        """An STS session no longer than the grant's remaining time."""
+        if until is None:
+            return _STS_MAX
+        left = int((permissions._parse(until) - datetime.now(timezone.utc)).total_seconds())
+        return max(_STS_MIN, min(_STS_MAX, left))
+
+    @staticmethod
+    def _approved_by(req: PermissionRequest, parts: list[GrantPart], approver: str) -> str:
+        names = [AUTO_APPROVE_PRINCIPAL] if any(p.live_from and not p.obligations for p in parts) else []
+        names += [a["approver"] for a in req.approvals] + [approver]
+        return ", ".join(dict.fromkeys(n for n in names if n))
+
+    async def _provision(self, req: PermissionRequest, parts: list[GrantPart], approver: str) -> PermissionRequest:
+        """Create the policy, role and creds for the live `parts`."""
+        now = datetime.now(timezone.utc)
+        approved_at = now.isoformat()
+        doc = permissions.live_policy(req.policy_document, parts, now)
+        _, until = permissions.grant_expiry(parts, now)
+        arns = [p.arn for p in parts if p.arn and p.live(now)]
 
         policy_arn = req.iam_policy_arn
         try:
-            if policy_arn is None and req.policy_document is not None:
+            if policy_arn is None and doc is not None:
                 policy_arn = self._iam.create_dynamic_policy(
                     target_account=req.target_account,
                     request_id=req.request_id,
-                    policy_document=req.policy_document,
+                    policy_document=doc,
                 )
                 await self._store.update(req.request_id, iam_policy_arn=policy_arn)
+            elif policy_arn is not None and doc is not None:
+                self._iam.update_dynamic_policy(target_account=req.target_account, policy_arn=policy_arn, policy_document=doc)
             role_arn, creds = self._iam.create_dynamic_role(
                 target_account=req.target_account,
                 request_id=req.request_id,
                 policy_arn=policy_arn,
-                managed_policy_arns=req.managed_policy_arns,
-                duration_seconds=duration,
+                managed_policy_arns=arns,
+                duration_seconds=self._sts_duration(until),
             )
         except Exception as exc:
             reasons = _aws_error_reasons(
@@ -380,14 +449,42 @@ class PermissionService:
             req.request_id,
             status=RequestStatus.ACTIVE,
             approved_at=approved_at,
-            approved_by=approver,
+            approved_by=self._approved_by(req, parts, approver),
             iam_role_arn=role_arn,
-            role_expires_at=role_expires_at,
+            role_expires_at=until,
             credentials_issued_at=approved_at,
             expires_at=creds.expires_at,
+            parts=[p.to_json() for p in parts],
         )
         # Only now that the new grant is live is the older active sibling torn down, so the agent never loses access in between.
         await self._supersede_active_siblings(req)
+        return await self._store.get(req.request_id)  # type: ignore[return-value]
+
+    async def _apply(self, req: PermissionRequest, parts: list[GrantPart], approver: str | None = None) -> PermissionRequest:
+        """Rewrite an active grant's IAM to its live `parts`."""
+        now = datetime.now(timezone.utc)
+        doc = permissions.live_policy(req.policy_document, parts, now)
+        _, until = permissions.grant_expiry(parts, now)
+        role = req.iam_role_arn or ""
+        try:
+            if doc is not None and req.iam_policy_arn is not None:
+                self._iam.update_dynamic_policy(
+                    target_account=req.target_account, policy_arn=req.iam_policy_arn, policy_document=doc)
+            elif doc is not None:
+                arn = self._iam.create_dynamic_policy(
+                    target_account=req.target_account, request_id=req.request_id, policy_document=doc)
+                await self._store.update(req.request_id, iam_policy_arn=arn)
+                self._iam.attach_managed_policy(target_account=req.target_account, role_arn=role, policy_arn=arn)
+            for p in parts:
+                if p.arn and p.live(now):
+                    self._iam.attach_managed_policy(target_account=req.target_account, role_arn=role, policy_arn=p.arn)
+        except Exception as exc:
+            raise RequestError(_aws_error_reasons(
+                exc, context=f"The grant on '{req.target_account}' could not be changed; it is as it was")) from exc
+        fields: dict = {"parts": [p.to_json() for p in parts], "role_expires_at": until}
+        if approver is not None:
+            fields["approved_by"] = self._approved_by(req, parts, approver)
+        await self._store.update(req.request_id, **fields)
         return await self._store.get(req.request_id)  # type: ignore[return-value]
 
     # --- supersede: keep one live grant per (conversation, account) --------
@@ -400,20 +497,29 @@ class PermissionService:
         ]
 
     async def _supersede_pending_siblings(self, req: PermissionRequest) -> None:
-        """Mark not-yet-active siblings SUPERSEDED and withdraw their interrupts; they hold no IAM role yet."""
+        """Supersede pending siblings, close active ones' asks, withdraw their cards."""
         for sib in await self._siblings(req):
             if sib.status in (RequestStatus.PENDING, RequestStatus.APPROVED):
                 await self._store.update(sib.request_id, status=RequestStatus.SUPERSEDED)
-                logger.info(
-                    "superseded pending request",
-                    extra={
-                        "conversation_id": sib.conversation_id,
-                        "request_id": sib.request_id,
-                        "superseded_by": req.request_id,
-                        "target_account": sib.target_account,
-                    },
-                )
-                await self._withdraw(sib)
+            elif sib.status == RequestStatus.ACTIVE and self._open(sib):
+                # The newer request asks again for whatever it still needs.
+                parts = self._parts(sib)
+                for p in parts:
+                    if p.live_from is None:
+                        p.denied = True
+                await self._store.update(sib.request_id, parts=[p.to_json() for p in parts])
+            else:
+                continue
+            logger.info(
+                "superseded pending request",
+                extra={
+                    "conversation_id": sib.conversation_id,
+                    "request_id": sib.request_id,
+                    "superseded_by": req.request_id,
+                    "target_account": sib.target_account,
+                },
+            )
+            await self._withdraw(sib)
 
     async def _supersede_active_siblings(self, req: PermissionRequest) -> None:
         """Tear down and supersede older active siblings so one grant is live per (conversation, account); a teardown failure is logged, never fails the new grant."""
@@ -445,37 +551,69 @@ class PermissionService:
             self._creds.pop(sib.request_id, None)
             await self._store.update(sib.request_id, status=RequestStatus.SUPERSEDED)
 
-    async def approve(self, *, request_id: str, approver: str) -> PermissionRequest:
-        """Record an approval; provision once no obligation is unmet."""
+    async def approve(self, *, request_id: str, approver: str, approver_id: str | None = None) -> PermissionRequest:
+        """Record an approval; parts it completes go live now."""
         req = await self._store.get(request_id)
         if req is None:
             raise RequestError([f"Unknown request '{request_id}'"])
-        if req.status != RequestStatus.PENDING:
+        if req.status == RequestStatus.PENDING and req.parts is None:
+            raise RequestError([f"Request '{request_id}' was made before the broker's upgrade; ask the agent to request it again"])
+        open_ = self._open(req)
+        if req.status not in (RequestStatus.PENDING, RequestStatus.ACTIVE) or not open_:
             raise await self._not_pending(req)
-        unmet = self._unmet(req, self._obligations(req))
-        satisfied = await self._eligible(approver, unmet)
+        satisfied = await self._eligible(approver, open_, req.conversation_id, approver_id)
         if not satisfied:
             raise RequestError([f"'{approver}' is not authorized to approve what request '{request_id}' still needs"])
+        if any(a["approver"] == approver for a in req.approvals):
+            raise RequestError([f"'{approver}' has already approved request '{request_id}'"])
+
+        # IAM first, so a failure leaves the ask open.
+        met = {i for a in req.approvals for i in a.get("obligations", [])} | set(satisfied)
+        now = datetime.now(timezone.utc)
+        parts = self._parts(req)
+        for p in parts:
+            if p.live_from is None and not p.denied and set(p.obligations) <= met:
+                p.start(now)
+        if req.status == RequestStatus.ACTIVE:
+            await self._apply(req, parts, approver)
         if not await self._store.add_approval(request_id, approver, _now(), satisfied):
             raise RequestError([f"'{approver}' has already approved request '{request_id}'"])
         req = await self._store.get(request_id)  # type: ignore[assignment]
-        if self._unmet(req, unmet):
+        if req.status == RequestStatus.PENDING:
+            if permissions.grant_expiry(parts, now)[0]:
+                req = await self._provision(req, parts, approver)
+            else:
+                await self._store.update(request_id, parts=[p.to_json() for p in parts])
+                req = await self._store.get(request_id)  # type: ignore[assignment]
+        if self._open(req):
             # The answered interrupt is gone; re-raise for the rest.
             await self._notify(req)
-            return req
-        approvers = ", ".join(dict.fromkeys(a["approver"] for a in req.approvals))
-        return await self._provision(req, approvers)
+        return req
 
-    async def deny(self, *, request_id: str, approver: str, reason: str | None = None) -> PermissionRequest:
+    async def deny(
+        self, *, request_id: str, approver: str, reason: str | None = None, approver_id: str | None = None,
+    ) -> PermissionRequest:
+        """Refuse what still waits; an active grant keeps live parts."""
         req = await self._store.get(request_id)
         if req is None:
             raise RequestError([f"Unknown request '{request_id}'"])
+        open_ = self._open(req)
         # Denying an active grant would orphan its role; revoke tears it down instead.
-        if req.status != RequestStatus.PENDING:
+        if not (req.status == RequestStatus.PENDING or (req.status == RequestStatus.ACTIVE and open_)):
             raise await self._not_pending(req)
         # Anyone eligible for any obligation may deny it all.
-        if not await self._eligible(approver, self._obligations(req)):
+        asked = self._obligations(req) if req.status == RequestStatus.PENDING else open_
+        if not await self._eligible(approver, asked, req.conversation_id, approver_id):
             raise RequestError([f"'{approver}' is not authorized to deny request '{request_id}'"])
+        if req.status == RequestStatus.ACTIVE:
+            parts = self._parts(req)
+            for p in parts:
+                if p.live_from is None:
+                    p.denied = True
+            await self._store.update(
+                request_id, parts=[p.to_json() for p in parts], denied_at=_now(), denied_by=approver, deny_reason=reason,
+            )
+            return await self._store.get(request_id)  # type: ignore[return-value]
         # A provisioned policy must be torn down before the request goes terminal, or the DB claims it is gone while IAM still has it.
         if req.iam_policy_arn and not self._iam.delete_dynamic_policy(
             target_account=req.target_account, policy_arn=req.iam_policy_arn
@@ -489,24 +627,25 @@ class PermissionService:
         )
         return await self._store.get(request_id)  # type: ignore[return-value]
 
-    async def can_approve(self, *, request_id: str, approver: str) -> ApprovalCheck:
+    async def can_approve(self, *, request_id: str, approver: str, approver_id: str | None = None) -> ApprovalCheck:
         """Would approve() accept `approver` now, and if not, why? Fails closed."""
         req = await self._store.get(request_id)
         if req is None:
             return ApprovalCheck(False, "not_pending")
         status = req.status.value
-        if req.status != RequestStatus.PENDING:
+        open_ = self._open(req)
+        if req.status not in (RequestStatus.PENDING, RequestStatus.ACTIVE) or not open_:
             return ApprovalCheck(False, "not_pending", status)
         if any(a["approver"] == approver for a in req.approvals):
-            return ApprovalCheck(False, "already_approved", status)
+            return ApprovalCheck(False, "already_approved", status, True)
         try:
-            eligible = await self._eligible(approver, self._unmet(req, self._obligations(req)))
+            eligible = await self._eligible(approver, open_, req.conversation_id, approver_id)
         except Exception:
             logger.exception("can_approve check failed", extra={"request_id": request_id})
-            return ApprovalCheck(False, "error", status)
+            return ApprovalCheck(False, "error", status, True)
         if not eligible:
-            return ApprovalCheck(False, "not_eligible", status)
-        return ApprovalCheck(True, None, status)
+            return ApprovalCheck(False, "not_eligible", status, True)
+        return ApprovalCheck(True, None, status, True)
 
     # --- standing grants (approver, from the Approvals tab) ----------------
     @property
@@ -516,48 +655,58 @@ class PermissionService:
     async def get(self, request_id: str) -> PermissionRequest | None:
         return await self._store.get(request_id)
 
-    async def may_manage(self, *, request_id: str, approver: str) -> bool:
+    async def may_manage(self, *, request_id: str, approver: str, approver_id: str | None = None) -> bool:
         """Could `approver` have approved this grant on their own? Fails closed."""
         req = await self._store.get(request_id)
         if req is None:
             return False
-        # Auto-approved grants are managed by the account's approvers.
-        obligations = self._obligations(req) or [rules.Obligation(
-            id="0", rules=[rules.ACCOUNT_DEFAULT], objects=[aws_account_object(req.target_account)])]
+        # Auto-approved: the account's approvers, else the owner.
+        acct = self._registry.get(req.target_account) or {}
+        account = [aws_account_object(req.target_account)] if acct.get("approvers") else []
+        obligations = self._obligations(req) or [Obligation(id="0", rules=["account default"], objects=account)]
         try:
-            return bool(await self._eligible(approver, obligations))
+            return bool(await self._eligible(approver, obligations, req.conversation_id, approver_id))
         except Exception:
             return False
 
     async def set_role_expiry(self, *, request_id: str, until: str | None) -> PermissionRequest:
-        """Move an active grant's role TTL; None keeps the role until revoked."""
+        """Move every live part's end; None keeps it until revoked."""
         req = await self._store.get(request_id)
         if req is None or req.status != RequestStatus.ACTIVE:
             raise RequestError(["The grant is not active; revive it instead"])
         if req.role_expires_at and req.role_expires_at <= _now():
             raise RequestError(["The grant has expired; revive it instead"])
-        await self._store.update(request_id, role_expires_at=until)
-        return await self._store.get(request_id)  # type: ignore[return-value]
+        if req.parts is None:
+            await self._store.update(request_id, role_expires_at=until)
+            return await self._store.get(request_id)  # type: ignore[return-value]
+        now = datetime.now(timezone.utc)
+        parts = self._parts(req)
+        for p in parts:
+            if p.live(now):
+                p.expires_at = until
+        return await self._apply(req, parts)
 
     async def revive(self, *, request_id: str, approver: str, minutes: int) -> PermissionRequest:
-        """Provision an ended grant's policy again as a new, linked request."""
+        """Grant an ended grant's policy again, all of it for `minutes`."""
         old = await self._store.get(request_id)
         if old is None or old.status not in (RequestStatus.EXPIRED, RequestStatus.REVOKED, RequestStatus.SUPERSEDED):
             raise RequestError(["Only an expired or revoked grant can be revived"])
-        # Today's bounds and rules must still allow the policy.
-        risk, summary, _ = self._vet(old.target_account, old.policy_document, old.managed_policy_arns)
+        # Today's bounds and permissions must still allow the policy.
+        risk, summary, parts, needed = self._vet(old.target_account, old.policy_document, old.managed_policy_arns)
+        now = datetime.now(timezone.utc)
+        until = (now + timedelta(minutes=minutes)).isoformat()
+        for p in parts:
+            p.live_from, p.expires_at = now.isoformat(), until
         new = PermissionRequest(
             request_id=uuid.uuid4().hex[:12], conversation_id=old.conversation_id,
             target_account=old.target_account, justification=old.justification, risk_level=risk,
             policy_document=old.policy_document, managed_policy_arns=old.managed_policy_arns,
             policy_summary=summary, conversation_url=old.conversation_url, parent_request_id=old.request_id,
-            requested_at=_now(), approval_obligations=old.approval_obligations,
+            requested_at=_now(), approval_obligations=[o.to_json() for o in needed] or None,
+            parts=[p.to_json() for p in parts],
         )
         await self._store.insert(new)
-        new = await self._provision(new, approver)
-        until = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
-        await self._store.update(new.request_id, role_expires_at=until)
-        return await self._store.get(new.request_id)  # type: ignore[return-value]
+        return await self._provision(new, parts, approver)
 
     async def revoke_conversation(self, conversation_id: str) -> int:
         """Tear down every live grant of a deleted conversation; failures stay for the sweeper."""
@@ -618,7 +767,7 @@ class PermissionService:
             raise RequestError(["Role TTL has passed — request again"])
         creds = self._iam.assume_dynamic_role(
             target_account=req.target_account, role_arn=req.iam_role_arn,
-            request_id=req.request_id, duration_seconds=self._duration_for(req.risk_level),
+            request_id=req.request_id, duration_seconds=self._sts_duration(req.role_expires_at),
         )
         self._creds[request_id] = creds
         await self._store.update(request_id, credentials_issued_at=_now(), expires_at=creds.expires_at)
@@ -651,7 +800,26 @@ class PermissionService:
         return await self._store.get(request_id)  # type: ignore[return-value]
 
     # --- lifecycle sweep (background) -------------------------------------
+    async def _detach_lapsed(self) -> None:
+        """Detach lapsed managed policies; attachments can't carry expiry conditions."""
+        now = datetime.now(timezone.utc)
+        for req in await self._store.list_active():
+            parts = self._parts(req)
+            lapsed = [p for p in parts if p.arn and p.live_from and not p.ended and not p.denied and not p.live(now)]
+            if not lapsed or not req.iam_role_arn:
+                continue
+            for p in lapsed:
+                try:
+                    self._iam.detach_managed_policy(
+                        target_account=req.target_account, role_arn=req.iam_role_arn, policy_arn=p.arn)
+                    p.ended = True
+                except Exception:
+                    logger.exception("detaching a lapsed managed policy failed; retrying next sweep",
+                                     extra={"request_id": req.request_id, "policy_arn": p.arn})
+            await self._store.update(req.request_id, parts=[p.to_json() for p in parts])
+
     async def sweep_expired(self) -> list[str]:
+        await self._detach_lapsed()
         swept: list[str] = []
         for req in await self._store.list_expired_active(_now()):
             # Only a successful teardown marks the request EXPIRED; otherwise it stays non-terminal so the next sweep retries it.
@@ -708,10 +876,3 @@ class PermissionService:
 
     async def query_audit(self, **filters) -> list[PermissionRequest]:
         return await self._store.query_audit(**filters)
-
-    def _duration_for(self, risk: RiskLevel) -> int:
-        return {
-            RiskLevel.LOW: self._config.duration_low,
-            RiskLevel.MEDIUM: self._config.duration_medium,
-            RiskLevel.HIGH: self._config.duration_high,
-        }[risk]

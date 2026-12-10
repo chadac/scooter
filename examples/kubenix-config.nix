@@ -333,9 +333,15 @@
       broker_role_arn = "arn:aws:iam::123456789012:role/agent-token-broker-base";
       enabled = true;
       description = "Sandbox account for safe read-only exploration (S3, logs).";
-      ruleSets = [ "read-only" ];
       approvers = [ "role:approvers" ];
+      # This account's profiles, in place of permissions.profile.
+      profile = [ "standard" "read-only" ];
     };
+    # Other accounts: everything asks, and prod-* for at most an hour.
+    aws.permissions.profile = [
+      "guarded"
+      { forAccounts = [ "prod-*" ]; rules."*" = { effect = "ask"; ttl = "1h"; }; }
+    ];
 
     # Both search providers: not exclusive, one tool each.
     brave.apiKeySecret = { name = "brave-search-key"; key = "BRAVE_SEARCH_API_KEY"; };

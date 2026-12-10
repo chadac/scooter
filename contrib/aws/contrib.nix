@@ -6,7 +6,7 @@ let
 in
 {
   contribs.aws = {
-    imports = [ ./lib/rules.nix ];
+    imports = [ ./lib/registry.nix ];
 
     options = {
       region = mkOption { type = types.str; default = "us-east-1"; description = "AWS region."; };
@@ -25,7 +25,11 @@ in
         default = "";
         description = "IRSA role ARN annotated on the broker SA (eks.amazonaws.com/role-arn). Usually == brokerPrincipalArn.";
       };
-      roleTtlHours = mkOption { type = types.int; default = 12; description = "Dynamic-role TTL (refresh window)."; };
+      roleTtlHours = mkOption {
+        type = types.int;
+        default = 12;
+        description = "The longest a grant lasts: no permissions `ttl` may exceed it, and it caps the Approvals tab's Extend.";
+      };
       approverClaim = mkOption {
         type = types.enum [ "email" "id" "name" ];
         default = "email";
@@ -41,6 +45,9 @@ in
 
     config = {
       src = ./.;
+
+      # What a grant may hold; lib/render.nix folds it per account.
+      permissions = import ./permissions.nix { inherit lib; };
 
       # A role approver is its members' userset.
       fga.types.aws_account.approver = [ "user" "role#member" ];

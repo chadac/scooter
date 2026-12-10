@@ -1340,7 +1340,7 @@ let
       imports = [ ./kubenix-config.nix ];
       scooter.roles.ops = { members = [ "ops@example.com" "role:admin" ]; };
       scooter.broker.fga.enable = true;
-      contribs.aws.defaultApprovers = [ "role:ops" ];
+      contribs.aws.permissions.approvers = [ "role:ops" ];
     };
   };
   rolesRes = rolesPlatform.config.kubernetes.resources;
@@ -1363,7 +1363,7 @@ let
     ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ];
           scooter.roles.a.members = [ "role:b" ]; scooter.roles.b.members = [ "role:a" ]; }) then [ ]
         else [ "roles: a cycle of role includes evaluates" ])
-    ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ]; contribs.aws.defaultApprovers = [ "role:nope" ]; }) then [ ]
+    ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ]; contribs.aws.permissions.approvers = [ "role:nope" ]; }) then [ ]
         else [ "roles: an aws approver naming an undeclared role evaluates" ]);
 
   # The approver allowlist belongs to core auth and shares reads it too, so with aws
@@ -1682,7 +1682,14 @@ let
       { what = "an empty layer"; eval = permWith { capabilities = permCaps; profile = [ { } ]; }; }
       { what = "a ttl on allow"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "allow"; ttl = "1h"; }; }; }
       { what = "an approver naming an undeclared role"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "ask"; approvers = [ "role:nobody" ]; }; }; }
+      # The AWS-only fields, on a contrib checked per request.
+      { what = "an iam matcher"; eval = permWith { capabilities = permCaps // { x.match = [ { iam.actions = [ "s3:Get*" ]; } ]; }; profile = [ { unclassified = "deny"; } ]; }; }
+      { what = "a forAccounts layer"; eval = permWith { capabilities = permCaps; profile = [ { forAccounts = [ "prod-*" ]; rules."write" = "deny"; } ]; }; }
+      { what = "unclassified = ask"; eval = permWith { capabilities = permCaps; unclassified = "ask"; }; }
     ])
+    # AWS enforces its own permissions, so the broker loads none.
+    ++ (if !(platform.config.kubernetes.resources.configMaps ? scooter-permissions-aws) then [ ]
+        else [ "permissions: aws has a broker permissions ConfigMap; its grants are checked by the contrib" ])
     # `ask` reaches the broker with its approvers resolved, and brings the approval route and FGA type.
     ++ (let e = permWith { capabilities = permCaps; approvers = [ "role:admin" ]; rules."write" = { effect = "ask"; ttl = "15m"; }; };
             d = permDocOf e;

@@ -17,7 +17,7 @@ from .service import PermissionService, ServiceConfig
 from .store import PermissionStore
 from .config import settings
 from .objects import aws_account_object
-from . import rules
+from . import permissions
 from scooter_broker_lib.authz import NoopAuthorizer, approver_tuple, sync_tuples
 from scooter_broker_lib.autolink import router_headers
 from scooter_broker_lib.context import BrokerContext
@@ -230,6 +230,7 @@ def aws(ctx: BrokerContext) -> Provider:
         on_request=_notify_host,
         on_withdraw=_withdraw_host,
         authorizer=authorizer,
+        owners=ctx.owners,
     )
     # approve/deny require an approver identity, which auth recognizes via approver_service_accounts.
     transport.set_service(service, is_admin=lambda identity: identity.is_approver)
@@ -242,9 +243,9 @@ def aws(ctx: BrokerContext) -> Provider:
         for alias, acct in registry.items():
             pairs = [(a, aws_account_object(alias)) for a in acct.get("approvers", []) or []]
             try:
-                pairs += rules.rule_approver_tuples(alias, rules.parse_rules(acct.get("approval_rules") or []))
+                pairs += permissions.approver_tuples(permissions.AccountPermissions.from_json(alias, acct.get("permissions") or {}))
             except ValueError:
-                logger.exception("malformed approval_rules; not seeding its rules", extra={"account_alias": alias})
+                logger.exception("malformed permissions; not seeding its approvers", extra={"account_alias": alias})
             desired |= {approver_tuple(entry, obj) for entry, obj in pairs}
         try:
             written, deleted = await sync_tuples(

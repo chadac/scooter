@@ -17,7 +17,8 @@ from scooter_broker_lib.store import StoreConfig
 from scooter_broker_lib.testing import create_schema
 from scooter_contrib_aws import store as aws_store
 
-from rule_sets import compiled, rule
+from perms import approved_by, capability, edit
+from perms import shipped as _shipped
 
 
 # --- fakes ----------------------------------------------------------------
@@ -37,12 +38,23 @@ class FakeIam(IamProvisioner):
     def create_dynamic_role(self, *, target_account, request_id, policy_arn, managed_policy_arns, duration_seconds):
         self._n += 1
         arn = f"arn:aws:iam::123:role/agent-broker-{request_id}"
-        self.roles[arn] = {"policy_arn": policy_arn, "managed": managed_policy_arns}
+        self.roles[arn] = {"policy_arn": policy_arn, "managed": list(managed_policy_arns), "duration": duration_seconds}
         return arn, StsCredentials("AKIA", "secret", f"tok{self._n}", "us-east-1", "2030-01-01T00:00:00Z")
 
     def assume_dynamic_role(self, *, target_account, role_arn, request_id, duration_seconds):
         self._n += 1
         return StsCredentials("AKIA", "secret", f"tok{self._n}", "us-east-1", "2030-01-01T00:00:00Z")
+
+    def update_dynamic_policy(self, *, target_account, policy_arn, policy_document):
+        self.policies[policy_arn] = policy_document
+
+    def attach_managed_policy(self, *, target_account, role_arn, policy_arn):
+        managed = self.roles[role_arn]["managed"]
+        if policy_arn not in managed:
+            managed.append(policy_arn)
+
+    def detach_managed_policy(self, *, target_account, role_arn, policy_arn):
+        self.roles[role_arn]["managed"].remove(policy_arn)
 
     def delete_dynamic_policy(self, *, target_account, policy_arn):
         self.policies.pop(policy_arn, None)
@@ -55,26 +67,36 @@ class FakeIam(IamProvisioner):
         return True
 
 
+def shipped(stack: str = "guarded") -> dict:
+    # Every ask names approvers, so NoopAuthorizer lets anyone answer.
+    return approved_by(_shipped(stack), ["approvers@x"])
+
+
 REGISTRY = {
+    # The shipped default: everything asks.
     "dev": {"account_id": "123", "broker_role_arn": "arn:...:base", "enabled": True,
-            "allowed_policy": {"Statement": [{"Action": ["s3:*"], "Resource": ["*"]}]},
-            "approval_rules": compiled()},
+            "allowed_policy": {"Statement": [{"Action": ["s3:*", "secretsmanager:*"], "Resource": ["*"]}]},
+            "permissions": shipped("guarded")},
     "prod": {"account_id": "456", "broker_role_arn": "arn:...:base", "enabled": True,
              "allowed_policy": {"Statement": [{"Action": ["s3:Get*"], "Resource": ["*"]}]},
-             "approval_rules": compiled()},
+             "permissions": shipped("guarded")},
     "off": {"account_id": "789", "broker_role_arn": "arn:...:base", "enabled": False},
-    # Uses the read-only rule set.
+    # Reads are granted at once.
     "ro": {"account_id": "999", "broker_role_arn": "arn:...:base", "enabled": True,
-           "auto_approve_read_only": True, "description": "read-only sandbox",
+           "description": "read-only sandbox",
            "allowed_policy": {"Statement": [{"Action": ["*"], "Resource": ["*"]}]},
-           "approval_rules": compiled(read_only=True)},
-    # Allow rule narrower than the ceiling.
+           "allowed_managed_policies": ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
+           "permissions": edit(shipped("standard"),
+                               capabilities={"ro-policy": capability(arns=["arn:aws:iam::aws:policy/ReadOnlyAccess"])},
+                               rules={"ro-policy": {"effect": "allow", "ttl": 1800}})},
+    # An allow narrower than the ceiling.
     "auto": {"account_id": "111", "broker_role_arn": "arn:...:base", "enabled": True,
              "description": "auto-assume deploy roles",
              "allowed_policy": {"Statement": [{"Action": ["sts:*", "s3:*"], "Resource": ["*"]}]},
-             "approval_rules": compiled(after=[rule("account/deploy-roles", "allow", ["sts:AssumeRole"],
-                                                    ["arn:aws:iam::111:role/deploy-*"])])},
-    # No approval_rules: a registry not rendered by the Nix module.
+             "permissions": edit(shipped("guarded"),
+                                 capabilities={"deploy-roles": capability(["sts:AssumeRole"], ["arn:aws:iam::111:role/deploy-*"])},
+                                 rules={"deploy-roles": "allow"})},
+    # No permissions: a registry not rendered by the Nix module.
     "raw": {"account_id": "222", "broker_role_arn": "arn:...:base", "enabled": True},
 }
 
@@ -566,15 +588,18 @@ async def test_sweep_expires_past_ttl(tmp_path):
     assert creds is None
 
 
-async def test_accounts_exposes_description_and_auto_approve(tmp_path):
+async def test_accounts_exposes_description_and_what_each_capability_does(tmp_path):
     svc = await make_service(tmp_path)
     accts = await svc.accounts()
     assert "off" not in accts
     assert accts["ro"]["description"] == "read-only sandbox"
-    assert accts["ro"]["auto_approve_read_only"] is True
+    assert accts["ro"]["permissions"]["read"] == {"description": "Describe, list and read resources.", "effect": "allow", "ttl": 28800}
+    assert accts["dev"]["permissions"]["read"]["effect"] == "ask"
+    assert accts["dev"]["permissions"]["unclassified"]["effect"] == "ask"
     assert accts["dev"]["description"] == ""
-    assert accts["dev"]["auto_approve_read_only"] is False
     assert accts["dev"]["account_id"] == "123"
+    # An unrendered account is listed; requests to it fail.
+    assert accts["raw"]["permissions"] is None
 
 
 # --- approver identity resolution (configurable claim) --------------------

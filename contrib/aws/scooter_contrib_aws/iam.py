@@ -105,6 +105,29 @@ class IamProvisioner:
         )
         return arn
 
+    def update_dynamic_policy(self, *, target_account: str, policy_arn: str, policy_document: dict) -> None:
+        """Make `policy_document` the default version, pruning past IAM's five."""
+        iam = self._iam_for(target_account)
+        versions = iam.list_policy_versions(PolicyArn=policy_arn).get("Versions", [])
+        old = sorted((v for v in versions if not v.get("IsDefaultVersion")), key=lambda v: v["CreateDate"])
+        if len(versions) >= 5 and old:
+            iam.delete_policy_version(PolicyArn=policy_arn, VersionId=old[0]["VersionId"])
+        iam.create_policy_version(PolicyArn=policy_arn, PolicyDocument=json.dumps(policy_document), SetAsDefault=True)
+        logger.info("updated dynamic policy", extra={"target_account": target_account, "policy_arn": policy_arn})
+
+    def attach_managed_policy(self, *, target_account: str, role_arn: str, policy_arn: str) -> None:
+        # Attaching one already attached is a no-op in IAM.
+        self._iam_for(target_account).attach_role_policy(RoleName=role_arn.rsplit("/", 1)[-1], PolicyArn=policy_arn)
+
+    def detach_managed_policy(self, *, target_account: str, role_arn: str, policy_arn: str) -> None:
+        from botocore.exceptions import ClientError
+
+        try:
+            self._iam_for(target_account).detach_role_policy(RoleName=role_arn.rsplit("/", 1)[-1], PolicyArn=policy_arn)
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "NoSuchEntity":
+                raise
+
     def create_dynamic_role(
         self, *, target_account, request_id, policy_arn, managed_policy_arns, duration_seconds,
     ) -> tuple[str, StsCredentials]:

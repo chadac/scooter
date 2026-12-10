@@ -499,6 +499,7 @@
             contrib-echo = contribsWithExamples.packages.echo.broker;
             contrib-echo-webhooks = contribsWithExamples.packages.echo.webhooks;
             contrib-airtable = contribs.packages.airtable.broker;
+            contrib-aws = contribs.packages.aws.broker;
             contrib-atlassian = contribs.packages.atlassian.broker;
             contrib-brave = contribs.packages.brave.broker;
             contrib-databricks = contribs.packages.databricks.broker;
@@ -768,7 +769,7 @@
             ui-nginx = import ./services/ui/image/check.nix { inherit pkgs; };
             # Every contrib variant
             contribs-all = contribsAll;
-            contrib-aws-rules = import ./contrib/aws/tests/rules-eval.nix { inherit pkgs lib; };
+            contrib-aws-permissions = import ./contrib/aws/tests/permissions-eval.nix { inherit pkgs lib; };
             contrib-echo = contribsWithExamples.packages.echo.broker;
             contrib-echo-webhooks = contribsWithExamples.packages.echo.webhooks;
             contrib-airtable = contribs.packages.airtable.broker;

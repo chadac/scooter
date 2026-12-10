@@ -206,8 +206,16 @@ def cli_main(argv: list[str] | None = None) -> int:
         status, body = _call("POST", route, req_body)
         if status == 201:
             rid = body["request_id"]
-            if body.get("status") == "active":
-                print(f"requested: {rid} — AUTO-APPROVED by the account's approval rules. Credentials are ready; use `aws --profile {args.profile} …`.")
+            if body.get("status") == "active" and not body.get("waiting"):
+                print(f"requested: {rid} — AUTO-APPROVED by the account's permissions. Credentials are ready; use `aws --profile {args.profile} …`.")
+            elif body.get("status") == "active":
+                live = "; ".join(g["part"] for g in body.get("granted", []))
+                print(
+                    f"requested: {rid} — PARTLY GRANTED. Live now: {live}; use `aws --profile {args.profile} …` for those. "
+                    f"Waiting for a human to approve: {', '.join(body['waiting'])}. You will get a message when they "
+                    "answer, so don't poll."
+                    + (f"\nShare this link so a human can approve: {conv_url}" if conv_url else "")
+                )
             else:
                 # The agent-host messages the agent when a human decides, so no polling.
                 msg = (
