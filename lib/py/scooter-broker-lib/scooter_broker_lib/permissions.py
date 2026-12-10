@@ -2,7 +2,8 @@
 
 Nix folds `contribs.<name>.permissions` into one JSON document per contrib
 (`Permissions.from_json`). A request is classified into every capability it
-matches, and the strictest effect among them wins.
+matches; one a `match` entry matched drops those of lower `priority`, and the
+strictest effect among the rest wins.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ class Outcome:
     reason: str
     # The values each matched capability captured from the request.
     scopes: Mapping[str, Scope] = field(default_factory=dict)
+    # Matched, but below a covering capability's priority.
+    outranked: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -125,6 +128,11 @@ class Permissions:
 
     def scopes(self, req: ForgeRequest) -> dict[str, Scope] | None:
         """Each matched capability's captured scope, in catalog order; None when ambiguous."""
+        found = self._match(req)
+        return None if found is None else found[0]
+
+    def _match(self, req: ForgeRequest) -> tuple[dict[str, Scope], list[str]] | None:
+        """scopes(), plus the ids a `match` entry matched rather than only a tool binding."""
         below = None if req.repo_path is None else decoded_path(req.repo_path)
         if below is None and req.repo_path is not None:
             return None
@@ -135,6 +143,7 @@ class Permissions:
             path = _with_encoded_repo(req.path, req.repo_path or "", below)
         params = _params(req)
         out: dict[str, Scope] = {}
+        covering: list[str] = []
         for c in self.capabilities:
             try:
                 got = next((g for m in c.match if (g := m.capture(req, path, below, params)) is not None), None)
@@ -143,19 +152,22 @@ class Permissions:
                 if req.tool not in c.tools:
                     return None
                 got = None
-            if got is None and req.tool in c.tools:
+            if got is not None:
+                covering.append(c.id)
+            elif req.tool in c.tools:
                 got = {}
             if got is not None:
                 out[c.id] = got
-        return out
+        return out, covering
 
     def effect(self, req: ForgeRequest) -> Outcome:
-        scopes = self.scopes(req)
-        if scopes is None:
+        found = self._match(req)
+        if found is None:
             return Outcome("deny", (), (
                 f"{self.provider}: {req.method} {req.path} is ambiguous: an encoded path, "
                 f"or parameters repeated or in a body that is not form or JSON ({self._where})"
             ))
+        scopes, covering = found
         if not scopes:
             if self.unclassified == "allow":
                 return Outcome("allow", (), "")
@@ -163,7 +175,11 @@ class Permissions:
                 f"{self.provider}: {req.method} {req.path} matches no capability, "
                 f"and unclassified requests are denied ({self._where})"
             ))
-        return replace(self._decide(list(scopes), req.via), scopes=scopes)
+        # Below the top covering priority drops out.
+        top = max((self.rule(c).priority for c in covering), default=None)
+        outranked = tuple(c for c in scopes if top is not None and self.rule(c).priority < top)
+        caps = [c for c in scopes if c not in outranked]
+        return replace(self._decide(caps, req.via), scopes=scopes, outranked=outranked)
 
     def tool_effect(self, tool: str) -> Outcome:
         """A tool bound to no capability runs, and its requests are checked as it makes them."""
@@ -236,6 +252,8 @@ class Rule:
     ttl: int = DEFAULT_TTL
     approvers: tuple[str, ...] = ()
     self_approve: bool = True
+    # A matching capability drops lower ones the request matched.
+    priority: int = 0
 
     @classmethod
     def from_json(cls, raw: object) -> "Rule":
@@ -243,6 +261,9 @@ class Rule:
             raw = {"effect": raw}
         if not isinstance(raw, dict):
             raise ValueError(f"a rule must be an effect or {{effect, via, ...}}, not {raw!r}")
+        priority = raw.get("priority", 0)
+        if not isinstance(priority, int) or isinstance(priority, bool):
+            raise ValueError(f"priority must be an integer, not {priority!r}")
         effect = raw.get("effect")
         if effect not in EFFECTS:
             raise ValueError(f"effect must be one of {EFFECTS}, not {effect!r}")
@@ -258,7 +279,7 @@ class Rule:
         if not isinstance(ttl, int) or ttl <= 0:
             raise ValueError(f"ttl must be a positive number of seconds, not {ttl!r}")
         return cls(effect=effect, via=via, ttl=ttl, approvers=approvers,
-                   self_approve=bool(raw.get("selfApprove", True)))
+                   self_approve=bool(raw.get("selfApprove", True)), priority=priority)
 
     def on(self, via: str) -> Effect:
         return self.effect if self.via is None or via in self.via else "deny"

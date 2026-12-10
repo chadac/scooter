@@ -47,7 +47,7 @@ in
       unclassified = "allow";
     };
     # A mixin: nothing is posted, and only listed reads remain.
-    read-only = layer { rules."post" = "deny"; unclassified = "deny"; };
+    read-only = layer { rules = clib.pinned 100 { "post" = "deny"; }; unclassified = "deny"; };
     # A mixin: the agent posts only through its tools, never the raw proxy.
     tools-only = layer {
       rules = { "read.channels" = "deny"; "post" = { effect = "allow"; via = [ "mcp" ]; }; };

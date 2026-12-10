@@ -147,7 +147,7 @@ in
     };
     # A mixin: reads only.
     read-only = layer {
-      rules = {
+      rules = clib.pinned 100 {
         "*.write" = "deny"; "code.push*" = "deny"; "pulls.merge" = "deny"; "actions.run" = "deny";
         "repo.admin" = "deny"; "orgs.admin" = "deny";
       };

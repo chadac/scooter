@@ -88,7 +88,7 @@ in
     };
     # A mixin: reads only.
     read-only = layer {
-      rules = { "*.write" = "deny"; "*.comment" = "deny"; "*.admin" = "deny"; };
+      rules = clib.pinned 100 { "*.write" = "deny"; "*.comment" = "deny"; "*.admin" = "deny"; };
       unclassified = "deny";
     };
   };

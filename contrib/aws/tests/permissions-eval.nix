@@ -31,7 +31,7 @@ let
   cases = {
     "the default profile asks for everything and denies the guards" =
       (shipped.a.permissions.rules.read).effect == "ask"
-      && shipped.a.permissions.rules."guard.iam-escalation" == "deny"
+      && shipped.a.permissions.rules."guard.iam-escalation" == { effect = "deny"; priority = 1000; }
       && (shipped.a.permissions.unclassified).effect == "ask";
     "secrets get a shorter ttl" = (shipped.a.permissions.rules."secrets.read").ttl == 900;
     "standard grants reads for 8h" = rule "dev-api" "read" == { effect = "allow"; ttl = 28800; };
@@ -80,6 +80,22 @@ let
     "a non-iam matcher fails" = fails { accounts.a = acct; permissions.capabilities.x.match = [ { path = "/x"; } ]; };
     "actions and managedPolicyArns together fail" =
       fails { accounts.a = acct; permissions.capabilities.x.match = [ { iam = { actions = [ "a:b" ]; managedPolicyArns = [ "arn:x" ]; }; } ]; };
+    "read-only pins its denies at 100" =
+      (eval { accounts.a = acct // { profile = [ "standard" "read-only" ]; }; }).a.permissions.rules.write == { effect = "deny"; priority = 100; };
+    "a top-level rule sets one field over the profile's" =
+      (eval { accounts.a = acct // { profile = [ "standard" ]; }; permissions.rules.write.priority = -1; }).a.permissions.rules.write
+        == { effect = "ask"; ttl = 3600; priority = -1; };
+    "a top-level effect drops the profile's fields it has no use for" =
+      (eval { accounts.a = acct; permissions.rules."secrets.read" = "deny"; }).a.permissions.rules."secrets.read" == "deny";
+    "a top-level rule with no effect and no profile rule fails" =
+      fails { accounts.a = acct // { profile = [ "standard" ]; }; permissions.capabilities.x.match = [ { iam.actions = [ "a:b" ]; } ]; permissions.rules.x.priority = 10; };
+    "a profile rule without an effect fails" =
+      fails { accounts.a = acct; permissions.profile = [ "standard" { rules.write.priority = 10; } ]; };
+    "two different top-level priorities fail" =
+      fails { accounts.a = acct; permissions.rules.write = lib.mkMerge [ { priority = 1; } { priority = 2; } ]; };
+    "mkForce settles two top-level priorities" =
+      (eval { accounts.a = acct; permissions.rules.write = lib.mkMerge [ { priority = 1; } { priority = lib.mkForce 2; } ]; })
+        .a.permissions.rules.write.priority == 2;
     "a capability named unclassified fails" =
       fails { accounts.a = acct; permissions.capabilities.unclassified.match = [ { iam.actions = [ "a:b" ]; } ]; };
   };

@@ -12,7 +12,24 @@ let
 
   rule = types.either effect (types.submodule {
     options = {
-      effect = mkOption { type = effect; description = "`allow`, `ask` (a person approves it in the conversation) or `deny`."; };
+      effect = mkOption {
+        type = types.nullOr effect;
+        default = null;
+        description = ''
+          `allow`, `ask` (a person approves it in the conversation) or `deny`. A profile layer's
+          rule needs one; a top-level rule without one keeps the profiles' effect.
+        '';
+      };
+      priority = mkOption {
+        type = types.nullOr types.int;
+        default = null;
+        example = 10;
+        description = ''
+          A request fully covered by a capability drops every capability it touches with a
+          lower priority, whatever their effect. `null` is 0. Shipped `read-only` denies sit
+          at 100 and AWS's guards at 1000.
+        '';
+      };
       via = mkOption {
         type = types.nullOr (types.listOf (types.enum vias));
         default = null;
@@ -175,7 +192,10 @@ let
   isGlob = k: lib.hasInfix "*" k || lib.hasInfix "?" k;
   globRegex = k: builtins.replaceStrings [ "\\*" "\\?" ] [ ".*" "." ] (lib.escapeRegex k);
   literals = k: lib.stringLength (builtins.replaceStrings [ "*" "?" ] [ "" "" ] k);
-  effectOf = r: if builtins.isString r then r else r.effect;
+  ruleFields = [ "effect" "via" "ttl" "approvers" "selfApprove" "priority" ];
+  # A rule with every field, unset ones null.
+  fieldsOf = r: if builtins.isString r then lib.genAttrs ruleFields (f: if f == "effect" then r else null)
+    else lib.genAttrs ruleFields (f: r.${f});
   # The `{key}` scope keys a matcher captures.
   captures = m:
     let
@@ -201,7 +221,8 @@ rec {
       '';
       description = ''
         The catalog: named capabilities and the requests that exercise them. A request
-        matching several is checked against each, and the strictest effect wins.
+        matching several is checked against each, and the strictest effect wins, after
+        one covering it drops those of lower `priority`.
       '';
     };
     profiles = mkOption {
@@ -214,8 +235,9 @@ rec {
       default = [ ];
       example = literalExpression ''[ "standard" { rules."read.*" = "deny"; } ]'';
       description = ''
-        The layers in force, folded left to right: a later layer's effect replaces an
+        The layers in force, folded left to right: a later layer's rule replaces an
         earlier one's per capability. Each is a name from `profiles` or an inline layer.
+        Top-level `rules` then set single fields over the result.
       '';
     };
     approvers = mkOption {
@@ -246,14 +268,13 @@ rec {
         if builtins.isString l then
           cfg.profiles.${l} or (throw "${where}.profile: no layer `${l}` in profiles (have: ${lib.concatStringsSep ", " (builtins.attrNames cfg.profiles)})")
         else l;
-      top = { inherit (cfg) rules unclassified; };
+      hasTop = cfg.rules != { } || cfg.unclassified != null;
       applies = l:
         let globs = l.forAccounts or null; in
         if globs == null then true
         else if !grants then throw "${where}: forAccounts is only for mode = \"grant\" (AWS)"
         else account == null || lib.any (g: builtins.match (globRegex g) account != null) globs;
-      layers = builtins.filter applies
-        (extraLayers ++ map named cfg.profile ++ lib.optional (top.rules != { } || top.unclassified != null) top);
+      layers = builtins.filter applies (extraLayers ++ map named cfg.profile);
 
       keyIds = k:
         if !isGlob k then
@@ -261,25 +282,30 @@ rec {
         else
           let hits = builtins.filter (id: builtins.match (globRegex k) id != null) ids; in
           if hits != [ ] then hits else throw "${where}: rule glob `${k}` matches no capability";
-      rank = k: r: { exact = !isGlob k; lit = literals k; strict = strictness.${effectOf r}; };
+      rank = k: r: { exact = !isGlob k; lit = literals k; strict = let e = (fieldsOf r).effect; in if e == null then -1 else strictness.${e}; };
       better = a: b:
         if a.rank.exact != b.rank.exact then a.rank.exact
         else if a.rank.lit != b.rank.lit then a.rank.lit > b.rank.lit
         else a.rank.strict >= b.rank.strict;
-      # One layer's keys, expanded to the best-ranked rule per capability id.
-      expand = l:
+      # Keys expanded to the best-ranked rule per capability id.
+      expand = rules:
         let
           hits = lib.concatLists (lib.mapAttrsToList
-            (k: r: map (id: { inherit id r; rank = rank k r; }) (keyIds k)) l.rules);
+            (k: r: map (id: { inherit id r; rank = rank k r; }) (keyIds k)) rules);
           best = lib.foldl' (acc: h: if acc ? ${h.id} && better acc.${h.id} h then acc else acc // { ${h.id} = h; }) { } hits;
         in
+        lib.mapAttrs (_: h: fieldsOf h.r) best;
+      # A profile layer's rule replaces the whole earlier one.
+      expandLayer = l:
         if l.rules == { } && l.unclassified == null then throw "${where}: a layer sets neither rules nor unclassified"
-        else lib.mapAttrs (id: h: ruleJson id h.r) best;
-      unclassifiedEffect = lib.foldl' (acc: l: if l.unclassified != null then l.unclassified else acc) "allow" layers;
+        else lib.mapAttrs (id: o: if o.effect == null then throw "${where}: a profile layer's rule for `${id}` sets no effect" else o)
+          (expand l.rules);
+      unclassifiedEffect = lib.foldl' (acc: u: if u != null then u else acc) "allow"
+        (map (l: l.unclassified) layers ++ [ cfg.unclassified ]);
 
       ruleJson = id: r:
         let
-          o = if builtins.isString r then { effect = r; via = null; ttl = null; approvers = null; selfApprove = null; } else r;
+          o = fieldsOf r;
           at = "${where}.rules.${id}";
           # A grant's `allow` lasts for a ttl too.
           lasts = grants && o.effect == "allow";
@@ -289,22 +315,35 @@ rec {
           selfApprove = o.selfApprove != false;
           ttl = if o.ttl == null then null else
             let m = builtins.match "([0-9]+)([smhd])" o.ttl; in lib.toInt (builtins.head m) * seconds.${builtins.elemAt m 1};
+          priority = if o.priority == 0 then null else o.priority;
+          plain = { inherit (o) effect via; inherit priority; ttl = if lasts then ttl else null; };
         in
-        if grants && o.via != null then throw "${at}: via is for mode = \"request\""
+        if o.effect == null then throw "${at}: sets no effect, and no profile layer gives it one"
+        else if grants && o.via != null then throw "${at}: via is for mode = \"request\""
         else if o.effect != "ask" then
           (if askOnly != [ ] then throw "${at}: ${lib.concatStringsSep ", " askOnly} are for ask, not ${o.effect}"
-           else if lasts && ttl != null then { effect = "allow"; inherit ttl; }
-           else if o.via == null then o.effect else { inherit (o) effect via; })
+           else if lib.all (f: plain.${f} == null) [ "via" "priority" "ttl" ] then o.effect
+           else lib.filterAttrs (_: v: v != null) plain)
         else if undeclared != [ ] then throw "${at}: approver `${builtins.head undeclared}` is not a role in scooter.roles"
         else if !selfApprove && resolved == [ ] then throw "${at}: selfApprove = false needs approvers, or nobody could approve it"
         else lib.filterAttrs (_: v: v != null) {
           effect = "ask";
           inherit (o) via;
-          inherit ttl;
+          inherit ttl priority;
           approvers = if resolved == [ ] then null else resolved;
           selfApprove = if selfApprove then null else false;
         };
-      folded = lib.foldl' (acc: l: acc // expand l) { } layers;
+      profiled = lib.foldl' (acc: l: acc // expandLayer l) { } layers;
+      # Top-level rules set single fields over the profiles' rule.
+      merge = base: t:
+        let
+          effect = if t.effect != null then t.effect else base.effect;
+          # Profile fields the new effect has no use for.
+          stale = f: effect != "ask" && (builtins.elem f [ "approvers" "selfApprove" ] || f == "ttl" && !(grants && effect == "allow"));
+        in
+        lib.genAttrs ruleFields (f: if t.${f} != null then t.${f} else if stale f then null else base.${f});
+      merged = profiled // lib.mapAttrs (id: t: if profiled ? ${id} then merge profiled.${id} t else t) (expand cfg.rules);
+      folded = lib.mapAttrs ruleJson merged;
       asks = id: builtins.isAttrs (folded.${id} or null) && folded.${id}.effect == "ask";
 
       # Only mode = "grant" matches IAM, and only IAM.
@@ -331,7 +370,7 @@ rec {
           // lib.optionalAttrs ((grants || asks id) && c.description != "") { inherit (c) description; };
     in
     # A catalog with no layer in force changes nothing, so the broker skips it.
-    if layers == [ ] then null
+    if layers == [ ] && !hasTop then null
     else if !grants && unclassifiedEffect == "ask" then throw "${where}: unclassified = \"ask\" is only for mode = \"grant\" (AWS)"
     else {
       capabilities = lib.mapAttrs checkCapability cfg.capabilities;

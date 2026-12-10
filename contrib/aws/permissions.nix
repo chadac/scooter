@@ -5,8 +5,8 @@ let
   clib = import ../lib.nix { inherit lib; };
   layer = clib.permissionLayer;
   verbs = vs: map (v: "*:${v}*") vs;
-  # The guards no shipped layer relaxes.
-  guards = { "guard.*" = "deny"; };
+  # Denies above any carve-out, by convention.
+  guards = clib.pinned 1000 { "guard.*" = "deny"; };
 in
 {
   mode = "grant";
@@ -88,7 +88,7 @@ in
     };
     # A mixin: nothing but reads.
     read-only = layer {
-      rules = { "write" = "deny"; "secrets.read" = "deny"; "kms.decrypt" = "deny"; };
+      rules = clib.pinned 100 { "write" = "deny"; "secrets.read" = "deny"; "kms.decrypt" = "deny"; };
       unclassified = "deny";
     };
   };

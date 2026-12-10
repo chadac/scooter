@@ -152,6 +152,7 @@ async def test_forge_fields():
     ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "ask", "ttl": 0}}}, "ttl must be"),
     ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "allow", "via": ["ssh"]}}}, "via must"),
     ({"unclassified": "ask"}, "unclassified must be"),
+    ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "allow", "priority": "10"}}}, "priority must be an integer"),
 ])
 def test_bad_documents_fail_to_load(bad, msg):
     with pytest.raises(ValueError, match=msg):
@@ -194,6 +195,50 @@ async def test_a_tool_is_checked_by_the_capabilities_it_is_bound_to():
         "slack:search is denied")
     assert (await p.check(req("POST", "/api/reactions.add", via="mcp", tool="slack_respond"))).allowed
     assert not (await p.check(req("POST", "/api/reactions.add", via="mcp", tool="slack_react"))).allowed
+
+
+WRITES = {
+    "write": {"match": [{"method": "POST", "path": "/api/**"}]},
+    "post": {"match": [{"method": "POST", "path": "/api/chat.postMessage"}], "tools": ["slack_respond"]},
+}
+
+
+async def test_a_matching_capability_outranks_the_broad_ones_below_it():
+    p = perms({"write": "ask", "post": {"effect": "allow", "priority": 10}}, caps=WRITES)
+    o = p.effect(req("POST", "/api/chat.postMessage"))
+    assert (o.effect, o.capabilities, o.outranked) == ("allow", ("post",), ("write",))
+    assert p.effect(req("POST", "/api/chat.delete")).effect == "ask"
+
+
+async def test_a_pinned_deny_holds_against_a_lower_carve_out():
+    p = perms({"write": {"effect": "deny", "priority": 100}, "post": {"effect": "allow", "priority": 10}}, caps=WRITES)
+    assert p.effect(req("POST", "/api/chat.postMessage")).effect == "deny"
+    p = perms({"write": {"effect": "deny", "priority": 100}, "post": {"effect": "allow", "priority": 200}}, caps=WRITES)
+    assert p.effect(req("POST", "/api/chat.postMessage")).effect == "allow"
+
+
+async def test_a_tool_binding_alone_outranks_nothing():
+    p = perms({"write": "ask", "post": {"effect": "allow", "priority": 10}}, caps=WRITES)
+    o = p.effect(req("POST", "/api/reactions.add", via="mcp", tool="slack_respond"))
+    assert (o.effect, o.capabilities, o.outranked) == ("ask", ("write",), ())
+
+
+async def test_an_outranked_via_restriction_no_longer_denies():
+    p = perms({"write": {"effect": "allow", "via": ["mcp"]}, "post": {"effect": "allow", "priority": 10}}, caps=WRITES)
+    assert p.effect(req("POST", "/api/chat.postMessage")).effect == "allow"
+    assert p.effect(req("POST", "/api/chat.delete")).effect == "deny"
+
+
+def test_the_outcome_with_priorities_doesnt_depend_on_catalog_order():
+    caps = {**WRITES, "post.as-other": {"match": [{"method": "POST", "path": "/api/chat.postMessage", "params": {"username": "*"}}]}}
+    rules = {"write": "ask", "post": {"effect": "allow", "priority": 10}, "post.as-other": {"effect": "deny", "priority": 100}}
+    requests = [req("POST", "/api/chat.postMessage", q) for q in ("channel=C1", "username=ceo")] + [req("POST", "/api/x")]
+    seen = set()
+    for order in (list(caps), list(reversed(caps)), ["post", "post.as-other", "write"]):
+        p = perms(rules, caps={k: caps[k] for k in order})
+        seen.add(tuple((o.effect, tuple(sorted(o.capabilities)), tuple(sorted(o.outranked)))
+                       for o in map(p.effect, requests)))
+    assert seen == {(("allow", ("post",), ("write",)), ("deny", ("post.as-other",), ("post", "write")), ("ask", ("write",), ()))}
 
 
 def test_attach_combines_permissions_with_the_providers_policy(tmp_path):

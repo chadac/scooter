@@ -1641,7 +1641,7 @@ let
     ++ (if res.configMaps ? scooter-permissions-github then [ "github enforces permissions with no layer chosen" ] else [ ])
     ++ (let r = (sysEval { contribs.github.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
             d = builtins.fromJSON r.configMaps.scooter-permissions-github.data."github.json"; in
-      if builtins.all (c: d.rules.${c} == "deny") [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]
+      if builtins.all (c: d.rules.${c} == { effect = "deny"; priority = 100; }) [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]
         && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "pulls.read" "checks.read" "actions.read" "search" ]
         && d.unclassified == "deny"
         && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; } d.capabilities."code.push.default".match
@@ -1649,7 +1649,7 @@ let
     ++ (if res.configMaps ? scooter-permissions-gitlab then [ "gitlab enforces permissions with no layer chosen" ] else [ ])
     ++ (let r = (sysEval { contribs.gitlab.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
             d = builtins.fromJSON r.configMaps.scooter-permissions-gitlab.data."gitlab.json"; in
-      if builtins.all (c: d.rules.${c} == "deny") [ "code.push" "code.push.default" "mrs.write" "mrs.merge" "pipelines.run" "groups.admin" ]
+      if builtins.all (c: d.rules.${c} == { effect = "deny"; priority = 100; }) [ "code.push" "code.push.default" "mrs.write" "mrs.merge" "pipelines.run" "groups.admin" ]
         && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "mrs.read" "pipelines.read" "users.read" ]
         && d.unclassified == "deny"
       then [ ] else [ "gitlab standard + read-only: ${builtins.toJSON d}" ]);

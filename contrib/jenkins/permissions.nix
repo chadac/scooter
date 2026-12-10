@@ -63,7 +63,7 @@ in
     };
     # A mixin: reads only, and not the secret-bearing ones.
     read-only = layer {
-      rules = { "secrets.read" = "deny"; "build" = "deny"; "stop" = "deny"; "script" = "deny"; "configure" = "deny"; "admin" = "deny"; };
+      rules = clib.pinned 100 { "secrets.read" = "deny"; "build" = "deny"; "stop" = "deny"; "script" = "deny"; "configure" = "deny"; "admin" = "deny"; };
       unclassified = "deny";
     };
   };

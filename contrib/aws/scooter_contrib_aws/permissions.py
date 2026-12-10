@@ -182,6 +182,8 @@ class Rule:
     # Any one may approve an ask; none means the owner.
     approvers: tuple[str, ...] = ()
     self_approve: bool = True
+    # A covering capability drops the lower ones a part touches.
+    priority: int = 0
 
     @classmethod
     def from_json(cls, raw: object) -> "Rule":
@@ -189,11 +191,14 @@ class Rule:
             raw = {"effect": raw}
         if not isinstance(raw, dict) or raw.get("effect") not in EFFECTS:
             raise ValueError(f"a rule must be allow, ask or deny, not {raw!r}")
+        priority = raw.get("priority", 0)
+        if not isinstance(priority, int) or isinstance(priority, bool):
+            raise ValueError(f"priority must be an integer, not {priority!r}")
         ttl = raw.get("ttl", DEFAULT_TTL)
         if not isinstance(ttl, int) or ttl <= 0:
             raise ValueError(f"ttl must be a positive number of seconds, not {ttl!r}")
         return cls(effect=raw["effect"], ttl=ttl, approvers=tuple(raw.get("approvers") or ()),
-                   self_approve=bool(raw.get("selfApprove", True)))
+                   self_approve=bool(raw.get("selfApprove", True)), priority=priority)
 
 
 @dataclass(frozen=True)
@@ -254,6 +259,8 @@ class Verdict:
     # All for allow; else the asking or denying ones.
     capabilities: tuple[str, ...]
     ttl: int
+    # Touched, but below a covering capability's priority.
+    outranked: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -290,17 +297,20 @@ class AccountPermissions:
 
     def decide(self, part: Part) -> Verdict:
         touched = [c for c in self.capabilities if any(m.overlaps(part) for m in c.match)]
-        ids = [c.id for c in touched]
-        if not any(m.covers(part) for c in touched for m in c.match):
-            ids.append(UNCLASSIFIED)
+        covering = [c.id for c in touched if any(m.covers(part) for m in c.match)]
+        ids = [c.id for c in touched] + ([] if covering else [UNCLASSIFIED])
         rules = {i: self.rule(i) for i in ids}
-        worst = max((r.effect for r in rules.values()), key=_RANK.__getitem__)
+        top = max((rules[i].priority for i in covering), default=None)
+        outranked = tuple(i for i in ids if top is not None and rules[i].priority < top)
+        ids = [i for i in ids if i not in outranked]
+        worst = max((rules[i].effect for i in ids), key=_RANK.__getitem__)
         deciding = ids if worst == "allow" else [i for i in ids if rules[i].effect == worst]
-        return Verdict(worst, tuple(deciding), min(r.ttl for r in rules.values()))
+        return Verdict(worst, tuple(deciding), min(rules[i].ttl for i in ids), outranked)
 
     def summary(self) -> dict[str, dict]:
-        """Each capability's effect and ttl, shown to the agent."""
-        out = {c.id: {"description": c.description, "effect": self.rule(c.id).effect, "ttl": self.rule(c.id).ttl}
+        """Each capability's effect and ttl, and priority when set, shown to the agent."""
+        out = {c.id: {"description": c.description, "effect": self.rule(c.id).effect, "ttl": self.rule(c.id).ttl,
+                      **({"priority": p} if (p := self.rule(c.id).priority) else {})}
                for c in self.capabilities}
         out[UNCLASSIFIED] = {"description": self.description(UNCLASSIFIED), "effect": self.unclassified.effect,
                              "ttl": self.unclassified.ttl}
@@ -362,6 +372,8 @@ class GrantPart:
     ended: bool = False
     # Part.tags, so an approval carries only to the same tag scope.
     tags: list = field(default_factory=list)
+    # Dropped below a covering capability's priority, for auditing.
+    outranked: list[str] = field(default_factory=list)
 
     def label(self) -> str:
         return Part(self.action, self.resource, self.arn).label()
@@ -405,7 +417,7 @@ def plan(perms: AccountPermissions, parts: list[Part]) -> tuple[list[GrantPart],
             o.parts.append(p.label())
         grant.append(GrantPart(action=p.action, resource=p.resource, arn=p.arn, statement=p.statement,
                                capabilities=list(v.capabilities), ttl=v.ttl, obligations=asks,
-                               tags=[[k, list(vs)] for k, vs in p.tags]))
+                               tags=[[k, list(vs)] for k, vs in p.tags], outranked=list(v.outranked)))
     return grant, list(found.values()), errors
 
 

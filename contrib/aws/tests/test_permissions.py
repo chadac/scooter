@@ -301,6 +301,82 @@ def test_the_verdict_doesnt_depend_on_catalog_order():
         assert (a.effect, sorted(a.capabilities), a.ttl) == (b.effect, sorted(b.capabilities), b.ttl), action
 
 
+# --- priority --------------------------------------------------------------
+REPORTS = {"uploads.reports": capability(["s3:PutObject"], ["arn:aws:s3:::acme-reports/*"])}
+
+
+def carve_out(stack="standard", priority=10, **rule):
+    return perms(stack, capabilities=REPORTS,
+                 rules={"uploads.reports": {"effect": "allow", "ttl": 28800, "priority": priority, **rule}})
+
+
+def test_a_covering_capability_outranks_the_broad_ones_it_touches():
+    v = verdict(carve_out(), "s3:PutObject", "arn:aws:s3:::acme-reports/x")
+    assert (v.effect, v.capabilities, v.ttl, v.outranked) == ("allow", ("uploads.reports",), 28800, ("write",))
+
+
+def test_a_capability_that_only_overlaps_outranks_nothing():
+    # s3:Put* on the bucket also reaches PutBucketPolicy.
+    v = verdict(carve_out(), "s3:Put*", "arn:aws:s3:::acme-reports/*")
+    assert (v.effect, v.capabilities, v.outranked) == ("ask", ("write",), ())
+
+
+def test_a_carve_out_lifts_a_deny_below_it():
+    p = perms("standard", capabilities=REPORTS, rules={"write": "deny", "uploads.reports": {"effect": "allow", "priority": 10}})
+    assert verdict(p, "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "allow"
+    assert verdict(p, "s3:PutObject", "arn:aws:s3:::other/x").effect == "deny"
+
+
+def test_read_only_denies_hold_unless_the_carve_out_outranks_them():
+    assert verdict(carve_out("standard+read-only"), "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "deny"
+    assert verdict(carve_out("standard+read-only", 200), "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "allow"
+
+
+def test_a_guard_holds_against_a_carve_out_below_its_tier():
+    p = perms("standard", capabilities={"pass": capability(["iam:PassRole"])}, rules={"pass": {"effect": "allow", "priority": 500}})
+    v = verdict(p, "iam:PassRole")
+    assert (v.effect, v.capabilities, v.outranked) == ("deny", ("guard.iam-escalation",), ("pass",))
+
+
+def test_a_demoted_capability_drops_out_under_any_cover():
+    p = perms("standard", capabilities=REPORTS, rules={"write": {"effect": "ask", "priority": -1}, "uploads.reports": "allow"})
+    assert verdict(p, "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "allow"
+    # Nothing covers s3:*, so nothing drops out.
+    assert verdict(p, "s3:*").effect == "ask"
+
+
+def test_the_summary_shows_a_priority_only_where_set():
+    out = carve_out().summary()
+    assert out["uploads.reports"]["priority"] == 10 and "priority" not in out["write"]
+    assert out["guard.organization"]["priority"] == 1000
+
+
+def test_a_grant_part_records_what_was_outranked():
+    grant, obligations, errors = permissions.plan(carve_out(), [Part(action="s3:PutObject", resource="arn:aws:s3:::acme-reports/x")])
+    assert (grant[0].outranked, obligations, errors) == (["write"], [], [])
+
+
+def test_the_verdict_with_priorities_doesnt_depend_on_catalog_order():
+    doc = edit(shipped("standard+read-only"), capabilities=REPORTS,
+               rules={"uploads.reports": {"effect": "allow", "priority": 200}, "read": {"effect": "allow", "priority": 5}})
+    items = list(doc["capabilities"].items())
+    want = None
+    for seed in range(6):
+        random.Random(seed).shuffle(items)
+        p = AccountPermissions.from_json("dev", {**doc, "capabilities": dict(items)})
+        got = [(v.effect, sorted(v.capabilities), v.ttl, sorted(v.outranked)) for v in (
+            verdict(p, a, r) for a, r in (("s3:PutObject", "arn:aws:s3:::acme-reports/x"), ("s3:GetObject", "*"),
+                                           ("s3:*", "*"), ("iam:PassRole", "*"), ("kms:Decrypt", "*")))]
+        assert want is None or got == want
+        want = got
+
+
+@pytest.mark.parametrize("priority", ["10", True, 1.5])
+def test_a_non_integer_priority_is_refused(priority):
+    with pytest.raises(ValueError, match="priority must be an integer"):
+        perms("standard", rules={"write": {"effect": "ask", "priority": priority}})
+
+
 
 
 def tagged(stmt_condition=None, action="ec2:TerminateInstances"):

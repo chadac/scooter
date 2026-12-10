@@ -54,7 +54,7 @@ in
     };
     # A mixin: reads only.
     read-only = layer {
-      rules = { "pipelines.run" = "deny"; "pipelines.configure" = "deny"; "tasks.run" = "deny"; "proxies" = "deny"; "expressions" = "deny"; };
+      rules = clib.pinned 100 { "pipelines.run" = "deny"; "pipelines.configure" = "deny"; "tasks.run" = "deny"; "proxies" = "deny"; "expressions" = "deny"; };
       unclassified = "deny";
     };
   };
