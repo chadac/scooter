@@ -76,7 +76,8 @@ class HttpProxy(Transport):
                         f"{upstream}/{path}",
                         headers=headers,
                         content=body or None,
-                        params=dict(request.query_params),
+                        # multi_items keeps repeated keys such as Airtable's fields[].
+                        params=request.query_params.multi_items(),
                     )
 
                 outbound = build()

@@ -1,4 +1,4 @@
-"""The http-proxy turns upstream transport failures into a 504 or 502 instead of a traceback."""
+"""The http-proxy maps upstream transport failures to 504/502 and forwards the query intact."""
 
 from __future__ import annotations
 
@@ -50,3 +50,26 @@ def test_upstream_transport_failure_is_mapped(monkeypatch, caplog, exc, status, 
     assert resp.headers["X-Broker-Upstream-Url"] == "https://gitlab.com/api/v4/projects/1/pipelines"
     [record] = [r for r in caplog.records if r.message == "http-proxy upstream failed"]
     assert record.levelno == logging.WARNING and record.exc_info is None
+
+
+def test_repeated_query_params_are_all_forwarded(monkeypatch):
+    sent: list[httpx.Request] = []
+
+    async def capturing_send(self, request, **kw):
+        sent.append(request)
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", capturing_send)
+    provider = Provider(name="airtable", transports=[HttpProxy(upstream="https://api.airtable.com")])
+
+    async def authed() -> Identity:
+        return IDENT
+
+    app = FastAPI()
+    app.include_router(provider.transports[0].routes(provider, authed=authed), prefix="/airtable")
+
+    resp = TestClient(app).get("/airtable/v0/app1/tbl1?fields%5B%5D=Name&fields%5B%5D=Status&pageSize=5")
+
+    assert resp.status_code == 200
+    [outbound] = sent
+    assert outbound.url.params.multi_items() == [("fields[]", "Name"), ("fields[]", "Status"), ("pageSize", "5")]
