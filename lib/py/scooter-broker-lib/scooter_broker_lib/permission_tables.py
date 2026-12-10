@@ -31,7 +31,7 @@ from .forge.policy import ForgeRequest, GraphQLOperation, RefUpdate, Via, body_p
 from .permissions import Permissions
 from .types import Identity
 
-Outcome = Literal["allow", "deny"]
+Expected = Literal["allow", "ask", "deny"]
 ENV = "SCOOTER_PERMISSION_PROFILES"
 _IDENTITY = Identity(conversation_id="c", namespace="ns", service_account="system:serviceaccount:ns:sandbox-c")
 
@@ -41,7 +41,7 @@ class Case:
     name: str
     request: ForgeRequest
     # The outcome per profile stack (`standard`, `standard+read-only`); unlisted stacks are not checked.
-    expect: Mapping[str, Outcome] = field(default_factory=dict)
+    expect: Mapping[str, Expected] = field(default_factory=dict)
 
 
 @cache
@@ -67,8 +67,9 @@ def params(table: Iterable[Case]) -> list:
     return out
 
 
-async def decide(stack: str, req: ForgeRequest) -> Outcome:
-    return "allow" if (await stacks()[stack].check(req)).allowed else "deny"
+async def decide(stack: str, req: ForgeRequest) -> Expected:
+    """The stack's verdict, before any approval is raised or found."""
+    return stacks()[stack].effect(req).effect
 
 
 def unmatched(table: Iterable[Case]) -> dict[str, set[str]]:

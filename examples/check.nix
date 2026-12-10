@@ -1680,8 +1680,20 @@ let
       { what = "a glob matching nothing"; eval = permWith { capabilities = permCaps; rules."raed.*" = "deny"; }; }
       { what = "an unknown profile"; eval = permWith { capabilities = permCaps; profile = "missing"; }; }
       { what = "an empty layer"; eval = permWith { capabilities = permCaps; profile = [ { } ]; }; }
-      { what = "ask, which is not enforced yet"; eval = permWith { capabilities = permCaps; rules."write" = "ask"; }; }
+      { what = "a ttl on allow"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "allow"; ttl = "1h"; }; }; }
+      { what = "an approver naming an undeclared role"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "ask"; approvers = [ "role:nobody" ]; }; }; }
     ])
+    # `ask` reaches the broker with its approvers resolved, and brings the approval route and FGA type.
+    ++ (let e = permWith { capabilities = permCaps; approvers = [ "role:admin" ]; rules."write" = { effect = "ask"; ttl = "15m"; }; };
+            d = permDocOf e;
+            fga = builtins.fromJSON (builtins.head (map (v: v.value) (builtins.filter (v: v.name == "FGA_TYPES")
+              (builtins.head e.config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers).env) ++ [ "{}" ]));
+        in
+        if d.rules.write == { effect = "ask"; ttl = 900; approvers = [ "role:admin" ]; }
+          && e.config.scooter.approvals ? permissions
+          && (!e.config.scooter.broker.fga.enable || fga ? permission)
+        then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
+    ++ (if platform.config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
     ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" ]; } ] then [ ]
         else [ "broker.env.PERMISSIONS does not list billing alone" ])
     # Tool-only catalogs are fine; unclassified covers the rest.

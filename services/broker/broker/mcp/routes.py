@@ -205,7 +205,9 @@ class ProviderToolMiddleware(Middleware):
         kept = []
         for tool in tools:
             name = getattr(tool, "name", "") or ""
-            if not self._permitted(name).allowed:
+            # An `ask` tool stays listed; calling it raises the approval.
+            perms = self.provider.permissions
+            if perms is not None and perms.tool_effect(name).effect == "deny":
                 continue
             gate = gate_for(name)
             if gate is None:
@@ -236,7 +238,8 @@ class ProviderToolMiddleware(Middleware):
             # Unreachable through the mounted app, since auth runs first.
             raise RuntimeError("no verified identity for this tool call")
         tool = context.message.name
-        decision = self._permitted(tool)
+        perms = self.provider.permissions
+        decision = await perms.check_tool(tool, identity) if perms is not None else Decision.allow()
         if not decision.allowed:
             logger.info(
                 "tool call denied by permissions",
@@ -246,10 +249,6 @@ class ProviderToolMiddleware(Middleware):
             raise ToolError(denial_message(decision))
         with tool_context(self._context(identity, tool)):
             return await call_next(context)
-
-    def _permitted(self, tool: str) -> Decision:
-        perms = self.provider.permissions
-        return perms.check_tool(tool) if perms is not None else Decision.allow()
 
 
 class _AuthMiddleware:

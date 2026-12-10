@@ -19,6 +19,8 @@ from scooter_broker_lib.commit_identity import resolve as resolve_commit_identit
 from scooter_broker_lib.context import BrokerContext
 from scooter_broker_lib.owner import OwnerResolver, agent_host_fetcher
 from scooter_broker_lib.user_secrets import KeyRing, SecretBox
+from scooter_broker_lib.approvals import HostCards
+from scooter_broker_lib.permission_asks import PermissionAsks
 from scooter_broker_lib.permissions import attach_permissions
 from scooter_broker_lib.registry import discover_providers
 from scooter_broker_lib.types import Identity
@@ -64,11 +66,16 @@ def create_app() -> FastAPI:
         user_secrets=SecretBox(_load_keyring),
         roles=roles,
     )
+    permitted = json.loads(settings.permissions)
+    # Only a deployment with permissions can raise an `ask`, so only it gets the approval routes.
+    asks = PermissionAsks.build(
+        store_config, context.owners, authorizer, HostCards(settings.agent_host_url) if settings.agent_host_url else None,
+    ) if permitted else None
     providers = attach_permissions(
-        discover_providers([builtin_providers], context=context),
-        settings.permissions_dir,
-        json.loads(settings.permissions),
+        discover_providers([builtin_providers], context=context), settings.permissions_dir, permitted, asks,
     )
+    if asks is not None:
+        providers.append(asks.provider(providers))
 
     # Sandbox provisioning lives in the agent-host (session/k8sProvisioner.ts), not here.
 

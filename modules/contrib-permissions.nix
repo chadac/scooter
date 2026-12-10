@@ -9,12 +9,40 @@ let
   cfg = config.scooter;
   # A tokenproxy that declares capabilities denies whatever they don't cover.
   baseLayers = c: lib.optional (c.type == "tokenproxy" && c.permissions.capabilities != { }) { rules = { }; unclassified = "deny"; };
-  docs = lib.filterAttrs (_: d: d != null) (lib.mapAttrs (name: c: perms.render name c.permissions (baseLayers c))
+  render = perms.renderWith {
+    inherit (cfg.permissions) defaultApprovers;
+    roles = builtins.attrNames cfg.roles ++ [ "admin" ];
+  };
+  docs = lib.filterAttrs (_: d: d != null) (lib.mapAttrs (name: c: render name c.permissions (baseLayers c))
     (lib.filterAttrs (_: c: c.enable) config.contribs));
   configMap = name: "scooter-permissions-${name}";
+  asks = lib.any (d: lib.any (r: builtins.isAttrs r && r.effect == "ask") (builtins.attrValues d.rules)) (builtins.attrValues docs);
 in
 {
+  options.scooter.permissions = {
+    defaultApprovers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "role:admin" ];
+      description = ''
+        Who may approve an `ask` rule when neither the rule nor its contrib names
+        approvers. Empty leaves it to the conversation owner.
+      '';
+    };
+    fgaTypes = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      readOnly = true;
+      internal = true;
+      default = lib.optionalAttrs asks { permission.approver = [ "user" "role#member" ]; };
+      description = "The OpenFGA type `ask` approvers are written on, when any rule asks.";
+    };
+  };
+
   config = lib.mkIf (cfg.broker.enable && docs != { }) {
+    # Where the agent-host relays an `ask` card's answer (scooter_broker_lib.permission_asks).
+    scooter.approvals = lib.mkIf asks {
+      permissions = { brokerPrefix = "/permissions/approvals"; pendingPath = "/permissions/approvals/pending"; };
+    };
     kubernetes.resources.configMaps = lib.mapAttrs' (name: d: lib.nameValuePair (configMap name) {
       metadata = { name = configMap name; namespace = cfg.namespace; };
       data."${name}.json" = builtins.toJSON d;

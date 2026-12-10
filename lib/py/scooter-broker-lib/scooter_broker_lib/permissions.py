@@ -1,4 +1,4 @@
-"""Provider permissions: a catalog of capabilities, an allow/deny rule per capability, and the check every request gets.
+"""Provider permissions: a catalog of capabilities, an allow/ask/deny rule per capability, and the check every request gets.
 
 Nix folds `contribs.<name>.permissions` into one JSON document per contrib
 (`Permissions.from_json`). A request is classified into every capability it
@@ -11,21 +11,40 @@ import json
 import logging
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 from urllib.parse import parse_qs
 
 from .forge.methods import decoded_path
 from .forge.policy import AllOf, Decision, ForgeRequest, Via
-from .types import Provider
+from .types import Identity, Provider
 
 logger = logging.getLogger(__name__)
 
-Effect = Literal["allow", "deny"]
-EFFECTS: tuple[Effect, ...] = ("allow", "deny")
+Effect = Literal["allow", "ask", "deny"]
+EFFECTS: tuple[Effect, ...] = ("allow", "ask", "deny")
+_RANK = {"allow": 0, "ask": 1, "deny": 2}
+# How long an approved `ask` lasts unless its rule says otherwise.
+DEFAULT_TTL = 3600
 VIAS: tuple[Via, ...] = ("forge-proxy", "http-proxy", "mcp")
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What the rules say about one request or tool, before anything acts on it."""
+
+    effect: Effect
+    # The capabilities that decided it: those denied, those needing approval, or all matched.
+    capabilities: tuple[str, ...]
+    reason: str
+
+
+class Asker(Protocol):
+    """Raises or finds the approval an `ask` needs (permission_asks.PermissionAsks)."""
+
+    async def ask(self, perms: "Permissions", capabilities: tuple[str, ...], identity: Identity, what: str) -> Decision: ...
 
 
 @dataclass(frozen=True)
@@ -35,8 +54,10 @@ class Permissions:
     provider: str
     capabilities: tuple[Capability, ...]
     rules: Mapping[str, Rule]
-    unclassified: Effect = "allow"
+    unclassified: Literal["allow", "deny"] = "allow"
     name: str = "permissions"
+    # Where `ask` goes; without one, `ask` is denied.
+    asker: Asker | None = field(default=None, compare=False)
 
     @classmethod
     def from_json(cls, provider: str, doc: str | bytes | Mapping[str, object]) -> "Permissions":
@@ -47,6 +68,7 @@ class Permissions:
                     id=cid,
                     match=tuple(Match.from_json(m) for m in c.get("match") or ()),
                     tools=frozenset(_strings(c.get("tools") or [], f"{cid}.tools")),
+                    description=str(c.get("description") or ""),
                 )
                 for cid, c in (raw.get("capabilities") or {}).items()
             )
@@ -54,8 +76,8 @@ class Permissions:
             if unknown:
                 raise ValueError(f"rules for unknown capabilities {sorted(unknown)}")
             unclassified = raw.get("unclassified", "allow")
-            if unclassified not in EFFECTS:
-                raise ValueError(f"unclassified must be one of {EFFECTS}, not {unclassified!r}")
+            if unclassified not in ("allow", "deny"):
+                raise ValueError(f"unclassified must be allow or deny, not {unclassified!r}")
             rules = {cid: Rule.from_json(r) for cid, r in (raw.get("rules") or {}).items()}
         except ValueError as e:
             raise ValueError(f"contribs.{provider}.permissions: {e}") from None
@@ -80,42 +102,67 @@ class Permissions:
         except _Ambiguous:
             return None
 
-    async def check(self, req: ForgeRequest) -> Decision:
+    def effect(self, req: ForgeRequest) -> Outcome:
         caps = self.classify(req)
         if caps is None:
-            return Decision.deny(
+            return Outcome("deny", (), (
                 f"{self.provider}: {req.method} {req.path} is ambiguous: an encoded path, "
                 f"or parameters repeated or in a body that is not form or JSON ({self._where})"
-            )
+            ))
         if not caps:
             if self.unclassified == "allow":
-                return Decision.allow()
-            return Decision.deny(
+                return Outcome("allow", (), "")
+            return Outcome("deny", (), (
                 f"{self.provider}: {req.method} {req.path} matches no capability, "
                 f"and unclassified requests are denied ({self._where})"
-            )
+            ))
         return self._decide(caps, req.via)
 
-    def check_tool(self, tool: str) -> Decision:
-        """Whether an MCP tool may run; one bound to no capability may, and its requests are checked as it makes them."""
+    def tool_effect(self, tool: str) -> Outcome:
+        """A tool bound to no capability runs, and its requests are checked as it makes them."""
         caps = [c.id for c in self.capabilities if tool in c.tools]
-        return self._decide(caps, "mcp") if caps else Decision.allow()
+        return self._decide(caps, "mcp") if caps else Outcome("allow", (), "")
+
+    async def check(self, req: ForgeRequest) -> Decision:
+        return await self._act(self.effect(req), req.identity, f"{req.method} {req.path}")
+
+    async def check_tool(self, tool: str, identity: Identity) -> Decision:
+        return await self._act(self.tool_effect(tool), identity, f"the {tool} tool")
+
+    def capability(self, cid: str) -> Capability | None:
+        return next((c for c in self.capabilities if c.id == cid), None)
+
+    def rule(self, cid: str) -> Rule:
+        # A capability with no rule of its own counts as unclassified.
+        return self.rules.get(cid, Rule(self.unclassified))
 
     @property
     def _where(self) -> str:
         return f"contribs.{self.provider}.permissions"
 
-    def _decide(self, caps: list[str], via: Via) -> Decision:
-        # A capability with no rule of its own counts as unclassified.
-        rules = {c: self.rules.get(c, Rule(self.unclassified)) for c in caps}
-        denied = next((c for c in caps if rules[c].on(via) == "deny"), None)
-        if denied is None:
-            return Decision.allow(f"{self.provider}:{','.join(caps)}")
-        rule = rules[denied]
-        if rule.effect == "allow":
+    def _decide(self, caps: list[str], via: Via) -> Outcome:
+        effects = {c: self.rule(c).on(via) for c in caps}
+        worst = max(effects.values(), key=_RANK.__getitem__)
+        if worst == "allow":
+            return Outcome("allow", tuple(caps), f"{self.provider}:{','.join(caps)}")
+        if worst == "ask":
+            asked = tuple(c for c in caps if effects[c] == "ask")
+            return Outcome("ask", asked, f"{self.provider}:{','.join(asked)} needs approval ({self._where})")
+        denied = next(c for c in caps if effects[c] == "deny")
+        rule = self.rule(denied)
+        if rule.effect != "deny":
             only = ", ".join(sorted(rule.via or ()))
-            return Decision.deny(f"{self.provider}:{denied} is allowed only via {only}, not {via} ({self._where})")
-        return Decision.deny(f"{self.provider}:{denied} is denied ({self._where})")
+            return Outcome("deny", (denied,), f"{self.provider}:{denied} is allowed only via {only}, not {via} ({self._where})")
+        return Outcome("deny", (denied,), f"{self.provider}:{denied} is denied ({self._where})")
+
+    async def _act(self, outcome: Outcome, identity: Identity, what: str) -> Decision:
+        if outcome.effect == "allow":
+            return Decision.allow(outcome.reason)
+        if outcome.effect == "deny":
+            return Decision.deny(outcome.reason)
+        if self.asker is None:
+            return Decision.deny(f"{outcome.reason}, but approvals are not configured")
+        return await self.asker.ask(self, outcome.capabilities, identity, what)
 
 
 @dataclass(frozen=True)
@@ -123,13 +170,17 @@ class Rule:
     effect: Effect
     # The channels the effect holds on; on any other the capability is denied.
     via: frozenset[str] | None = None
+    # For `ask`: how long an approval lasts, who may give it, and whether the owner may.
+    ttl: int = DEFAULT_TTL
+    approvers: tuple[str, ...] = ()
+    self_approve: bool = True
 
     @classmethod
     def from_json(cls, raw: object) -> "Rule":
         if isinstance(raw, str):
             raw = {"effect": raw}
         if not isinstance(raw, dict):
-            raise ValueError(f"a rule must be an effect or {{effect, via}}, not {raw!r}")
+            raise ValueError(f"a rule must be an effect or {{effect, via, ...}}, not {raw!r}")
         effect = raw.get("effect")
         if effect not in EFFECTS:
             raise ValueError(f"effect must be one of {EFFECTS}, not {effect!r}")
@@ -138,7 +189,14 @@ class Rule:
             via = frozenset(_strings(via, "via"))
             if not via <= set(VIAS):
                 raise ValueError(f"via must be among {VIAS}, not {sorted(via)}")
-        return cls(effect=effect, via=via)
+        approvers = _strings(raw.get("approvers") or [], "approvers")
+        ttl = raw.get("ttl", DEFAULT_TTL)
+        if effect != "ask" and (approvers or "ttl" in raw or "selfApprove" in raw):
+            raise ValueError(f"ttl, approvers and selfApprove are for ask, not {effect}")
+        if not isinstance(ttl, int) or ttl <= 0:
+            raise ValueError(f"ttl must be a positive number of seconds, not {ttl!r}")
+        return cls(effect=effect, via=via, ttl=ttl, approvers=approvers,
+                   self_approve=bool(raw.get("selfApprove", True)))
 
     def on(self, via: str) -> Effect:
         return self.effect if self.via is None or via in self.via else "deny"
@@ -150,6 +208,8 @@ class Capability:
     match: tuple[Match, ...] = ()
     # MCP tools whose calls and requests exercise it.
     tools: frozenset[str] = frozenset()
+    # Shown on the approval card when it needs one.
+    description: str = ""
 
 
 _MATCH_FIELDS = frozenset({"method", "host", "path", "repoPath", "params", "kind", "repo", "git", "graphql"})
@@ -292,8 +352,10 @@ def _opt_str(raw: Mapping[str, object], key: str) -> str | None:
     return v
 
 
-def attach_permissions(providers: Iterable[Provider], directory: str, names: Iterable[str]) -> list[Provider]:
-    """Each provider named in `names` with <directory>/<name>.json checked alongside its own policy.
+def attach_permissions(
+    providers: Iterable[Provider], directory: str, names: Iterable[str], asker: Asker | None = None,
+) -> list[Provider]:
+    """Each provider named in `names` with <directory>/<name>.json checked alongside its own policy, `ask` going to `asker`.
 
     One whose file fails to load is dropped, so it is absent rather than unrestricted.
     """
@@ -304,7 +366,7 @@ def attach_permissions(providers: Iterable[Provider], directory: str, names: Ite
             out.append(p)
             continue
         try:
-            perms = Permissions.from_json(p.name, (Path(directory) / f"{p.name}.json").read_text())
+            perms = replace(Permissions.from_json(p.name, (Path(directory) / f"{p.name}.json").read_text()), asker=asker)
         except Exception:
             logger.exception("provider permissions FAILED to load; the provider is now ABSENT", extra={"provider": p.name})
             continue

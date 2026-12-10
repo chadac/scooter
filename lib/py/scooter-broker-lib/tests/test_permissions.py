@@ -147,7 +147,9 @@ async def test_forge_fields():
     ({"capabilities": {"x": {"match": [{"git": {"service": "push"}}]}}}, "git.service"),
     ({"capabilities": {"x": {"match": [{"path": "/{a"}]}}}, "unbalanced"),
     ({"rules": {"x": "allow"}}, "unknown capabilities"),
-    ({"capabilities": {"x": {}}, "rules": {"x": "ask"}}, "effect must be"),
+    ({"capabilities": {"x": {}}, "rules": {"x": "maybe"}}, "effect must be"),
+    ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "allow", "ttl": 60}}}, "are for ask"),
+    ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "ask", "ttl": 0}}}, "ttl must be"),
     ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "allow", "via": ["ssh"]}}}, "via must"),
     ({"unclassified": "ask"}, "unclassified must be"),
 ])
@@ -183,10 +185,10 @@ TOOLS = {**SLACK, "post": {**SLACK["post"], "tools": ["slack_respond"]}, "search
 
 async def test_a_tool_is_checked_by_the_capabilities_it_is_bound_to():
     p = perms({"post": {"effect": "allow", "via": ["mcp"]}, "search": "deny"}, unclassified="deny", caps=TOOLS)
-    assert p.check_tool("slack_respond").allowed
-    assert p.check_tool("slack_search").reason == "slack:search is denied (contribs.slack.permissions)"
+    assert (await p.check_tool("slack_respond", IDENT)).allowed
+    assert (await p.check_tool("slack_search", IDENT)).reason == "slack:search is denied (contribs.slack.permissions)"
     # Unbound tools run; the requests they make are still checked.
-    assert p.check_tool("slack_react").allowed
+    assert (await p.check_tool("slack_react", IDENT)).allowed
     # A tool's requests count as its bound capability.
     assert (await p.check(req("GET", "/api/search.messages", via="mcp", tool="slack_search"))).reason.startswith(
         "slack:search is denied")
