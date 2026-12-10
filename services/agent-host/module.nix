@@ -6,7 +6,10 @@ in
 {
   scooter.packages = {
     # The ACP agent.
-    scooter-agent = lib.mkDefault buildPkgs.goose-cli;
+    scooter-agent = lib.mkDefault (buildPkgs.goose-cli.overrideAttrs (old: {
+      # Sanitizes Bedrock tool names; drop once nixpkgs goose has it.
+      patches = (old.patches or [ ]) ++ [ ./goose-bedrock-tool-name.patch ];
+    }));
     scooter-agent-host = lib.mkDefault (buildPkgs.callPackage ./. { });
   };
 
