@@ -86,6 +86,9 @@ content tags and also gain `vX.Y.Z`; the flake is published to
   (v1.5.1), goose ran them itself, in the agent-host pod. (#1482)
 - **goose on Bedrock** no longer gets stuck after the model calls a tool by an
   invalid name. A session that is already stuck still needs a Compact. (#1541)
+- **Attachment-only messages** (images or files with no text) no longer send
+  Bedrock a blank text block, which broke every later turn in the
+  conversation. (#1496)
 - **Shell commands**: timed-out and stopped commands are killed in the sandbox
   instead of running on (#1495), and BYOC conversations honour the timeout
   (#1489).
