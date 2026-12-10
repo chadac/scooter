@@ -54,6 +54,8 @@ in
         };
       };
       skills."scooter-jenkins.md" = ./skills/scooter-jenkins.md;
+      # Opt in with `contribs.jenkins.permissions.profile`; allowWrites still applies.
+      permissions = import ./permissions.nix { inherit lib; };
     };
   };
 }
