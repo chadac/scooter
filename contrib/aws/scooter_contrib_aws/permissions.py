@@ -27,25 +27,43 @@ def _opaque(p: str) -> bool:
     return "[" in p or "]" in p
 
 
+def _star_tails(s: str) -> list[bool]:
+    """tails[k] says whether s[k:] is all `*`."""
+    tails = [True] * (len(s) + 1)
+    for k in range(len(s) - 1, -1, -1):
+        tails[k] = s[k] == "*" and tails[k + 1]
+    return tails
+
+
 @lru_cache(maxsize=4096)
 def glob_overlaps(p: str, q: str) -> bool:
     """Could some string match both globs? Brackets fail closed."""
     if _opaque(p) or _opaque(q):
         return True
-
-    @lru_cache(maxsize=None)
-    def go(i: int, j: int) -> bool:
-        if i == len(p):
-            return all(c == "*" for c in q[j:])
-        if j == len(q):
-            return all(c == "*" for c in p[i:])
-        if p[i] == "*":
-            return go(i + 1, j) or go(i, j + 1)
-        if q[j] == "*":
-            return go(i, j + 1) or go(i + 1, j)
-        return (p[i] == q[j] or "?" in (p[i], q[j])) and go(i + 1, j + 1)
-
-    return go(0, 0)
+    p_tail, q_tail = _star_tails(p), _star_tails(q)
+    # Positions in q reachable together with position i in p.
+    row = {0}
+    for i, a in enumerate(p):
+        reach: set[int] = set()
+        for j in sorted(row):
+            # A `*` on either side lets q advance while p stays.
+            while j not in reach:
+                reach.add(j)
+                if j == len(q) or not (a == "*" or q[j] == "*"):
+                    break
+                j += 1
+        row = set()
+        for j in reach:
+            if j == len(q):
+                if p_tail[i]:
+                    return True
+            elif a == "*" or q[j] == "*":
+                row.add(j)
+            elif a == q[j] or "?" in (a, q[j]):
+                row.add(j + 1)
+        if not row:
+            return False
+    return any(q_tail[j] for j in row)
 
 
 @lru_cache(maxsize=4096)
@@ -54,19 +72,32 @@ def glob_covers(rule: str, req: str) -> bool:
     if _opaque(rule) or _opaque(req):
         return False
 
-    @lru_cache(maxsize=None)
-    def go(i: int, j: int) -> bool:
-        if i == len(rule):
-            return j == len(req)
-        if rule[i] == "*":
-            return go(i + 1, j) or (j < len(req) and go(i, j + 1))
-        if j == len(req):
-            return False
-        if rule[i] == "?":
-            return req[j] != "*" and go(i + 1, j + 1)
-        return rule[i] == req[j] and go(i + 1, j + 1)
+    def close(states: set[int]) -> set[int]:
+        # A rule `*` can match nothing, so the position after it is live too.
+        out: set[int] = set()
+        for i in states:
+            while i not in out:
+                out.add(i)
+                if i == len(rule) or rule[i] != "*":
+                    break
+                i += 1
+        return out
 
-    return go(0, 0)
+    live = close({0})
+    for c in req:
+        step: set[int] = set()
+        for i in live:
+            if i == len(rule):
+                continue
+            r = rule[i]
+            if r == "*":
+                step.add(i)
+            elif r == c or (r == "?" and c != "*"):
+                step.add(i + 1)
+        live = close(step)
+        if not live:
+            return False
+    return len(rule) in live
 
 
 def _split_action(a: str) -> tuple[str, str]:

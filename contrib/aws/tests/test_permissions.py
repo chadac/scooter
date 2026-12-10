@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import random
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import pytest
 
@@ -38,6 +40,95 @@ def test_glob_overlaps(p, q, want):
 ])
 def test_glob_covers(rule_glob, req, want):
     assert glob_covers(rule_glob, req) is want
+
+
+# S3 keys reach 1024 bytes; these ARNs go well past that.
+_LONG_KEY = "arn:aws:s3:::bucket/" + "k" * 2500
+
+
+@pytest.mark.parametrize("rule_glob,req,want", [
+    ("arn:aws:s3:::*", _LONG_KEY, True),
+    ("arn:aws:s3:::bucket/*", _LONG_KEY, True),
+    ("arn:aws:s3:::bucket/*k", _LONG_KEY, True),
+    ("arn:aws:s3:::bucket/*x", _LONG_KEY, False),
+    ("arn:aws:s3:::other/*", _LONG_KEY, False),
+    ("arn:aws:s3:::*", _LONG_KEY + "*", True),
+    (_LONG_KEY, _LONG_KEY, True),
+    ("arn:aws:s3:::bucket/" + "?" * 2500, _LONG_KEY, True),
+    ("arn:aws:s3:::bucket/" + "?" * 2500, _LONG_KEY[:-1] + "*", False),
+])
+def test_glob_covers_long_arns(rule_glob, req, want):
+    assert glob_covers(rule_glob, req) is want
+
+
+@pytest.mark.parametrize("p,q,want", [
+    ("arn:aws:s3:::bucket/*", _LONG_KEY, True),
+    (_LONG_KEY, "arn:aws:s3:::bucket/*", True),
+    ("arn:aws:s3:::bucket/*x", _LONG_KEY, False),
+    ("arn:aws:s3:::bucket/k*", "*" + "k" * 2500, True),
+    (_LONG_KEY + "*", _LONG_KEY + "x", True),
+    (_LONG_KEY + "x", _LONG_KEY + "y", False),
+    ("*k*k*k*", _LONG_KEY, True),
+])
+def test_glob_overlaps_long_arns(p, q, want):
+    assert glob_overlaps(p, q) is want
+
+
+def _overlaps_recursive(p: str, q: str) -> bool:
+    """The recursive definition glob_overlaps must agree with."""
+    if permissions._opaque(p) or permissions._opaque(q):
+        return True
+
+    @lru_cache(maxsize=None)
+    def go(i: int, j: int) -> bool:
+        if i == len(p):
+            return all(c == "*" for c in q[j:])
+        if j == len(q):
+            return all(c == "*" for c in p[i:])
+        if p[i] == "*":
+            return go(i + 1, j) or go(i, j + 1)
+        if q[j] == "*":
+            return go(i, j + 1) or go(i + 1, j)
+        return (p[i] == q[j] or "?" in (p[i], q[j])) and go(i + 1, j + 1)
+
+    return go(0, 0)
+
+
+def _covers_recursive(rule: str, req: str) -> bool:
+    """The recursive definition glob_covers must agree with."""
+    if permissions._opaque(rule) or permissions._opaque(req):
+        return False
+
+    @lru_cache(maxsize=None)
+    def go(i: int, j: int) -> bool:
+        if i == len(rule):
+            return j == len(req)
+        if rule[i] == "*":
+            return go(i + 1, j) or (j < len(req) and go(i, j + 1))
+        if j == len(req):
+            return False
+        if rule[i] == "?":
+            return req[j] != "*" and go(i + 1, j + 1)
+        return rule[i] == req[j] and go(i + 1, j + 1)
+
+    return go(0, 0)
+
+
+def _random_globs(seed: int, count: int) -> list[tuple[str, str]]:
+    rng = random.Random(seed)
+    alphabet = "ab*?"
+
+    def glob() -> str:
+        s = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 7)))
+        return s + "[" if rng.random() < 0.03 else s
+
+    return [(glob(), glob()) for _ in range(count)]
+
+
+def test_glob_algebra_matches_recursive_definition():
+    for p, q in _random_globs(seed=1530, count=20000):
+        assert glob_overlaps(p, q) is _overlaps_recursive(p, q), (p, q)
+        assert glob_covers(p, q) is _covers_recursive(p, q), (p, q)
 
 
 def test_actions_match_service_and_verb_separately():
