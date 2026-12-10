@@ -1,0 +1,122 @@
+{
+  "capabilities": {
+    "home.exec": {
+      "description": "Run a command in a container on home.",
+      "match": [
+        {
+          "host": "home.k8s.scooter",
+          "method": "GET|POST",
+          "path": "/api/v1/namespaces/{namespace}/pods/*/exec"
+        }
+      ],
+      "scope": [
+        "labels",
+        "container",
+        "argv"
+      ]
+    },
+    "home.read": {
+      "match": [
+        {
+          "host": "home.k8s.scooter",
+          "method": "GET|HEAD|OPTIONS"
+        },
+        {
+          "host": "home.k8s.scooter",
+          "method": "POST|PUT|PATCH|DELETE",
+          "params": {
+            "dryRun": "All"
+          }
+        }
+      ]
+    },
+    "home.secrets.helm": {
+      "match": [
+        {
+          "host": "home.k8s.scooter",
+          "method": "GET",
+          "path": "/api/v1/namespaces/{namespace}/secrets/sh.helm.release.v1.*"
+        },
+        {
+          "host": "home.k8s.scooter",
+          "method": "GET",
+          "path": "/api/v1/namespaces/{namespace}/secrets"
+        }
+      ]
+    },
+    "home.secrets.read": {
+      "description": "Read a Secret's values on home.",
+      "match": [
+        {
+          "exceptPath": "/api/v1/namespaces/*/secrets/sh.helm.release.v1.*",
+          "host": "home.k8s.scooter",
+          "method": "GET",
+          "path": "/api/v1/namespaces/{namespace}/secrets/{name}"
+        }
+      ]
+    },
+    "home.write": {
+      "description": "Create, change or delete objects in a namespace on home.",
+      "match": [
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "exceptPath": [
+            "/api/*/namespaces/*/{status,finalize}",
+            "/api/*/namespaces/*/pods/*/{exec,attach,portforward}"
+          ],
+          "host": "home.k8s.scooter",
+          "method": "POST|PUT|PATCH|DELETE",
+          "path": "/api{,s/*}/*/namespaces/{namespace}/{*,*/**}"
+        }
+      ]
+    },
+    "home.write.cluster": {
+      "description": "Create, change or delete cluster-scoped objects on home, Namespaces included.",
+      "match": [
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "exceptPath": "/api{,s/*}/*/namespaces/*/{*,*/**}",
+          "host": "home.k8s.scooter",
+          "method": "POST|PUT|PATCH|DELETE",
+          "path": "/api{,s/*}/*/{*,*/**}"
+        },
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "host": "home.k8s.scooter",
+          "method": "POST|PUT|PATCH|DELETE",
+          "path": "/api/*/namespaces/*/{status,finalize}"
+        }
+      ]
+    }
+  },
+  "rules": {
+    "home.exec": {
+      "effect": "ask",
+      "ttl": 3600,
+      "via": [
+        "mcp"
+      ]
+    },
+    "home.read": "allow",
+    "home.secrets.helm": "allow",
+    "home.secrets.read": {
+      "effect": "ask",
+      "ttl": 3600
+    },
+    "home.write": {
+      "effect": "ask",
+      "ttl": 3600
+    },
+    "home.write.cluster": {
+      "effect": "ask",
+      "ttl": 3600
+    }
+  },
+  "unclassified": "deny"
+}

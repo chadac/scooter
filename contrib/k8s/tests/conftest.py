@@ -1,22 +1,34 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+import json
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 
+import httpx
 import pytest
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
 
-from scooter_broker_lib.mcp import ToolContext
-from scooter_broker_lib.owner import OwnerResolver
+from scooter_broker_lib.authz import EntryAuthorizer
+from scooter_broker_lib.forge import AllOf
+from scooter_broker_lib.mcp import ToolContext, tool_context
+from scooter_broker_lib.permission_asks import PermissionAsks
+from scooter_broker_lib.permissions import Permissions
 from scooter_broker_lib.testing import create_schema, sqlite_config
 from scooter_broker_lib.types import Identity, Provider
 from scooter_contrib_k8s import mcp_tools
+from scooter_contrib_k8s.auth import Endpoint
 from scooter_contrib_k8s.config import ClusterConfig
-from scooter_contrib_k8s.kube import ExecResult, K8sError, Resource, resolve
+from scooter_contrib_k8s.forge import ClusterLink, KubePolicy
+from scooter_contrib_k8s.hooks import KubeHooks
+from scooter_contrib_k8s.kube import ExecResult, K8sError, Kube, KubeGateway, Resource, card_detail, resolve
 from scooter_contrib_k8s.service import Cluster, K8sService
-from scooter_contrib_k8s.store import GrantStore, _Base
 from scooter_schema.broker import Base
+
+# contribs.k8s.permissions for one cluster, `home`, as Nix renders it (examples/check.nix keeps it current).
+CATALOG = json.loads((Path(__file__).parent / "catalog.json").read_text())
+IDENT = Identity(conversation_id="conv", namespace="ns", service_account="sandbox")
+OWNER = "alice"
 
 RESOURCES = [
     Resource("v1", "Pod", "pods", True, ("po",)),
@@ -38,17 +50,16 @@ def merge(a: dict, b: dict) -> dict:
 
 @dataclass
 class FakeKube:
-    """One cluster in memory: objects by (kind, namespace, name)."""
+    """One cluster in memory, objects by (kind, namespace, name), for the service's own logic."""
 
     objects: dict[tuple, dict] = field(default_factory=dict)
+    #: (verb, dry_run, card detail) for every write.
     calls: list[tuple] = field(default_factory=list)
-    #: (verb, actor) for every call that took one.
-    actors: list[tuple] = field(default_factory=list)
     #: Raised by every dry run, as validation or admission would.
     dry_run_error: K8sError | None = None
+    #: Raised by every real write, as the permissions do when they ask.
+    write_error: K8sError | None = None
     version: int = 0
-    #: Raised by every redacted read, as when the broker can't read Secrets.
-    redacted_error: K8sError | None = None
 
     def add(self, obj: dict) -> None:
         m = obj["metadata"]
@@ -66,75 +77,61 @@ class FakeKube:
             raise K8sError(f'404 {res.name} "{name}" not found', 404)
         return obj
 
-    async def list(self, res, namespace, *, label_selector="", field_selector="", limit=0, actor=None, redacted=False):
+    async def list(self, res, namespace, *, label_selector="", field_selector="", limit=0, redacted=False):
         return [copy.deepcopy(o) for (k, ns, _), o in self.objects.items()
                 if k == res.kind and (namespace is None or ns == namespace)]
 
-    async def get(self, res, name, namespace, *, actor=None, redacted=False):
-        if redacted and self.redacted_error:
-            raise self.redacted_error
-        if actor is not None:
-            self.actors.append(("get", actor))
+    async def get(self, res, name, namespace, *, redacted=False):
+        if not redacted:
+            self._write("get", False)
         return copy.deepcopy(self._find(res, name, namespace))
 
     async def logs(self, pod, namespace, **kw):
         self._find(Resource("v1", "Pod", "pods", True), pod, namespace)
         return "line 1\nline 2\n"
 
-    def _write(self, verb, dry_run, actor):
-        self.calls.append((verb, dry_run))
-        self.actors.append((verb, actor))
+    def _write(self, verb, dry_run):
+        self.calls.append((verb, dry_run, card_detail()))
         if dry_run and self.dry_run_error:
             raise self.dry_run_error
+        if not dry_run and self.write_error:
+            raise self.write_error
 
-    async def apply(self, res, body, *, dry_run, actor):
-        self._write("apply", dry_run, actor)
-        m = body["metadata"]
-        live = self.objects.get((res.kind, m.get("namespace"), m["name"]), {})
-        out = merge(live, body)
-        if not dry_run:
-            self.version += 1
-            out["metadata"]["resourceVersion"] = str(self.version)
-            self.add(out)
-        return copy.deepcopy(out)
+    async def apply(self, res, body, *, dry_run):
+        return (await self.apply_all([(res, body)], dry_run=dry_run))[0]
 
-    async def delete(self, res, name, namespace, *, dry_run, actor):
+    async def apply_all(self, objs, *, dry_run):
+        self._write("apply", dry_run)
+        out = []
+        for res, body in objs:
+            m = body["metadata"]
+            o = merge(self.objects.get((res.kind, m.get("namespace"), m["name"]), {}), body)
+            if not dry_run:
+                self.version += 1
+                o["metadata"]["resourceVersion"] = str(self.version)
+                self.add(o)
+            out.append(copy.deepcopy(o))
+        return out
+
+    async def delete(self, res, name, namespace, *, dry_run):
         self._find(res, name, namespace)
-        self._write("delete", dry_run, actor)
+        self._write("delete", dry_run)
         if not dry_run:
             del self.objects[(res.kind, namespace, name)]
 
-    async def patch(self, res, name, namespace, patch, *, dry_run, actor):
+    async def patch(self, res, name, namespace, patch, *, dry_run):
         out = merge(self._find(res, name, namespace), patch)
-        self._write("patch", dry_run, actor)
+        self._write("patch", dry_run)
         if not dry_run:
             self.add(out)
 
-    async def exec(self, pod, namespace, argv, *, actor, **kw):
-        self._write("exec", False, actor)
+    async def restart(self, res, name, namespace, *, dry_run):
+        self._find(res, name, namespace)
+        self._write("restart", dry_run)
+
+    async def exec(self, pod, namespace, argv, **kw):
+        self._write("exec", False)
         return ExecResult(stdout=f"ran {' '.join(argv)}\n", stderr="", exit_code=0)
-
-
-@dataclass
-class FakeCards:
-    raised: list[dict] = field(default_factory=list)
-
-    async def raise_(self, conversation_id, contrib, card):
-        self.raised.append(card)
-
-    async def withdraw(self, conversation_id, contrib, request_id):
-        return None
-
-
-VIEWS = {
-    "conv": {"owner": "alice", "visibility": "shared"},
-    "other": {"owner": "alice", "visibility": "shared"},
-    "ownerless": {"owner": "", "visibility": "shared"},
-}
-
-
-async def _view(cid):
-    return VIEWS.get(cid)
 
 
 @pytest.fixture
@@ -153,64 +150,106 @@ def kube():
 
 
 @pytest.fixture
-def prod():
-    return FakeKube()
-
-
-@pytest.fixture
-async def service(kube, prod):
+def configured(kube):
     clusters = {
-        "home": Cluster(ClusterConfig(name="home", auth={"type": "inCluster"}, grants_enabled=True,
-                                      grant_max_minutes=30), kube),
-        "prod": Cluster(ClusterConfig(name="prod", auth={"type": "inCluster"},
-                                      approvers=("admin@example.com",)), prod),
-        "ro": Cluster(ClusterConfig(name="ro", auth={"type": "inCluster"}, read_only=True), FakeKube()),
+        "home": Cluster(ClusterConfig(name="home", auth={"type": "inCluster"}), kube),
+        "prod": Cluster(ClusterConfig(name="prod", auth={"type": "inCluster"}, impersonate="scooter-k8s"), FakeKube()),
     }
-    grants = GrantStore(sqlite_config())
-    await create_schema(grants, _Base)
-    svc = K8sService(clusters, grants, OwnerResolver(_view, ttl=0))
-    return svc
-
-
-@pytest.fixture
-def cards():
-    return FakeCards()
-
-
-@pytest.fixture
-async def configured(service, cards):
-    service.approvals.configure(sqlite_config(), cards)
-    await create_schema(service.approvals, Base)
-    mcp_tools.configure(service)
-    yield service
+    svc = K8sService(clusters)
+    mcp_tools.configure(svc)
+    yield svc
     mcp_tools.configure(None)
 
 
-@pytest.fixture
-def app(configured):
-    a = FastAPI()
-
-    async def authed() -> Identity:
-        return Identity(conversation_id="", namespace="ns", service_account="agent-host", is_approver=True)
-
-    a.include_router(configured.approvals.routes(Provider(name="k8s", transports=[]), authed), prefix="/k8s")
-    return a
-
-
-@pytest.fixture
-async def http(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://broker") as c:
-        yield c
-
-
-def ctx(conversation: str = "conv") -> ToolContext:
+def ctx(conversation: str = "conv", provider: Provider | None = None, tool: str | None = None) -> ToolContext:
     return ToolContext(
-        identity=Identity(conversation_id=conversation, namespace="ns", service_account="sandbox"),
-        provider=Provider(name="k8s", transports=[]),
+        identity=replace(IDENT, conversation_id=conversation),
+        provider=provider or Provider(name="k8s", transports=[]),
         upstream=None,  # type: ignore[arg-type]
         links=None,  # type: ignore[arg-type]
+        tool=tool,
     )
 
 
-def who(user: str, email: str | None = None) -> dict:
-    return {"approver": {"id": user, "email": email or f"{user}@example.com"}}
+# --- the real path: KubeGateway, KubePolicy and the permissions, against a fake API server ---
+
+
+class FakeAuth:
+    ttl = None
+
+    async def endpoint(self):
+        return Endpoint(server="https://10.0.0.1:6443/base", token="real-token")
+
+
+class Api:
+    """A fake API server: records each request and answers from `routes`, by path."""
+
+    def __init__(self) -> None:
+        self.seen: list[httpx.Request] = []
+        self.routes: dict[str, dict | httpx.Response] = {}
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        got = self.routes.get(request.url.path.removeprefix("/base"))
+        if isinstance(got, httpx.Response):
+            return got
+        return httpx.Response(200, json=got if got is not None else {"kind": "Thing", "metadata": {"name": "x"}, "items": []})
+
+    def writes(self) -> list[httpx.Request]:
+        return [r for r in self.seen if r.method != "GET"]
+
+
+class Cards:
+    def __init__(self) -> None:
+        self.raised: list[dict] = []
+
+    async def raise_(self, conversation_id, contrib, card):
+        self.raised.append(card)
+
+    async def withdraw(self, conversation_id, contrib, request_id):
+        pass
+
+
+class _Owners:
+    async def access(self, conversation_id):
+        return type("A", (), {"owner": OWNER})()
+
+
+@dataclass
+class Stack:
+    api: Api
+    cards: Cards
+    asks: PermissionAsks
+    provider: Provider
+    kube: Kube
+
+    @contextmanager
+    def tool(self, name: str = "k8s_apply"):
+        with tool_context(ctx(provider=self.provider, tool=name)):
+            yield
+
+    def card_id(self, err: K8sError) -> str:
+        return str(err).split("ask:", 1)[1].split()[0]
+
+
+async def make_stack(*, enforced: bool = True, rules: dict | None = None) -> Stack:
+    api, cards = Api(), Cards()
+    cfg = {"home": ClusterConfig(name="home", auth={"type": "inCluster"}, impersonate="scooter-k8s")}
+    links = {"home": ClusterLink(FakeAuth(), inner=httpx.MockTransport(api))}
+    policy = KubePolicy(cfg, enforced=enforced)
+    gateway = KubeGateway(cfg, links, policy)
+    asks = PermissionAsks.build(sqlite_config(), _Owners(), EntryAuthorizer(None), cards)  # type: ignore[arg-type]
+    await create_schema(asks.approvals, Base)
+    doc = {**CATALOG, "rules": {**CATALOG["rules"], **(rules or {})}}
+    perms = replace(Permissions.from_json("k8s", doc), asker=asks, hooks=KubeHooks(gateway))
+    asks.perms = {"k8s": perms}
+    provider = Provider(name="k8s", transports=[], permissions=perms if enforced else None,
+                        forge_policy=AllOf((policy, perms)) if enforced else policy)
+    return Stack(api, cards, asks, provider, Kube(gateway, "home"))
+
+
+@pytest.fixture
+async def stack():
+    s = await make_stack()
+    yield s
+    await s.asks.approvals._engine.dispose()

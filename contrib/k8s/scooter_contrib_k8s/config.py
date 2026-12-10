@@ -12,6 +12,12 @@ class K8sSettings(ScooterBaseSettings):
     k8s_enabled: bool = False
     # {name: cluster}, rendered by contrib.nix from contribs.k8s.clusters.
     k8s_clusters_json: str = "{}"
+    # The broker's own list of contribs whose permissions it loads; k8s must be one.
+    permissions: str = "[]"
+
+    @property
+    def enforced(self) -> bool:
+        return "k8s" in json.loads(self.permissions or "[]")
 
 
 @dataclass(frozen=True)
@@ -19,10 +25,6 @@ class ClusterConfig:
     name: str
     auth: dict
     default_namespace: str = "default"
-    read_only: bool = False
-    approvers: tuple[str, ...] = ()
-    grants_enabled: bool = False
-    grant_max_minutes: int = 60
     #: The user writes, exec and Secret reads run as; None means the broker.
     impersonate: str | None = None
 
@@ -34,14 +36,9 @@ def parse_clusters(raw: str) -> dict[str, ClusterConfig]:
         auth = c.get("auth")
         if not isinstance(auth, dict) or not auth.get("type"):
             raise ValueError(f"cluster {name}: auth.type is required")
-        grants = c.get("grants") or {}
         out[name] = ClusterConfig(
             name=name, auth=auth,
             default_namespace=c.get("default_namespace") or "default",
-            read_only=bool(c.get("read_only", False)),
-            approvers=tuple(c.get("approvers") or ()),
-            grants_enabled=bool(grants.get("enable", False)),
-            grant_max_minutes=int(grants.get("max_minutes", 60)),
             impersonate=c.get("impersonate") or None,
         )
     return out

@@ -1,4 +1,4 @@
-"""Reads answer at once and never show a Secret's values."""
+"""Reads answer at once and never show a Secret's values; writes dry-run first, then ask through the permissions."""
 
 from __future__ import annotations
 
@@ -6,11 +6,13 @@ import json
 
 import yaml
 
+from scooter_contrib_k8s.kube import K8sError
 from scooter_contrib_k8s.mcp_tools import (
-    k8s_api_resources, k8s_apply, k8s_clusters, k8s_describe, k8s_get, k8s_list, k8s_logs,
+    k8s_api_resources, k8s_apply, k8s_clusters, k8s_describe, k8s_exec, k8s_get, k8s_list, k8s_logs, k8s_scale,
+    k8s_secret_reveal,
 )
 
-from conftest import ctx
+from conftest import ctx, make_stack
 
 
 async def test_get_strips_managed_fields(configured):
@@ -46,19 +48,60 @@ async def test_describe_and_logs(configured):
 
 
 async def test_errors_name_the_problem(configured):
-    assert "configured: home, prod, ro" in (await k8s_get("pod", "x", cluster="nope")).text
+    assert "configured: home, prod" in (await k8s_get("pod", "x", cluster="nope")).text
     assert "name a cluster" in (await k8s_get("pod", "x")).text
     missing = await k8s_get("pod", "nope", cluster="home")
     assert missing.is_error and "404" in missing.text
 
 
 async def test_clusters_and_resources(configured):
-    clusters = {c["cluster"]: c for c in json.loads((await k8s_clusters()).text)}
-    assert clusters["prod"]["approvers"] == ["admin@example.com"] and clusters["ro"]["read_only"]
+    s = await make_stack(rules={"home.write": "deny"})
+    clusters = {c["cluster"]: c for c in json.loads((await k8s_clusters(ctx=ctx(provider=s.provider))).text)}
+    assert clusters["prod"]["writes_as"] == "scooter-k8s" and clusters["prod"]["rules"] == {}
+    assert clusters["home"]["rules"]["home.write"] == "deny"
+    assert clusters["home"]["rules"]["home.exec"] == "ask, up to 60 minutes"
     kinds = json.loads((await k8s_api_resources(cluster="home", search="deploy")).text)
     assert [k["kind"] for k in kinds] == ["Deployment"]
+    await s.asks.approvals._engine.dispose()
 
 
 async def test_unconfigured_tools_answer_with_an_error():
     r = await k8s_apply("", ctx=ctx())
     assert r.is_error and "not configured" in r.text
+
+
+# --- writes: the service's own checks, then one real call under the card's detail ---
+
+
+async def test_apply_dry_runs_then_writes_with_the_diff_on_the_card(configured, kube):
+    r = await k8s_apply("apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: 3}\n",
+                        cluster="home", ctx=ctx())
+    assert not r.is_error, r.text
+    (dry, real) = kube.calls
+    assert dry[:2] == ("apply", True) and real[:2] == ("apply", False)
+    assert "Deployment default/web: changed" in real[2] and "replicas" in real[2]
+    assert "applied (resourceVersion 1)" in r.text
+
+
+async def test_a_failed_dry_run_never_reaches_the_real_call(configured, kube):
+    kube.dry_run_error = K8sError("422 invalid", 422)
+    r = await k8s_apply("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c}\n", cluster="home", ctx=ctx())
+    assert r.is_error and "422 invalid" in r.text
+    assert [c[1] for c in kube.calls] == [True]
+
+
+async def test_a_call_that_needs_approval_returns_the_card_to_retry(configured, kube):
+    kube.write_error = K8sError("403 denied by the Scooter forge policy: ask:r1 k8s:home.write needs approval", 403)
+    r = await k8s_scale("deploy", "web", 5, cluster="home", ctx=ctx())
+    assert r.is_error and "ask:r1" in r.text
+    assert kube.objects[("Deployment", "default", "web")]["spec"]["replicas"] == 2
+
+
+async def test_exec_and_reveal_put_what_they_touch_on_the_card(configured, kube):
+    r = await k8s_exec("web-1", ["sh", "-c", "ls"], cluster="home", ctx=ctx())
+    assert json.loads(r.text)["stdout"] == "ran sh -c ls\n"
+    assert 'Argv: ["sh", "-c", "ls"]' in kube.calls[-1][2]
+    r = await k8s_secret_reveal("db", ["password"], cluster="home", ctx=ctx())
+    assert json.loads(r.text) == {"password": "hunter2"}
+    assert "transcript" in kube.calls[-1][2]
+    assert (await k8s_secret_reveal("db", ["nope"], cluster="home", ctx=ctx())).is_error

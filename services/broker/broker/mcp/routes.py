@@ -193,6 +193,7 @@ class ProviderToolMiddleware(Middleware):
             provider=self.provider,
             upstream=_Upstream(self.provider, identity, self.upstream, tool),
             links=_Links(self.agent_host_url, identity.conversation_id),
+            tool=tool,
         )
 
     async def on_list_tools(self, context, call_next):

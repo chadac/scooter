@@ -1,9 +1,9 @@
 """kubectl and helm through the broker's forge proxy: one virtual host per cluster.
 
 The sandbox's kubeconfig points each cluster at `<name>.k8s.scooter`. The proxy
-routes it here: `KubePolicy` decides, `KubeCredential` adds the token (and
-`Impersonate-*` for privileged calls) and `KubeTransport` sends it to the real API
-server over the cluster's own TLS settings.
+routes it here: `KubePolicy` and contribs.k8s.permissions decide, `KubeCredential`
+adds the token (and `Impersonate-*` for privileged calls) and `KubeTransport` sends
+it to the real API server over the cluster's own TLS settings.
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ import certifi
 import httpx
 
 from scooter_broker_lib.forge import Decision, ForgeRequest
+from scooter_broker_lib.forge.policy import Via
 from scooter_broker_lib.types import Credential, Identity
 
 from .auth import ClusterAuth, Endpoint
 from .config import ClusterConfig
-from .store import GrantStore
 
 HOST_SUFFIX = ".k8s.scooter"
 # Helm's release Secrets, readable by anyone who can read the cluster.
@@ -122,7 +122,6 @@ class Verdict:
     decision: Decision
     # Run as the cluster's `impersonate` user rather than the broker.
     impersonate: bool = False
-    approver: str = ""
 
     @classmethod
     def deny(cls, reason: str) -> "Verdict":
@@ -130,30 +129,29 @@ class Verdict:
 
 
 class KubePolicy:
-    """Reads pass; writes need a write grant; Secrets need a Secret grant; streams stay on k8s_exec.
+    """The limits no permissions rule may loosen, alongside contribs.k8s.permissions (AllOf).
 
-    Two inputs only the broker's own tools can set: `approver`, for a call a person
-    approved on its card, and `redacted`, for a Secret read whose values the tool hides.
+    Whether a write, exec or Secret read may happen is the permissions' call; when they
+    are not loaded (`enforced` False), none may. `redacted` is for the broker's own tools,
+    which hide Secret values.
     """
 
-    def __init__(self, clusters: dict[str, ClusterConfig], grants: GrantStore | None) -> None:
+    def __init__(self, clusters: dict[str, ClusterConfig], *, enforced: bool) -> None:
         self._clusters = clusters
-        self._grants = grants
+        self._enforced = enforced
 
     async def check(self, request: ForgeRequest) -> Decision:
         r = parse(request.method, request.path, request.query)
-        v = await self.evaluate(cluster_of(request.host), request.identity.conversation_id, r)
-        return v.decision
+        return self.evaluate(cluster_of(request.host), r, via=request.via).decision
 
-    async def evaluate(self, cluster: str, cid: str, r: KubeRequest, *, approver: str = "",
-                       redacted: bool = False) -> Verdict:
-        cfg = self._clusters.get(cluster)
-        if cfg is None:
+    def evaluate(self, cluster: str, r: KubeRequest, *, via: Via = "forge-proxy", redacted: bool = False) -> Verdict:
+        if cluster not in self._clusters:
             return Verdict.deny(f"no cluster {cluster or '(none)'}")
         sub = r.subresource.partition("/")[0]
         if sub in _STREAMS:
-            if approver and not cfg.read_only:
-                return Verdict(Decision.allow("approved"), impersonate=True, approver=approver)
+            # k8s_exec's own websocket; attach and port-forward have no tool.
+            if sub == "exec" and via == "mcp":
+                return self._privileged()
             return Verdict.deny(f"{sub} is not carried by the proxy; use the k8s_exec tool")
         if sub == "proxy":
             return Verdict.deny("API server proxying is not carried by the proxy")
@@ -161,44 +159,18 @@ class KubePolicy:
             return Verdict(Decision.allow()) if not r.write else Verdict.deny("only reads of non-resource paths")
         if redacted and r.secret and not r.write and not r.watch:
             return Verdict(Decision.allow("values redacted"))
+        if r.secret and not r.write and not r.helm_read and (r.watch or not r.name or r.subresource):
+            return Verdict.deny("Secrets can't be listed or watched; read them by name")
         if not r.privileged:
             return Verdict(Decision.allow())
-        if cfg.read_only:
-            return Verdict.deny(f"cluster {cfg.name} is read-only here")
-        if approver:
-            return Verdict(Decision.allow("approved"), impersonate=True, approver=approver)
         if r.write and r.dry_run:
             return Verdict(Decision.allow("dry run"), impersonate=True)
-        if not cid or self._grants is None:
-            return Verdict.deny("no conversation to hold a grant")
-        if r.write:
-            return await self._write(cfg, cid, r)
-        return await self._secret_read(cfg, cid, r)
+        return self._privileged()
 
-    async def _write(self, cfg: ClusterConfig, cid: str, r: KubeRequest) -> Verdict:
-        if not r.namespace:
-            return Verdict.deny("cluster-scoped writes need their own approval: use k8s_apply or k8s_delete")
-        found = await self._grants.active(cid, cfg.name, r.namespace, kind="write")
-        if found:
-            return Verdict(Decision.allow("write grant"), impersonate=True, approver=found[0].approved_by)
-        return Verdict.deny(self._no_grant(cfg, r.namespace))
-
-    async def _secret_read(self, cfg: ClusterConfig, cid: str, r: KubeRequest) -> Verdict:
-        if not r.namespace:
-            return Verdict.deny("Secrets are read one namespace at a time")
-        if r.name and not r.subresource:
-            for g in await self._grants.active(cid, cfg.name, r.namespace, kind="secret"):
-                if r.name in g.names:
-                    return Verdict(Decision.allow("secret grant"), impersonate=True, approver=g.approved_by)
-            return Verdict.deny(
-                f"reading Secret {r.namespace}/{r.name} needs a grant: call k8s_request_secret_access"
-            )
-        return Verdict.deny("Secrets can't be listed or watched; read them by name under k8s_request_secret_access")
-
-    def _no_grant(self, cfg: ClusterConfig, namespace: str) -> str:
-        if not cfg.grants_enabled:
-            return f"cluster {cfg.name} takes writes only through k8s_apply and the other k8s_* tools"
-        return f"writes in {namespace} need a write grant: call k8s_request_grant (then retry)"
+    def _privileged(self) -> Verdict:
+        if not self._enforced:
+            return Verdict.deny("contribs.k8s.permissions is not loaded, so writes, exec and Secret reads are closed")
+        return Verdict(Decision.allow(), impersonate=True)
 
 
 def auth_headers(token: str, impersonate: str | None, cid: str, v: Verdict) -> dict[str, str]:
@@ -207,8 +179,6 @@ def auth_headers(token: str, impersonate: str | None, cid: str, v: Verdict) -> d
     if impersonate and v.impersonate:
         headers["Impersonate-User"] = impersonate
         headers["Impersonate-Extra-scooter-conversation"] = cid
-        if v.approver:
-            headers["Impersonate-Extra-scooter-approver"] = v.approver
     return headers
 
 
@@ -322,6 +292,6 @@ class KubeCredential:
             raise ValueError("a k8s credential is for one request")
         name = cluster_of(request.host)
         cid = identity.conversation_id
-        v = await self._policy.evaluate(name, cid, parse(request.method, request.path, request.query))
+        v = self._policy.evaluate(name, parse(request.method, request.path, request.query), via=request.via)
         headers = auth_headers(await self._links[name].token(), self._clusters[name].impersonate, cid, v)
         return Credential(kind="multi-header", value=json.dumps(headers))

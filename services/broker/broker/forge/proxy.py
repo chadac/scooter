@@ -284,8 +284,9 @@ class ForgeProxy:
             method=method, host=host, path=path, query=query, kind=c.kind,
             repo=c.repo, repo_path=c.repo_path, git_service=c.git_service, ref_updates=ref_updates, graphql=graphql,
             graphql_body=graphql_body,
-            # A streamed body is unread, so its fields are unknown.
-            body_params=body_params(hmap.get("content-type", ""), b"".join(prefix)) if body_read else None,
+            # A streamed body is unread, so its fields are unknown, unless the API reads none.
+            body_params=(body_params(hmap.get("content-type", ""), b"".join(prefix)) if body_read else None)
+            if forge.body_params else {},
             body_sha256=hashlib.sha256(b"".join(prefix)).hexdigest() if body_read else None,
         )
         decision = await enforce(route.provider.forge_policy, forge_req)

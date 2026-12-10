@@ -249,6 +249,25 @@ async def test_one_card_per_request_however_many_capabilities_it_needs():
     assert (await perms.check(kreq("PUT", "/ns/pay/x"))).allowed
 
 
+async def test_the_requests_of_one_tool_call_share_one_card_and_one_allow_once():
+    asks, perms, cards = await _kube()
+    call = [kreq("PUT", "/ns/pay/deploy/x", b"a"), kreq("PUT", "/ns/web/svc/y", b"b"), kreq("GET", "/ns/web/pods")]
+    d = await perms.check_all(call, "k8s_apply")
+    assert len(cards.raised) == 1 and "pay" in cards.raised[0]["message"] and "web" in cards.raised[0]["message"]
+    await asks.approvals.answer(_id(d), "approve-once", Approver(id=OWNER))
+    # Once covers this call as a whole, not one of its requests alone.
+    assert not (await perms.check(call[0])).allowed
+    assert (await perms.check_all(call, "k8s_apply")).allowed
+    assert not (await perms.check_all(call, "k8s_apply")).allowed
+
+
+async def test_any_denied_request_denies_the_whole_call():
+    _, perms, cards = await _kube()
+    perms = replace(perms, rules={**perms.rules, "secret": Rule("deny")})
+    d = await perms.check_all([kreq("PUT", "/ns/pay/deploy/x"), kreq("GET", "/ns/pay/secrets/db")], "k8s_apply")
+    assert not d.allowed and "k8s:secret is denied" in d.reason and not cards.raised
+
+
 async def test_asking_ahead_takes_globs_and_is_capped_at_the_ttl():
     asks, perms, cards = await _kube()
     with pytest.raises(AskError, match="scoped by"):

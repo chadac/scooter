@@ -1,7 +1,8 @@
-"""The k8s provider: the configured clusters, their approvals at /k8s/approvals and grants
-at /k8s/grants, the agent tools and each cluster's forge-proxy host for kubectl and helm.
+"""The k8s provider: the configured clusters, the agent tools and each cluster's forge-proxy
+host for kubectl and helm. contribs.k8s.permissions decides what they may do, asking a
+person through the core `ask` with KubeHooks' scope.
 
-Off unless `k8s_enabled`; the registry then drops the routes and tools.
+Off unless `k8s_enabled`; the registry then drops the tools.
 """
 
 from __future__ import annotations
@@ -10,9 +11,6 @@ import logging
 
 import httpx
 
-from scooter_broker_lib.approvals import HostCards
-from scooter_broker_lib.grants import Grants
-from scooter_broker_lib.context import BrokerContext
 from scooter_broker_lib.forge import ForgeHost, ForgeHosts
 from scooter_broker_lib.registry import register_provider
 from scooter_broker_lib.transports.mcp_tools import McpTools
@@ -22,10 +20,9 @@ from . import mcp_tools
 from .auth import auth_for
 from .config import ClusterConfig, parse_clusters, settings
 from .forge import ClusterLink, KubeCredential, KubePolicy, KubeTransport, host_for, status_body
+from .hooks import KubeHooks
 from .kube import Kube, KubeGateway
-from .grants import K8sGrants
 from .service import Cluster, K8sService
-from .store import GrantStore
 
 logger = logging.getLogger(__name__)
 
@@ -57,25 +54,25 @@ def forge_hosts(links: dict[str, ClusterLink]) -> ForgeHosts:
         drop_header_prefixes=("impersonate-",),
         # kubectl prints a 403 reason only from a Status body.
         error_body=status_body,
+        # The API server reads dryRun and the rest from the query alone.
+        body_params=False,
     )
 
 
 @register_provider
-def k8s(ctx: BrokerContext) -> Provider:
+def k8s() -> Provider:
     tools = McpTools(server=mcp_tools.mcp)
     if not settings.k8s_enabled:
-        return Provider(name="k8s", transports=[K8sService({}, None, None).approvals, tools], enabled=False)
+        return Provider(name="k8s", transports=[tools], enabled=False)
 
     configs, links = clusters_from(settings.k8s_clusters_json)
-    grants = GrantStore(ctx.contrib_store_config("k8s"))
-    policy = KubePolicy(configs, grants)
+    policy = KubePolicy(configs, enforced=settings.enforced)
+    if not settings.enforced:
+        logger.error("contribs.k8s.permissions is not loaded; writes, exec and Secret reads are closed")
     gateway = KubeGateway(configs, links, policy)
     clusters = {name: Cluster(config=cfg, kube=Kube(gateway, name)) for name, cfg in configs.items()}
-    service = K8sService(clusters, grants, ctx.owners)
-    service.approvals.configure(ctx.store_config, HostCards(settings.agent_host_url) if settings.agent_host_url else None)
-    mcp_tools.configure(service)
-    listed = Grants(contrib="k8s", source=K8sGrants(grants, service.approvals, configs))
+    mcp_tools.configure(K8sService(clusters))
     return Provider(
         name="k8s", credential=KubeCredential(configs, links, policy),
-        transports=[service.approvals, listed, tools, forge_hosts(links)], forge_policy=policy, enabled=True,
+        transports=[tools, forge_hosts(links)], forge_policy=policy, ask_hooks=KubeHooks(gateway), enabled=True,
     )

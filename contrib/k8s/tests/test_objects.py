@@ -77,9 +77,8 @@ def test_kubeconfig_with_an_exec_plugin_is_refused(monkeypatch):
 
 
 def test_parse_clusters():
-    got = parse_clusters('{"prod": {"auth": {"type": "inCluster"}, "approvers": ["a@x"], '
-                         '"grants": {"enable": true, "max_minutes": 15}}}')
+    got = parse_clusters('{"prod": {"auth": {"type": "inCluster"}, "impersonate": "k"}}')
     c = got["prod"]
-    assert (c.approvers, c.grants_enabled, c.grant_max_minutes, c.default_namespace) == (("a@x",), True, 15, "default")
+    assert (c.impersonate, c.default_namespace) == ("k", "default")
     with pytest.raises(ValueError):
         parse_clusters('{"x": {}}')

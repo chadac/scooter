@@ -103,6 +103,12 @@ let
         example = "/api/chat.{postMessage,update}";
         description = "Decoded upstream path glob: `*` within a segment, `**` across, `{a,b}` alternation, `{key}` captures one segment as a scope key.";
       };
+      exceptPath = mkOption {
+        type = types.nullOr (types.either types.str (types.listOf types.str));
+        default = null;
+        example = "/api/v1/namespaces/*/secrets/sh.helm.*";
+        description = "Path globs (a list is any of) that make a request NOT this shape.";
+      };
       repoPath = mkOption {
         type = glob;
         default = null;

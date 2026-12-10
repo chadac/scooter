@@ -290,13 +290,13 @@
     # Kubernetes: people approve each write, exec and Secret read.
     k8s = {
       enable = true;
-      clusters.home = {
-        auth.inCluster.clusterRoles = [ "view" "edit" ];
-        grants.enable = true;
-      };
-      clusters.prod = {
-        auth.kubeconfig.secret.name = "k8s-prod-kubeconfig";
-        approvers = [ "admin@example.com" ];
+      clusters.home.auth.inCluster.clusterRoles = [ "view" "edit" ];
+      clusters.prod.auth.kubeconfig.secret.name = "k8s-prod-kubeconfig";
+      # "standard" by default; prod's approvals go to an admin.
+      permissions.rules = let admin = { effect = "ask"; ttl = "1h"; approvers = [ "admin@example.com" ]; }; in {
+        "prod.write*" = admin;
+        "prod.secrets.read" = admin;
+        "prod.exec" = admin // { via = [ "mcp" ]; };
       };
     };
 

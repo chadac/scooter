@@ -1,4 +1,4 @@
-# k8s: cluster tools and kubectl/helm via the broker; people approve every write.
+# k8s: cluster tools and kubectl/helm via the broker; contribs.k8s.permissions says what needs a person.
 { lib, ... }:
 
 let
@@ -24,6 +24,31 @@ let
     (lib.throwIf (!(c.auth ? inCluster) && (i.clusterRoles != [ ] || i.namespaceRoles != { }))
       "${where}: roles are bound only on inCluster clusters; bind the user on the cluster itself"
       i.user));
+
+  retiredOption = mkOption { type = types.unspecified; default = null; visible = false; internal = true; };
+  # The retired options a cluster sets, as errors naming their replacement.
+  retiredIn = name: c:
+    let
+      rule = caps: "contribs.k8s.permissions.rules.\"${name}.${caps}\"";
+      why = {
+        readOnly = "set ${rule "{write,write.cluster,exec,secrets.read}"} = \"deny\", or add \"read-only\" to permissions.profile";
+        approvers = "set `approvers` on ${rule "*"}, or contribs.k8s.permissions.approvers";
+        grants = "an approval now lasts up to its rule's `ttl` (${rule "write"} = { effect = \"ask\"; ttl = \"1h\"; }), and the agent asks ahead with permissions_request";
+      };
+    in
+    lib.concatMap (o: lib.optional (c.${o} != null) "contribs.k8s.clusters.${name}.${o} is removed: ${why.${o}}")
+      (builtins.attrNames why);
+
+  # The clusters, once nothing retired is set and permissions are in force.
+  checked = config:
+    let
+      errors = lib.concatLists (lib.mapAttrsToList retiredIn config.clusters);
+      p = config.permissions;
+    in
+    if errors != [ ] then throw (lib.concatStringsSep "\n" errors)
+    else if config.clusters != { } && p.profile == [ ] && p.rules == { } && p.unclassified == null then
+      throw "contribs.k8s.permissions: no layer is in force, which closes every write, exec and Secret read; keep \"standard\" in profile"
+    else config.clusters;
 
   kubeconfigEnv = name: "K8S_KUBECONFIG_${lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] (checkName name))}";
 
@@ -126,20 +151,6 @@ let
         default = "default";
         description = "Namespace the tools use when the agent names none.";
       };
-      readOnly = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Refuse every write, exec and Secret reveal before raising a card.";
-      };
-      approvers = mkOption {
-        type = types.listOf types.str;
-        default = [ ];
-        example = [ "admin@example.com" ];
-        description = ''
-          User ids or emails who may approve this cluster's requests. Empty means
-          the conversation's owner. When set, the owner may approve only if listed.
-        '';
-      };
       impersonate = {
         user = mkOption {
           type = types.nullOr types.str;
@@ -149,7 +160,7 @@ let
             A Kubernetes username that writes, exec and Secret reads run as, via
             impersonation, so the broker's own identity can stay on `view`. Reads
             still run as the broker. Null runs everything as the broker. The audit
-            log records each call with the conversation and approver as extras.
+            log records each call with the conversation as an extra.
             For `inCluster`, the broker is allowed to impersonate this user;
             for `kubeconfig` and `eks`, grant the broker's user there
             `impersonate` yourself.
@@ -171,27 +182,10 @@ let
           '';
         };
       };
-      grants = {
-        enable = mkOption {
-          type = types.bool;
-          default = false;
-          description = ''
-            Let the agent ask for time-limited grants on one namespace. A write
-            grant lets that conversation's apply, delete, scale and rollout
-            restart there run without a card, through the tools or through
-            `kubectl` and `helm` (which need one to write at all), and lets it
-            read Helm's release Secrets there. A Secret grant lets it read the
-            named Secrets. An exec grant lets `k8s_exec` run one fixed argv in
-            one container of pods matching a label selector. Any other exec,
-            and cluster-scoped objects, need their own approval.
-          '';
-        };
-        maxMinutes = mkOption {
-          type = types.ints.between 1 1440;
-          default = 60;
-          description = "Longest grant, of any kind, the agent may ask for, in minutes.";
-        };
-      };
+      # Retired; `retiredIn` names what replaces each.
+      readOnly = retiredOption;
+      approvers = retiredOption;
+      grants = retiredOption;
     };
   };
 in
@@ -203,10 +197,7 @@ in
       example = lib.literalExpression ''
         {
           home.auth.inCluster = { };
-          prod = {
-            auth.kubeconfig.secret.name = "k8s-prod-kubeconfig";
-            approvers = [ "admin@example.com" ];
-          };
+          prod.auth.kubeconfig.secret.name = "k8s-prod-kubeconfig";
         }
       '';
       description = ''
@@ -218,11 +209,7 @@ in
     config = {
       src = ./.;
 
-      # Its own database (contrib_k8s).
-      db = {
-        enable = true;
-        tables.k8s_grants = { };
-      };
+      permissions = import ./permissions.nix { inherit lib; inherit (config) clusters; };
 
       services.broker = {
         enable = true;
@@ -243,17 +230,11 @@ in
                 }
               else { type = "kubeconfig"; env = kubeconfigEnv name; context = c.auth.kubeconfig.context; };
             default_namespace = c.defaultNamespace;
-            read_only = c.readOnly;
-            inherit (c) approvers;
             impersonate = impersonateUser name c;
-            grants = { enable = c.grants.enable; max_minutes = c.grants.maxMinutes; };
-          }) config.clusters);
+          }) (checked config));
         } // lib.mapAttrs' (name: c: lib.nameValuePair (kubeconfigEnv name) c.auth.kubeconfig.secret)
           (lib.filterAttrs (_: c: c.auth ? kubeconfig) config.clusters);
       };
-
-      # Writes, exec and reveals are approved in-conversation, at /k8s/approvals.
-      approvals.grants = true;
 
       sandbox.module = ./sandbox.nix;
       skills."scooter-k8s.md" = ./skills/scooter-k8s.md;

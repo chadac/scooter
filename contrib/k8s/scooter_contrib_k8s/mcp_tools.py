@@ -1,5 +1,6 @@
 """k8s' agent tools. Reads answer at once with Secret values hidden; writes, exec and
-Secret reveals return `pending_approval` until a person decides, unless a grant covers them.
+Secret reveals go through contribs.k8s.permissions, which may need a person's approval.
+Such a call fails naming its card (`ask:<id>`): once approved, call it again the same way.
 
 The conversation always comes from the verified conversation token, never an argument.
 """
@@ -14,9 +15,8 @@ from fastmcp import FastMCP
 from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult
 
 from . import objects
-from .approvals import Op
 from .kube import K8sError
-from .service import MAX_OUTPUT, K8sService, Refused, clip, iso
+from .service import MAX_OUTPUT, K8sService, Refused, clip
 
 mcp = FastMCP(name="k8s")
 
@@ -35,43 +35,37 @@ def _svc() -> K8sService:
     return _service
 
 
-async def _answer(work: Awaitable[Any]) -> ToolResult:
+async def _answer(work: Awaitable[Any] | Callable[[], Awaitable[Any]]) -> ToolResult:
     try:
-        out = await work
+        out = await (work() if callable(work) else work)
     except (Refused, K8sError) as e:
         return ToolResult.error(str(e))
     return ToolResult.ok(out if isinstance(out, str) else json.dumps(out, indent=1, default=str))
 
 
-async def _gated(ctx: ToolContext, plan: Callable[[K8sService, str], Awaitable[Op]]) -> Any:
-    svc = _svc()
-    cid = ctx.identity.conversation_id
-    return await svc.submit(cid, await plan(svc, cid))
-
-
-def _grant(g) -> dict:
-    out = {"grant_id": g.id, "kind": g.kind, "cluster": g.cluster, "namespace": g.namespace,
-           "expires_at": iso(g.expires_at) if g.expires_at is not None else "until revoked",
-           "approved_by": g.approved_by}
-    if g.kind == "exec":
-        return {**out, "selector": g.selector, "container": g.names[0], "command": list(g.argv),
-                "globs": list(g.globs)}
-    return {**out, "secrets": list(g.names) or None}
+CAPABILITIES = ("read", "secrets.helm", "secrets.read", "write", "write.cluster", "exec")
 
 
 @mcp.tool
-async def k8s_clusters() -> ToolResult:
-    """The clusters you can reach: each one's default namespace, whether it is read-only,
-    whether it allows write grants, who approves its requests (empty: the conversation's owner),
-    and the Kubernetes user writes run as (null: the broker's own)."""
+async def k8s_clusters(ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """The clusters you can reach: each one's default namespace, the Kubernetes user writes
+    run as (null: the broker's own), and what each capability (`<cluster>.write`, ...) takes
+    from tools: allow, ask (a person approves) or deny, with its longest approval."""
     async def run():
-        return [
-            {"cluster": c.config.name, "default_namespace": c.config.default_namespace,
-             "read_only": c.config.read_only, "grants": c.config.grants_enabled,
-             "grant_max_minutes": c.config.grant_max_minutes if c.config.grants_enabled else None,
-             "approvers": list(c.config.approvers), "writes_as": c.config.impersonate}
-            for c in _svc().clusters.values()
-        ]
+        perms = ctx.provider.permissions
+        out = []
+        for c in _svc().clusters.values():
+            rules = {}
+            for cap in CAPABILITIES:
+                cid = f"{c.config.name}.{cap}"
+                if perms is None or perms.capability(cid) is None:
+                    continue
+                rule = perms.rule(cid)
+                effect = rule.on("mcp")
+                rules[cid] = effect if effect != "ask" else f"ask, up to {rule.ttl // 60} minutes"
+            out.append({"cluster": c.config.name, "default_namespace": c.config.default_namespace,
+                        "writes_as": c.config.impersonate, "rules": rules})
+        return out
     return await _answer(run())
 
 
@@ -174,91 +168,46 @@ async def k8s_logs(pod: str, cluster: str = "", namespace: str = "", container: 
 @mcp.tool
 async def k8s_secret_reveal(name: str, keys: list[str] | None = None, cluster: str = "", namespace: str = "",
                             ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """Ask a person to show you a Secret's values: `keys` names which (empty: all). Needs
-    approval unless a k8s_request_secret_access grant covers it; the values land in the
-    transcript, so ask only for the keys you need."""
-    return await _answer(_gated(ctx, lambda s, cid: s.plan_reveal(cid, cluster, name, keys or [], namespace)))
+    """Show a Secret's values: `keys` names which (empty: all). The values land in the
+    transcript, so ask only for the keys you need. May need approval (see below)."""
+    return await _answer(lambda: _svc().reveal(ctx.identity.conversation_id, cluster, name, keys or [], namespace))
 
 
 @mcp.tool
 async def k8s_apply(manifests: str, cluster: str = "", ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Server-side apply YAML (one or more `---` documents, at most 20 objects). A dry run
-    checks it first: errors come back at once, and the approver sees the diff. Objects
+    checks it first: errors come back at once, and an approver sees the diff. Objects
     without a namespace get the cluster's default. Render Helm or Kustomize yourself first."""
-    return await _answer(_gated(ctx, lambda s, cid: s.plan_apply(cid, cluster, manifests)))
+    return await _answer(lambda: _svc().apply(ctx.identity.conversation_id, cluster, manifests))
 
 
 @mcp.tool
 async def k8s_delete(kind: str, name: str, cluster: str = "", namespace: str = "", api_version: str = "",
                      ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Delete one object; what it owns goes with it."""
-    return await _answer(_gated(ctx, lambda s, cid: s.plan_delete(cid, cluster, kind, name, namespace, api_version)))
+    return await _answer(lambda: _svc().delete(ctx.identity.conversation_id, cluster, kind, name, namespace, api_version))
 
 
 @mcp.tool
 async def k8s_scale(kind: str, name: str, replicas: int, cluster: str = "", namespace: str = "",
                     api_version: str = "", ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Set spec.replicas on a Deployment, StatefulSet or ReplicaSet."""
-    return await _answer(_gated(ctx, lambda s, cid: s.plan_scale(cid, cluster, kind, name, replicas, namespace, api_version)))
+    return await _answer(lambda: _svc().scale(ctx.identity.conversation_id, cluster, kind, name, replicas, namespace,
+                                      api_version))
 
 
 @mcp.tool
 async def k8s_rollout_restart(kind: str, name: str, cluster: str = "", namespace: str = "", api_version: str = "",
                               ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Restart a Deployment, StatefulSet or DaemonSet's pods, like `kubectl rollout restart`."""
-    return await _answer(_gated(ctx, lambda s, cid: s.plan_restart(cid, cluster, kind, name, namespace, api_version)))
+    return await _answer(lambda: _svc().restart(ctx.identity.conversation_id, cluster, kind, name, namespace, api_version))
 
 
 @mcp.tool
 async def k8s_exec(pod: str, command: list[str], cluster: str = "", namespace: str = "", container: str = "",
                    ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Run one command in a pod: `command` is the argv, e.g. ["sh", "-c", "ls /data"]. No TTY
-    or stdin; it is stopped after 120s and its output capped at 64 KiB. Needs its own approval,
-    the approver seeing the exact argv, unless an exec grant (k8s_request_exec_grant) covers
-    this pod's labels, the container and the argv; write grants never cover it."""
-    return await _answer(_gated(ctx, lambda s, _: s.plan_exec(cluster, pod, command, namespace, container)))
-
-
-@mcp.tool
-async def k8s_request_grant(namespace: str, minutes: int, reason: str, cluster: str = "",
-                            ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """Ask for write access to one namespace for `minutes`, so a run of apply, delete, scale
-    and rollout restart calls there needs no card each. Only on clusters that allow grants
-    (k8s_clusters); ask only when you expect several changes. Exec, Secret reveals and
-    cluster-scoped objects still need their own approval."""
-    return await _answer(_gated(ctx, lambda s, _: s.plan_grant(cluster, namespace, minutes, reason)))
-
-
-@mcp.tool
-async def k8s_request_secret_access(names: list[str], minutes: int, reason: str, cluster: str = "",
-                                    namespace: str = "", ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """Ask to read named Secrets in one namespace for `minutes`, so `kubectl get secret <name>`
-    and k8s_secret_reveal work for them without a card each. Only on clusters that allow grants;
-    other Secrets stay closed, and Secrets can't be listed."""
-    return await _answer(_gated(ctx, lambda s, _: s.plan_secret_grant(cluster, namespace, names, minutes, reason)))
-
-
-@mcp.tool
-async def k8s_request_exec_grant(selector: str, container: str, command: list[str], minutes: int, reason: str,
-                                 globs: list[int] | None = None, cluster: str = "", namespace: str = "",
-                                 ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """Ask to run one fixed argv with k8s_exec, without a card each time, in `container` of
-    any pod in the namespace whose labels match `selector` (`app=db,tier=x`, equality only),
-    so it survives pod restarts. The argv must match element for element; list in `globs`
-    the positions (never 0) that are fnmatch patterns instead, e.g. a date argument. Use for
-    a recurring command; the approver can make it last until revoked. Only on clusters
-    that allow grants."""
-    return await _answer(_gated(ctx, lambda s, _: s.plan_exec_grant(
-        cluster, namespace, selector, container, command, globs or [], minutes, reason)))
-
-
-@mcp.tool
-async def k8s_grants(cluster: str = "", ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """This conversation's active write, Secret and exec grants and when each expires."""
-    async def run():
-        svc = _svc()
-        if svc.grants is None:
-            return "No grants."
-        found = await svc.grants.active(ctx.identity.conversation_id, cluster or None)
-        return [_grant(g) for g in found] or "No active grants."
-    return await _answer(run())
+    or stdin; it is stopped after 120s and its output capped at 64 KiB. An approval is scoped
+    by the pod's labels, the container and the argv; ask ahead with permissions_request
+    (`argv` a list of per-element globs, `labels` e.g. "app=db") for a recurring command."""
+    return await _answer(lambda: _svc().exec(ctx.identity.conversation_id, cluster, pod, command, namespace, container))

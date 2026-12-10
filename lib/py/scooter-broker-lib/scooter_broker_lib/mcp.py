@@ -121,6 +121,8 @@ class ToolContext:
     provider: "Provider"
     upstream: UpstreamCaller
     links: LinkLookup
+    # The tool being called; None while listing tools.
+    tool: str | None = None
 
     async def credential(self) -> "Credential":
         """The provider's resolved credential, for the rare tool that must hold it directly."""

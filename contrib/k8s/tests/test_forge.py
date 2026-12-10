@@ -8,17 +8,17 @@ import httpx
 import pytest
 
 from scooter_broker_lib.forge import ForgeRequest
-from scooter_broker_lib.testing import create_schema, sqlite_config
+from scooter_broker_lib.permissions import Permissions
 from scooter_broker_lib.types import Identity
 from scooter_contrib_k8s.auth import Endpoint
 from scooter_contrib_k8s.broker_provider import forge_hosts
 from scooter_contrib_k8s.config import ClusterConfig
 from scooter_contrib_k8s.forge import ClusterLink, KubeCredential, KubePolicy, KubeTransport, parse
-from scooter_contrib_k8s.store import GrantStore, _Base
+
+from conftest import CATALOG
 
 CLUSTERS = {
-    "home": ClusterConfig(name="home", auth={"type": "inCluster"}, grants_enabled=True, impersonate="scooter-k8s"),
-    "ro": ClusterConfig(name="ro", auth={"type": "inCluster"}, read_only=True),
+    "home": ClusterConfig(name="home", auth={"type": "inCluster"}, impersonate="scooter-k8s"),
     "plain": ClusterConfig(name="plain", auth={"type": "inCluster"}),
 }
 
@@ -43,21 +43,15 @@ def test_parse(method, path, query, want):
 
 
 @pytest.fixture
-async def grants():
-    g = GrantStore(sqlite_config())
-    await create_schema(g, _Base)
-    return g
+def policy():
+    return KubePolicy(CLUSTERS, enforced=True)
 
 
-@pytest.fixture
-def policy(grants):
-    return KubePolicy(CLUSTERS, grants)
-
-
-def req(method: str, path: str, query: str = "", *, host: str = "home.k8s.scooter", cid: str = "conv"):
-    ident = Identity(conversation_id=cid, namespace="ns", service_account="sandbox")
-    return ForgeRequest(identity=ident, provider="k8s", via="forge-proxy", method=method, host=host,
-                        path=path, query=query, kind="api")
+def req(method: str, path: str, query: str = "", *, host: str = "home.k8s.scooter", via: str = "forge-proxy",
+        body_params: dict | None = None):
+    ident = Identity(conversation_id="conv", namespace="ns", service_account="sandbox")
+    return ForgeRequest(identity=ident, provider="k8s", via=via, method=method, host=host,  # type: ignore[arg-type]
+                        path=path, query=query, kind="api", body_params={} if body_params is None else body_params)
 
 
 async def decide(policy, *a, **kw):
@@ -71,58 +65,43 @@ async def test_reads_pass_and_streams_are_refused(policy):
     for sub in ("exec", "attach", "portforward"):
         d = await decide(policy, "POST", f"/api/v1/namespaces/web/pods/p/{sub}")
         assert not d.allowed and "k8s_exec" in d.reason
+    # k8s_exec's own stream.
+    assert (await decide(policy, "GET", "/api/v1/namespaces/web/pods/p/exec", via="mcp")).allowed
+    assert not (await decide(policy, "GET", "/api/v1/namespaces/web/pods/p/attach", via="mcp")).allowed
     assert not (await decide(policy, "GET", "/api/v1/nodes/n1/proxy/metrics")).allowed
     assert not (await decide(policy, "GET", "/api/v1/pods", host="nope.k8s.scooter")).allowed
+    assert not (await decide(policy, "POST", "/version")).allowed
 
 
-async def test_writes_need_a_write_grant(policy, grants):
-    patch = ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api")
-    d = await decide(policy, *patch)
-    assert not d.allowed and "k8s_request_grant" in d.reason
-    assert (await decide(policy, *patch, "dryRun=All")).allowed
-    await grants.add("conv", "home", "web", minutes=5, approved_by="alice", request_id="r1")
-    assert (await decide(policy, *patch)).allowed
-    assert not (await decide(policy, *patch, cid="other")).allowed
-    assert not (await decide(policy, "PATCH", "/apis/apps/v1/namespaces/db/deployments/api")).allowed
-    d = await decide(policy, "DELETE", "/api/v1/namespaces/web")
-    assert not d.allowed and "k8s_delete" in d.reason
-    d = await decide(policy, *patch, host="plain.k8s.scooter")
-    assert not d.allowed and "k8s_apply" in d.reason
-
-
-async def test_read_only_clusters_take_reads_only(policy):
-    assert (await decide(policy, "GET", "/api/v1/pods", host="ro.k8s.scooter")).allowed
-    for m, p, q in (("PATCH", "/api/v1/namespaces/web/pods/p", "dryRun=All"),
+async def test_writes_and_secret_reads_are_left_to_the_permissions(policy):
+    for m, p in (("PATCH", "/apis/apps/v1/namespaces/web/deployments/api"), ("DELETE", "/api/v1/namespaces/web"),
+                 ("GET", "/api/v1/namespaces/web/secrets/db")):
+        assert (await decide(policy, m, p)).allowed
+    closed = KubePolicy(CLUSTERS, enforced=False)
+    for m, p, q in (("PATCH", "/apis/apps/v1/namespaces/web/deployments/api", ""),
                     ("GET", "/api/v1/namespaces/web/secrets/db", "")):
-        d = await decide(policy, m, p, q, host="ro.k8s.scooter")
-        assert not d.allowed and "read-only" in d.reason
+        d = await decide(closed, m, p, q)
+        assert not d.allowed and "not loaded" in d.reason
+    # A dry run is no change, and reads are reads.
+    assert (await decide(closed, "PATCH", "/apis/apps/v1/namespaces/web/deployments/api", "dryRun=All")).allowed
+    assert (await decide(closed, "GET", "/api/v1/pods")).allowed
 
 
-async def test_secrets_need_a_secret_grant(policy, grants):
-    get = ("GET", "/api/v1/namespaces/web/secrets/db")
-    d = await decide(policy, *get)
-    assert not d.allowed and "k8s_request_secret_access" in d.reason
-    await grants.add("conv", "home", "web", minutes=5, approved_by="alice", request_id="r1",
-                     kind="secret", names=("db", "api-key"))
-    assert (await decide(policy, *get)).allowed
-    assert not (await decide(policy, "GET", "/api/v1/namespaces/web/secrets/other")).allowed
-    assert not (await decide(policy, "GET", "/api/v1/namespaces/db/secrets/db")).allowed
-    # A Secret grant opens reads, never lists or writes.
+async def test_secrets_are_read_by_name_only(policy):
     assert not (await decide(policy, "GET", "/api/v1/namespaces/web/secrets")).allowed
     assert not (await decide(policy, "GET", "/api/v1/secrets")).allowed
-    assert not (await decide(policy, "PUT", "/api/v1/namespaces/web/secrets/db")).allowed
+    assert not (await decide(policy, "GET", "/api/v1/watch/namespaces/web/secrets")).allowed
+    assert policy.evaluate("home", parse("GET", "/api/v1/namespaces/web/secrets"), redacted=True).decision.allowed
 
 
-async def test_helm_release_reads_pass_without_a_grant(policy):
+async def test_helm_release_reads_pass(policy):
     lst = ("GET", "/api/v1/namespaces/web/secrets", "labelSelector=owner%3Dhelm%2Cname%3Dapi")
     for req in [lst, ("GET", "/api/v1/secrets", "labelSelector=owner%3Dhelm"),
                 ("GET", "/api/v1/namespaces/web/secrets/sh.helm.release.v1.api.v3")]:
         d = await decide(policy, *req)
         assert d.allowed and not parse(*req).privileged, req
-    assert (await decide(policy, *lst, host="ro.k8s.scooter")).allowed
     assert not (await decide(policy, "GET", "/api/v1/namespaces/web/secrets", "labelSelector=app%3Dx")).allowed
     assert not (await decide(policy, "GET", "/api/v1/namespaces/web/secrets", "labelSelector=owner%3Dhelm&watch=1")).allowed
-    assert not (await decide(policy, "DELETE", "/api/v1/namespaces/web/secrets/sh.helm.release.v1.api.v3")).allowed
 
 
 class FakeAuth:
@@ -186,10 +165,9 @@ async def test_transport_refuses_a_named_secret_that_is_not_a_release():
     assert "eA==" not in bad.text
 
 
-async def test_credential_impersonates_only_privileged_calls(policy, grants):
+async def test_credential_impersonates_only_privileged_calls(policy):
     links = {n: ClusterLink(FakeAuth()) for n in CLUSTERS}
     cred = KubeCredential(CLUSTERS, links, policy)
-    await grants.add("conv", "home", "web", minutes=5, approved_by="alice", request_id="r1")
 
     async def headers(*a, **kw):
         r = req(*a, **kw)
@@ -200,7 +178,6 @@ async def test_credential_impersonates_only_privileged_calls(policy, grants):
         "Authorization": "Bearer real-token",
         "Impersonate-User": "scooter-k8s",
         "Impersonate-Extra-scooter-conversation": "conv",
-        "Impersonate-Extra-scooter-approver": "alice",
     }
     assert "Impersonate-User" not in await headers("PATCH", "/api/v1/namespaces/web/pods/p",
                                                    host="plain.k8s.scooter")
@@ -211,7 +188,45 @@ def test_forge_hosts_strip_client_impersonation():
     assert [h.host for h in fh.hosts] == ["home.k8s.scooter"]
     assert fh.drop_header_prefixes == ("impersonate-",)
     assert "k8s_exec" in fh.upgrade_refusal
+    # dryRun is a query parameter, so bodies of any type keep it known.
+    assert fh.body_params is False
     assert fh.error_body(403, "no") == {
         "kind": "Status", "apiVersion": "v1", "metadata": {}, "status": "Failure",
         "message": "no", "reason": "Forbidden", "code": 403,
     }
+
+
+# --- the shipped catalog, as the proxy sees requests (contrib/k8s/permissions.nix) ---
+
+CAT = Permissions.from_json("k8s", CATALOG)
+
+
+@pytest.mark.parametrize("method,path,query,want", [
+    ("GET", "/api/v1/namespaces/web/pods", "", ("allow", ["home.read"])),
+    ("GET", "/version", "", ("allow", ["home.read"])),
+    ("GET", "/api/v1/namespaces/web/secrets/db", "", ("ask", ["home.read", "home.secrets.read"])),
+    ("GET", "/api/v1/namespaces/web/secrets/sh.helm.release.v1.api.v3", "", ("allow", ["home.read", "home.secrets.helm"])),
+    ("GET", "/api/v1/namespaces/web/secrets", "labelSelector=owner%3Dhelm", ("allow", ["home.read", "home.secrets.helm"])),
+    ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api", "", ("ask", ["home.write"])),
+    ("POST", "/api/v1/namespaces/web/configmaps", "", ("ask", ["home.write"])),
+    ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api", "dryRun=All", ("allow", ["home.read"])),
+    ("DELETE", "/api/v1/namespaces/web/secrets/sh.helm.release.v1.api.v3", "", ("ask", ["home.write"])),
+    ("POST", "/api/v1/namespaces", "", ("ask", ["home.write.cluster"])),
+    ("DELETE", "/api/v1/namespaces/web", "", ("ask", ["home.write.cluster"])),
+    ("PUT", "/api/v1/namespaces/web/finalize", "", ("ask", ["home.write.cluster"])),
+    ("DELETE", "/apis/rbac.authorization.k8s.io/v1/clusterroles/admin", "", ("ask", ["home.write.cluster"])),
+    ("GET", "/api/v1/namespaces/web/pods/p/exec", "command=ls", ("deny", ["home.exec", "home.read"])),
+    ("POST", "/api/v1/namespaces/web/pods/p/attach", "", ("deny", [])),
+])
+def test_the_catalog_classifies_kubectl_requests(method, path, query, want):
+    r = req(method, path, query)
+    assert (CAT.effect(r).effect, CAT.classify(r)) == want
+
+
+def test_the_catalog_scopes_by_namespace_and_name():
+    assert CAT.scopes(req("GET", "/api/v1/namespaces/web/secrets/db"))["home.secrets.read"] == {"namespace": "web", "name": "db"}
+    assert CAT.scopes(req("DELETE", "/apis/apps/v1/namespaces/web/deployments/api"))["home.write"] == {"namespace": "web"}
+
+
+def test_exec_is_for_the_tool_alone():
+    assert CAT.effect(req("GET", "/api/v1/namespaces/web/pods/p/exec", "command=ls", via="mcp")).effect == "ask"

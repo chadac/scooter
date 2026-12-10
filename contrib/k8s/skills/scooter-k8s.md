@@ -24,9 +24,54 @@ entries. If `~/.kube/config` was already there (a k3d cluster, say), the
 deployment's copy is `/etc/scooter/k8s/kubeconfig`: pass it with
 `--kubeconfig`.
 
-Start with `k8s_clusters`. It lists each cluster, its default namespace,
-whether it's read-only, whether it allows write grants and who approves its
-requests. If only one cluster is configured, you can leave `cluster` empty.
+Start with `k8s_clusters`. For each cluster it lists the default namespace,
+the Kubernetes user writes run as, and what each capability takes: `allow`,
+`ask` (a person approves) or `deny`. If only one cluster is configured, you
+can leave `cluster` empty.
+
+## What needs a person
+
+The deployment's rules decide, per cluster. The capabilities are:
+
+| Capability | Covers | Usually |
+|---|---|---|
+| `<cluster>.read` | every read but Secret values, and any `--dry-run=server` write | allow |
+| `<cluster>.secrets.helm` | Helm's own release Secrets | allow |
+| `<cluster>.secrets.read` | reading one Secret's values | ask |
+| `<cluster>.write` | creating, changing or deleting objects in a namespace | ask |
+| `<cluster>.write.cluster` | cluster-scoped objects: Namespaces, CRDs, ClusterRoles | ask |
+| `<cluster>.exec` | `k8s_exec`, scoped by pod labels, container and argv | ask |
+
+When a call needs approval, it fails with a message starting `ask:<id>`, and
+a card is raised in the conversation. **Stop, tell the user you're waiting,
+and end your turn.** Once it's approved, a message tells you; then make the
+same call again. Nothing ran before that.
+
+The card offers:
+
+- **Allow once:** covers your retry of exactly the same call (same manifests,
+  same argv). Change anything and it asks again.
+- **Allow for a while:** covers that scope (the namespace, the Secret's name,
+  the pod's labels and argv) for up to the rule's time limit.
+- **Deny:** don't retry.
+
+### Asking ahead
+
+For a run of changes, ask once with `permissions_request(provider="k8s",
+capability, scope, minutes, reason)`. The scope keys are the capability's
+own. Each value is a glob, or a list of globs, any of which may match:
+
+- `home.write`: `{"namespace": "payments"}`
+- `home.secrets.read`: `{"namespace": "payments", "name": ["db-*"]}`
+- `home.exec`: `{"namespace": "payments", "labels": "app=db",
+  "container": "postgres", "argv": ["psql", "-c", "*"]}`. `labels` matches
+  pods carrying every listed `k=v`. `argv` must have the same length, each
+  element a glob.
+
+`minutes` can't exceed the rule's limit (`k8s_clusters` shows it).
+`permissions_grants` lists what's approved now. People see the same list in
+the conversation's Approvals tab, where they can extend, revoke or revive
+each one.
 
 ## Reads: no approval needed
 
@@ -41,72 +86,35 @@ value lengths.
 ## kubectl and helm
 
 Every read works: `get`, `describe`, `logs` (including `-f`), `top`,
-`--watch`, `helm list/status/history/get`, `helm template`. A watch is reconnected after 10 minutes.
+`--watch`, `helm list/status/history/get`, `helm template`. A watch is
+reconnected after 10 minutes.
 
-- **Writes need a write grant** (below) on that namespace: `apply`, `delete`,
-  `scale`, `helm install/upgrade/rollback/uninstall`. Without one you get a
-  403 naming `k8s_request_grant`. `--dry-run=server` always works.
-- **Secrets are closed.** Listing them is refused. Reading one by name needs
-  a Secret grant from `k8s_request_secret_access`. Helm's own release Secrets
-  (type `helm.sh/release.v1`) are the exception: they read without a grant.
-  They hold each release's values, so don't repeat those back either.
-- **Cluster-scoped writes** (Namespaces, CRDs, ClusterRoles) are refused here;
-  use `k8s_apply` or `k8s_delete`, which raise a card.
+- **Writes** (`apply`, `delete`, `scale`, `helm install/upgrade/rollback/uninstall`)
+  follow the rules above, and so may fail with `ask:<id>` like a tool.
+  `--dry-run=server` always works.
+- **Secrets can't be listed.** Reading one by name follows
+  `<cluster>.secrets.read`. Helm's own release Secrets (type
+  `helm.sh/release.v1`) read like anything else. They hold each release's
+  values, so don't repeat those back either.
 - **`exec`, `attach`, `port-forward` and `cp` don't work.** Use `k8s_exec`.
 - A 403 whose message starts with "denied by the Scooter forge policy"
   is the broker, not Kubernetes RBAC. It says what to ask for.
+- A rule may allow a capability only through the `k8s_*` tools; then kubectl
+  gets a 403 saying so.
 
-## Writes: a person approves
+## The write tools
 
 `k8s_apply`, `k8s_delete`, `k8s_scale`, `k8s_rollout_restart`, `k8s_exec` and
-`k8s_secret_reveal` each raise a card in the conversation:
+`k8s_secret_reveal`:
 
-- The call first runs a server-side dry run. If it fails (validation, RBAC,
-  admission), you get the error at once and no card is raised.
+- Writes first run a server-side dry run. If it fails (validation, RBAC,
+  admission), you get the error at once and nobody is asked. The card shows
+  the dry run's diff.
 - On a cluster where `k8s_clusters` shows `writes_as`, writes, exec and
   Secret reads run as that Kubernetes user. A 403 then means that user lacks
   the permission. Tell the user which one; retrying won't help.
-- Otherwise the call returns `pending_approval` straight away. **Don't retry
-  and don't wait.** Carry on with other work, or end your turn. A message
-  tells you the outcome, with the result.
-- When a request is approved, exactly what you sent runs, so get it right
-  before you ask. If it's denied, nothing ran.
-- A conversation can have at most 5 requests waiting at once.
-- For one change, use `k8s_apply` with complete manifests. For a run of
-  changes, or anything Helm, get a grant and use `kubectl` or `helm`.
-
-### Write grants
-
-If a cluster allows grants and you expect several changes in one namespace,
-ask once with `k8s_request_grant(namespace, minutes, reason)`. Once it's
-approved, apply, delete, scale and rollout restart calls in that namespace run
-immediately and return their result. `k8s_grants` lists your active grants.
-
-People can see your grants in the conversation's Approvals tab, where they can
-extend one (or make it indefinite), revive an expired one, or revoke it. A
-message tells you when they do. Before asking again for an expired grant,
-consider asking the user to revive it there.
-
-A write grant never covers `k8s_exec`, `k8s_secret_reveal` or cluster-scoped
-objects (Namespaces, CRDs, ClusterRoles); they need their own card or grant.
-
-### Secret grants
-
-`k8s_request_secret_access(names, minutes, reason, namespace)` asks to read
-named Secrets in one namespace. Once it's approved, `kubectl get secret
-<name> -o yaml` and `k8s_secret_reveal` for those names answer without a
-card. Name only the Secrets you need.
-
-### Exec grants
-
-For a command you run again and again (a scheduled job, say), ask once with
-`k8s_request_exec_grant(selector, container, command, minutes, reason)`.
-`selector` picks pods by label (`app=db`), so the grant survives pod restarts.
-Once it's approved, `k8s_exec` of exactly that argv, in that container of a pod
-with those labels, runs without a card. Any other argv, container or pod still
-asks. `globs` lists argv positions that may vary (fnmatch patterns, never the
-program); leave it out unless an argument really changes per run. The user can
-make the grant indefinite in the Approvals tab.
+- For one change, use `k8s_apply` with complete manifests (at most 20
+  objects, one card). For anything Helm, use `helm`.
 
 ### Secrets and exec
 

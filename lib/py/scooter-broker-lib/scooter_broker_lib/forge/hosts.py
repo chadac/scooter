@@ -64,6 +64,8 @@ class ForgeHosts(Transport):
     error_body: Callable[[int, str], dict] = message_body
     # Client request headers never forwarded, matched by lowercase prefix.
     drop_header_prefixes: tuple[str, ...] = ()
+    # False when the API reads parameters from the query only (Kubernetes), so bodies hold none.
+    body_params: bool = True
     name: str = "forge-proxy"
 
     def routes(self, provider: Provider, authed: AuthDependency) -> APIRouter:
@@ -132,6 +134,6 @@ def api_forge_request(
         git_service=c.git_service,
         graphql=graphql,
         graphql_body=graphql_body,
-        body_params=body_params(content_type, body),
+        body_params=body_params(content_type, body) if forge.body_params else {},
         body_sha256=hashlib.sha256(body or b"").hexdigest(),
     )

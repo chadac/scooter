@@ -1,7 +1,8 @@
 """One cluster's API: the few calls the tools make, through KubeGateway.
 
-The gateway does what the forge proxy does for kubectl: it classifies the request,
-checks it against KubePolicy and adds the credential, so both paths obey one policy.
+The gateway does what the forge proxy does for kubectl: it checks each request against
+KubePolicy and contribs.k8s.permissions and adds the credential, so both paths obey
+one policy.
 Kinds resolve by kind, plural, singular or short name, so `deploy` finds apps/v1
 Deployment; subresources never resolve.
 """
@@ -9,18 +10,26 @@ Deployment; subresources never resolve.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlencode
 
 import httpx
 import websocket
 
+from scooter_broker_lib.forge import ForgeRequest
+from scooter_broker_lib.mcp import ToolContext, current_tool_context
+
 from .config import ClusterConfig
-from .forge import ClusterLink, KubePolicy, KubeTransport, auth_headers, host_for, parse
+from .forge import ClusterLink, KubePolicy, KubeRequest, KubeTransport, auth_headers, host_for, parse
 
 logger = logging.getLogger(__name__)
 
@@ -53,23 +62,54 @@ class Resource:
 
 
 @dataclass(frozen=True)
-class Actor:
-    """The conversation a call is for and, once a person approved its card, who did.
-
-    `approver` lets KubePolicy allow what only a card can (exec, cluster-scoped writes),
-    so set it only for the exact request that was approved. Calls under a grant leave it
-    empty: the policy finds the grant itself.
-    """
-
-    conversation: str
-    approver: str = ""
-
-
-@dataclass(frozen=True)
 class ExecResult:
     stdout: str
     stderr: str
     exit_code: int | None
+
+
+@dataclass(frozen=True)
+class Call:
+    """One API request a tool makes."""
+
+    method: str
+    path: str
+    query: str = ""
+    body: bytes | None = None
+    content_type: str = "application/json"
+    # What allow-once binds to, when not `body`: a restart's patch without its timestamp.
+    once_body: bytes | None = None
+
+
+@dataclass(frozen=True)
+class _Asking:
+    what: str
+    detail: str
+
+
+_ASKING: ContextVar[_Asking | None] = ContextVar("k8s_asking", default=None)
+
+
+@contextmanager
+def asking(what: str, detail: str = "") -> Iterator[None]:
+    """Names the tool call for its approval card, with `detail` (a diff, say) under it."""
+    token = _ASKING.set(_Asking(what, detail))
+    try:
+        yield
+    finally:
+        _ASKING.reset(token)
+
+
+def card_detail() -> str:
+    a = _ASKING.get()
+    return a.detail if a else ""
+
+
+def _tool() -> ToolContext | None:
+    try:
+        return current_tool_context()
+    except RuntimeError:
+        return None
 
 
 def _error(resp: httpx.Response) -> K8sError:
@@ -81,8 +121,16 @@ def _error(resp: httpx.Response) -> K8sError:
     return K8sError(f"{resp.status_code} {message}", resp.status_code)
 
 
+def _denied(reason: str) -> K8sError:
+    return K8sError(f"403 denied by the Scooter forge policy: {reason}", 403)
+
+
 class KubeGateway:
-    """The tools' path to every cluster: classify, enforce KubePolicy, add the credential."""
+    """The tools' path to every cluster: KubePolicy and the permissions, as the proxy applies them, then the credential.
+
+    A tool call's requests are checked together, so one card covers them all. Outside a
+    tool call (the ask hooks' own lookups), only reads that run as the broker go out.
+    """
 
     def __init__(self, clusters: dict[str, ClusterConfig], links: dict[str, ClusterLink],
                  policy: KubePolicy) -> None:
@@ -95,34 +143,85 @@ class KubeGateway:
             for name, link in links.items()
         }
 
-    async def _authorize(self, cluster: str, method: str, path: str, query: str, actor: Actor | None,
-                         redacted: bool) -> dict[str, str]:
-        cid, approver = (actor.conversation, actor.approver) if actor else ("", "")
-        v = await self._policy.evaluate(cluster, cid, parse(method, path, query), approver=approver,
-                                        redacted=redacted)
-        if not v.decision.allowed:
-            raise K8sError(f"403 denied by the Scooter forge policy: {v.decision.reason}", 403)
-        return auth_headers(await self._links[cluster].token(), self._clusters[cluster].impersonate, cid, v)
+    async def authorize(self, cluster: str, calls: list[Call], *, redacted: bool = False) -> list[dict[str, str]]:
+        """Each call's auth headers, once every one of them may go; K8sError 403 otherwise."""
+        tool = _tool()
+        parsed = [parse(c.method, c.path, c.query) for c in calls]
+        verdicts = [self._policy.evaluate(cluster, r, via="mcp", redacted=redacted) for r in parsed]
+        if denied := next((v for v in verdicts if not v.decision.allowed), None):
+            raise _denied(denied.decision.reason)
+        if tool is None:
+            if any(v.impersonate for v in verdicts):
+                raise _denied("only a tool call may write, exec or read Secrets")
+        else:
+            await self._permit(tool, cluster, calls, parsed, redacted)
+        cid = tool.identity.conversation_id if tool else ""
+        token = await self._links[cluster].token()
+        return [auth_headers(token, self._clusters[cluster].impersonate, cid, v) for v in verdicts]
 
-    async def request(self, cluster: str, method: str, path: str, *, actor: Actor | None = None,
-                      params: dict | None = None, body: Any = None, content_type: str = "application/json",
-                      accept: str = "application/json", redacted: bool = False) -> httpx.Response:
-        params = {k: v for k, v in (params or {}).items() if v not in (None, "")}
-        headers = await self._authorize(cluster, method, path, urlencode(params), actor, redacted)
-        headers["Accept"] = accept
-        content = None
-        if body is not None:
-            content = json.dumps(body).encode()
-            headers["Content-Type"] = content_type
-        resp = await self._http[cluster].request(method, path, params=params, content=content, headers=headers)
+    async def _permit(self, tool: ToolContext, cluster: str, calls: list[Call], parsed: list[KubeRequest],
+                      redacted: bool) -> None:
+        perms = tool.provider.permissions
+        if perms is None:
+            # KubePolicy already closed what needs them.
+            return
+        checked = []
+        for c, r in zip(calls, parsed):
+            if redacted and r.secret and not r.write:
+                # Values stay in the broker, so it is a read like any other.
+                effect = perms.rule(f"{cluster}.read").on("mcp")
+                if effect != "allow":
+                    raise _denied(f"k8s:{cluster}.read is {effect} for tools (contribs.k8s.permissions)")
+                continue
+            checked.append(self._forge_request(tool, cluster, c))
+        if not checked:
+            return
+        a = _ASKING.get()
+        what = a.what if a else f"{checked[0].method} {checked[0].path}"
+        d = await perms.check_all(checked, what)
+        if not d.allowed:
+            raise _denied(d.reason)
+
+    def _forge_request(self, tool: ToolContext, cluster: str, c: Call) -> ForgeRequest:
+        once = c.once_body if c.once_body is not None else c.body
+        return ForgeRequest(
+            identity=tool.identity, provider=tool.provider.name, via="mcp", method=c.method.upper(),
+            host=host_for(cluster), path=c.path, query=c.query, kind="api", tool=tool.tool,
+            # The API server reads parameters from the query alone.
+            body_params={}, body_sha256=hashlib.sha256(once or b"").hexdigest(),
+        )
+
+    async def send(self, cluster: str, c: Call, headers: dict[str, str], *,
+                   accept: str = "application/json") -> httpx.Response:
+        headers = {**headers, "Accept": accept}
+        if c.body is not None:
+            headers["Content-Type"] = c.content_type
+        url = f"{c.path}?{c.query}" if c.query else c.path
+        resp = await self._http[cluster].request(c.method, url, content=c.body, headers=headers)
         if resp.status_code >= 400:
             raise _error(resp)
         return resp
 
-    async def stream(self, cluster: str, path: str, query: list[tuple[str, str]], *, actor: Actor):
+    async def request(self, cluster: str, method: str, path: str, *, params: dict | None = None, body: Any = None,
+                      content_type: str = "application/json", accept: str = "application/json",
+                      redacted: bool = False) -> httpx.Response:
+        c = call(method, path, params=params, body=body, content_type=content_type)
+        headers = (await self.authorize(cluster, [c], redacted=redacted))[0]
+        return await self.send(cluster, c, headers, accept=accept)
+
+    async def lookup(self, cluster: str, path: str) -> dict:
+        """A read the broker makes for itself, such as an ask hook's: as the broker, and not asked about."""
+        c = Call("GET", path)
+        v = self._policy.evaluate(cluster, parse(c.method, c.path), via="mcp")
+        if not v.decision.allowed or v.impersonate:
+            raise _denied(v.decision.reason or "the broker reads only what runs as itself")
+        headers = auth_headers(await self._links[cluster].token(), None, "", v)
+        return (await self.send(cluster, c, headers)).json()
+
+    async def stream(self, cluster: str, path: str, query: list[tuple[str, str]]):
         """The URL, headers and TLS for a websocket to `path`, once the policy allows it."""
         q = urlencode(query)
-        headers = await self._authorize(cluster, "GET", path, q, actor, False)
+        headers = (await self.authorize(cluster, [Call("GET", path, q)]))[0]
         conn = await self._links[cluster].current()
         base = conn.base
         scheme = "wss" if base.scheme == "https" else "ws"
@@ -135,6 +234,13 @@ class KubeGateway:
     async def aclose(self) -> None:
         for c in self._http.values():
             await c.aclose()
+
+
+def call(method: str, path: str, *, params: dict | None = None, body: Any = None,
+         content_type: str = "application/json", once_body: Any = None) -> Call:
+    params = {k: v for k, v in (params or {}).items() if v not in (None, "")}
+    return Call(method, path, urlencode(params), None if body is None else json.dumps(body).encode(), content_type,
+                None if once_body is None else json.dumps(once_body).encode())
 
 
 def _path(res: Resource, namespace: str | None, name: str = "", sub: str = "") -> str:
@@ -228,18 +334,16 @@ class Kube:
     # --- reads ----------------------------------------------------------------------
 
     async def list(self, res: Resource, namespace: str | None, *, label_selector: str = "",
-                   field_selector: str = "", limit: int = 0, actor: Actor | None = None,
-                   redacted: bool = False) -> list[dict]:
+                   field_selector: str = "", limit: int = 0, redacted: bool = False) -> list[dict]:
         """`redacted`: the caller hides Secret values, so the policy lets Secrets list."""
-        got = await self._json("GET", _path(res, namespace), actor=actor, redacted=redacted, params={
+        got = await self._json("GET", _path(res, namespace), redacted=redacted, params={
             "labelSelector": label_selector, "fieldSelector": field_selector, "limit": limit or None,
         })
         return got.get("items") or []
 
-    async def get(self, res: Resource, name: str, namespace: str | None, *, actor: Actor | None = None,
-                  redacted: bool = False) -> dict:
-        """`actor` for a Secret read a grant or card covers; `redacted` when the caller hides values."""
-        return await self._json("GET", _path(res, namespace, name), actor=actor, redacted=redacted)
+    async def get(self, res: Resource, name: str, namespace: str | None, *, redacted: bool = False) -> dict:
+        """`redacted` when the caller hides Secret values."""
+        return await self._json("GET", _path(res, namespace, name), redacted=redacted)
 
     async def logs(self, pod: str, namespace: str, *, container: str = "", tail: int = 200,
                    since_seconds: int = 0, previous: bool = False) -> str:
@@ -252,34 +356,47 @@ class Kube:
 
     # --- writes ---------------------------------------------------------------------
 
-    async def apply(self, res: Resource, body: dict, *, dry_run: bool, actor: Actor) -> dict:
+    def _apply_call(self, res: Resource, body: dict, dry_run: bool) -> Call:
         meta = body.get("metadata") or {}
         ns = meta.get("namespace") if res.namespaced else None
-        return await self._json(
-            "PATCH", _path(res, ns, meta.get("name") or ""), actor=actor, body=body,
-            content_type="application/apply-patch+yaml",
-            params={"fieldManager": FIELD_MANAGER, "force": "false", "dryRun": _DRY if dry_run else None},
-        )
+        return call("PATCH", _path(res, ns, meta.get("name") or ""), body=body,
+                    content_type="application/apply-patch+yaml",
+                    params={"fieldManager": FIELD_MANAGER, "force": "false", "dryRun": _DRY if dry_run else None})
 
-    async def delete(self, res: Resource, name: str, namespace: str | None, *, dry_run: bool,
-                     actor: Actor) -> None:
-        await self._call("DELETE", _path(res, namespace, name), actor=actor,
+    async def apply(self, res: Resource, body: dict, *, dry_run: bool) -> dict:
+        return (await self.apply_all([(res, body)], dry_run=dry_run))[0]
+
+    async def apply_all(self, objs: list[tuple[Resource, dict]], *, dry_run: bool) -> list[dict]:
+        """Server-side apply each object, checked as one request for approval."""
+        calls = [self._apply_call(res, body, dry_run) for res, body in objs]
+        headers = await self._gw.authorize(self._cluster, calls)
+        return [(await self._gw.send(self._cluster, c, h)).json() for c, h in zip(calls, headers)]
+
+    async def delete(self, res: Resource, name: str, namespace: str | None, *, dry_run: bool) -> None:
+        await self._call("DELETE", _path(res, namespace, name),
                          body={"kind": "DeleteOptions", "apiVersion": "v1", "propagationPolicy": "Background"},
                          params={"dryRun": _DRY if dry_run else None})
 
-    async def patch(self, res: Resource, name: str, namespace: str | None, patch: dict, *, dry_run: bool,
-                    actor: Actor) -> None:
-        await self._call("PATCH", _path(res, namespace, name), actor=actor, body=patch,
+    async def patch(self, res: Resource, name: str, namespace: str | None, patch: dict, *, dry_run: bool) -> None:
+        await self._call("PATCH", _path(res, namespace, name), body=patch,
                          content_type="application/merge-patch+json",
                          params={"fieldManager": FIELD_MANAGER, "dryRun": _DRY if dry_run else None})
 
-    async def exec(self, pod: str, namespace: str, argv: list[str], *, actor: Actor, container: str = "",
+    async def restart(self, res: Resource, name: str, namespace: str | None, *, dry_run: bool) -> None:
+        """Roll the pod template, as `kubectl rollout restart`; allow-once ignores the timestamp."""
+        c = call("PATCH", _path(res, namespace, name), body=_restart_patch(_now()),
+                 content_type="application/merge-patch+json", once_body=_restart_patch(""),
+                 params={"fieldManager": FIELD_MANAGER, "dryRun": _DRY if dry_run else None})
+        headers = (await self._gw.authorize(self._cluster, [c]))[0]
+        await self._gw.send(self._cluster, c, headers)
+
+    async def exec(self, pod: str, namespace: str, argv: list[str], *, container: str = "",
                    timeout: int = 60, limit: int = 64 * 1024) -> ExecResult:
         query = [("command", a) for a in argv] + [("stdout", "true"), ("stderr", "true")]
         if container:
             query.append(("container", container))
         path = _path(Resource("v1", "Pod", "pods", True), namespace, pod, "exec")
-        url, headers, sslopt = await self._gw.stream(self._cluster, path, query, actor=actor)
+        url, headers, sslopt = await self._gw.stream(self._cluster, path, query)
 
         def run() -> ExecResult:
             ws = websocket.WebSocket(sslopt=sslopt, skip_utf8_validation=True)
@@ -321,6 +438,14 @@ class Kube:
                            e.status_code) from None
         except (websocket.WebSocketException, OSError) as e:
             raise K8sError(f"exec failed: {e}") from None
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _restart_patch(at: str) -> dict:
+    return {"spec": {"template": {"metadata": {"annotations": {"kubectl.kubernetes.io/restartedAt": at}}}}}
 
 
 def _exit_code(status: bytes | None) -> int | None:

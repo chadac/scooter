@@ -97,10 +97,10 @@ in
           metadata.name = "agent-broker-k8s-impersonate";
           rules = [
             { apiGroups = [ "" ]; resources = [ "users" ]; verbs = [ "impersonate" ]; resourceNames = users; }
-            # kube.py's audit extras; the API server lowercases keys.
+            # auth_headers' audit extra; the API server lowercases keys.
             {
               apiGroups = [ "authentication.k8s.io" ];
-              resources = [ "userextras/scooter-conversation" "userextras/scooter-approver" ];
+              resources = [ "userextras/scooter-conversation" ];
               verbs = [ "impersonate" ];
             }
           ];

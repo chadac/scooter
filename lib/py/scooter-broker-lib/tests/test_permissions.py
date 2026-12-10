@@ -329,8 +329,17 @@ async def test_except_params_takes_a_request_out_of_a_shape_only_when_its_value_
     assert p.classify(req("PATCH", path, "dryRun=All", body_params=None)) == ["write"]
 
 
+async def test_except_path_takes_a_request_out_of_a_shape():
+    p = perms(caps={"secret": {"match": [{"path": "/ns/{namespace}/secrets/{name}",
+                                          "exceptPath": ["/ns/*/secrets/sh.helm.*", "/ns/kube-*/**"]}]}})
+    assert p.classify(req("GET", "/ns/pay/secrets/db")) == ["secret"]
+    assert p.classify(req("GET", "/ns/pay/secrets/sh.helm.release.v1.web.v3")) == []
+    assert p.classify(req("GET", "/ns/kube-system/secrets/db")) == []
+
+
 @pytest.mark.parametrize(("caps", "msg"), [
     ({"a": {"match": [{"path": "/{x}/a"}, {"path": "/{y}/b"}]}}, "every matcher must capture the same scope keys"),
+    ({"a": {"match": [{"exceptPath": "/{x}"}]}}, "only path, repoPath, repo and params"),
     ({"a": {"match": [{"path": "/{x}/{x}"}]}}, "captures a key twice"),
     ({"a": {"match": [{"path": "/{a,{x}}"}]}}, "can't be inside"),
     ({"a": {"match": [{"params": {"p": ["{x}", "y"]}}]}}, "needs a single glob"),

@@ -1570,16 +1570,24 @@ let
         auth.inCluster.clusterRoles = [ "view" "edit" ];
         impersonate = { user = "scooter-k8s"; clusterRoles = [ "view" ]; namespaceRoles.agent-sandbox = [ "edit" ]; };
       };
-      prod-eu = {
-        auth.kubeconfig.secret.name = "k8s-prod";
-        approvers = [ "admin@example.com" ];
-        grants.enable = true;
-      };
+      prod-eu.auth.kubeconfig.secret.name = "k8s-prod";
       eks-prod = {
         auth.eks = { clusterName = "prod"; region = "us-east-1"; roleArn = "arn:aws:iam::123456789012:role/scooter-k8s"; };
       };
     };
+    contribs.k8s.permissions = {
+      profile = [ "standard" "tools-only" ];
+      rules."prod-eu.write" = { effect = "ask"; ttl = "30m"; approvers = [ "admin@example.com" ]; };
+    };
   };
+  k8sDoc = builtins.fromJSON (k8sEval.config.kubernetes.resources.configMaps.scooter-permissions-k8s.data."k8s.json" or "null");
+  # Only `c`'s clusters and rules, not the example's.
+  k8sWith = c: sysEval { contribs.k8s = {
+    enable = nixpkgsLib.mkForce true;
+    clusters = nixpkgsLib.mkForce c.clusters;
+    permissions = removeAttrs (c.permissions or { }) [ "rules" ] // { rules = nixpkgsLib.mkForce (c.permissions.rules or { }); };
+  }; };
+  k8sThrows = c: !(builtins.tryEval (builtins.deepSeq (k8sWith c).config.kubernetes.resources true)).success;
   k8sBrokerEnv =
     let ctrs = builtins.attrValues (k8sEval.config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers or { });
     in builtins.concatMap (c: c.env or [ ]) ctrs;
@@ -1663,10 +1671,11 @@ let
           rules = { "invoices.draft" = "allow"; "invoices.read" = "allow"; "refunds.create" = "deny"; };
           unclassified = "deny";
         } then [ ] else [ "scooter-permissions-billing is not the folded billing permissions: ${builtins.toJSON permDoc}" ])
-    ++ (if builtins.any (v: v.name == "scooter-permissions" && v.projected.sources == [ { configMap.name = "scooter-permissions-billing"; } ])
+    ++ (if builtins.any (v: v.name == "scooter-permissions" && v.projected.sources == [
+              { configMap.name = "scooter-permissions-billing"; } { configMap.name = "scooter-permissions-k8s"; } ])
           (res.deployments.agent-broker.spec.template.spec.volumes or [ ])
           && builtins.any (m: m.name == "scooter-permissions" && m.mountPath == "/etc/scooter/permissions") (brokerCtr.volumeMounts or [ ])
-        then [ ] else [ "broker does not mount scooter-permissions-billing at /etc/scooter/permissions" ])
+        then [ ] else [ "broker does not mount scooter-permissions-billing and -k8s at /etc/scooter/permissions" ])
     # Exact beats glob within a layer; a later layer beats both; `via` survives.
     ++ (let d = permDocOf (permWith { capabilities = permCaps; profile = [
             { rules = { "read.*" = "deny"; "read.a" = "allow"; "*" = "allow"; }; }
@@ -1702,9 +1711,11 @@ let
           && e.config.scooter.approvals.permissions.grantsPrefix == "/permissions/grants"
           && (!e.config.scooter.broker.fga.enable || fga ? permission)
         then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
-    ++ (if platform.config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
-    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" ]; } ] then [ ]
-        else [ "broker.env.PERMISSIONS does not list billing alone" ])
+    # The example's k8s clusters ask; without them nothing does.
+    ++ (if (sysEval { contribs.k8s = { clusters = nixpkgsLib.mkForce { }; permissions.rules = nixpkgsLib.mkForce { }; }; })
+          .config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
+    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" "k8s" ]; } ] then [ ]
+        else [ "broker.env.PERMISSIONS does not list billing and k8s" ])
     # Scope keys and exceptParams reach the broker.
     ++ (let d = permDocOf (permWith { rules.w = "ask"; capabilities.w = { scope = [ "labels" ];
             match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }; }); in
@@ -1746,9 +1757,34 @@ let
     (if (builtins.head (k8sEnv "K8S_ENABLED" ++ [ { value = ""; } ])).value == "true" then [ ]
      else [ "contribs.k8s with clusters did not set K8S_ENABLED=true on the broker" ])
     ++ (if (k8sClusters.prod-eu.auth or { }) == { type = "kubeconfig"; env = "K8S_KUBECONFIG_PROD_EU"; context = ""; }
-          && (k8sClusters.prod-eu.approvers or [ ]) == [ "admin@example.com" ]
           && (k8sClusters.home.auth.type or "") == "inCluster" then [ ]
-        else [ "K8S_CLUSTERS_JSON does not carry each cluster's auth and approvers" ])
+        else [ "K8S_CLUSTERS_JSON does not carry each cluster's auth" ])
+    # A catalog per cluster, folded with its profiles and the deployment's own rules.
+    ++ (let d = k8sDoc; in
+        if d != null
+          && builtins.all (id: d.capabilities ? ${id}) (builtins.concatMap
+               (c: map (k: "${c}.${k}") [ "exec" "read" "secrets.helm" "secrets.read" "write" "write.cluster" ])
+               [ "eks-prod" "home" "prod-eu" ])
+          && d.capabilities."home.exec".scope == [ "labels" "container" "argv" ]
+          && (builtins.head d.capabilities."home.write".match).exceptParams == { dryRun = "All"; }
+          && d.rules."home.read" == "allow" && d.rules."home.secrets.helm" == "allow"
+          && d.rules."home.exec" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
+          && d.rules."home.write.cluster" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
+          && d.rules."prod-eu.write" == { effect = "ask"; ttl = 1800; via = [ "mcp" ]; approvers = [ "admin@example.com" ]; }
+          && d.unclassified == "deny"
+        then [ ] else [ "scooter-permissions-k8s is not the per-cluster catalog folded with standard and tools-only: ${builtins.toJSON d}" ])
+    # The Python tests load this rendering, so they test what ships.
+    ++ (let got = builtins.fromJSON ((k8sWith { clusters.home.auth.inCluster = { }; })
+              .config.kubernetes.resources.configMaps.scooter-permissions-k8s.data."k8s.json");
+        in if got == builtins.fromJSON (builtins.readFile ../contrib/k8s/tests/catalog.json) then [ ]
+        else [ "contrib/k8s/tests/catalog.json is stale; it should be ${builtins.toJSON got}" ])
+    ++ map (c: "contribs.k8s accepted ${c.what}") (builtins.filter (c: !(k8sThrows c.cfg)) [
+      { what = "clusters.<c>.readOnly"; cfg = { clusters.a = { auth.inCluster = { }; readOnly = true; }; }; }
+      { what = "clusters.<c>.approvers"; cfg = { clusters.a = { auth.inCluster = { }; approvers = [ "x@y" ]; }; }; }
+      { what = "clusters.<c>.grants"; cfg = { clusters.a = { auth.inCluster = { }; grants.maxMinutes = 30; }; }; }
+      { what = "a rule naming an unknown cluster"; cfg = { clusters.a.auth.inCluster = { }; permissions.rules."b.write" = "deny"; }; }
+      { what = "clusters with no permissions layer"; cfg = { clusters.a.auth.inCluster = { }; permissions.profile = [ ]; }; }
+    ])
     ++ (if (k8sClusters.eks-prod.auth or { }) == { type = "eks"; cluster_name = "prod"; region = "us-east-1";
           role_arn = "arn:aws:iam::123456789012:role/scooter-k8s"; endpoint = ""; certificate_authority = ""; } then [ ]
         else [ "K8S_CLUSTERS_JSON does not carry an eks cluster's auth" ])

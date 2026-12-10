@@ -12,7 +12,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -187,19 +187,29 @@ class Permissions:
         return self._decide(caps, "mcp") if caps else Outcome("allow", (), "")
 
     async def check(self, req: ForgeRequest) -> Decision:
-        outcome = self.effect(req)
-        what = f"{req.method} {req.path}"
-        if outcome.effect != "ask":
-            return await self._act(outcome, req.identity, Asked(what))
+        return await self.check_all((req,), f"{req.method} {req.path}")
+
+    async def check_all(self, reqs: Sequence[ForgeRequest], what: str) -> Decision:
+        """The requests one tool call makes, as one: any denial wins, and one card asks for them all."""
+        outcomes = [self.effect(r) for r in reqs]
+        if denied := next((o for o in outcomes if o.effect == "deny"), None):
+            return Decision.deny(denied.reason)
+        asking = [(r, o) for r, o in zip(reqs, outcomes) if o.effect == "ask"]
+        if not asking:
+            return Decision.allow("; ".join(o.reason for o in outcomes if o.reason))
+        needs: dict[str, Need] = {}
         try:
-            needs = tuple([
-                Need(c, await self.hooks.scope(req, c, outcome.scopes.get(c, {})) if self.hooks else outcome.scopes.get(c, {}))
-                for c in outcome.capabilities
-            ])
+            for r, o in asking:
+                for c in o.capabilities:
+                    scope = o.scopes.get(c, {})
+                    n = Need(c, await self.hooks.scope(r, c, scope) if self.hooks else scope)
+                    needs.setdefault(json.dumps([c, n.scope], sort_keys=True), n)
         except Exception as e:
             logger.exception("permission scope hook failed; denying", extra={"provider": self.provider})
             return Decision.deny(f"{self.provider}: could not tell what {what} touches: {str(e) or type(e).__name__}")
-        return await self._ask(outcome, needs, req.identity, Asked(what, once_key(req), req))
+        caps = tuple(dict.fromkeys(n.capability for n in needs.values()))
+        outcome = Outcome("ask", caps, f"{self.provider}:{','.join(caps)} needs approval ({self._where})")
+        return await self._ask(outcome, tuple(needs.values()), reqs[0].identity, Asked(what, _once(reqs), asking[0][0]))
 
     async def check_tool(self, tool: str, identity: Identity) -> Decision:
         what = f"the {tool} tool"
@@ -312,7 +322,7 @@ def _capability(cid: str, raw: Mapping[str, object]) -> Capability:
     )
 
 
-_MATCH_FIELDS = frozenset({"method", "host", "path", "repoPath", "params", "exceptParams", "kind", "repo", "git", "graphql"})
+_MATCH_FIELDS = frozenset({"method", "host", "path", "exceptPath", "repoPath", "params", "exceptParams", "kind", "repo", "git", "graphql"})
 
 
 @dataclass(frozen=True)
@@ -322,6 +332,8 @@ class Match:
     methods: frozenset[str] | None = None
     host: str | None = None
     path: str | None = None
+    # Path globs that rule this shape out.
+    except_path: tuple[str, ...] = ()
     repo_path: str | None = None
     params: tuple[tuple[str, tuple[str, ...]], ...] = ()
     # Params whose known matching value rules this shape out.
@@ -349,13 +361,15 @@ class Match:
         if service not in (None, "upload-pack", "receive-pack"):
             raise ValueError(f"git.service must be upload-pack or receive-pack, not {service!r}")
         gtype = _opt_str(graphql, "type")
-        for pattern in (_opt_str(raw, "path"), _opt_str(raw, "repoPath"), _opt_str(raw, "repo"), _opt_str(git, "ref")):
+        except_path = _strings(raw["exceptPath"], "exceptPath") if raw.get("exceptPath") is not None else ()
+        for pattern in (_opt_str(raw, "path"), _opt_str(raw, "repoPath"), _opt_str(raw, "repo"), _opt_str(git, "ref"), *except_path):
             if pattern is not None:
                 _glob(pattern, "/")
         match = cls(
             methods=None if method in (None, "*") else frozenset(m.strip().upper() for m in method.split("|")),
             host=_opt_str(raw, "host"),
             path=_opt_str(raw, "path"),
+            except_path=except_path,
             repo_path=_opt_str(raw, "repoPath"),
             params=tuple(sorted((k, _strings(v, f"params.{k}")) for k, v in params.items())),
             except_params=tuple(sorted((k, _strings(v, f"exceptParams.{k}")) for k, v in excepts.items())),
@@ -367,7 +381,8 @@ class Match:
             graphql_field=_opt_str(graphql, "field"),
         )
         if _captures(_opt_str(git, "ref") or "") or _captures(_opt_str(graphql, "field") or "") \
-                or any(_captures(g) for _, globs in match.except_params for g in globs):
+                or any(_captures(g) for _, globs in match.except_params for g in globs) \
+                or any(_captures(g) for g in except_path):
             raise ValueError("only path, repoPath, repo and params may capture a {key}")
         for name, globs in match.params:
             if len(globs) > 1 and any(_captures(g) for g in globs):
@@ -413,6 +428,8 @@ class Match:
                 raise _Ambiguous
             if not _capture(self.path, path, got):
                 return None
+        if self.except_path and path is not None and any(glob_match(g, path) for g in self.except_path):
+            return None
         for name, globs in self.params:
             values = params.get(name, set()) if params is not None else None
             if values is None or len(values) > 1:
@@ -494,6 +511,13 @@ def _glob(pattern: str, sep: str | None) -> re.Pattern[str]:
         return re.compile("".join(out), re.DOTALL)
     except re.error as e:
         raise ValueError(f"glob {pattern!r}: {e}") from None
+
+
+def _once(reqs: Sequence[ForgeRequest]) -> str | None:
+    keys = [once_key(r) for r in reqs]
+    if None in keys:
+        return None
+    return keys[0] if len(keys) == 1 else hashlib.sha256(json.dumps(keys).encode()).hexdigest()
 
 
 def once_key(req: ForgeRequest) -> str | None:
