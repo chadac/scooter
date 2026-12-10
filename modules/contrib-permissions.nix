@@ -15,7 +15,7 @@ let
   };
   # A grants contrib (AWS) enforces its own.
   docs = lib.filterAttrs (_: d: d != null) (lib.mapAttrs (name: c: render name c.permissions (baseLayers c))
-    (lib.filterAttrs (_: c: c.enable && !c.permissions.grants) config.contribs));
+    (lib.filterAttrs (_: c: c.enable && c.permissions.mode == "request") config.contribs));
   configMap = name: "scooter-permissions-${name}";
   asks = lib.any (d: lib.any (r: builtins.isAttrs r && r.effect == "ask") (builtins.attrValues d.rules)) (builtins.attrValues docs);
 in
@@ -42,7 +42,11 @@ in
   config = lib.mkIf (cfg.broker.enable && docs != { }) {
     # Where the agent-host relays an `ask` card's answer (scooter_broker_lib.permission_asks).
     scooter.approvals = lib.mkIf asks {
-      permissions = { brokerPrefix = "/permissions/approvals"; pendingPath = "/permissions/approvals/pending"; };
+      permissions = {
+        brokerPrefix = "/permissions/approvals";
+        pendingPath = "/permissions/approvals/pending";
+        grantsPrefix = "/permissions/grants";
+      };
     };
     kubernetes.resources.configMaps = lib.mapAttrs' (name: d: lib.nameValuePair (configMap name) {
       metadata = { name = configMap name; namespace = cfg.namespace; };

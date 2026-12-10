@@ -7,6 +7,7 @@ matches, and the strictest effect among them wins.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -31,6 +32,10 @@ DEFAULT_TTL = 3600
 VIAS: tuple[Via, ...] = ("forge-proxy", "http-proxy", "mcp")
 
 
+# Scope keys and values; hooks may add lists.
+Scope = Mapping[str, "str | list[str]"]
+
+
 @dataclass(frozen=True)
 class Outcome:
     """What the rules say about one request or tool, before anything acts on it."""
@@ -39,12 +44,48 @@ class Outcome:
     # The capabilities that decided it: those denied, those needing approval, or all matched.
     capabilities: tuple[str, ...]
     reason: str
+    # The values each matched capability captured from the request.
+    scopes: Mapping[str, Scope] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Need:
+    """One capability an `ask` needs approved, at the request's scope."""
+
+    capability: str
+    scope: Scope = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """The request an `ask` is about, as its card and an allow-once approval see it."""
+
+    what: str
+    # Names this exact request; None when its body was unread.
+    once: str | None = None
+    request: ForgeRequest | None = None
 
 
 class Asker(Protocol):
     """Raises or finds the approval an `ask` needs (permission_asks.PermissionAsks)."""
 
-    async def ask(self, perms: "Permissions", capabilities: tuple[str, ...], identity: Identity, what: str) -> Decision: ...
+    async def ask(self, perms: "Permissions", needs: tuple[Need, ...], identity: Identity, asked: Asked) -> Decision: ...
+
+
+class AskHooks:
+    """A provider's additions to `ask` for what its request URLs don't say; each default adds nothing."""
+
+    async def scope(self, req: ForgeRequest, capability: str, scope: Scope) -> Scope:
+        """The request's full scope for `capability`; raising denies the request."""
+        return scope
+
+    def covers(self, capability: str, key: str, approved: object, actual: object) -> bool | None:
+        """Whether an approved value covers a request's; None for glob matching."""
+        return None
+
+    async def detail(self, req: ForgeRequest, needs: tuple[Need, ...]) -> str:
+        """More for the approval card, such as a diff; "" for none."""
+        return ""
 
 
 @dataclass(frozen=True)
@@ -58,20 +99,14 @@ class Permissions:
     name: str = "permissions"
     # Where `ask` goes; without one, `ask` is denied.
     asker: Asker | None = field(default=None, compare=False)
+    # The provider's own additions to `ask`.
+    hooks: AskHooks | None = field(default=None, compare=False)
 
     @classmethod
     def from_json(cls, provider: str, doc: str | bytes | Mapping[str, object]) -> "Permissions":
         raw = json.loads(doc) if isinstance(doc, (str, bytes)) else doc
         try:
-            caps = tuple(
-                Capability(
-                    id=cid,
-                    match=tuple(Match.from_json(m) for m in c.get("match") or ()),
-                    tools=frozenset(_strings(c.get("tools") or [], f"{cid}.tools")),
-                    description=str(c.get("description") or ""),
-                )
-                for cid, c in (raw.get("capabilities") or {}).items()
-            )
+            caps = tuple(_capability(cid, c) for cid, c in (raw.get("capabilities") or {}).items())
             unknown = set(raw.get("rules") or {}) - {c.id for c in caps}
             if unknown:
                 raise ValueError(f"rules for unknown capabilities {sorted(unknown)}")
@@ -85,6 +120,11 @@ class Permissions:
 
     def classify(self, req: ForgeRequest) -> list[str] | None:
         """The ids of every capability the request matches; None when it is ambiguous."""
+        scopes = self.scopes(req)
+        return None if scopes is None else list(scopes)
+
+    def scopes(self, req: ForgeRequest) -> dict[str, Scope] | None:
+        """Each matched capability's captured scope, in catalog order; None when ambiguous."""
         below = None if req.repo_path is None else decoded_path(req.repo_path)
         if below is None and req.repo_path is not None:
             return None
@@ -94,29 +134,36 @@ class Permissions:
                 return None
             path = _with_encoded_repo(req.path, req.repo_path or "", below)
         params = _params(req)
-        try:
-            return [
-                c.id for c in self.capabilities
-                if req.tool in c.tools or any(m.matches(req, path, below, params) for m in c.match)
-            ]
-        except _Ambiguous:
-            return None
+        out: dict[str, Scope] = {}
+        for c in self.capabilities:
+            try:
+                got = next((g for m in c.match if (g := m.capture(req, path, below, params)) is not None), None)
+            except _Ambiguous:
+                # A tool binding classifies it whatever its matchers say.
+                if req.tool not in c.tools:
+                    return None
+                got = None
+            if got is None and req.tool in c.tools:
+                got = {}
+            if got is not None:
+                out[c.id] = got
+        return out
 
     def effect(self, req: ForgeRequest) -> Outcome:
-        caps = self.classify(req)
-        if caps is None:
+        scopes = self.scopes(req)
+        if scopes is None:
             return Outcome("deny", (), (
                 f"{self.provider}: {req.method} {req.path} is ambiguous: an encoded path, "
                 f"or parameters repeated or in a body that is not form or JSON ({self._where})"
             ))
-        if not caps:
+        if not scopes:
             if self.unclassified == "allow":
                 return Outcome("allow", (), "")
             return Outcome("deny", (), (
                 f"{self.provider}: {req.method} {req.path} matches no capability, "
                 f"and unclassified requests are denied ({self._where})"
             ))
-        return self._decide(caps, req.via)
+        return replace(self._decide(list(scopes), req.via), scopes=scopes)
 
     def tool_effect(self, tool: str) -> Outcome:
         """A tool bound to no capability runs, and its requests are checked as it makes them."""
@@ -124,10 +171,23 @@ class Permissions:
         return self._decide(caps, "mcp") if caps else Outcome("allow", (), "")
 
     async def check(self, req: ForgeRequest) -> Decision:
-        return await self._act(self.effect(req), req.identity, f"{req.method} {req.path}")
+        outcome = self.effect(req)
+        what = f"{req.method} {req.path}"
+        if outcome.effect != "ask":
+            return await self._act(outcome, req.identity, Asked(what))
+        try:
+            needs = tuple([
+                Need(c, await self.hooks.scope(req, c, outcome.scopes.get(c, {})) if self.hooks else outcome.scopes.get(c, {}))
+                for c in outcome.capabilities
+            ])
+        except Exception as e:
+            logger.exception("permission scope hook failed; denying", extra={"provider": self.provider})
+            return Decision.deny(f"{self.provider}: could not tell what {what} touches: {str(e) or type(e).__name__}")
+        return await self._ask(outcome, needs, req.identity, Asked(what, once_key(req), req))
 
     async def check_tool(self, tool: str, identity: Identity) -> Decision:
-        return await self._act(self.tool_effect(tool), identity, f"the {tool} tool")
+        what = f"the {tool} tool"
+        return await self._act(self.tool_effect(tool), identity, Asked(what, f"tool:{tool}"))
 
     def capability(self, cid: str) -> Capability | None:
         return next((c for c in self.capabilities if c.id == cid), None)
@@ -155,15 +215,17 @@ class Permissions:
             return Outcome("deny", (denied,), f"{self.provider}:{denied} is allowed only via {only}, not {via} ({self._where})")
         return Outcome("deny", (denied,), f"{self.provider}:{denied} is denied ({self._where})")
 
-    async def _act(self, outcome: Outcome, identity: Identity, what: str) -> Decision:
+    async def _act(self, outcome: Outcome, identity: Identity, asked: Asked) -> Decision:
         if outcome.effect == "allow":
             return Decision.allow(outcome.reason)
         if outcome.effect == "deny":
             return Decision.deny(outcome.reason)
+        return await self._ask(outcome, tuple(Need(c) for c in outcome.capabilities), identity, asked)
+
+    async def _ask(self, outcome: Outcome, needs: tuple[Need, ...], identity: Identity, asked: Asked) -> Decision:
         if self.asker is None:
             return Decision.deny(f"{outcome.reason}, but approvals are not configured")
-        return await self.asker.ask(self, outcome.capabilities, identity, what)
-
+        return await self.asker.ask(self, needs, identity, asked)
 
 @dataclass(frozen=True)
 class Rule:
@@ -210,9 +272,26 @@ class Capability:
     tools: frozenset[str] = frozenset()
     # Shown on the approval card when it needs one.
     description: str = ""
+    # Keys an approval may narrow: captures, then hook keys.
+    scope: tuple[str, ...] = ()
 
 
-_MATCH_FIELDS = frozenset({"method", "host", "path", "repoPath", "params", "kind", "repo", "git", "graphql"})
+def _capability(cid: str, raw: Mapping[str, object]) -> Capability:
+    match = tuple(Match.from_json(m) for m in raw.get("match") or ())
+    captured = {m.keys for m in match}
+    if len(captured) > 1:
+        raise ValueError(f"{cid}: every matcher must capture the same scope keys, not {sorted(sorted(k) for k in captured)}")
+    extra = _strings(raw.get("scope") or [], f"{cid}.scope")
+    keys = (*sorted(next(iter(captured), frozenset())), *(k for k in extra if all(k not in m.keys for m in match)))
+    return Capability(
+        id=cid, match=match,
+        tools=frozenset(_strings(raw.get("tools") or [], f"{cid}.tools")),
+        description=str(raw.get("description") or ""),
+        scope=keys,
+    )
+
+
+_MATCH_FIELDS = frozenset({"method", "host", "path", "repoPath", "params", "exceptParams", "kind", "repo", "git", "graphql"})
 
 
 @dataclass(frozen=True)
@@ -224,6 +303,8 @@ class Match:
     path: str | None = None
     repo_path: str | None = None
     params: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # Params whose known matching value rules this shape out.
+    except_params: tuple[tuple[str, tuple[str, ...]], ...] = ()
     kind: str | None = None
     repo: str | None = None
     git_service: str | None = None
@@ -240,8 +321,9 @@ class Match:
         git = raw.get("git") or {}
         graphql = raw.get("graphql") or {}
         params = raw.get("params") or {}
-        if not isinstance(git, dict) or not isinstance(graphql, dict) or not isinstance(params, dict):
-            raise ValueError("git, graphql and params must be objects")
+        excepts = raw.get("exceptParams") or {}
+        if not all(isinstance(o, dict) for o in (git, graphql, params, excepts)):
+            raise ValueError("git, graphql, params and exceptParams must be objects")
         service = _opt_str(git, "service")
         if service not in (None, "upload-pack", "receive-pack"):
             raise ValueError(f"git.service must be upload-pack or receive-pack, not {service!r}")
@@ -249,12 +331,13 @@ class Match:
         for pattern in (_opt_str(raw, "path"), _opt_str(raw, "repoPath"), _opt_str(raw, "repo"), _opt_str(git, "ref")):
             if pattern is not None:
                 _glob(pattern, "/")
-        return cls(
+        match = cls(
             methods=None if method in (None, "*") else frozenset(m.strip().upper() for m in method.split("|")),
             host=_opt_str(raw, "host"),
             path=_opt_str(raw, "path"),
             repo_path=_opt_str(raw, "repoPath"),
             params=tuple(sorted((k, _strings(v, f"params.{k}")) for k, v in params.items())),
+            except_params=tuple(sorted((k, _strings(v, f"exceptParams.{k}")) for k, v in excepts.items())),
             kind=_opt_str(raw, "kind"),
             repo=_opt_str(raw, "repo"),
             git_service=service,
@@ -262,40 +345,65 @@ class Match:
             graphql_types=None if gtype is None else frozenset(gtype.split("|")),
             graphql_field=_opt_str(graphql, "field"),
         )
+        if _captures(_opt_str(git, "ref") or "") or _captures(_opt_str(graphql, "field") or "") \
+                or any(_captures(g) for _, globs in match.except_params for g in globs):
+            raise ValueError("only path, repoPath, repo and params may capture a {key}")
+        for name, globs in match.params:
+            if len(globs) > 1 and any(_captures(g) for g in globs):
+                raise ValueError(f"params.{name}: a {{key}} capture needs a single glob")
+        names = [k for p in match._capturing() for k in _captures(p)]
+        if len(names) != len(set(names)):
+            raise ValueError(f"a matcher captures a key twice: {names}")
+        return match
 
-    def matches(
+    def _capturing(self) -> tuple[str, ...]:
+        return (*(p for p in (self.path, self.repo_path, self.repo) if p), *(g[0] for _, g in self.params))
+
+    @property
+    def keys(self) -> frozenset[str]:
+        """The scope keys this matcher captures."""
+        return frozenset(k for p in self._capturing() for k in _captures(p))
+
+    def capture(
         self, req: ForgeRequest, path: str | None, below: str | None, params: Mapping[str, set[str]] | None,
-    ) -> bool:
+    ) -> dict[str, str] | None:
+        """The captured scope when the request matches, else None."""
         if self.methods is not None and req.method.upper() not in self.methods:
-            return False
+            return None
         if self.host is not None and not glob_match(self.host.lower(), req.host.lower(), sep="."):
-            return False
-        if self.repo_path is not None and (below is None or not glob_match(self.repo_path, below)):
-            return False
+            return None
+        got: dict[str, str] = {}
+        if self.repo_path is not None and (below is None or not _capture(self.repo_path, below, got)):
+            return None
         if self.kind is not None and req.kind != self.kind:
-            return False
-        if self.repo is not None and (req.repo is None or not glob_match(self.repo, req.repo)):
-            return False
+            return None
+        if self.repo is not None and (req.repo is None or not _capture(self.repo, req.repo, got)):
+            return None
         if self.git_service is not None and req.git_service != f"git-{self.git_service}":
-            return False
+            return None
         if self.git_ref is not None and not any(glob_match(self.git_ref, u.ref) for u in req.ref_updates or ()):
-            return False
+            return None
         if self.graphql_types is not None or self.graphql_field is not None:
             if not any(self._op_matches(op.type, op.fields) for op in req.graphql or ()):
-                return False
+                return None
         # Last, so only a request that otherwise matches can be ambiguous.
         if self.path is not None:
             if path is None:
                 raise _Ambiguous
-            if not glob_match(self.path, path):
-                return False
+            if not _capture(self.path, path, got):
+                return None
         for name, globs in self.params:
             values = params.get(name, set()) if params is not None else None
             if values is None or len(values) > 1:
                 raise _Ambiguous
-            if not any(glob_match(g, v, sep=None) for v in values for g in globs):
-                return False
-        return True
+            if not any(_capture(g, v, got, sep=None) for v in values for g in globs):
+                return None
+        for name, globs in self.except_params:
+            # Unknown or repeated values keep the stricter match.
+            values = params.get(name, set()) if params is not None else None
+            if values is not None and len(values) == 1 and any(glob_match(g, v, sep=None) for v in values for g in globs):
+                return None
+        return got
 
     def _op_matches(self, op_type: str, fields: tuple[str, ...]) -> bool:
         if self.graphql_types is not None and op_type not in self.graphql_types:
@@ -307,16 +415,42 @@ def glob_match(pattern: str, value: str, *, sep: str | None = "/") -> bool:
     return _glob(pattern, sep).fullmatch(value) is not None
 
 
+def _capture(pattern: str, value: str, into: dict[str, str], *, sep: str | None = "/") -> bool:
+    """Match like glob_match, adding the pattern's `{key}` captures to `into`."""
+    m = _glob(pattern, sep).fullmatch(value)
+    if m is None:
+        return False
+    into.update(m.groupdict())
+    return True
+
+
+_KEY = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _captures(pattern: str) -> list[str]:
+    return _KEY.findall(pattern)
+
+
 @lru_cache(maxsize=1024)
 def _glob(pattern: str, sep: str | None) -> re.Pattern[str]:
-    """`*` stays within a `sep` segment, `**` crosses them, `?` is one character, `{a,b}` alternates."""
+    """`*` stays within a `sep` segment, `**` crosses them, `?` is one character, `{a,b}` alternates, `{key}` captures a segment."""
     one = "." if sep is None else f"[^{re.escape(sep)}]"
-    out, i, depth = [], 0, 0
+    out, i, depth, seen = [], 0, 0, set()
     while i < len(pattern):
         c = pattern[i]
         if pattern.startswith("**", i):
             out.append(".*")
             i += 2
+            continue
+        key = _KEY.match(pattern, i) if c == "{" else None
+        if key:
+            if depth:
+                raise ValueError(f"a {{key}} capture can't be inside {{a,b}} in glob {pattern!r}")
+            if key[1] in seen:
+                raise ValueError(f"glob {pattern!r} captures a key twice")
+            seen.add(key[1])
+            out.append(f"(?P<{key[1]}>{one}+)")
+            i = key.end()
             continue
         if c == "*":
             out.append(f"{one}*")
@@ -335,7 +469,18 @@ def _glob(pattern: str, sep: str | None) -> re.Pattern[str]:
         i += 1
     if depth:
         raise ValueError(f"unbalanced '{{' in glob {pattern!r}")
-    return re.compile("".join(out), re.DOTALL)
+    try:
+        return re.compile("".join(out), re.DOTALL)
+    except re.error as e:
+        raise ValueError(f"glob {pattern!r}: {e}") from None
+
+
+def once_key(req: ForgeRequest) -> str | None:
+    """A digest naming this exact request; None when its body was not read."""
+    if req.body_sha256 is None:
+        return None
+    parts = (req.method.upper(), req.host.lower(), req.path, req.query, req.body_sha256, req.tool or "")
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def _strings(raw: object, what: str) -> tuple[str, ...]:
@@ -366,7 +511,8 @@ def attach_permissions(
             out.append(p)
             continue
         try:
-            perms = replace(Permissions.from_json(p.name, (Path(directory) / f"{p.name}.json").read_text()), asker=asker)
+            perms = replace(Permissions.from_json(p.name, (Path(directory) / f"{p.name}.json").read_text()),
+                            asker=asker, hooks=p.ask_hooks)
         except Exception:
             logger.exception("provider permissions FAILED to load; the provider is now ABSENT", extra={"provider": p.name})
             continue

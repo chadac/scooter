@@ -18,7 +18,7 @@ from fastapi import APIRouter
 
 if TYPE_CHECKING:
     from .forge.policy import ForgePolicy, ForgeRequest
-    from .permissions import Permissions
+    from .permissions import AskHooks, Permissions
 
 logger = logging.getLogger(__name__)
 
@@ -143,3 +143,5 @@ class Provider:
     forge_policy: "ForgePolicy | None" = None
     # contribs.<name>.permissions, also part of forge_policy; set by attach_permissions.
     permissions: "Permissions | None" = None
+    # What this provider adds to `ask` (permissions.AskHooks).
+    ask_hooks: "AskHooks | None" = None

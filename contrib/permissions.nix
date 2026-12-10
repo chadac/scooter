@@ -24,8 +24,8 @@ let
         default = null;
         example = "8h";
         description = ''
-          For `ask`: how long an approval lasts in the conversation. On a contrib that hands
-          out grants (AWS), also for `allow`: how long the access granted lasts. `null` is 1h.
+          How long access lasts once approved, `null` being 1h. For `ask`; with `mode = "grant"`
+          (AWS), also for `allow`. On `mode = "request"`, asking ahead and Extend give up to this.
         '';
       };
       approvers = mkOption {
@@ -62,7 +62,7 @@ let
       default = null;
       description = ''
         The effect for a request that matches no capability; `null` keeps the earlier layers'.
-        `ask` is only for a contrib that hands out grants (AWS).
+        `ask` is only for `mode = "grant"` (AWS).
       '';
     };
     forAccounts = mkOption {
@@ -84,7 +84,7 @@ let
         type = glob;
         default = null;
         example = "/api/chat.{postMessage,update}";
-        description = "Decoded upstream path glob: `*` within a segment, `**` across, `{a,b}` alternation.";
+        description = "Decoded upstream path glob: `*` within a segment, `**` across, `{a,b}` alternation, `{key}` captures one segment as a scope key.";
       };
       repoPath = mkOption {
         type = glob;
@@ -96,7 +96,13 @@ let
         type = types.attrsOf (types.either types.str (types.listOf types.str));
         default = { };
         example = { channel = [ "D*" "G*" ]; };
-        description = "Query parameters that must be present, each matching a glob (a list is any of).";
+        description = "Query or body parameters that must be present, each matching a glob (a list is any of). A single glob may capture a `{key}`.";
+      };
+      exceptParams = mkOption {
+        type = types.attrsOf (types.either types.str (types.listOf types.str));
+        default = { };
+        example = { dryRun = "All"; };
+        description = "Parameters that make a request NOT this shape when set once to a matching value; an unknown or repeated value still matches.";
       };
       kind = mkOption { type = types.nullOr (types.enum [ "git" "api" "web" ]); default = null; description = "Forge request kind."; };
       repo = mkOption { type = glob; default = null; example = "acme/terraform-*"; description = "`owner/name` glob, on forge contribs."; };
@@ -154,6 +160,15 @@ let
         example = [ "slack_respond" ];
         description = "MCP tools that exercise it: a denied tool is refused and unlisted, and the requests a tool makes count toward its capabilities.";
       };
+      scope = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "labels" ];
+        description = ''
+          Scope keys the contrib's ask hooks add, beyond the `{key}` captures in `match`.
+          An approval may be narrowed by any of them; every matcher must capture the same keys.
+        '';
+      };
     };
   };
 
@@ -161,6 +176,13 @@ let
   globRegex = k: builtins.replaceStrings [ "\\*" "\\?" ] [ ".*" "." ] (lib.escapeRegex k);
   literals = k: lib.stringLength (builtins.replaceStrings [ "*" "?" ] [ "" "" ] k);
   effectOf = r: if builtins.isString r then r else r.effect;
+  # The `{key}` scope keys a matcher captures.
+  captures = m:
+    let
+      keysIn = s: if s == null then [ ] else map builtins.head (builtins.filter builtins.isList (builtins.split "\\{([A-Za-z_][A-Za-z0-9_]*)}" s));
+      params = lib.concatLists (lib.mapAttrsToList (_: v: if builtins.isString v then keysIn v else [ ]) m.params);
+    in
+    lib.sort lib.lessThan (lib.concatMap keysIn [ m.path m.repoPath m.repo ] ++ params);
 
   # Drop nulls and empty sets, so the broker sees only the fields a matcher sets.
   prune = v:
@@ -201,13 +223,15 @@ rec {
       default = [ ];
       description = "Who may approve this contrib's `ask` rules that name no approvers of their own.";
     };
-    grants = mkOption {
-      type = types.bool;
-      default = false;
+    mode = mkOption {
+      type = types.enum [ "request" "grant" ];
+      default = "request";
       internal = true;
       description = ''
-        Set by a contrib that enforces these itself on the grants it hands out (AWS), rather
-        than the broker on each request: matchers use `iam`, and layers may set `forAccounts`.
+        How the contrib enforces these, which shapes `ask`. `request`: the broker checks each
+        request, and an approval may be scoped (`{key}`, `scope`), used once, asked ahead or
+        extended. `grant` (AWS): the contrib enforces the grants it hands out, so matchers use
+        `iam`, layers may set `forAccounts`, and `allow` takes a `ttl` too.
       '';
     };
   } // layerOptions;
@@ -216,7 +240,7 @@ rec {
   renderWith = { defaultApprovers ? [ ], roles ? null, account ? null, approvers ? [ ] }: name: cfg: extraLayers:
     let
       where = "contribs.${name}.permissions";
-      inherit (cfg) grants;
+      grants = cfg.mode == "grant";
       ids = builtins.attrNames cfg.capabilities;
       named = l:
         if builtins.isString l then
@@ -226,7 +250,7 @@ rec {
       applies = l:
         let globs = l.forAccounts or null; in
         if globs == null then true
-        else if !grants then throw "${where}: forAccounts is only for contribs that hand out grants (AWS)"
+        else if !grants then throw "${where}: forAccounts is only for mode = \"grant\" (AWS)"
         else account == null || lib.any (g: builtins.match (globRegex g) account != null) globs;
       layers = builtins.filter applies
         (extraLayers ++ map named cfg.profile ++ lib.optional (top.rules != { } || top.unclassified != null) top);
@@ -266,7 +290,7 @@ rec {
           ttl = if o.ttl == null then null else
             let m = builtins.match "([0-9]+)([smhd])" o.ttl; in lib.toInt (builtins.head m) * seconds.${builtins.elemAt m 1};
         in
-        if grants && o.via != null then throw "${at}: via is for providers checked per request, not grants"
+        if grants && o.via != null then throw "${at}: via is for mode = \"request\""
         else if o.effect != "ask" then
           (if askOnly != [ ] then throw "${at}: ${lib.concatStringsSep ", " askOnly} are for ask, not ${o.effect}"
            else if lasts && ttl != null then { effect = "allow"; inherit ttl; }
@@ -283,29 +307,32 @@ rec {
       folded = lib.foldl' (acc: l: acc // expand l) { } layers;
       asks = id: builtins.isAttrs (folded.${id} or null) && folded.${id}.effect == "ask";
 
-      # Only a grants contrib matches IAM, and only IAM.
+      # Only mode = "grant" matches IAM, and only IAM.
       checkMatch = id: m:
         let
           set = builtins.attrNames (prune m);
           iam = (prune m).iam or { };
         in
         if !grants then
-          (if builtins.elem "iam" set then throw "${where}.capabilities.${id}: iam matchers are for contribs that hand out grants (AWS)" else prune m)
+          (if builtins.elem "iam" set then throw "${where}.capabilities.${id}: iam matchers are for mode = \"grant\" (AWS)" else prune m)
         else if set != [ "iam" ] then throw "${where}.capabilities.${id}: a grant matcher sets only `iam`"
         else if (iam ? actions) == (iam ? managedPolicyArns) then throw "${where}.capabilities.${id}: set exactly one of iam.actions and iam.managedPolicyArns"
         else if (iam ? resources || iam ? resourceTags) && !(iam ? actions) then throw "${where}.capabilities.${id}: iam.resources and iam.resourceTags need iam.actions"
         else prune m;
       checkCapability = id: c:
-        if grants && c.tools != [ ] then throw "${where}.capabilities.${id}: tools are for providers checked per request, not grants"
+        let keys = lib.unique (map captures c.match); in
+        if grants && (c.tools != [ ] || c.scope != [ ]) then throw "${where}.capabilities.${id}: tools and scope are for mode = \"request\""
+        else if builtins.length keys > 1 then throw "${where}.capabilities.${id}: every matcher must capture the same {key}s, not ${builtins.toJSON keys}"
         else if grants && id == "unclassified" then throw "${where}.capabilities: `unclassified` is reserved"
         else { match = map (checkMatch id) c.match; }
           // lib.optionalAttrs (c.tools != [ ]) { inherit (c) tools; }
+          // lib.optionalAttrs (c.scope != [ ]) { inherit (c) scope; }
           # The approval card says what is being asked for.
           // lib.optionalAttrs ((grants || asks id) && c.description != "") { inherit (c) description; };
     in
     # A catalog with no layer in force changes nothing, so the broker skips it.
     if layers == [ ] then null
-    else if !grants && unclassifiedEffect == "ask" then throw "${where}: unclassified = \"ask\" is only for contribs that hand out grants (AWS)"
+    else if !grants && unclassifiedEffect == "ask" then throw "${where}: unclassified = \"ask\" is only for mode = \"grant\" (AWS)"
     else {
       capabilities = lib.mapAttrs checkCapability cfg.capabilities;
       rules = folded;

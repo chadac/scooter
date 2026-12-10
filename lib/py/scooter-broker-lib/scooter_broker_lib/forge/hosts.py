@@ -9,6 +9,7 @@ the real hostnames while the token never enters the sandbox.
 from __future__ import annotations
 
 import base64
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -132,4 +133,5 @@ def api_forge_request(
         graphql=graphql,
         graphql_body=graphql_body,
         body_params=body_params(content_type, body),
+        body_sha256=hashlib.sha256(body or b"").hexdigest(),
     )

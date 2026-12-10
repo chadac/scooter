@@ -192,6 +192,10 @@ in
           writers = [ "broker" ];
           note = "Every approval contrib's requests (scooter_broker_lib.approvals), scoped by `contrib`.";
         };
+        permission_grants = {
+          writers = [ "broker" ];
+          note = "What approved `ask` cards leave (scooter_broker_lib.permission_grants).";
+        };
       };
     };
   }

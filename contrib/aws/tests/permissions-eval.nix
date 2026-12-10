@@ -74,6 +74,7 @@ let
     "an undeclared approver role fails" = fails { accounts.a = acct // { approvers = [ "role:nobody" ]; }; };
     "an undeclared default approver role fails, though unused" = fails { accounts.a = acct // { approvers = [ "x@y" ]; }; permissions.approvers = [ "role:nobody" ]; };
     "an empty profile fails" = fails { accounts.a = acct; permissions.profile = lib.mkForce [ ]; };
+    "scope, a mode = \"request\" field, fails" = fails { accounts.a = acct; permissions.capabilities.pay = { match = [ { iam.actions = [ "s3:Put*" ]; } ]; scope = [ "bucket" ]; }; };
     "a ttl longer than roleTtlHours fails" = fails { accounts.a = acct; permissions.rules.read = { effect = "allow"; ttl = "13h"; }; };
     "approvers on allow fail" = fails { accounts.a = acct; permissions.rules.read = { effect = "allow"; approvers = [ "x" ]; }; };
     "a non-iam matcher fails" = fails { accounts.a = acct; permissions.capabilities.x.match = [ { path = "/x"; } ]; };

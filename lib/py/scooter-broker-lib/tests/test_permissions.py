@@ -255,3 +255,49 @@ async def test_an_encoded_repo_segment_stays_one_segment():
     # Below the repo, an encoded separator is still ambiguous to everyone.
     below = forge_req("POST", "/repos/o/r/pulls%2F1", "o/r", "/pulls%2F1")
     assert "is ambiguous" in (await perms(caps=REPO_CAPS).check(below)).reason
+
+
+KUBE = {
+    "write": {"match": [{"method": "POST|PUT|PATCH|DELETE", "path": "/api/v1/namespaces/{namespace}/**",
+                         "exceptParams": {"dryRun": "All"}}]},
+    "secret": {"match": [{"method": "GET", "path": "/api/v1/namespaces/{namespace}/secrets/{name}"}]},
+    "exec": {"match": [{"path": "/api/v1/namespaces/{namespace}/pods/*/exec"}], "scope": ["argv"]},
+}
+
+
+async def test_a_capture_names_the_scope_a_request_is_at():
+    p = perms(caps=KUBE)
+    assert p.scopes(req("GET", "/api/v1/namespaces/pay/secrets/db")) == {"secret": {"namespace": "pay", "name": "db"}}
+    assert p.scopes(req("DELETE", "/api/v1/namespaces/pay/pods/x")) == {"write": {"namespace": "pay"}}
+    assert p.capability("secret").scope == ("name", "namespace")
+    # Hook keys come after the captured ones.
+    assert p.capability("exec").scope == ("namespace", "argv")
+
+
+async def test_except_params_takes_a_request_out_of_a_shape_only_when_its_value_is_known():
+    p = perms(caps=KUBE)
+    path = "/api/v1/namespaces/pay/pods/x"
+    assert p.classify(req("PATCH", path, "dryRun=All")) == []
+    assert p.classify(req("PATCH", path, "dryRun=None")) == ["write"]
+    # Repeated or unread: the stricter reading, still a write.
+    assert p.classify(req("PATCH", path, "dryRun=All&dryRun=None")) == ["write"]
+    assert p.classify(req("PATCH", path, "dryRun=All", body_params=None)) == ["write"]
+
+
+@pytest.mark.parametrize(("caps", "msg"), [
+    ({"a": {"match": [{"path": "/{x}/a"}, {"path": "/{y}/b"}]}}, "every matcher must capture the same scope keys"),
+    ({"a": {"match": [{"path": "/{x}/{x}"}]}}, "captures a key twice"),
+    ({"a": {"match": [{"path": "/{a,{x}}"}]}}, "can't be inside"),
+    ({"a": {"match": [{"params": {"p": ["{x}", "y"]}}]}}, "needs a single glob"),
+    ({"a": {"match": [{"git": {"ref": "refs/heads/{x}"}}]}}, "only path, repoPath, repo and params"),
+])
+def test_bad_captures_fail_to_load(caps, msg):
+    with pytest.raises(ValueError, match=msg):
+        perms(caps=caps)
+
+
+def test_a_capture_is_one_segment_and_braces_still_alternate():
+    assert glob_match("/a/{x}/b", "/a/q/b")
+    assert not glob_match("/a/{x}/b", "/a/q/r/b")
+    assert not glob_match("/a/{x}/b", "/a//b")
+    assert glob_match("{,/api/v3}/repos", "/api/v3/repos")

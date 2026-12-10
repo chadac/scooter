@@ -1686,6 +1686,7 @@ let
       { what = "an iam matcher"; eval = permWith { capabilities = permCaps // { x.match = [ { iam.actions = [ "s3:Get*" ]; } ]; }; profile = [ { unclassified = "deny"; } ]; }; }
       { what = "a forAccounts layer"; eval = permWith { capabilities = permCaps; profile = [ { forAccounts = [ "prod-*" ]; rules."write" = "deny"; } ]; }; }
       { what = "unclassified = ask"; eval = permWith { capabilities = permCaps; unclassified = "ask"; }; }
+      { what = "matchers capturing different {key}s"; eval = permWith { rules.w = "allow"; capabilities.w.match = [ { path = "/n/{ns}/*"; } { path = "/c/{cluster}"; } ]; }; }
     ])
     # AWS enforces its own permissions, so the broker loads none.
     ++ (if !(platform.config.kubernetes.resources.configMaps ? scooter-permissions-aws) then [ ]
@@ -1698,11 +1699,17 @@ let
         in
         if d.rules.write == { effect = "ask"; ttl = 900; approvers = [ "role:admin" ]; }
           && e.config.scooter.approvals ? permissions
+          && e.config.scooter.approvals.permissions.grantsPrefix == "/permissions/grants"
           && (!e.config.scooter.broker.fga.enable || fga ? permission)
         then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
     ++ (if platform.config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
     ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" ]; } ] then [ ]
         else [ "broker.env.PERMISSIONS does not list billing alone" ])
+    # Scope keys and exceptParams reach the broker.
+    ++ (let d = permDocOf (permWith { rules.w = "ask"; capabilities.w = { scope = [ "labels" ];
+            match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }; }); in
+        if d.capabilities.w == { scope = [ "labels" ]; match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }
+        then [ ] else [ "permissions scope: ${builtins.toJSON d}" ])
     # Tool-only catalogs are fine; unclassified covers the rest.
     ++ (let d = permDocOf (permWith { capabilities.post = { tools = [ "repo_post" ]; }; rules.post = "allow"; }); in
         if d.capabilities.post == { match = [ ]; tools = [ "repo_post" ]; } then [ ] else [ "permissions tools: ${builtins.toJSON d}" ])

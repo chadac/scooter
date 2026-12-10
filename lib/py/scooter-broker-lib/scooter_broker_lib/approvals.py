@@ -84,10 +84,11 @@ class ApprovalRequest(Generic[P]):
 
 @dataclass(frozen=True)
 class Card:
-    """What the person reads: `message` is shown as is; `data` rides along for richer cards."""
+    """What the person reads: `message` is shown as is; `data` rides along for richer cards; `options` replace Approve/Deny."""
 
     message: str
     data: dict[str, Any] = field(default_factory=dict)
+    options: list[dict[str, str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -182,9 +183,9 @@ class Approvals(Transport, Generic[P]):
     kind: str
     payload: type[P]
     render: Callable[[ApprovalRequest[P]], Card]
-    #: Who may press `gated` (sync or async); the other verbs are open to anyone the agent-host shows the card.
+    #: Who may press a `gated` verb; other verbs are open.
     may_approve: Callable[[ApprovalRequest[P], Approver], bool | Awaitable[bool]] = _owns
-    gated: str = "approve"
+    gated: frozenset[str] = frozenset({"approve"})
     #: Per conversation; None = no cap.
     max_pending: int | None = 5
     #: None = never.
@@ -225,7 +226,8 @@ class Approvals(Transport, Generic[P]):
 
     def card(self, req: ApprovalRequest[P]) -> dict[str, Any]:
         c = self.render(req)
-        return {"request_id": req.id, "message": c.message, "kind": self.kind, "data": c.data}
+        out = {"request_id": req.id, "message": c.message, "kind": self.kind, "data": c.data}
+        return out if c.options is None else {**out, "options": c.options}
 
     async def request(self, conversation_id: str, payload: P, *, owner: str) -> ApprovalRequest[P]:
         """Store a pending request, then raise its card; TooManyPending past `max_pending`."""
@@ -326,7 +328,7 @@ class Approvals(Transport, Generic[P]):
             raise HTTPException(status_code=404, detail={"errors": ["no such request"]})
         if req.status != PENDING:
             raise HTTPException(status_code=409, detail={"errors": [f"request already {req.status}"]})
-        if verb == self.gated and not await self.allowed(req, who):
+        if verb in self.gated and not await self.allowed(req, who):
             raise HTTPException(status_code=403, detail={"errors": [f"{who.id} may not {verb} this request"]})
         if req.expired():
             if await self._claim(req.id, "expired", None):

@@ -54,6 +54,29 @@ class ApprovalRequests(Base):
     expires_at: Mapped[Optional[int]] = mapped_column(BigInteger)
 
 
+class PermissionGrants(Base):
+    __tablename__ = 'permission_grants'
+    __table_args__ = (
+        PrimaryKeyConstraint('id', name='permission_grants_pkey'),
+        Index('ix_permission_grants_conversation', 'conversation_id', 'provider')
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False)
+    provider: Mapped[str] = mapped_column(String, nullable=False)
+    capability: Mapped[str] = mapped_column(String, nullable=False)
+    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    request_id: Mapped[str] = mapped_column(String, nullable=False)
+    approved_by: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    once_key: Mapped[Optional[str]] = mapped_column(String)
+    used_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    revoked_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    revoked_by: Mapped[Optional[str]] = mapped_column(String)
+    parent_id: Mapped[Optional[str]] = mapped_column(String)
+
+
 class PermissionRequests(Base):
     __tablename__ = 'permission_requests'
     __table_args__ = (

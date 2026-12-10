@@ -127,3 +127,22 @@ CREATE TABLE "approval_requests" (
 );
 CREATE INDEX "ix_approval_requests_conversation" ON "approval_requests" ("contrib", "conversation_id", "status");
 CREATE INDEX "ix_approval_requests_owner" ON "approval_requests" ("contrib", "owner", "status");
+
+CREATE TABLE "permission_grants" (
+  "id"              character varying NOT NULL,
+  "conversation_id" character varying NOT NULL,
+  "provider"        character varying NOT NULL,
+  "capability"      character varying NOT NULL,
+  "scope"           text NOT NULL,
+  "once_key"        character varying NULL,
+  "request_id"      character varying NOT NULL,
+  "approved_by"     character varying NOT NULL,
+  "created_at"      bigint NOT NULL,
+  "expires_at"      bigint NOT NULL,
+  "used_at"         bigint NULL,
+  "revoked_at"      bigint NULL,
+  "revoked_by"      character varying NULL,
+  "parent_id"       character varying NULL,
+  PRIMARY KEY ("id")
+);
+CREATE INDEX "ix_permission_grants_conversation" ON "permission_grants" ("conversation_id", "provider");

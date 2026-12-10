@@ -79,6 +79,8 @@ class ForgeRequest:
     tool: str | None = None
     # Form or JSON body fields; None when the body is unread or neither.
     body_params: Mapping[str, tuple[str, ...]] | None = field(default_factory=dict)
+    # SHA-256 of the whole body; None when not read whole.
+    body_sha256: str | None = None
 
     @property
     def is_push(self) -> bool:

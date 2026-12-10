@@ -57,6 +57,8 @@ python3Packages.buildPythonPackage {
     "scooter_broker_lib.commit_identity"
     "scooter_broker_lib.testing"
     "scooter_broker_lib.approvals"
+    "scooter_broker_lib.permission_asks"
+    "scooter_broker_lib.permission_tools"
   ];
 
   meta.description = "The broker extension surface for Scooter providers";

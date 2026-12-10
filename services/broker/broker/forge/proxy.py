@@ -12,6 +12,7 @@ broker can reach.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import ssl
@@ -268,8 +269,8 @@ class ForgeProxy:
                     await io.send_simple(413, "comment request too large for the forge proxy")
                     return False
             body_read = True
-        elif has_body and route.provider.permissions is not None and _readable(hmap.get("content-type", "")):
-            # Read for params matchers; a larger body streams on unread, so its params stay unknown.
+        elif has_body and route.provider.permissions is not None:
+            # For params matchers and the allow-once digest; larger bodies stream.
             size = 0
             async for chunk in io.body():
                 prefix.append(chunk)
@@ -285,6 +286,7 @@ class ForgeProxy:
             graphql_body=graphql_body,
             # A streamed body is unread, so its fields are unknown.
             body_params=body_params(hmap.get("content-type", ""), b"".join(prefix)) if body_read else None,
+            body_sha256=hashlib.sha256(b"".join(prefix)).hexdigest() if body_read else None,
         )
         decision = await enforce(route.provider.forge_policy, forge_req)
         if not decision.allowed:
@@ -503,8 +505,3 @@ async def _reply(writer: asyncio.StreamWriter, status: int, message: str, *, ext
         f"Connection: close\r\n{extra}\r\n".encode() + body
     )
     await writer.drain()
-
-
-def _readable(content_type: str) -> bool:
-    """A body type body_params can read."""
-    return content_type.split(";", 1)[0].strip().lower() in ("application/json", "application/x-www-form-urlencoded")

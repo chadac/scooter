@@ -9,7 +9,7 @@ let
   guards = { "guard.*" = "deny"; };
 in
 {
-  grants = true;
+  mode = "grant";
 
   capabilities = {
     "read" = {

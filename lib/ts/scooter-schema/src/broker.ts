@@ -106,3 +106,26 @@ export const approvalRequests = pgTable("approval_requests", {
 	index("ix_approval_requests_conversation").using("btree", table.contrib.asc().nullsLast().op("text_ops"), table.conversationId.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
 	index("ix_approval_requests_owner").using("btree", table.contrib.asc().nullsLast().op("text_ops"), table.owner.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
 ]);
+
+export const permissionGrants = pgTable("permission_grants", {
+	id: varchar().primaryKey().notNull(),
+	conversationId: varchar("conversation_id").notNull(),
+	provider: varchar().notNull(),
+	capability: varchar().notNull(),
+	scope: text().notNull(),
+	onceKey: varchar("once_key"),
+	requestId: varchar("request_id").notNull(),
+	approvedBy: varchar("approved_by").notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	createdAt: bigint("created_at", { mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	usedAt: bigint("used_at", { mode: "number" }),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	revokedAt: bigint("revoked_at", { mode: "number" }),
+	revokedBy: varchar("revoked_by"),
+	parentId: varchar("parent_id"),
+}, (table) => [
+	index("ix_permission_grants_conversation").using("btree", table.conversationId.asc().nullsLast().op("text_ops"), table.provider.asc().nullsLast().op("text_ops")),
+]);
