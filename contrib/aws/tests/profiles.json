@@ -1,0 +1,679 @@
+{
+  "guarded": {
+    "capabilities": {
+      "dev.guard.audit-tampering": {
+        "description": "Stop or delete audit logging and threat detection in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "cloudtrail:DeleteTrail",
+                "cloudtrail:StopLogging",
+                "cloudtrail:UpdateTrail",
+                "guardduty:Delete*",
+                "guardduty:Disable*",
+                "guardduty:DisassociateFromMasterAccount",
+                "securityhub:Delete*",
+                "securityhub:Disable*",
+                "config:Delete*",
+                "config:Stop*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.iam-escalation": {
+        "description": "Create identities or change what a role may do in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "iam:CreateUser",
+                "iam:CreateRole",
+                "iam:AttachRolePolicy",
+                "iam:DetachRolePolicy",
+                "iam:PutRolePolicy",
+                "iam:DeleteRolePolicy",
+                "iam:CreateAccessKey",
+                "iam:UpdateAssumeRolePolicy",
+                "iam:PutRolePermissionsBoundary",
+                "iam:DeleteRolePermissionsBoundary",
+                "iam:PassRole"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.key-destruction": {
+        "description": "Disable or schedule the deletion of KMS keys in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "kms:ScheduleKeyDeletion",
+                "kms:DisableKey",
+                "kms:Delete*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.organization": {
+        "description": "Leave the organization or close the account in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "organizations:LeaveOrganization",
+                "account:CloseAccount"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.kms.decrypt": {
+        "description": "Decrypt with KMS keys in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "kms:Decrypt"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.read": {
+        "description": "Describe, list and read resources in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "*:Get*",
+                "*:List*",
+                "*:Describe*",
+                "*:Head*",
+                "*:BatchGet*",
+                "*:Lookup*",
+                "*:Search*",
+                "*:Query*",
+                "*:Scan*",
+                "*:Select*",
+                "*:Check*",
+                "*:Detect*",
+                "*:Discover*",
+                "*:Fetch*",
+                "*:Preview*",
+                "*:Read*",
+                "*:Test*",
+                "*:Validate*",
+                "*:Verify*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.secrets.read": {
+        "description": "Read secret values and parameters in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "secretsmanager:GetSecretValue",
+                "secretsmanager:BatchGetSecretValue",
+                "ssm:GetParameter",
+                "ssm:GetParameters",
+                "ssm:GetParametersByPath"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.write": {
+        "description": "Create, change, start, stop or delete resources in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "*:Create*",
+                "*:Put*",
+                "*:Update*",
+                "*:Delete*",
+                "*:Modify*",
+                "*:Start*",
+                "*:Stop*",
+                "*:Terminate*",
+                "*:Run*",
+                "*:Reboot*",
+                "*:Attach*",
+                "*:Detach*",
+                "*:Associate*",
+                "*:Disassociate*",
+                "*:Tag*",
+                "*:Untag*",
+                "*:Enable*",
+                "*:Disable*",
+                "*:Restore*",
+                "*:Send*",
+                "*:Publish*",
+                "*:Invoke*",
+                "*:Upload*",
+                "*:Copy*",
+                "*:Import*",
+                "*:Export*",
+                "*:Register*",
+                "*:Deregister*",
+                "*:Set*",
+                "*:Add*",
+                "*:Remove*",
+                "*:Replace*",
+                "*:Reset*",
+                "*:Execute*",
+                "*:Cancel*",
+                "*:Authorize*",
+                "*:Revoke*"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "rules": {
+      "dev.guard.audit-tampering": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.iam-escalation": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.key-destruction": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.organization": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.kms.decrypt": {
+        "effect": "ask",
+        "priority": 50,
+        "ttl": 900
+      },
+      "dev.read": {
+        "effect": "ask",
+        "ttl": 3600
+      },
+      "dev.secrets.read": {
+        "effect": "ask",
+        "priority": 50,
+        "ttl": 900
+      },
+      "dev.write": {
+        "effect": "ask",
+        "ttl": 3600
+      }
+    },
+    "unclassified": {
+      "effect": "ask"
+    }
+  },
+  "standard": {
+    "capabilities": {
+      "dev.guard.audit-tampering": {
+        "description": "Stop or delete audit logging and threat detection in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "cloudtrail:DeleteTrail",
+                "cloudtrail:StopLogging",
+                "cloudtrail:UpdateTrail",
+                "guardduty:Delete*",
+                "guardduty:Disable*",
+                "guardduty:DisassociateFromMasterAccount",
+                "securityhub:Delete*",
+                "securityhub:Disable*",
+                "config:Delete*",
+                "config:Stop*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.iam-escalation": {
+        "description": "Create identities or change what a role may do in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "iam:CreateUser",
+                "iam:CreateRole",
+                "iam:AttachRolePolicy",
+                "iam:DetachRolePolicy",
+                "iam:PutRolePolicy",
+                "iam:DeleteRolePolicy",
+                "iam:CreateAccessKey",
+                "iam:UpdateAssumeRolePolicy",
+                "iam:PutRolePermissionsBoundary",
+                "iam:DeleteRolePermissionsBoundary",
+                "iam:PassRole"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.key-destruction": {
+        "description": "Disable or schedule the deletion of KMS keys in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "kms:ScheduleKeyDeletion",
+                "kms:DisableKey",
+                "kms:Delete*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.organization": {
+        "description": "Leave the organization or close the account in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "organizations:LeaveOrganization",
+                "account:CloseAccount"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.kms.decrypt": {
+        "description": "Decrypt with KMS keys in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "kms:Decrypt"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.read": {
+        "description": "Describe, list and read resources in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "*:Get*",
+                "*:List*",
+                "*:Describe*",
+                "*:Head*",
+                "*:BatchGet*",
+                "*:Lookup*",
+                "*:Search*",
+                "*:Query*",
+                "*:Scan*",
+                "*:Select*",
+                "*:Check*",
+                "*:Detect*",
+                "*:Discover*",
+                "*:Fetch*",
+                "*:Preview*",
+                "*:Read*",
+                "*:Test*",
+                "*:Validate*",
+                "*:Verify*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.secrets.read": {
+        "description": "Read secret values and parameters in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "secretsmanager:GetSecretValue",
+                "secretsmanager:BatchGetSecretValue",
+                "ssm:GetParameter",
+                "ssm:GetParameters",
+                "ssm:GetParametersByPath"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.write": {
+        "description": "Create, change, start, stop or delete resources in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "*:Create*",
+                "*:Put*",
+                "*:Update*",
+                "*:Delete*",
+                "*:Modify*",
+                "*:Start*",
+                "*:Stop*",
+                "*:Terminate*",
+                "*:Run*",
+                "*:Reboot*",
+                "*:Attach*",
+                "*:Detach*",
+                "*:Associate*",
+                "*:Disassociate*",
+                "*:Tag*",
+                "*:Untag*",
+                "*:Enable*",
+                "*:Disable*",
+                "*:Restore*",
+                "*:Send*",
+                "*:Publish*",
+                "*:Invoke*",
+                "*:Upload*",
+                "*:Copy*",
+                "*:Import*",
+                "*:Export*",
+                "*:Register*",
+                "*:Deregister*",
+                "*:Set*",
+                "*:Add*",
+                "*:Remove*",
+                "*:Replace*",
+                "*:Reset*",
+                "*:Execute*",
+                "*:Cancel*",
+                "*:Authorize*",
+                "*:Revoke*"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "rules": {
+      "dev.guard.audit-tampering": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.iam-escalation": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.key-destruction": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.organization": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.kms.decrypt": {
+        "effect": "ask",
+        "priority": 50,
+        "ttl": 900
+      },
+      "dev.read": {
+        "effect": "allow",
+        "ttl": 28800
+      },
+      "dev.secrets.read": {
+        "effect": "ask",
+        "priority": 50,
+        "ttl": 900
+      },
+      "dev.write": {
+        "effect": "ask",
+        "ttl": 3600
+      }
+    },
+    "unclassified": {
+      "effect": "ask"
+    }
+  },
+  "standard+read-only": {
+    "capabilities": {
+      "dev.guard.audit-tampering": {
+        "description": "Stop or delete audit logging and threat detection in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "cloudtrail:DeleteTrail",
+                "cloudtrail:StopLogging",
+                "cloudtrail:UpdateTrail",
+                "guardduty:Delete*",
+                "guardduty:Disable*",
+                "guardduty:DisassociateFromMasterAccount",
+                "securityhub:Delete*",
+                "securityhub:Disable*",
+                "config:Delete*",
+                "config:Stop*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.iam-escalation": {
+        "description": "Create identities or change what a role may do in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "iam:CreateUser",
+                "iam:CreateRole",
+                "iam:AttachRolePolicy",
+                "iam:DetachRolePolicy",
+                "iam:PutRolePolicy",
+                "iam:DeleteRolePolicy",
+                "iam:CreateAccessKey",
+                "iam:UpdateAssumeRolePolicy",
+                "iam:PutRolePermissionsBoundary",
+                "iam:DeleteRolePermissionsBoundary",
+                "iam:PassRole"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.key-destruction": {
+        "description": "Disable or schedule the deletion of KMS keys in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "kms:ScheduleKeyDeletion",
+                "kms:DisableKey",
+                "kms:Delete*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.guard.organization": {
+        "description": "Leave the organization or close the account in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "organizations:LeaveOrganization",
+                "account:CloseAccount"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.kms.decrypt": {
+        "description": "Decrypt with KMS keys in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "kms:Decrypt"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.read": {
+        "description": "Describe, list and read resources in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "*:Get*",
+                "*:List*",
+                "*:Describe*",
+                "*:Head*",
+                "*:BatchGet*",
+                "*:Lookup*",
+                "*:Search*",
+                "*:Query*",
+                "*:Scan*",
+                "*:Select*",
+                "*:Check*",
+                "*:Detect*",
+                "*:Discover*",
+                "*:Fetch*",
+                "*:Preview*",
+                "*:Read*",
+                "*:Test*",
+                "*:Validate*",
+                "*:Verify*"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.secrets.read": {
+        "description": "Read secret values and parameters in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "secretsmanager:GetSecretValue",
+                "secretsmanager:BatchGetSecretValue",
+                "ssm:GetParameter",
+                "ssm:GetParameters",
+                "ssm:GetParametersByPath"
+              ]
+            }
+          }
+        ]
+      },
+      "dev.write": {
+        "description": "Create, change, start, stop or delete resources in dev.",
+        "match": [
+          {
+            "iam": {
+              "account": "dev",
+              "actions": [
+                "*:Create*",
+                "*:Put*",
+                "*:Update*",
+                "*:Delete*",
+                "*:Modify*",
+                "*:Start*",
+                "*:Stop*",
+                "*:Terminate*",
+                "*:Run*",
+                "*:Reboot*",
+                "*:Attach*",
+                "*:Detach*",
+                "*:Associate*",
+                "*:Disassociate*",
+                "*:Tag*",
+                "*:Untag*",
+                "*:Enable*",
+                "*:Disable*",
+                "*:Restore*",
+                "*:Send*",
+                "*:Publish*",
+                "*:Invoke*",
+                "*:Upload*",
+                "*:Copy*",
+                "*:Import*",
+                "*:Export*",
+                "*:Register*",
+                "*:Deregister*",
+                "*:Set*",
+                "*:Add*",
+                "*:Remove*",
+                "*:Replace*",
+                "*:Reset*",
+                "*:Execute*",
+                "*:Cancel*",
+                "*:Authorize*",
+                "*:Revoke*"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "rules": {
+      "dev.guard.audit-tampering": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.iam-escalation": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.key-destruction": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.guard.organization": {
+        "effect": "deny",
+        "priority": 1000
+      },
+      "dev.kms.decrypt": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "dev.read": {
+        "effect": "allow",
+        "ttl": 28800
+      },
+      "dev.secrets.read": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "dev.write": {
+        "effect": "deny",
+        "priority": 100
+      }
+    },
+    "unclassified": "deny"
+  }
+}

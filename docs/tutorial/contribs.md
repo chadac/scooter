@@ -229,16 +229,33 @@ contribs.aws = {
 ```
 
 By default every grant needs a person to approve it in the conversation (the
-`guarded` profile). An account's own `profile` replaces `permissions.profile` for it,
-say `accounts.dev.profile = [ "standard" ];` while the rest stay `guarded`. `permissions` decides, for each part of a grant, whether it's
+`guarded` profile). `permissions` decides, for each part of a grant, whether it's
 granted at once (`allow`), needs a person (`ask`) or is refused (`deny`), and how
-long it lasts (`ttl`). A `forAccounts` layer applies rules to some accounts only:
+long it lasts (`ttl`). Each account has its own capabilities, named
+`<alias>.<capability>` (`sandbox.read`, `sandbox.write`, …), so a rule on one
+account's capability leaves the rest alone:
 
 ```nix
-contribs.aws.permissions.profile = [
-  "standard"
-  { forAccounts = [ "prod-*" ]; rules."*" = { effect = "ask"; ttl = "1h"; }; }
-];
+contribs.aws.permissions.rules = {
+  "sandbox.read" = { effect = "allow"; ttl = "8h"; };
+  "sandbox.write" = "deny";
+};
+```
+
+`permissions.catalog` adds capabilities of your own, named per account the same
+way, so you can carve out something narrower than `write`:
+
+```nix
+contribs.aws.permissions = {
+  catalog."reports.upload" = {
+    description = "Upload reports";
+    actions = [ "s3:PutObject" ];
+    resources = [ "arn:aws:s3:::acme-reports/*" ];
+    accounts = [ "prod-*" ];
+  };
+  # Above write's ask, so uploads to that bucket go through at once.
+  rules."prod-api.reports.upload" = { effect = "allow"; ttl = "1h"; priority = 10; };
+};
 ```
 
 The [`accounts` option](../reference/options/index.md) documents every per-account

@@ -31,11 +31,12 @@ scooter-aws accounts
 ```
 
 This prints each available account with its `description` (what it's for),
-`account_id`, what policies are allowed, and `permissions`: for each capability
-(`read`, `write`, `secrets.read`, …) whether it is granted at once (`allow`),
+`account_id`, what policies are allowed, and `permissions`: for each of the
+account's capabilities, named `<alias>.<capability>` (`prod-api.read`,
+`prod-api.write`, `prod-api.secrets.read`, …), whether it is granted at once (`allow`),
 needs a person (`ask`) or is refused (`deny`), and its `ttl` in seconds. Read the
 descriptions, pick the account that matches the task, and use its alias as
-`--profile` below. For read-only work, prefer an account where `read` is `allow`:
+`--profile` below. For read-only work, prefer an account whose `<alias>.read` is `allow`:
 it's instant.
 
 ## How to request

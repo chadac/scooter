@@ -334,14 +334,21 @@
       enabled = true;
       description = "Sandbox account for safe read-only exploration (S3, logs).";
       approvers = [ "role:approvers" ];
-      # This account's profiles, in place of permissions.profile.
-      profile = [ "standard" "read-only" ];
     };
-    # Other accounts: everything asks, and prod-* for at most an hour.
-    aws.permissions.profile = [
-      "guarded"
-      { forAccounts = [ "prod-*" ]; rules."*" = { effect = "ask"; ttl = "1h"; }; }
-    ];
+    aws.accounts.prod-api = {
+      account_id = "210987654321";
+      broker_role_arn = "arn:aws:iam::210987654321:role/agent-token-broker-base";
+      enabled = true;
+      description = "Production account for the API service.";
+    };
+    # "guarded" asks for everything; these rules narrow single accounts.
+    aws.permissions.rules = {
+      # readonly-sandbox: reads at once, the rest refused.
+      "readonly-sandbox.*" = "deny";
+      "readonly-sandbox.read" = { effect = "allow"; ttl = "8h"; };
+      # prod-api: writes need an approver and last half an hour.
+      "prod-*.write" = { effect = "ask"; ttl = "30m"; approvers = [ "role:approvers" ]; };
+    };
 
     # Both search providers: not exclusive, one tool each.
     brave.apiKeySecret = { name = "brave-search-key"; key = "BRAVE_SEARCH_API_KEY"; };

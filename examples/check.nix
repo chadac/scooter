@@ -1693,7 +1693,6 @@ let
       { what = "an approver naming an undeclared role"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "ask"; approvers = [ "role:nobody" ]; }; }; }
       # The AWS-only fields, on a contrib checked per request.
       { what = "an iam matcher"; eval = permWith { capabilities = permCaps // { x.match = [ { iam.actions = [ "s3:Get*" ]; } ]; }; profile = [ { unclassified = "deny"; } ]; }; }
-      { what = "a forAccounts layer"; eval = permWith { capabilities = permCaps; profile = [ { forAccounts = [ "prod-*" ]; rules."write" = "deny"; } ]; }; }
       { what = "unclassified = ask"; eval = permWith { capabilities = permCaps; unclassified = "ask"; }; }
       { what = "matchers capturing different {key}s"; eval = permWith { rules.w = "allow"; capabilities.w.match = [ { path = "/n/{ns}/*"; } { path = "/c/{cluster}"; } ]; }; }
     ])
@@ -1752,6 +1751,34 @@ let
     ++ (if !(databricksRenders {
           a = { host = "https://a.cloud.databricks.com"; forge = false; apps = [ "*" ]; };
         }) then [ ] else [ "databricks: apps on a forge = false workspace should fail the render" ]);
+
+  # contribs.aws.permissions: each account gets only its own capabilities.
+  awsAccountsOf = r: builtins.fromJSON r.configMaps.agent-broker-aws-accounts.data."accounts.json";
+  awsWith = m: (evalPlatform { module = { lib, ... }: { imports = [ ./kubenix-config.nix ]; contribs.aws = m lib; }; }).config.kubernetes.resources;
+  awsThrows = m: !(builtins.tryEval (builtins.deepSeq (awsAccountsOf (awsWith m)) true)).success;
+  awsPermProblems =
+    (let a = awsAccountsOf res; sb = a.readonly-sandbox.permissions; prod = a.prod-api.permissions; in
+      if builtins.attrNames sb.capabilities == map (c: "readonly-sandbox.${c}") [
+          "guard.audit-tampering" "guard.iam-escalation" "guard.key-destruction" "guard.organization"
+          "kms.decrypt" "read" "secrets.read" "write" ]
+        && (builtins.head sb.capabilities."readonly-sandbox.read".match).iam.account == "readonly-sandbox"
+        && sb.rules."readonly-sandbox.read" == { effect = "allow"; ttl = 28800; }
+        && sb.rules."readonly-sandbox.write" == "deny"
+        && prod.rules."prod-api.write" == { effect = "ask"; ttl = 1800; approvers = [ "role:approvers" ]; }
+        && prod.rules."prod-api.read".effect == "ask"
+        && prod.rules."prod-api.guard.iam-escalation".effect == "deny"
+        && !(prod.capabilities ? "readonly-sandbox.read")
+      then [ ] else [ "agent-broker-aws-accounts is not each account's own capabilities and rules: ${builtins.toJSON a}" ])
+    # The Python tests load this rendering, so they test what ships.
+    ++ (let got = import ../contrib/aws/tests/profiles.nix { lib = nixpkgsLib; }; in
+        if got == builtins.fromJSON (builtins.readFile ../contrib/aws/tests/profiles.json) then [ ]
+        else [ "contrib/aws/tests/profiles.json is stale; regenerate it from contrib/aws/tests/profiles.nix" ])
+    ++ map (c: "contribs.aws accepted ${c.what}") (builtins.filter (c: !(awsThrows c.m)) [
+      { what = "accounts.<a>.profile"; m = _: { accounts.prod-api.profile = [ "standard" ]; }; }
+      { what = "a forAccounts layer"; m = _: { permissions.profile = [ { forAccounts = [ "prod-*" ]; rules.write = "deny"; } ]; }; }
+      { what = "a rule naming an unknown account"; m = _: { permissions.rules."staging.write" = "deny"; }; }
+      { what = "an alias with a dot"; m = _: { accounts."a.b" = { account_id = "1"; broker_role_arn = "arn:aws:iam::1:role/b"; enabled = true; }; }; }
+    ]);
 
   k8sProblems =
     (if (builtins.head (k8sEnv "K8S_ENABLED" ++ [ { value = ""; } ])).value == "true" then [ ]
@@ -2170,7 +2197,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

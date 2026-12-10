@@ -208,6 +208,8 @@ class Matcher:
     arns: tuple[str, ...] = ()
     # (lowercased key, value globs) a resource must carry to match.
     tags: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # The account alias glob it is for; None is any.
+    account: str | None = None
 
     @classmethod
     def from_json(cls, raw: dict) -> "Matcher":
@@ -219,7 +221,12 @@ class Matcher:
             raise ValueError(f"iam.resourceTags needs iam.actions, not {raw!r}")
         return cls(actions=tuple(iam.get("actions") or ()), resources=tuple(iam.get("resources") or ("*",)),
                    arns=tuple(iam.get("managedPolicyArns") or ()),
-                   tags=tuple(sorted((k.lower(), tuple(_listed(v))) for k, v in tags.items())))
+                   tags=tuple(sorted((k.lower(), tuple(_listed(v))) for k, v in tags.items())),
+                   account=iam.get("account"))
+
+    def targets(self, account: str) -> bool:
+        # Aliases are case-sensitive, like the profile names they become.
+        return self.account is None or fnmatch.fnmatchcase(account, self.account)
 
     def overlaps(self, part: Part) -> bool:
         if part.arn:
@@ -273,16 +280,20 @@ class AccountPermissions:
     @classmethod
     def from_json(cls, account: str, raw: dict) -> "AccountPermissions":
         try:
-            caps = tuple(
-                Capability(id=cid, description=str(c.get("description") or ""),
-                           match=tuple(Matcher.from_json(m) for m in c.get("match") or ()))
-                for cid, c in (raw.get("capabilities") or {}).items()
-            )
+            raw_caps = raw.get("capabilities") or {}
             rules = {cid: Rule.from_json(r) for cid, r in (raw.get("rules") or {}).items()}
-            unknown = set(rules) - {c.id for c in caps}
+            unknown = set(rules) - set(raw_caps)
             if unknown:
                 raise ValueError(f"rules for unknown capabilities {sorted(unknown)}")
-            return cls(account, caps, rules, Rule.from_json(raw.get("unclassified", "ask")))
+            # Another account's capabilities never decide this one's parts.
+            caps = tuple(
+                Capability(id=cid, description=str(c.get("description") or ""), match=match)
+                for cid, c in raw_caps.items()
+                if (match := tuple(m for m in map(Matcher.from_json, c.get("match") or ()) if m.targets(account)))
+            )
+            ids = {c.id for c in caps}
+            return cls(account, caps, {cid: r for cid, r in rules.items() if cid in ids},
+                       Rule.from_json(raw.get("unclassified", "ask")))
         except ValueError as e:
             raise ValueError(f"account '{account}' permissions: {e}") from None
 

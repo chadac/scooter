@@ -24,17 +24,17 @@ const DATA = {
   parent_request_id: null,
   obligations: [
     {
-      id: "secrets.read",
-      rules: ["secrets.read"],
+      id: "dev.secrets.read",
+      rules: ["dev.secrets.read"],
       parts: ["secretsmanager:GetSecretValue on *"],
       approved_by: "sec@x",
-      description: "Read secret values and parameters.",
+      description: "Read secret values and parameters in dev.",
       ttl: 900,
       denied: false,
     },
-    { id: "write", rules: ["write"], parts: [], approved_by: null, ttl: 3600, denied: true },
+    { id: "dev.write", rules: ["dev.write"], parts: [], approved_by: null, ttl: 3600, denied: true },
   ],
-  granted: [{ part: "kms:Describe* on arn:aws:kms:k", capabilities: ["read"], expires_at: "2026-12-10T20:00:00+00:00" }],
+  granted: [{ part: "kms:Describe* on arn:aws:kms:k", capabilities: ["dev.read"], expires_at: "2026-12-10T20:00:00+00:00" }],
 };
 
 describe("grantOf", () => {
@@ -107,14 +107,14 @@ describe("obligationsOf", () => {
   it("reads each approval and who gave it", () => {
     expect(grantOf(DATA)?.obligations).toEqual([
       {
-        rules: ["secrets.read"],
+        rules: ["dev.secrets.read"],
         parts: ["secretsmanager:GetSecretValue on *"],
         approvedBy: "sec@x",
-        description: "Read secret values and parameters.",
+        description: "Read secret values and parameters in dev.",
         ttl: 900,
         denied: false,
       },
-      { rules: ["write"], parts: [], approvedBy: null, description: "", ttl: 3600, denied: true },
+      { rules: ["dev.write"], parts: [], approvedBy: null, description: "", ttl: 3600, denied: true },
     ]);
   });
 

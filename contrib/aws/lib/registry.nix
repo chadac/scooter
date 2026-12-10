@@ -6,15 +6,8 @@ let
 
   accountType = types.submodule {
     freeformType = types.attrsOf types.anything;
-    options.profile = mkOption {
-      type = types.nullOr (types.coercedTo types.str lib.toList (types.listOf types.str));
-      default = null;
-      example = [ "standard" ];
-      description = ''
-        The `permissions.profiles` in force on this account, in place of `permissions.profile`.
-        `null` uses `permissions.profile`. Top-level `permissions.rules` still apply on top.
-      '';
-    };
+    # Retired; render.nix names the rules that replace it.
+    options.profile = mkOption { type = types.unspecified; default = null; visible = false; internal = true; };
     options.approvers = mkOption {
       type = types.listOf types.str;
       default = [ ];
@@ -51,7 +44,9 @@ in
 
         `allowed_policy` is the ceiling: a request outside it is rejected. Within it,
         `contribs.aws.permissions` decides what is granted at once, what a person
-        approves, what is refused, and for how long.
+        approves, what is refused, and for how long. Each account has its own
+        capabilities, named `<alias>.<capability>` (`prod-api.write`), so a rule such as
+        `"prod-api.write" = "deny"` narrows one account. An alias may not contain `.`.
       '';
       example = literalExpression ''
         {

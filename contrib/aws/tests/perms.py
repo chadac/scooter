@@ -4,20 +4,29 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 from functools import cache
+from pathlib import Path
 
 
 @cache
 def _stacks() -> dict:
-    # contrib/build.nix renders each shipped profile, alone and in pairs.
-    with open(os.environ["SCOOTER_PERMISSION_PROFILES"]) as f:
-        return json.load(f)
+    # profiles.nix renders each shipped stack for account `dev`.
+    return json.loads((Path(__file__).parent / "profiles.json").read_text())
 
 
-def shipped(stack: str = "guarded") -> dict:
-    """A shipped profile stack, e.g. "standard" or "standard+read-only"."""
-    return copy.deepcopy(_stacks()[stack])
+def shipped(stack: str = "guarded", account: str = "dev") -> dict:
+    """A shipped profile stack, e.g. "standard" or "standard+read-only", for `account`."""
+    doc = copy.deepcopy(_stacks()[stack])
+    if account == "dev":
+        return doc
+    caps = {f"{account}.{cid.removeprefix('dev.')}": c for cid, c in doc["capabilities"].items()}
+    for c in caps.values():
+        c["description"] = c["description"].replace(" in dev.", f" in {account}.")
+        for m in c["match"]:
+            m["iam"]["account"] = account
+    doc["capabilities"] = caps
+    doc["rules"] = {f"{account}.{cid.removeprefix('dev.')}": r for cid, r in doc["rules"].items()}
+    return doc
 
 
 def edit(doc: dict, rules: dict | None = None, capabilities: dict | None = None, unclassified=None) -> dict:

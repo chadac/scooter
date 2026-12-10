@@ -31,8 +31,8 @@ def _aws_env(monkeypatch, tmp_path):
             "approvers": ["alice@example.com", "role:aws-admins"],
             # As Nix folds it, with the account's approvers.
             "permissions": {
-                "capabilities": {"secrets.read": {"match": [{"iam": {"actions": ["secretsmanager:GetSecretValue"]}}]}},
-                "rules": {"secrets.read": {"effect": "ask", "ttl": 900, "approvers": ["sec@example.com"]}},
+                "capabilities": {"dev.secrets.read": {"match": [{"iam": {"account": "dev", "actions": ["secretsmanager:GetSecretValue"]}}]}},
+                "rules": {"dev.secrets.read": {"effect": "ask", "ttl": 900, "approvers": ["sec@example.com"]}},
                 "unclassified": {"effect": "ask", "approvers": ["alice@example.com", "role:aws-admins"]},
             },
         }
@@ -114,7 +114,7 @@ async def test_startup_seeds_account_and_rule_approvers(_aws_env):
         ("role:aws-admins#member", "aws_account:dev/unclassified"),
         ("user:alice@example.com", "aws_account:dev"),
         ("user:alice@example.com", "aws_account:dev/unclassified"),
-        ("user:sec@example.com", "aws_account:dev/secrets.read"),
+        ("user:sec@example.com", "aws_account:dev/dev.secrets.read"),
     ]
 
 
@@ -147,5 +147,5 @@ async def test_role_approvers_are_enforced_without_fga(_aws_env):
     assert await authz.check(user="user:alice@example.com", relation="approver", obj="aws_account:dev")
     assert not await authz.check(user="user:eve@example.com", relation="approver", obj="aws_account:dev")
     # Only the capability's own approvers may answer for it.
-    assert not await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev/secrets.read")
+    assert not await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev/dev.secrets.read")
     assert await authz.check(user="user:bob@example.com", relation="approver", obj="aws_account:dev/unclassified")

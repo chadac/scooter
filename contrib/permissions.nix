@@ -27,7 +27,7 @@ let
         description = ''
           A request fully covered by a capability drops every capability it touches with a
           lower priority, whatever their effect. `null` is 0. Shipped `read-only` denies sit
-          at 100 and AWS's guards at 1000.
+          at 100, AWS's secret reads at 50 and its guards at 1000.
         '';
       };
       via = mkOption {
@@ -82,12 +82,8 @@ let
         `ask` is only for `mode = "grant"` (AWS).
       '';
     };
-    forAccounts = mkOption {
-      type = types.nullOr (types.listOf types.str);
-      default = null;
-      example = [ "prod-*" ];
-      description = "AWS: the account alias globs this layer applies to. `null` is every account.";
-    };
+    # Retired: AWS rule keys name the account instead.
+    forAccounts = mkOption { type = types.unspecified; default = null; visible = false; internal = true; };
   };
 
   layer = types.submodule { options = layerOptions; };
@@ -138,6 +134,12 @@ let
         field = mkOption { type = glob; default = null; example = "createPullRequest*"; description = "Top-level field glob."; };
       };
       iam = {
+        account = mkOption {
+          type = glob;
+          default = null;
+          example = "prod-*";
+          description = "AWS: the account alias glob the request targets. `null` is any account.";
+        };
         actions = mkOption {
           type = types.nullOr (types.listOf types.str);
           default = null;
@@ -259,13 +261,16 @@ rec {
         How the contrib enforces these, which shapes `ask`. `request`: the broker checks each
         request, and an approval may be scoped (`{key}`, `scope`), used once, asked ahead or
         extended. `grant` (AWS): the contrib enforces the grants it hands out, so matchers use
-        `iam`, layers may set `forAccounts`, and `allow` takes a `ttl` too.
+        `iam` and `allow` takes a `ttl` too.
       '';
     };
   } // layerOptions;
 
+  # Whether `s` matches glob `g`, as rule keys do.
+  globMatches = g: s: builtins.match (globRegex g) s != null;
+
   # The broker's JSON for contrib `name`, or null when unset.
-  renderWith = { defaultApprovers ? [ ], roles ? null, account ? null, approvers ? [ ] }: name: cfg: extraLayers:
+  renderWith = { defaultApprovers ? [ ], roles ? null, approvers ? [ ] }: name: cfg: extraLayers:
     let
       where = "contribs.${name}.permissions";
       grants = cfg.mode == "grant";
@@ -275,12 +280,15 @@ rec {
           cfg.profiles.${l} or (throw "${where}.profile: no layer `${l}` in profiles (have: ${lib.concatStringsSep ", " (builtins.attrNames cfg.profiles)})")
         else l;
       hasTop = cfg.rules != { } || cfg.unclassified != null;
-      applies = l:
-        let globs = l.forAccounts or null; in
-        if globs == null then true
-        else if !grants then throw "${where}: forAccounts is only for mode = \"grant\" (AWS)"
-        else account == null || lib.any (g: builtins.match (globRegex g) account != null) globs;
-      layers = builtins.filter applies (extraLayers ++ map named cfg.profile);
+      # forAccounts fails, naming the rules that replace it.
+      retired = l:
+        let
+          globs = l.forAccounts or null;
+          keys = lib.concatMap (g: map (k: "rules.\"${g}.${k}\"") (if l.rules == { } then [ "<capability>" ] else builtins.attrNames l.rules)) globs;
+        in
+        if globs == null then l
+        else throw "${where}: forAccounts is removed; capabilities are named per account, so write ${lib.concatStringsSep ", " keys} instead";
+      layers = map retired (extraLayers ++ map named cfg.profile);
 
       keyIds = k:
         if !isGlob k then

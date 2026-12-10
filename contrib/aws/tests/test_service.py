@@ -67,9 +67,9 @@ class FakeIam(IamProvisioner):
         return True
 
 
-def shipped(stack: str = "guarded") -> dict:
+def shipped(stack: str = "guarded", account: str = "dev") -> dict:
     # Every ask names approvers, so NoopAuthorizer lets anyone answer.
-    return approved_by(_shipped(stack), ["approvers@x"])
+    return approved_by(_shipped(stack, account), ["approvers@x"])
 
 
 REGISTRY = {
@@ -79,21 +79,21 @@ REGISTRY = {
             "permissions": shipped("guarded")},
     "prod": {"account_id": "456", "broker_role_arn": "arn:...:base", "enabled": True,
              "allowed_policy": {"Statement": [{"Action": ["s3:Get*"], "Resource": ["*"]}]},
-             "permissions": shipped("guarded")},
+             "permissions": shipped("guarded", "prod")},
     "off": {"account_id": "789", "broker_role_arn": "arn:...:base", "enabled": False},
     # Reads are granted at once.
     "ro": {"account_id": "999", "broker_role_arn": "arn:...:base", "enabled": True,
            "description": "read-only sandbox",
            "allowed_policy": {"Statement": [{"Action": ["*"], "Resource": ["*"]}]},
            "allowed_managed_policies": ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
-           "permissions": edit(shipped("standard"),
+           "permissions": edit(shipped("standard", "ro"),
                                capabilities={"ro-policy": capability(arns=["arn:aws:iam::aws:policy/ReadOnlyAccess"])},
                                rules={"ro-policy": {"effect": "allow", "ttl": 1800}})},
     # An allow narrower than the ceiling.
     "auto": {"account_id": "111", "broker_role_arn": "arn:...:base", "enabled": True,
              "description": "auto-assume deploy roles",
              "allowed_policy": {"Statement": [{"Action": ["sts:*", "s3:*"], "Resource": ["*"]}]},
-             "permissions": edit(shipped("guarded"),
+             "permissions": edit(shipped("guarded", "auto"),
                                  capabilities={"deploy-roles": capability(["sts:AssumeRole"], ["arn:aws:iam::111:role/deploy-*"])},
                                  rules={"deploy-roles": "allow"})},
     # No permissions: a registry not rendered by the Nix module.
@@ -593,8 +593,8 @@ async def test_accounts_exposes_description_and_what_each_capability_does(tmp_pa
     accts = await svc.accounts()
     assert "off" not in accts
     assert accts["ro"]["description"] == "read-only sandbox"
-    assert accts["ro"]["permissions"]["read"] == {"description": "Describe, list and read resources.", "effect": "allow", "ttl": 28800}
-    assert accts["dev"]["permissions"]["read"]["effect"] == "ask"
+    assert accts["ro"]["permissions"]["ro.read"] == {"description": "Describe, list and read resources in ro.", "effect": "allow", "ttl": 28800}
+    assert accts["dev"]["permissions"]["dev.read"]["effect"] == "ask"
     assert accts["dev"]["permissions"]["unclassified"]["effect"] == "ask"
     assert accts["dev"]["description"] == ""
     assert accts["dev"]["account_id"] == "123"

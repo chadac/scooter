@@ -23,11 +23,11 @@ BASE = {"broker_role_arn": "arn:...:base", "enabled": True, "allowed_managed_pol
 REGISTRY = {
     # Reads at once; writes and secrets asked of approvers@x.
     "std": {**BASE, "account_id": "1", "permissions": edit(
-        approved_by(shipped("standard"), ["approvers@x"]),
+        approved_by(shipped("standard", "std"), ["approvers@x"]),
         capabilities={"ro-policy": capability(arns=[ARN])}, rules={"ro-policy": {"effect": "allow", "ttl": 1800}})},
     # No approvers: the owner approves, except secrets.
     "own": {**BASE, "account_id": "2", "permissions": edit(
-        shipped("standard"), rules={"secrets.read": ask(900, approvers=["security@x"], self_approve=False)})},
+        shipped("standard", "own"), rules={"own.secrets.read": ask(900, approvers=["security@x"], self_approve=False)})},
 }
 
 READ_AND_SECRET = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
@@ -87,7 +87,7 @@ async def test_allowed_parts_go_live_while_the_asked_ones_wait(tmp_path):
     [(actions, until)] = statements(iam, req)
     assert actions == ["s3:GetObject"] and 8 * 3600 - 60 < seconds_left(until) <= 8 * 3600
     assert notified == [req.request_id]
-    assert [o["id"] for o in approval_data(req)["obligations"]] == ["secrets.read"]
+    assert [o["id"] for o in approval_data(req)["obligations"]] == ["std.secrets.read"]
     assert [g["part"] for g in approval_data(req)["granted"]] == ["s3:GetObject on *"]
     # STS caps at an hour; the grant outlasts it.
     assert iam.roles[req.iam_role_arn]["duration"] == 3600
@@ -171,7 +171,7 @@ async def test_a_lapsed_secret_is_asked_for_again_while_the_read_runs_on(tmp_pat
     second = await request(svc)
     assert second.status == RequestStatus.ACTIVE
     assert [a for a, _ in statements(iam, second)] == [["s3:GetObject"]]
-    assert [o["id"] for o in second.approval_obligations] == ["secrets.read"]
+    assert [o["id"] for o in second.approval_obligations] == ["std.secrets.read"]
     assert notified == [first.request_id, second.request_id]
 
 

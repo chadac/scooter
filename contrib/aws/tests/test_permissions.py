@@ -157,23 +157,23 @@ def verdict(p: AccountPermissions, action: str, resource: str = "*"):
 def test_anything_that_could_touch_a_guard_is_denied(action):
     v = verdict(perms("standard"), action)
     assert v.effect == "deny"
-    assert all(c.startswith("guard.") for c in v.capabilities)
+    assert all(c.startswith("dev.guard.") for c in v.capabilities)
 
 
 def test_a_secret_read_asks_although_reads_are_allowed():
     v = verdict(perms("standard"), "secretsmanager:GetSecretValue")
-    assert (v.effect, v.capabilities, v.ttl) == ("ask", ("secrets.read",), 900)
+    assert (v.effect, v.capabilities, v.ttl) == ("ask", ("dev.secrets.read",), 900)
 
 
 def test_an_allowed_part_lasts_for_its_capabilitys_ttl():
     v = verdict(perms("standard"), "s3:GetObject", "arn:aws:s3:::b/*")
-    assert (v.effect, v.capabilities, v.ttl) == ("allow", ("read",), 28800)
+    assert (v.effect, v.capabilities, v.ttl) == ("allow", ("dev.read",), 28800)
 
 
 def test_a_broad_action_takes_unclassified_as_well():
-    # s3:* touches read (allowed) but read doesn't cover it.
+    # s3:* touches dev.read (allowed) but dev.read doesn't cover it.
     v = verdict(perms("standard"), "s3:*")
-    assert v.effect == "ask" and "unclassified" in v.capabilities and "write" in v.capabilities
+    assert v.effect == "ask" and "unclassified" in v.capabilities and "dev.write" in v.capabilities
 
 
 def test_an_action_no_capability_names_is_unclassified():
@@ -182,7 +182,7 @@ def test_an_action_no_capability_names_is_unclassified():
 
 
 def test_the_shortest_ttl_of_the_capabilities_touched_wins():
-    p = perms("standard", rules={"write": ask(ttl=600)})
+    p = perms("standard", rules={"dev.write": ask(ttl=600)})
     assert verdict(p, "s3:*").ttl == 600
 
 
@@ -209,32 +209,47 @@ def test_a_malformed_document_is_refused():
         AccountPermissions.from_json("dev", {"capabilities": {"x": {"match": [{"path": "/x"}]}}})
 
 
+def test_another_accounts_capabilities_never_decide():
+    doc = edit(shipped("standard"), capabilities=shipped("standard", "prod")["capabilities"],
+               rules={"prod.read": "deny"})
+    p = AccountPermissions.from_json("dev", doc)
+    assert not any(c.id.startswith("prod.") for c in p.capabilities) and "prod.read" not in p.rules
+    assert verdict(p, "s3:GetObject").capabilities == ("dev.read",)
+
+
+def test_a_matcher_account_glob_picks_its_accounts():
+    caps = {"x": {"match": [{"iam": {"account": "prod-*", "actions": ["sts:AssumeRole"]}}]}}
+    doc = edit(shipped("guarded"), capabilities=caps, rules={"x": "deny"})
+    assert verdict(AccountPermissions.from_json("dev", doc), "sts:AssumeRole").effect == "ask"
+    assert verdict(AccountPermissions.from_json("prod-api", doc), "sts:AssumeRole").effect == "deny"
+
+
 # --- plans and obligations -------------------------------------------------
 def test_each_asking_capability_is_one_obligation_over_its_parts():
-    p = perms("standard", rules={"secrets.read": ask(900, approvers=["role:security"], self_approve=False)})
+    p = perms("standard", rules={"dev.secrets.read": ask(900, approvers=["role:security"], self_approve=False)})
     grant, needed, errors = permissions.plan(p, permissions.request_parts({"Statement": [
         {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "secretsmanager:GetSecretValue"], "Resource": "*"},
     ]}, []))
     assert errors == []
     assert [(g.action, g.obligations) for g in grant] == [
-        ("s3:GetObject", []), ("s3:PutObject", ["write"]), ("secretsmanager:GetSecretValue", ["secrets.read"])]
+        ("s3:GetObject", []), ("s3:PutObject", ["dev.write"]), ("secretsmanager:GetSecretValue", ["dev.secrets.read"])]
     by = {o.id: o for o in needed}
     # No approvers anywhere: the owner approves.
-    assert by["write"].objects == [] and by["write"].ttl == 3600
-    assert by["secrets.read"].objects == ["aws_account:dev/secrets.read"]
-    assert by["secrets.read"].self_approve is False
-    assert by["secrets.read"].parts == ["secretsmanager:GetSecretValue on *"]
+    assert by["dev.write"].objects == [] and by["dev.write"].ttl == 3600
+    assert by["dev.secrets.read"].objects == ["aws_account:dev/dev.secrets.read"]
+    assert by["dev.secrets.read"].self_approve is False
+    assert by["dev.secrets.read"].parts == ["secretsmanager:GetSecretValue on *"]
 
 
 def test_a_denied_part_is_an_error_naming_its_capability():
     _, _, errors = permissions.plan(perms("standard"), [Part(action="iam:PassRole", resource="*")])
-    assert errors == ["'iam:PassRole on *' is denied by guard.iam-escalation (contribs.aws.permissions on dev)"]
+    assert errors == ["'iam:PassRole on *' is denied by dev.guard.iam-escalation (contribs.aws.permissions on dev)"]
 
 
 def test_approver_tuples_cover_each_ask_with_approvers():
-    p = perms("standard", rules={"write": ask(approvers=["a@x", "role:ops"])}, unclassified=ask(approvers=["u@x"]))
+    p = perms("standard", rules={"dev.write": ask(approvers=["a@x", "role:ops"])}, unclassified=ask(approvers=["u@x"]))
     assert sorted(permissions.approver_tuples(p)) == [
-        ("a@x", "aws_account:dev/write"), ("role:ops", "aws_account:dev/write"), ("u@x", "aws_account:dev/unclassified")]
+        ("a@x", "aws_account:dev/dev.write"), ("role:ops", "aws_account:dev/dev.write"), ("u@x", "aws_account:dev/unclassified")]
 
 
 # --- the policy IAM enforces -----------------------------------------------
@@ -312,19 +327,26 @@ def carve_out(stack="standard", priority=10, **rule):
 
 def test_a_covering_capability_outranks_the_broad_ones_it_touches():
     v = verdict(carve_out(), "s3:PutObject", "arn:aws:s3:::acme-reports/x")
-    assert (v.effect, v.capabilities, v.ttl, v.outranked) == ("allow", ("uploads.reports",), 28800, ("write",))
+    assert (v.effect, v.capabilities, v.ttl, v.outranked) == ("allow", ("uploads.reports",), 28800, ("dev.write",))
 
 
 def test_a_capability_that_only_overlaps_outranks_nothing():
     # s3:Put* on the bucket also reaches PutBucketPolicy.
     v = verdict(carve_out(), "s3:Put*", "arn:aws:s3:::acme-reports/*")
-    assert (v.effect, v.capabilities, v.outranked) == ("ask", ("write",), ())
+    assert (v.effect, v.capabilities, v.outranked) == ("ask", ("dev.write",), ())
 
 
 def test_a_carve_out_lifts_a_deny_below_it():
-    p = perms("standard", capabilities=REPORTS, rules={"write": "deny", "uploads.reports": {"effect": "allow", "priority": 10}})
+    p = perms("standard", capabilities=REPORTS, rules={"dev.write": "deny", "uploads.reports": {"effect": "allow", "priority": 10}})
     assert verdict(p, "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "allow"
     assert verdict(p, "s3:PutObject", "arn:aws:s3:::other/x").effect == "deny"
+
+
+def test_a_read_carve_out_leaves_secret_reads_asking():
+    p = perms("guarded", rules={"dev.read": {"effect": "allow", "ttl": 28800, "priority": 10}})
+    assert verdict(p, "s3:GetObject").effect == "allow"
+    v = verdict(p, "secretsmanager:GetSecretValue")
+    assert (v.effect, v.capabilities, v.outranked) == ("ask", ("dev.secrets.read",), ("dev.read",))
 
 
 def test_read_only_denies_hold_unless_the_carve_out_outranks_them():
@@ -335,11 +357,11 @@ def test_read_only_denies_hold_unless_the_carve_out_outranks_them():
 def test_a_guard_holds_against_a_carve_out_below_its_tier():
     p = perms("standard", capabilities={"pass": capability(["iam:PassRole"])}, rules={"pass": {"effect": "allow", "priority": 500}})
     v = verdict(p, "iam:PassRole")
-    assert (v.effect, v.capabilities, v.outranked) == ("deny", ("guard.iam-escalation",), ("pass",))
+    assert (v.effect, v.capabilities, v.outranked) == ("deny", ("dev.guard.iam-escalation",), ("pass",))
 
 
 def test_a_demoted_capability_drops_out_under_any_cover():
-    p = perms("standard", capabilities=REPORTS, rules={"write": {"effect": "ask", "priority": -1}, "uploads.reports": "allow"})
+    p = perms("standard", capabilities=REPORTS, rules={"dev.write": {"effect": "ask", "priority": -1}, "uploads.reports": "allow"})
     assert verdict(p, "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "allow"
     # Nothing covers s3:*, so nothing drops out.
     assert verdict(p, "s3:*").effect == "ask"
@@ -347,18 +369,18 @@ def test_a_demoted_capability_drops_out_under_any_cover():
 
 def test_the_summary_shows_a_priority_only_where_set():
     out = carve_out().summary()
-    assert out["uploads.reports"]["priority"] == 10 and "priority" not in out["write"]
-    assert out["guard.organization"]["priority"] == 1000
+    assert out["uploads.reports"]["priority"] == 10 and "priority" not in out["dev.write"]
+    assert out["dev.guard.organization"]["priority"] == 1000
 
 
 def test_a_grant_part_records_what_was_outranked():
     grant, obligations, errors = permissions.plan(carve_out(), [Part(action="s3:PutObject", resource="arn:aws:s3:::acme-reports/x")])
-    assert (grant[0].outranked, obligations, errors) == (["write"], [], [])
+    assert (grant[0].outranked, obligations, errors) == (["dev.write"], [], [])
 
 
 def test_the_verdict_with_priorities_doesnt_depend_on_catalog_order():
     doc = edit(shipped("standard+read-only"), capabilities=REPORTS,
-               rules={"uploads.reports": {"effect": "allow", "priority": 200}, "read": {"effect": "allow", "priority": 5}})
+               rules={"uploads.reports": {"effect": "allow", "priority": 200}, "dev.read": {"effect": "allow", "priority": 5}})
     items = list(doc["capabilities"].items())
     want = None
     for seed in range(6):
@@ -374,7 +396,7 @@ def test_the_verdict_with_priorities_doesnt_depend_on_catalog_order():
 @pytest.mark.parametrize("priority", ["10", True, 1.5])
 def test_a_non_integer_priority_is_refused(priority):
     with pytest.raises(ValueError, match="priority must be an integer"):
-        perms("standard", rules={"write": {"effect": "ask", "priority": priority}})
+        perms("standard", rules={"dev.write": {"effect": "ask", "priority": priority}})
 
 
 
@@ -391,7 +413,7 @@ def payments(**kw):
                                                   "resourceTags": {"Team": "payments"}}}]}}
     return perms("standard", capabilities=caps,
                  rules={"payments.write": ask(approvers=["role:payments"], self_approve=False),
-                        "write": {"effect": "allow", "ttl": 3600}}, **kw)
+                        "dev.write": {"effect": "allow", "ttl": 3600}}, **kw)
 
 
 def test_a_statement_scoped_to_the_tag_touches_the_tagged_capability():
@@ -406,7 +428,7 @@ def test_a_statement_not_scoped_to_the_tag_may_reach_tagged_resources():
 
 def test_a_statement_scoped_to_another_tag_value_is_clear_of_it():
     v = payments().decide(tagged({"StringEquals": {"aws:ResourceTag/team": "search"}}))
-    assert (v.effect, v.capabilities) == ("allow", ("write",))
+    assert (v.effect, v.capabilities) == ("allow", ("dev.write",))
 
 
 def test_a_like_condition_must_stay_within_the_tag():

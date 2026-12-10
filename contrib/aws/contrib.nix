@@ -5,11 +5,45 @@ let
   inherit (lib) mkOption types;
 in
 {
-  contribs.aws = {
+  contribs.aws = { config, ... }: {
     imports = [ ./lib/registry.nix ];
 
     options = {
       region = mkOption { type = types.str; default = "us-east-1"; description = "AWS region."; };
+      permissions = mkOption {
+        type = types.submodule {
+          options.catalog = mkOption {
+            type = types.attrsOf (types.submodule {
+              options = {
+                description = mkOption { type = types.str; example = "Upload reports"; description = "What it lets the agent do; \" in <alias>.\" is appended."; };
+                actions = mkOption { type = types.listOf types.str; example = [ "s3:PutObject" ]; description = "IAM action globs."; };
+                resources = mkOption {
+                  type = types.nullOr (types.listOf types.str);
+                  default = null;
+                  example = [ "arn:aws:s3:::acme-reports/*" ];
+                  description = "Resource ARN globs; `null` is any.";
+                };
+                accounts = mkOption {
+                  type = types.listOf types.str;
+                  default = [ "*" ];
+                  example = [ "prod-*" ];
+                  description = "The account alias globs that get it.";
+                };
+              };
+            });
+            example = lib.literalExpression ''
+              { "reports.upload" = { description = "Upload reports"; actions = [ "s3:PutObject" ];
+                  resources = [ "arn:aws:s3:::acme-reports/*" ]; accounts = [ "prod-*" ]; };
+                read.actions = [ "acme:Peek*" ]; }
+            '';
+            description = ''
+              The capabilities each account gets, named `<alias>.<name>`, so rules can target
+              them. Entries add to the shipped `read`, `write`, `secrets.read`, `kms.decrypt`
+              and `guard.*`, and lists merge into theirs.
+            '';
+          };
+        };
+      };
       externalId = mkOption {
         type = types.str;
         default = "agent-permissions-broker";
@@ -46,8 +80,8 @@ in
     config = {
       src = ./.;
 
-      # What a grant may hold; lib/render.nix folds it per account.
-      permissions = import ./permissions.nix { inherit lib; };
+      # One capability set per account; lib/render.nix slices it per account.
+      permissions = import ./permissions.nix { inherit lib; inherit (config) accounts; inherit (config.permissions) catalog; };
 
       # A role approver is its members' userset.
       fga.types.aws_account.approver = [ "user" "role#member" ];

@@ -49,8 +49,8 @@ REGISTRY = {
             "allowed_policy": {"Statement": [{"Action": ["s3:*"], "Resource": ["*"]}]},
             "permissions": approved_by(shipped("guarded"), ["acct@x"])},
 }
-# A read on dev is asked of the `read` capability's approvers.
-READ_OBJ = "aws_account:dev/read"
+# A read on dev is asked of the `dev.read` capability's approvers.
+READ_OBJ = "aws_account:dev/dev.read"
 READ = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::b/*"}]}
 
 
@@ -94,7 +94,7 @@ async def test_approve_allowed_when_user_is_account_approver(tmp_path):
 
 
 async def test_approve_denied_when_user_not_approver_for_account(tmp_path):
-    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod/read")})
+    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod/prod.read")})
     svc = await _service(tmp_path, authz)
     req = await _pending(svc)
     with pytest.raises(RequestError):
@@ -129,7 +129,7 @@ async def test_can_approve_true_for_account_approver(tmp_path):
 
 
 async def test_can_approve_false_when_not_approver_for_account(tmp_path):
-    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod/read")})
+    authz = FakeAuthorizer({("user:alice", "approver", "aws_account:prod/prod.read")})
     svc = await _service(tmp_path, authz)
     req = await _pending(svc)
     assert await svc.can_approve(request_id=req.request_id, approver="alice") == ApprovalCheck(False, "not_eligible", "pending", True)
@@ -198,11 +198,11 @@ SECRETS = {"Version": "2012-10-17", "Statement": [
 ]}
 MULTI = {
     "multi": {"account_id": "1", "broker_role_arn": "arn:base", "enabled": True,
-              "permissions": edit(shipped("standard"), rules={
-                  "secrets.read": ask(900, approvers=["sec"]), "write": ask(approvers=["ops"])})},
+              "permissions": edit(shipped("standard", "multi"), rules={
+                  "multi.secrets.read": ask(900, approvers=["sec"]), "multi.write": ask(approvers=["ops"])})},
 }
-SEC = ("user:sec", "approver", "aws_account:multi/secrets.read")
-OPS = ("user:ops", "approver", "aws_account:multi/write")
+SEC = ("user:sec", "approver", "aws_account:multi/multi.secrets.read")
+OPS = ("user:ops", "approver", "aws_account:multi/multi.write")
 
 
 async def _multi(tmp_path, allowed):
@@ -220,13 +220,13 @@ async def _multi(tmp_path, allowed):
 
 async def test_a_request_needing_two_groups_is_partly_live_after_one(tmp_path):
     svc, req, notified = await _multi(tmp_path, {SEC, OPS})
-    assert [o["rules"] for o in req.approval_obligations] == [["secrets.read"], ["write"]]
+    assert [o["rules"] for o in req.approval_obligations] == [["multi.secrets.read"], ["multi.write"]]
 
     out = await svc.approve(request_id=req.request_id, approver="ops")
     # The write is live; the secret awaits its approver.
     assert out.status == RequestStatus.ACTIVE
     assert len(notified) == 2, "the interrupt is raised again for the remaining approver"
-    assert "Needs approval for: secrets.read for 15m" in approval_message(out)
+    assert "Needs approval for: multi.secrets.read for 15m" in approval_message(out)
     assert "Already granted: s3:PutObject on arn:aws:s3:::b/*" in approval_message(out)
     assert await svc.can_approve(request_id=req.request_id, approver="ops") == ApprovalCheck(False, "already_approved", "active", True)
     assert (await svc.can_approve(request_id=req.request_id, approver="sec")).can_approve is True
@@ -241,7 +241,7 @@ async def test_one_groups_approver_cant_answer_anothers(tmp_path):
     await svc.approve(request_id=req.request_id, approver="ops")
     with pytest.raises(RequestError):
         await svc.approve(request_id=req.request_id, approver="ops")
-    assert [o["id"] for o in waiting(await svc._store.get(req.request_id))] == ["secrets.read"]
+    assert [o["id"] for o in waiting(await svc._store.get(req.request_id))] == ["multi.secrets.read"]
 
 
 async def test_an_ineligible_approver_is_refused(tmp_path):
@@ -267,7 +267,7 @@ async def test_a_registry_without_permissions_is_refused(tmp_path):
 async def test_a_guard_denies_the_request_whatever_else_allows_it(tmp_path):
     svc = await _service(tmp_path, NoopAuthorizer())
     svc._registry = {"d": {"enabled": True, "permissions": edit(
-        shipped("standard"), capabilities={"kms-all": capability(["kms:*"])}, rules={"kms-all": "allow"})}}
+        shipped("standard", "d"), capabilities={"kms-all": capability(["kms:*"])}, rules={"kms-all": "allow"})}}
     doc = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "kms:*", "Resource": "*"}]}
-    with pytest.raises(RequestError, match="guard.key-destruction"):
+    with pytest.raises(RequestError, match="d.guard.key-destruction"):
         await svc.request(conversation_id="c1", target_account="d", justification="x", policy_document=doc)
