@@ -87,6 +87,89 @@ exactly which repos it can reach.
     contribs.github.commentSignature = "— ExampleBot";
     ```
 
+7. To reach another GitHub host, or one more account through a different App or
+   token, add a **profile**. A profile takes the same connection options as the root
+   (`host`, `appId`/`privateKeySecret` or `tokenSecret`, `installationId`, `owners`).
+   `git`, `gh` and the `github_*` tools then reach every profile's host. Webhooks,
+   user accounts, `commitAs`, `commentSignature` and `prNotifications` stay with the
+   root for now.
+
+    ```bash
+    kubectl -n scooter create secret generic ghes-app-key --from-file=private-key=ghes-app.pem
+    kubectl -n scooter create secret generic oss-pat --from-literal=token=ghp_...
+    ```
+
+    ```nix
+    contribs.github.profiles = {
+      # A GitHub Enterprise Server on its own App.
+      work = { host = "github.example.com"; appId = "12"; privateKeySecret.name = "ghes-app-key"; };
+      # One more github.com org, on a personal access token.
+      oss = { host = "github.com"; owners = [ "my-oss-org" ]; tokenSecret.name = "oss-pat"; };
+    };
+    ```
+
+    `contribs.github.permissions` has each capability once per connection, matched on
+    its host: the root's as `default.pulls.write`, profile `work`'s as `work.pulls.write`.
+    The shipped `standard` and `read-only` layers cover every connection, and a rule can
+    single one out. Some sets for a `work` and a `partner` GHES profile (each is tested
+    in `contrib/github/tests/permission-examples.nix`):
+
+    ```nix
+    # github.com as usual; nothing is written on GHES.
+    contribs.github.permissions = {
+      profiles.work-read-only.rules = {
+        "work.*.write" = "deny"; "work.code.push*" = "deny"; "work.pulls.merge" = "deny"; "work.actions.run" = "deny";
+      };
+      profile = [ "standard" "work-read-only" ];
+    };
+
+    # Writes on GHES wait for an approver; each merge is approved on its own.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules = {
+        "work.*.write" = { effect = "ask"; ttl = "1h"; approvers = [ "role:approvers" ]; };
+        "work.code.push" = { effect = "ask"; ttl = "1h"; approvers = [ "role:approvers" ]; };
+        "work.pulls.merge" = { effect = "ask"; ttl = "5m"; approvers = [ "role:approvers" ]; selfApprove = false; };
+      };
+    };
+
+    # A partner's GHES: open and update PRs, never merge them or touch issues.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules = { "partner.pulls.merge" = "deny"; "partner.issues.write" = "deny"; };
+    };
+
+    # GHES comments and reviews only through the github_* tools, not raw `gh api`.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules."work.*.write".via = [ "mcp" ];
+    };
+    ```
+
+    `permissions.catalog` holds the capabilities before they are named per connection.
+    Add your own there; `profiles` (globs, `default` being the root) says which
+    connections get it:
+
+    ```nix
+    contribs.github.permissions = {
+      catalog."deploy.run" = {
+        description = "Dispatch the deploy workflow";
+        match = [ { method = "POST"; repo = "acme/deploy"; repoPath = "/actions/workflows/deploy.yml/dispatches"; } ];
+        profiles = [ "work" ];
+      };
+      profile = [ "standard" ];
+      rules."work.deploy.run" = { effect = "ask"; ttl = "15m"; approvers = [ "role:approvers" ]; };
+    };
+    ```
+
+    Connections that share a host (split by `owners`) match the same requests, so
+    the strictest of their rules applies to both.
+
+   When several connections share a host, each request goes to the connection
+   whose `owners` lists the account it names, else to the one with no `owners`.
+   The render fails if two of them could claim the same request. A token needs the
+   `workflow` scope to push commits that touch `.github/workflows`.
+
 ## GitLab
 
 GitLab uses a token: a personal, group or project access token with the `api` scope.

@@ -5,15 +5,20 @@
 let
   ccfg = config.contribs.github;
   host = config.scooter.ingress.host;
+  hosts = lib.unique ([ ccfg.host ] ++ lib.mapAttrsToList (_: p: p.host) ccfg.profiles);
 in
 {
   config = lib.mkIf (config.scooter.broker.enable && ccfg.enable) {
-    # Placeholder token; the forge proxy swaps in the real one.
+    # Placeholder tokens; the forge proxy swaps in each host's real one. gh reads
+    # GH_TOKEN for github.com and GH_ENTERPRISE_TOKEN for every other host.
     scooter.sandboxPod.extraEnv =
-      if ccfg.host == "github.com" then [ { name = "GH_TOKEN"; value = "scooter-forge-proxy"; } ]
-      else [
-        { name = "GH_HOST"; value = ccfg.host; }
-        { name = "GH_ENTERPRISE_TOKEN"; value = "scooter-forge-proxy"; }
+      lib.optional (lib.elem "github.com" hosts) { name = "GH_TOKEN"; value = "scooter-forge-proxy"; }
+      ++ lib.optional (lib.any (h: h != "github.com") hosts) { name = "GH_ENTERPRISE_TOKEN"; value = "scooter-forge-proxy"; }
+      ++ lib.optional (ccfg.host != "github.com") { name = "GH_HOST"; value = ccfg.host; }
+      # The gh wrapper (./sandbox.nix) picks GH_HOST from a clone's remote among these.
+      ++ [
+        { name = "SCOOTER_GH_DEFAULT_HOST"; value = ccfg.host; }
+        { name = "SCOOTER_GH_HOSTS"; value = lib.concatStringsSep " " hosts; }
       ];
 
     # The relay maps /contrib-api/github/<x> to the broker's /github/user/<x>.

@@ -54,6 +54,21 @@ A `403` carrying an `X-Scooter-Policy` header (or "denied by the Scooter forge
 policy") is the deployment's policy refusing that action. It is **not** an auth
 bug, so don't retry it another way. Tell the user what was refused.
 
+### More than one GitHub host or account
+
+`$SCOOTER_GH_HOSTS` lists every GitHub host this sandbox reaches (the first is the
+main one). On one host, different orgs may go through different Apps or tokens; the
+broker picks by the repo's owner, so nothing changes for you. `git` works on all of them, and inside a clone `gh` talks to the host of
+its `origin`. Outside a clone, pass the host: `gh api user --hostname HOST`, or
+`GH_HOST=HOST gh …`. `agent-broker github/…` reaches only the main host; for another
+one use `gh` or `curl https://HOST/api/v3/…`, which the forge proxy also covers.
+The `github_*` tools follow the linked PR's host.
+
+On a host or org served by a token, a 401 means the token was revoked or expired.
+A 403 that mentions SAML SSO means it isn't authorized for that organization, and a
+push refused for touching `.github/workflows` means it lacks the `workflow` scope.
+Tell the user; don't work around it.
+
 **Without it**, `gh` is not available. Call the GitHub REST API through
 `agent-broker`, which also injects credentials for you:
 

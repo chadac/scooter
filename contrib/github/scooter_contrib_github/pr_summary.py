@@ -16,11 +16,11 @@ MAX_LISTED_THREADS = 20
 MAX_LISTED_CHECKS = 15
 
 
-async def fetch_pr_summary(upstream: UpstreamCaller, target: GithubTarget) -> ToolResult:
+async def fetch_pr_summary(upstream: UpstreamCaller, target: GithubTarget, host: str | None = None) -> ToolResult:
     """Fetch and render the PR, surfacing an upstream or GraphQL error verbatim."""
     response = await upstream.request(
         "POST",
-        graphql_url(GitHubSettings().github_host),
+        graphql_url(host or GitHubSettings().github_host),
         json={
             "query": merge_readiness.QUERY,
             "variables": {"owner": target.owner, "repo": target.repo, "number": target.number},

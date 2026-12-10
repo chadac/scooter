@@ -14,10 +14,6 @@ def api(method: str, path: str, **kw):
     return request(method, f"https://api.github.com{path}", dialect=D, **kw)
 
 
-def ghes(method: str, path: str, **kw):
-    return request(method, f"https://ghe.example.com{path}", dialect=D, git=True, api_prefixes=("/api/",), **kw)
-
-
 def git(service: str, *pushes: str):
     return request("POST", f"https://github.com/o/r.git/git-{service}", dialect=D, git=True, via="forge-proxy", pushes=pushes)
 
@@ -34,7 +30,6 @@ TABLE = [
     # Reads agents make all the time stay allowed under both.
     Case("check runs", api("GET", "/repos/o/r/commits/abc/check-runs"), ALLOW),
     Case("combined status", api("GET", "/repos/o/r/commits/abc/status"), ALLOW),
-    Case("check suite on GHES", ghes("GET", "/api/v3/repos/o/r/check-suites/5"), ALLOW),
     Case("issues", api("GET", "/repos/o/r/issues?state=open"), ALLOW),
     Case("PR files", api("GET", "/repos/o/r/pulls/3/files"), ALLOW),
     Case("workflow runs", api("GET", "/repos/o/r/actions/runs"), ALLOW),

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastmcp import FastMCP
@@ -10,14 +13,14 @@ from fastmcp import FastMCP
 from scooter_broker_lib.attachments import attachment_tool
 from scooter_broker_lib.forge import signature
 from scooter_broker_lib.links import first_target, links_for, ref_of, resource_type_is
-from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult, gate
+from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult, UpstreamCaller, gate
 from scooter_broker_lib.refs import GithubTarget, parse_github_resource_id, parse_github_url
 
 from scooter_lib.attachments import MAX_FILE_BYTES
 
 from . import attachments
 from .config import GitHubSettings
-from .forge import graphql_url
+from .forge import api_base, graphql_url
 from .pr_summary import fetch_pr_summary
 
 logger = logging.getLogger(__name__)
@@ -27,20 +30,89 @@ mcp = FastMCP(name="github")
 SOURCE = "github"
 
 
-def _target_from_link(link: dict) -> GithubTarget | None:
-    """A link's target from its structured `ref`, else from its URL; the two are never mixed, since a link posted through the agent-host API carries only url+title."""
+@dataclass(frozen=True)
+class Target(GithubTarget):
+    """A PR/issue on one of the hosts this deployment serves."""
+
+    host: str = ""
+
+
+def _hosts() -> tuple[str, ...]:
+    return GitHubSettings().served_hosts()
+
+
+def _url_host(text: str) -> str | None:
+    """The hostname of an http(s) URL; None for the `owner/repo#N` form."""
+    parts = urlsplit(text.strip())
+    return (parts.hostname or "").lower() if parts.scheme in ("http", "https") else None
+
+
+def _on_host(target: GithubTarget | None, host: str, hosts: tuple[str, ...]) -> Target | None:
+    """`target` on `host`, or None when the deployment doesn't serve that host."""
+    if target is None or host not in hosts:
+        return None
+    return Target(owner=target.owner, repo=target.repo, number=target.number, host=host)
+
+
+def _target_from_link(link: dict, hosts: tuple[str, ...]) -> Target | None:
+    """A link's target from its structured `ref`, else from its URL; the two are never mixed, since a link posted through the agent-host API carries only url+title.
+
+    The host is the URL's, or the main host for a link without one. A link on a host
+    the deployment doesn't serve is skipped, so its owner/repo never reaches another host.
+    """
+    url = link.get("url") or ""
     ref = ref_of(link)
     owner, repo, number = ref.get("owner"), ref.get("repo"), ref.get("number")
     if owner and repo and number is not None:
-        return GithubTarget(owner=owner, repo=repo, number=int(number))
-    return parse_github_resource_id(link.get("url") or "")
+        target = GithubTarget(owner=owner, repo=repo, number=int(number))
+    else:
+        target = parse_github_resource_id(url)
+    return _on_host(target, _url_host(url) or hosts[0], hosts)
 
 
-async def github_targets(ctx: ToolContext) -> list[GithubTarget]:
+def _target_from_text(text: str, linked: list[Target], hosts: tuple[str, ...]) -> Target | str:
+    """A `target`/`pr` argument: a URL keeps its host; `owner/repo#N` takes a linked PR's host, else the main one."""
+    parsed = parse_github_resource_id(text.strip())
+    if parsed is None:
+        return f"Could not parse {text!r}. Pass `owner/repo#123` or a PR/issue URL."
+    host = _url_host(text)
+    if host is None:
+        same = [t for t in linked if (t.owner, t.repo, t.number) == (parsed.owner, parsed.repo, parsed.number)]
+        if len(same) > 1:
+            return f"{text} is linked on several hosts ({', '.join(t.host for t in same)}). Pass its URL."
+        host = same[0].host if same else hosts[0]
+    target = _on_host(parsed, host, hosts)
+    if target is None:
+        return f"{host} is not a GitHub host this deployment serves ({', '.join(hosts)})."
+    return target
+
+
+@dataclass(frozen=True)
+class _HostUpstream:
+    """The tool upstream with relative paths under another host's REST base."""
+
+    upstream: UpstreamCaller
+    base: str
+
+    async def request(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        if not path.startswith(("https://", "http://")):
+            path = f"{self.base}/{path.lstrip('/')}"
+        return await self.upstream.request(method, path, **kw)
+
+
+def api(ctx: ToolContext, host: str) -> UpstreamCaller:
+    """The caller for `host`'s API: the provider's own upstream for the main host."""
+    if host == _hosts()[0]:
+        return ctx.upstream
+    return _HostUpstream(ctx.upstream, api_base(host))
+
+
+async def github_targets(ctx: ToolContext) -> list[Target]:
     """Every distinct PR/issue this conversation is attached to, oldest first."""
-    targets: list[GithubTarget] = []
+    hosts = _hosts()
+    targets: list[Target] = []
     for link in links_for(await ctx.links.list(), SOURCE):
-        target = _target_from_link(link)
+        target = _target_from_link(link, hosts)
         if target is not None and target not in targets:
             targets.append(target)
     return targets
@@ -51,16 +123,17 @@ def _name(target: GithubTarget) -> str:
 
 
 async def _review_comment_pr(
-    ctx: ToolContext, targets: list[GithubTarget], comment_id: int
-) -> GithubTarget | None:
+    ctx: ToolContext, targets: list[Target], comment_id: int
+) -> Target | None:
     """The PR owning review comment `comment_id`, looked up in each linked repo."""
-    for owner, repo in dict.fromkeys((t.owner, t.repo) for t in targets):
-        response = await ctx.upstream.request(
+    hosts = _hosts()
+    for host, owner, repo in dict.fromkeys((t.host, t.owner, t.repo) for t in targets):
+        response = await api(ctx, host).request(
             "GET", f"repos/{owner}/{repo}/pulls/comments/{comment_id}"
         )
         if not 200 <= response.status_code < 300:
             continue
-        found = parse_github_url((response.json() or {}).get("html_url"))
+        found = _on_host(parse_github_url((response.json() or {}).get("html_url")), host, hosts)
         if found is not None:
             return found
     return None
@@ -68,7 +141,7 @@ async def _review_comment_pr(
 
 async def _comment_target(
     ctx: ToolContext, target: str | None, in_reply_to: int | None
-) -> GithubTarget | str:
+) -> Target | str:
     """The linked PR/issue to post on, or why none could be chosen."""
     linked = await github_targets(ctx)
     if not linked:
@@ -79,9 +152,9 @@ async def _comment_target(
         )
     listing = ", ".join(_name(t) for t in linked)
     if target:
-        chosen = parse_github_resource_id(target.strip())
-        if chosen is None:
-            return f"Could not parse target {target!r}. Pass `owner/repo#123` or a PR/issue URL."
+        chosen = _target_from_text(target, linked, _hosts())
+        if isinstance(chosen, str):
+            return chosen
         if chosen not in linked:
             return f"{_name(chosen)} is not linked to this conversation. Linked: {listing}."
         return chosen
@@ -133,11 +206,11 @@ _THREADS_QUERY = """query($owner:String!,$repo:String!,$number:Int!){
 }"""
 
 
-async def _review_threads(ctx: ToolContext, target: GithubTarget) -> httpx.Response:
+async def _review_threads(ctx: ToolContext, target: Target) -> httpx.Response:
     """The PR's review threads, over GraphQL since REST does not expose them."""
-    return await ctx.upstream.request(
+    return await api(ctx, target.host).request(
         "POST",
-        graphql_url(GitHubSettings().github_host),
+        graphql_url(target.host),
         json={
             "query": _THREADS_QUERY,
             "variables": {"owner": target.owner, "repo": target.repo, "number": target.number},
@@ -161,7 +234,7 @@ def _thread_with(response: httpx.Response, comment_id: int) -> dict | None:
 
 
 async def _thread_is_resolved(
-    ctx: ToolContext, target: GithubTarget, comment_id: int
+    ctx: ToolContext, target: Target, comment_id: int
 ) -> bool:
     """Whether the review thread containing `comment_id` is resolved; fails open so the reply still posts."""
     try:
@@ -213,7 +286,7 @@ async def github_comment(
         if in_reply_to is not None
         else f"{base}/issues/{resolved.number}/comments"
     )
-    response = await ctx.upstream.request("POST", path, json={"body": signature.sign(body)})
+    response = await api(ctx, resolved.host).request("POST", path, json={"body": signature.sign(body)})
     return ToolResult.from_upstream(response, success_text=_posted_text(resolved, response))
 
 
@@ -261,9 +334,9 @@ async def github_resolve_thread(
             "Not resolved: GitHub does not let this identity resolve that thread. "
             "Ask the reviewer or a maintainer to resolve it."
         )
-    response = await ctx.upstream.request(
+    response = await api(ctx, target.host).request(
         "POST",
-        graphql_url(GitHubSettings().github_host),
+        graphql_url(target.host),
         json={"query": _RESOLVE, "variables": {"id": thread.get("id")}},
     )
     errors = _graphql_errors(response)
@@ -289,16 +362,16 @@ _PR_TYPES = ("pr", "pull", "pulls", "pull_request", "pull_requests")
 _ISSUE_TYPES = ("issue", "issues")
 
 
-def _pr_target_from_link(link: dict) -> GithubTarget | None:
+def _pr_target_from_link(link: dict) -> Target | None:
     """A link's target unless the link is known to be an issue."""
     if resource_type_is(str(link.get("resourceType") or ""), truthy=_ISSUE_TYPES, falsy=_PR_TYPES):
         return None
     if "/issues/" in (link.get("url") or ""):
         return None
-    return _target_from_link(link)
+    return _target_from_link(link, _hosts())
 
 
-async def github_pr_target(ctx: ToolContext) -> GithubTarget | None:
+async def github_pr_target(ctx: ToolContext) -> Target | None:
     """The conversation's oldest linked PR, skipping linked issues."""
     return first_target(await ctx.links.list(), SOURCE, _pr_target_from_link)
 
@@ -325,12 +398,9 @@ async def github_pr_summary(
     linked to.
     """
     if pr:
-        target = parse_github_resource_id(pr.strip())
-        if target is None:
-            return ToolResult.error(
-                f"Could not parse {pr!r} as a GitHub PR. Pass a PR URL "
-                "(https://github.com/owner/repo/pull/123) or `owner/repo#123`."
-            )
+        target = _target_from_text(pr, await github_targets(ctx), _hosts())
+        if isinstance(target, str):
+            return ToolResult.error(target)
     else:
         target = await github_pr_target(ctx)
         if target is None:
@@ -338,7 +408,7 @@ async def github_pr_summary(
                 "This conversation has no linked GitHub PR. Pass `pr` explicitly, as a "
                 "PR URL or `owner/repo#123`."
             )
-    return await fetch_pr_summary(ctx.upstream, target)
+    return await fetch_pr_summary(api(ctx, target.host), target, target.host)
 
 
 @mcp.tool

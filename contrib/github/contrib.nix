@@ -1,51 +1,116 @@
 { lib, ... }:
 let
   clib = import ../lib.nix { inherit lib; };
+  # ("ghes-a", "TOKEN") -> "GITHUB_PROFILE_GHES_A_TOKEN"; config.py's profile_env.
+  profileEnv = n: what: "GITHUB_PROFILE_${lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] n)}_${what}";
+
+  # How to reach one GitHub host: the root options, and each profile's.
+  connectionOptions = { root }: {
+    appId = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = "GitHub App ID (GITHUB_APP_ID).";
+    };
+
+    installationId = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = ''
+        GitHub App installation ID (GITHUB_APP_INSTALLATION_ID). With `owners` empty,
+        every agent token comes from this installation. With `owners` set, it is the
+        fallback for requests that name no listed account, and may be left empty to
+        use the first owner's installation.
+      '';
+    };
+
+    owners = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "my-user" "my-org" ];
+      description = ''
+        The GitHub accounts (users or orgs) this App serves. When set, the broker
+        gives each request a token from the App's installation on the account the
+        request names (its repo path, or `gh`'s GraphQL `owner`), and webhooks drop
+        events from any other account. Installations on unlisted accounts are never
+        used, so this is required before making the App public.
+      '';
+    };
+
+    host = lib.mkOption ({
+      type = lib.types.str;
+    } // lib.optionalAttrs root {
+      default = "github.com";
+    } // {
+      example = "github.example.com";
+      description = ''
+        The GitHub host: `github.com`, or a GitHub Enterprise Server hostname. The
+        broker's forge proxy, http-proxy and App token minting, the webhooks' API
+        calls, and `gh` in the sandbox all target it.
+      '';
+    });
+
+
+    privateKeySecret = clib.mkSecretOption {
+      key = "private-key";
+      holds = "the PEM";
+      nullable = true;
+      description = ''
+        Secret holding the GitHub App private key (PEM). The secret must exist in
+        the broker namespace.
+
+        Enabling this contrib enables the GitHub provider, backed by a GitHub App:
+        it vends installation tokens for git/HTTPS and the API. Set this or
+        `tokenSecret`.
+      '';
+    };
+    tokenSecret = clib.mkSecretOption {
+      key = "token";
+      holds = "the token";
+      nullable = true;
+      description = ''
+        Secret holding a GitHub token (a PAT, say) the broker uses for every agent
+        request in place of an App, so agents act as that token's user. Set this instead of
+        `privateKeySecret`; with a token, set `commitAs` too, since there is no App
+        bot to author commits.
+      '';
+    };
+  };
+
+  # A throw, since kubenix has no `assertions` option. Two connections on one host
+  # must split it by `owners`, with at most one serving every other account.
+  checkProfiles = cfg:
+    let
+      names = lib.attrNames cfg.profiles;
+      all = [ cfg ] ++ lib.attrValues cfg.profiles;
+      onHost = h: lib.filter (c: c.host == h) all;
+      lower = map lib.toLower;
+      clash = h:
+        let cs = onHost h; owned = lib.concatMap (c: lower c.owners) cs; in
+        lib.length (lib.filter (c: c.owners == [ ]) cs) > 1 || lib.length (lib.unique owned) != lib.length owned;
+      bad = lib.filter (n: builtins.match "[a-z0-9]([a-z0-9-]*[a-z0-9])?" n == null || n == "default") names;
+      # Rules written before capabilities were named per connection.
+      p = cfg.permissions;
+      bare = lib.filter (k: p.catalog ? ${k})
+        (lib.attrNames p.rules ++ lib.concatMap (l: lib.attrNames l.rules) (lib.attrValues p.profiles));
+      badHost = lib.filter (n: builtins.match "[a-z0-9.-]+" cfg.profiles.${n}.host == null) names;
+      noAuth = lib.filter (n: let p = cfg.profiles.${n}; in
+        (p.tokenSecret == null) == (p.privateKeySecret == null) || (p.privateKeySecret != null && p.appId == "")) names;
+      clashing = lib.filter clash (lib.unique (map (c: c.host) all));
+    in
+    if bad != [ ] then throw "contribs.github.profiles: name profiles in lowercase letters, digits and -, not `default` (${lib.concatStringsSep ", " bad})"
+    else if badHost != [ ] then throw "contribs.github.profiles: `host` is a lowercase hostname, e.g. github.example.com (${lib.concatStringsSep ", " badHost})"
+    else if noAuth != [ ] then throw "contribs.github.profiles: set appId + privateKeySecret (a GitHub App) or tokenSecret, not both (${lib.concatStringsSep ", " noAuth})"
+    else if bare != [ ] then throw "contribs.github.permissions: capabilities are named per connection; for ${lib.concatStringsSep ", " bare} write `default.<capability>` (the root), `<profile>.<capability>` or `*.<capability>` (every connection)"
+    else if clashing != [ ] then throw "contribs.github.profiles: connections on ${lib.concatStringsSep ", " clashing} need disjoint `owners`, with at most one leaving it empty"
+    else builtins.toJSON (lib.mapAttrs (_: p: {
+      inherit (p) host owners;
+      app_id = p.appId;
+      installation_id = p.installationId;
+    }) cfg.profiles);
 in
 {
   contribs.github = { config, ... }: {
-    options = {
-      appId = lib.mkOption {
-        type = lib.types.str;
-        default = "";
-        description = "GitHub App ID (GITHUB_APP_ID).";
-      };
-
-      installationId = lib.mkOption {
-        type = lib.types.str;
-        default = "";
-        description = ''
-          GitHub App installation ID (GITHUB_APP_INSTALLATION_ID). With `owners` empty,
-          every agent token comes from this installation. With `owners` set, it is the
-          fallback for requests that name no listed account, and may be left empty to
-          use the first owner's installation.
-        '';
-      };
-
-      owners = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-        example = [ "my-user" "my-org" ];
-        description = ''
-          The GitHub accounts (users or orgs) this App serves. When set, the broker
-          gives each request a token from the App's installation on the account the
-          request names (its repo path, or `gh`'s GraphQL `owner`), and webhooks drop
-          events from any other account. Installations on unlisted accounts are never
-          used, so this is required before making the App public.
-        '';
-      };
-
-      host = lib.mkOption {
-        type = lib.types.str;
-        default = "github.com";
-        example = "github.example.com";
-        description = ''
-          The GitHub host: `github.com`, or a GitHub Enterprise Server hostname. The
-          broker's forge proxy, http-proxy and App token minting, the webhooks' API
-          calls, and `gh` in the sandbox all target it.
-        '';
-      };
-
+    options = connectionOptions { root = true; } // {
       forgePolicy = lib.mkOption {
         type = lib.types.str;
         default = "";
@@ -55,6 +120,74 @@ in
           checks on every GitHub request it makes for an agent: git push/fetch through
           the forge proxy, `gh`, the http-proxy and the agent tools. The module must be
           importable by the broker. Empty (the default) allows everything the App allows.
+          It checks every connection's requests; `permissions` can tell them apart.
+        '';
+      };
+
+      permissions = lib.mkOption {
+        type = lib.types.submodule {
+          options.catalog = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.submodule {
+              options = {
+                description = lib.mkOption {
+                  type = lib.types.str;
+                  example = "Dispatch the deploy workflow";
+                  description = "What it lets the agent do; \" on <host>\" is appended.";
+                };
+                match = lib.mkOption {
+                  type = lib.types.listOf lib.types.attrs;
+                  default = [ ];
+                  example = [ { method = "POST"; repoPath = "/actions/workflows/deploy.yml/dispatches"; } ];
+                  description = "Request shapes, as in `capabilities`; each is pinned to the connection's host.";
+                };
+                tools = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "MCP tools that exercise it, on the root's (`default.*`) copy only.";
+                };
+                profiles = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ "*" ];
+                  example = [ "default" "work-*" ];
+                  description = "Globs over the connections that get it: `default` (the root) and profile names.";
+                };
+              };
+            });
+            example = lib.literalExpression ''
+              { "deploy.run" = { description = "Dispatch the deploy workflow";
+                  match = [ { method = "POST"; repo = "acme/deploy"; repoPath = "/actions/workflows/*/dispatches"; } ];
+                  profiles = [ "work" ]; }; }
+            '';
+            description = ''
+              The capabilities each connection gets, named `<connection>.<name>` (`default.pulls.write`,
+              `work.pulls.write`), so rules can target them. Entries add to the shipped ones, and
+              lists merge into theirs.
+            '';
+          };
+        };
+      };
+
+      profiles = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.submodule {
+          options = connectionOptions { root = false; };
+        });
+        default = { };
+        example = lib.literalExpression ''
+          {
+            # GitHub Enterprise Server, on its own App.
+            work = { host = "github.example.com"; appId = "12"; privateKeySecret.name = "ghes-app-key"; };
+            # One more org on github.com, on a personal access token.
+            oss = { host = "github.com"; owners = [ "my-oss-org" ]; tokenSecret.name = "oss-pat"; };
+          }
+        '';
+        description = ''
+          More connections beside the root one, each to a host (github.com or a GHES
+          hostname) through its own App or token. `git`, `gh`, the API and the
+          `github_*` tools reach every profile's host. On a host several connections
+          serve, a request goes to the one whose `owners` lists the account it names,
+          else to the one with no `owners`. `permissions` has a copy of every
+          capability per profile, as `<profile>.<capability>`. Webhooks, user auth, `commitAs`,
+          `commentSignature` and `prNotifications` stay with the root.
         '';
       };
 
@@ -117,30 +250,6 @@ in
         };
       };
 
-      privateKeySecret = clib.mkSecretOption {
-        key = "private-key";
-        holds = "the PEM";
-        nullable = true;
-        description = ''
-          Secret holding the GitHub App private key (PEM). The secret must exist in
-          the broker namespace.
-
-          Enabling this contrib enables the GitHub provider, backed by a GitHub App:
-          it vends installation tokens for git/HTTPS and the API. Set this or
-          `tokenSecret`.
-        '';
-      };
-      tokenSecret = clib.mkSecretOption {
-        key = "token";
-        holds = "the token";
-        nullable = true;
-        description = ''
-          Secret holding a GitHub token (a PAT, say) the broker uses for every agent
-          request in place of an App, so agents act as that token's user. Set this instead of
-          `privateKeySecret`; with a token, set `commitAs` too, since there is no App
-          bot to author commits.
-        '';
-      };
       commitAs = lib.mkOption {
         type = lib.types.nullOr (lib.types.submodule {
           options = {
@@ -187,6 +296,7 @@ in
           GITHUB_APP_CLIENT_ID = lib.mkIf (config.userAuth.clientId != "") config.userAuth.clientId;
           GITHUB_APP_CLIENT_SECRET = lib.mkIf (config.userAuth.clientSecretSecret != null) config.userAuth.clientSecretSecret;
           GITHUB_HOST = config.host;
+          GITHUB_PROFILES = checkProfiles config;
           GITHUB_APP_ID = config.appId;
           # Empty would fail the broker's int parse.
           GITHUB_APP_INSTALLATION_ID = lib.mkIf (config.installationId != "") config.installationId;
@@ -200,10 +310,12 @@ in
           GITHUB_COMMIT_EMAIL = lib.mkIf (config.commitAs != null) config.commitAs.email;
           GITHUB_FORGE_POLICY = lib.mkIf (config.forgePolicy != "") config.forgePolicy;
           SCOOTER_COMMENT_SIGNATURE = lib.mkIf (config.commentSignature != "") config.commentSignature;
-        };
+        } // lib.concatMapAttrs (n: p:
+          lib.optionalAttrs (p.privateKeySecret != null) { ${profileEnv n "APP_PRIVATE_KEY"} = p.privateKeySecret; }
+          // lib.optionalAttrs (p.tokenSecret != null) { ${profileEnv n "TOKEN"} = p.tokenSecret; }) config.profiles;
       };
       # Opt in with `contribs.github.permissions.profile`; forgePolicy still applies.
-      permissions = import ./permissions.nix { inherit lib; };
+      permissions = import ./permissions.nix { inherit lib; inherit (config) host profiles; inherit (config.permissions) catalog; };
       services.webhooks = {
         enable = true;
         pythonDeps = ps: [ ps.pyjwt ps.cryptography ];
