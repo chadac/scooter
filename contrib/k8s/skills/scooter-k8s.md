@@ -41,6 +41,15 @@ The deployment's rules decide, per cluster. The capabilities are:
 | `<cluster>.write` | creating, changing or deleting objects in a namespace | ask |
 | `<cluster>.write.cluster` | cluster-scoped objects: Namespaces, CRDs, ClusterRoles | ask |
 | `<cluster>.exec` | `k8s_exec`, scoped by pod labels, container and argv | ask |
+| `<cluster>.deployments.restart` | patching a Deployment, StatefulSet or DaemonSet | as `write` |
+| `<cluster>.scale` | a workload's `scale` subresource | as `write` |
+| `<cluster>.configmaps.write` | creating, changing or deleting ConfigMaps | as `write` |
+| `<cluster>.pods.delete` | deleting Pods | as `write` |
+
+`write` decides a request it shares with a narrow capability, and its
+approvals cover them, unless the deployment's rules raise the narrow one
+(often to `allow`). A deployment can also add its own capabilities, named
+`<cluster>.<id>` like these; `k8s_clusters` shows them all and their rules.
 
 When a call needs approval, it fails with a message starting `ask:<id>`, and
 a card is raised in the conversation. **Stop, tell the user you're waiting,

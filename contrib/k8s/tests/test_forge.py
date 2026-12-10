@@ -207,8 +207,11 @@ CAT = Permissions.from_json("k8s", CATALOG)
     ("GET", "/api/v1/namespaces/web/secrets/db", "", ("ask", ["home.read", "home.secrets.read"])),
     ("GET", "/api/v1/namespaces/web/secrets/sh.helm.release.v1.api.v3", "", ("allow", ["home.read", "home.secrets.helm"])),
     ("GET", "/api/v1/namespaces/web/secrets", "labelSelector=owner%3Dhelm", ("allow", ["home.read", "home.secrets.helm"])),
-    ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api", "", ("ask", ["home.write"])),
-    ("POST", "/api/v1/namespaces/web/configmaps", "", ("ask", ["home.write"])),
+    ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api", "", ("ask", ["home.deployments.restart", "home.write"])),
+    ("POST", "/api/v1/namespaces/web/configmaps", "", ("ask", ["home.configmaps.write", "home.write"])),
+    ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api/scale", "", ("ask", ["home.scale", "home.write"])),
+    ("DELETE", "/api/v1/namespaces/web/pods/p", "", ("ask", ["home.pods.delete", "home.write"])),
+    ("PUT", "/apis/apps/v1/namespaces/web/deployments/api/scale", "dryRun=All", ("allow", ["home.read"])),
     ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api", "dryRun=All", ("allow", ["home.read"])),
     ("DELETE", "/api/v1/namespaces/web/secrets/sh.helm.release.v1.api.v3", "", ("ask", ["home.write"])),
     ("POST", "/api/v1/namespaces", "", ("ask", ["home.write.cluster"])),
@@ -217,6 +220,8 @@ CAT = Permissions.from_json("k8s", CATALOG)
     ("DELETE", "/apis/rbac.authorization.k8s.io/v1/clusterroles/admin", "", ("ask", ["home.write.cluster"])),
     ("GET", "/api/v1/namespaces/web/pods/p/exec", "command=ls", ("deny", ["home.exec", "home.read"])),
     ("POST", "/api/v1/namespaces/web/pods/p/attach", "", ("deny", [])),
+    # A dry run is no way around exec.
+    ("POST", "/api/v1/namespaces/web/pods/p/exec", "dryRun=All", ("deny", ["home.exec", "home.read"])),
 ])
 def test_the_catalog_classifies_kubectl_requests(method, path, query, want):
     r = req(method, path, query)
@@ -226,6 +231,16 @@ def test_the_catalog_classifies_kubectl_requests(method, path, query, want):
 def test_the_catalog_scopes_by_namespace_and_name():
     assert CAT.scopes(req("GET", "/api/v1/namespaces/web/secrets/db"))["home.secrets.read"] == {"namespace": "web", "name": "db"}
     assert CAT.scopes(req("DELETE", "/apis/apps/v1/namespaces/web/deployments/api"))["home.write"] == {"namespace": "web"}
+
+
+def test_a_narrow_capability_decides_only_once_a_rule_raises_it():
+    scale = req("PATCH", "/apis/apps/v1/namespaces/web/deployments/api/scale")
+    # Shipped below `write`, so a `write` approval still covers a scale.
+    assert CAT.effect(scale).capabilities == ("home.write",)
+    raised = Permissions.from_json("k8s", {**CATALOG, "rules": {**CATALOG["rules"], "home.scale": {"effect": "allow", "priority": 10}}})
+    assert raised.effect(scale).effect == "allow"
+    assert raised.effect(req("PATCH", "/apis/apps/v1/namespaces/web/deployments/api")).effect == "ask"
+    assert CAT.scopes(req("DELETE", "/api/v1/namespaces/web/pods/p"))["home.pods.delete"] == {"namespace": "web"}
 
 
 def test_exec_is_for_the_tool_alone():

@@ -1,5 +1,39 @@
 {
   "capabilities": {
+    "home.configmaps.write": {
+      "description": "Create, change or delete ConfigMaps on home.",
+      "match": [
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "host": "home.k8s.scooter",
+          "method": "POST|DELETE",
+          "path": "/api/*/namespaces/{namespace}/configmaps"
+        },
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "host": "home.k8s.scooter",
+          "method": "PUT|PATCH|DELETE",
+          "path": "/api/*/namespaces/{namespace}/configmaps/*"
+        }
+      ]
+    },
+    "home.deployments.restart": {
+      "description": "Restart a Deployment, StatefulSet or DaemonSet on home.",
+      "match": [
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "host": "home.k8s.scooter",
+          "method": "PATCH",
+          "path": "/apis/apps/*/namespaces/{namespace}/{deployments,statefulsets,daemonsets}/*"
+        }
+      ]
+    },
     "home.exec": {
       "description": "Run a command in a container on home.",
       "match": [
@@ -15,6 +49,27 @@
         "argv"
       ]
     },
+    "home.pods.delete": {
+      "description": "Delete Pods on home.",
+      "match": [
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "host": "home.k8s.scooter",
+          "method": "DELETE",
+          "path": "/api/*/namespaces/{namespace}/pods"
+        },
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "host": "home.k8s.scooter",
+          "method": "DELETE",
+          "path": "/api/*/namespaces/{namespace}/pods/*"
+        }
+      ]
+    },
     "home.read": {
       "match": [
         {
@@ -27,6 +82,19 @@
           "params": {
             "dryRun": "All"
           }
+        }
+      ]
+    },
+    "home.scale": {
+      "description": "Scale a workload on home.",
+      "match": [
+        {
+          "exceptParams": {
+            "dryRun": "All"
+          },
+          "host": "home.k8s.scooter",
+          "method": "PUT|PATCH",
+          "path": "/api{,s/*}/*/namespaces/{namespace}/*/*/scale"
         }
       ]
     },
@@ -73,7 +141,7 @@
       ]
     },
     "home.write.cluster": {
-      "description": "Create, change or delete cluster-scoped objects on home, Namespaces included.",
+      "description": "Create, change or delete cluster-scoped objects and Namespaces on home.",
       "match": [
         {
           "exceptParams": {
@@ -96,6 +164,16 @@
     }
   },
   "rules": {
+    "home.configmaps.write": {
+      "effect": "ask",
+      "priority": -1,
+      "ttl": 3600
+    },
+    "home.deployments.restart": {
+      "effect": "ask",
+      "priority": -1,
+      "ttl": 3600
+    },
     "home.exec": {
       "effect": "ask",
       "ttl": 3600,
@@ -103,7 +181,17 @@
         "mcp"
       ]
     },
+    "home.pods.delete": {
+      "effect": "ask",
+      "priority": -1,
+      "ttl": 3600
+    },
     "home.read": "allow",
+    "home.scale": {
+      "effect": "ask",
+      "priority": -1,
+      "ttl": 3600
+    },
     "home.secrets.helm": "allow",
     "home.secrets.read": {
       "effect": "ask",

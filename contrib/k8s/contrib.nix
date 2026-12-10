@@ -50,6 +50,45 @@ let
       throw "contribs.k8s.permissions: no layer is in force, which closes every write, exec and Secret read; keep \"standard\" in profile"
     else config.clusters;
 
+  globs = example: description: mkOption {
+    type = types.nullOr (types.listOf types.str);
+    default = null;
+    inherit example description;
+  };
+  catalogEntry = types.submodule {
+    options = {
+      description = mkOption { type = types.str; example = "Restart Deployments"; description = "What it lets the agent do; \" on <cluster>.\" is appended."; };
+      verbs = mkOption {
+        type = types.listOf (types.enum [ "get" "list" "watch" "create" "update" "patch" "delete" "deletecollection" ]);
+        default = [ ];
+        example = [ "patch" ];
+        description = "RBAC verbs. Writes leave out `dryRun=All`, which the shipped `read` covers.";
+      };
+      apiGroups = globs [ "apps" ] "API groups, `\"\"` being core; `null` is any.";
+      resources = globs [ "deployments" ] "Resource globs, plural; `null` is any.";
+      subresources = globs [ "scale" ] ''
+        Subresource globs, `""` being the object itself; `null` is the object only.
+      '';
+      namespaces = globs [ "payments-*" ] ''
+        Namespace globs. `[ "{namespace}" ]` lets an approval be narrowed to one namespace.
+        `null` is any namespace and cluster-scoped objects; `[ ]` is cluster-scoped objects only.
+      '';
+      names = globs [ "web-*" ] ''
+        Object name globs, for get, update, patch and delete; `null` is any. `[ "{name}" ]`
+        lets an approval be narrowed to one object.
+      '';
+      clusters = mkOption {
+        type = types.listOf types.str;
+        default = [ "*" ];
+        example = [ "prod-*" ];
+        description = "The cluster name globs that get it.";
+      };
+      # The shipped entries' shapes RBAC can't name.
+      match = mkOption { type = types.listOf types.attrs; default = [ ]; internal = true; visible = false; };
+      scope = mkOption { type = types.listOf types.str; default = [ ]; internal = true; visible = false; };
+    };
+  };
+
   kubeconfigEnv = name: "K8S_KUBECONFIG_${lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] (checkName name))}";
 
   authType = types.attrTag {
@@ -206,10 +245,33 @@ in
       '';
     };
 
+    options.permissions = mkOption {
+      type = types.submodule {
+        options.catalog = mkOption {
+          type = types.attrsOf catalogEntry;
+          example = lib.literalExpression ''
+            { "payments.write" = { description = "Change objects in the payments namespaces";
+                verbs = [ "create" "update" "patch" "delete" ]; namespaces = [ "payments-*" ]; clusters = [ "prod-*" ]; };
+              scale.clusters = [ "dev-*" ]; }
+          '';
+          description = ''
+            The capabilities each cluster gets, named `<cluster>.<name>`, so rules can target
+            them (`"*.payments.write" = { effect = "allow"; priority = 10; }`). Entries add to
+            the shipped `read`, `secrets.helm`, `secrets.read`, `write`, `write.cluster`, `exec`,
+            `deployments.restart`, `scale`, `configmaps.write` and `pods.delete`, and lists
+            merge into theirs. An entry with no rule falls to `unclassified`, which the shipped
+            profiles deny. A narrow entry decides over a broad one only with a higher rule
+            `priority`; the shipped narrow ones sit at -1, below `write`, so its approvals cover them.
+          '';
+        };
+      };
+    };
+
     config = {
       src = ./.;
 
-      permissions = import ./permissions.nix { inherit lib; inherit (config) clusters; };
+      # One capability set per cluster, from the catalog.
+      permissions = import ./permissions.nix { inherit lib; inherit (config) clusters; inherit (config.permissions) catalog; };
 
       services.broker = {
         enable = true;

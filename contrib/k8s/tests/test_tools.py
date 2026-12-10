@@ -60,6 +60,7 @@ async def test_clusters_and_resources(configured):
     assert clusters["prod"]["writes_as"] == "scooter-k8s" and clusters["prod"]["rules"] == {}
     assert clusters["home"]["rules"]["home.write"] == "deny"
     assert clusters["home"]["rules"]["home.exec"] == "ask, up to 60 minutes"
+    assert clusters["home"]["rules"]["home.scale"] == "ask, up to 60 minutes"
     kinds = json.loads((await k8s_api_resources(cluster="home", search="deploy")).text)
     assert [k["kind"] for k in kinds] == ["Deployment"]
     await s.asks.approvals._engine.dispose()

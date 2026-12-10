@@ -1850,7 +1850,8 @@ let
     ++ (let d = k8sDoc; in
         if d != null
           && builtins.all (id: d.capabilities ? ${id}) (builtins.concatMap
-               (c: map (k: "${c}.${k}") [ "exec" "read" "secrets.helm" "secrets.read" "write" "write.cluster" ])
+               (c: map (k: "${c}.${k}") [ "exec" "read" "secrets.helm" "secrets.read" "write" "write.cluster"
+                 "deployments.restart" "scale" "configmaps.write" "pods.delete" ])
                [ "eks-prod" "home" "prod-eu" ])
           && d.capabilities."home.exec".scope == [ "labels" "container" "argv" ]
           && (builtins.head d.capabilities."home.write".match).exceptParams == { dryRun = "All"; }
@@ -1858,6 +1859,7 @@ let
           && d.rules."home.exec" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
           && d.rules."home.write.cluster" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
           && d.rules."prod-eu.write" == { effect = "ask"; ttl = 1800; via = [ "mcp" ]; approvers = [ "admin@example.com" ]; }
+          && d.rules."home.scale" == { effect = "ask"; ttl = 3600; priority = -1; }
           && d.unclassified == "deny"
         then [ ] else [ "scooter-permissions-k8s is not the per-cluster catalog folded with standard and tools-only: ${builtins.toJSON d}" ])
     # The Python tests load this rendering, so they test what ships.
@@ -1865,7 +1867,25 @@ let
               .config.kubernetes.resources.configMaps.scooter-permissions-k8s.data."k8s.json");
         in if got == builtins.fromJSON (builtins.readFile ../contrib/k8s/tests/catalog.json) then [ ]
         else [ "contrib/k8s/tests/catalog.json is stale; it should be ${builtins.toJSON got}" ])
+    # A catalog entry renders, RBAC fields as paths, on the clusters it names.
+    ++ (let d = builtins.fromJSON ((k8sWith {
+              clusters = { home.auth.inCluster = { }; prod-eu.auth.inCluster = { }; };
+              permissions.catalog."payments.write" = { description = "Change payments"; verbs = [ "patch" ];
+                apiGroups = [ "apps" ]; resources = [ "deployments" ]; namespaces = [ "payments-*" ]; clusters = [ "prod-*" ]; };
+              permissions.rules."prod-eu.payments.write" = { effect = "allow"; priority = 20; };
+            }).config.kubernetes.resources.configMaps.scooter-permissions-k8s.data."k8s.json");
+            m = builtins.head (d.capabilities."prod-eu.payments.write".match or [ { } ]);
+        in if !(d.capabilities ? "home.payments.write")
+          && m.host or "" == "prod-eu.k8s.scooter" && m.method or "" == "PATCH"
+          && m.path or "" == "/apis/apps/*/namespaces/payments-*/deployments/*"
+          && m.exceptParams or { } == { dryRun = "All"; }
+        then [ ] else [ "contribs.k8s.permissions.catalog did not render per cluster: ${builtins.toJSON d.capabilities}" ])
     ++ map (c: "contribs.k8s accepted ${c.what}") (builtins.filter (c: !(k8sThrows c.cfg)) [
+      { what = "a catalog entry with no verbs"; cfg = { clusters.a.auth.inCluster = { }; permissions.catalog.x.description = "x"; }; }
+      { what = "a catalog entry naming objects it creates"; cfg = { clusters.a.auth.inCluster = { };
+          permissions.catalog.x = { description = "x"; verbs = [ "create" ]; names = [ "web" ]; }; }; }
+      { what = "a {key} capture among other globs"; cfg = { clusters.a.auth.inCluster = { };
+          permissions.catalog.x = { description = "x"; verbs = [ "patch" ]; namespaces = [ "{namespace}" "kube-*" ]; }; }; }
       { what = "clusters.<c>.readOnly"; cfg = { clusters.a = { auth.inCluster = { }; readOnly = true; }; }; }
       { what = "clusters.<c>.approvers"; cfg = { clusters.a = { auth.inCluster = { }; approvers = [ "x@y" ]; }; }; }
       { what = "clusters.<c>.grants"; cfg = { clusters.a = { auth.inCluster = { }; grants.maxMinutes = 30; }; }; }

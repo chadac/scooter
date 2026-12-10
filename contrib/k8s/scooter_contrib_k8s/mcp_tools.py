@@ -13,6 +13,7 @@ from typing import Any, Awaitable, Callable
 from fastmcp import FastMCP
 
 from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult
+from scooter_broker_lib.permissions import Rule
 
 from . import objects
 from .kube import K8sError
@@ -43,7 +44,9 @@ async def _answer(work: Awaitable[Any] | Callable[[], Awaitable[Any]]) -> ToolRe
     return ToolResult.ok(out if isinstance(out, str) else json.dumps(out, indent=1, default=str))
 
 
-CAPABILITIES = ("read", "secrets.helm", "secrets.read", "write", "write.cluster", "exec")
+def _on_tools(rule: Rule) -> str:
+    effect = rule.on("mcp")
+    return effect if effect != "ask" else f"ask, up to {rule.ttl // 60} minutes"
 
 
 @mcp.tool
@@ -55,14 +58,10 @@ async def k8s_clusters(ctx: ToolContext = ToolContextDep) -> ToolResult:
         perms = ctx.provider.permissions
         out = []
         for c in _svc().clusters.values():
-            rules = {}
-            for cap in CAPABILITIES:
-                cid = f"{c.config.name}.{cap}"
-                if perms is None or perms.capability(cid) is None:
-                    continue
-                rule = perms.rule(cid)
-                effect = rule.on("mcp")
-                rules[cid] = effect if effect != "ask" else f"ask, up to {rule.ttl // 60} minutes"
+            # A cluster's name has no dot, so the prefix is its own.
+            rules = {} if perms is None else {
+                k.id: _on_tools(perms.rule(k.id)) for k in perms.capabilities if k.id.startswith(f"{c.config.name}.")
+            }
             out.append({"cluster": c.config.name, "default_namespace": c.config.default_namespace,
                         "writes_as": c.config.impersonate, "rules": rules})
         return out
