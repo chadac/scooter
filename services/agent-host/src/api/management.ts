@@ -1440,13 +1440,14 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (!deps.authEnforced) return true;
     return deps.brokerCaller ? deps.brokerCaller(req).catch(() => false) : false;
   };
-  const LINKABLE = new Set(["github", "gitlab"]);
+  // A forge, or one of its named connections ("github:work"): account ids on two hosts may collide.
+  const LINKABLE = /^(github|gitlab)(:[a-z0-9]([a-z0-9-]*[a-z0-9])?)?$/;
   r.on("PUT", "/identity-links/:provider/:user", async (ctx) => {
     if (!(await fromBroker(ctx.req))) return { status: 403, json: { error: "only the broker may link accounts" } };
     if (!deps.identityRegistry) return { status: 503, json: { error: "no identity registry" } };
     const { provider, user } = ctx.params;
     const body = await ctx.body<{ externalId?: unknown; handle?: unknown }>();
-    if (!LINKABLE.has(provider) || !user) return { status: 400, json: { error: "unknown provider" } };
+    if (!LINKABLE.test(provider) || !user) return { status: 400, json: { error: "unknown provider" } };
     if (typeof body.externalId !== "string" || !body.externalId || typeof body.handle !== "string") {
       return { status: 400, json: { error: "externalId and handle required" } };
     }
@@ -1458,7 +1459,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (!(await fromBroker(ctx.req))) return { status: 403, json: { error: "only the broker may link accounts" } };
     if (!deps.identityRegistry) return { status: 503, json: { error: "no identity registry" } };
     const { provider, user } = ctx.params;
-    if (!LINKABLE.has(provider) || !user) return { status: 400, json: { error: "unknown provider" } };
+    if (!LINKABLE.test(provider) || !user) return { status: 400, json: { error: "unknown provider" } };
     await deps.identityRegistry.unlink(provider, user);
     log.info("forge account unlinked", { provider, user });
     return { status: 204, json: null };

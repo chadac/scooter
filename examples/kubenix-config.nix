@@ -411,7 +411,12 @@
       privateKeySecret = { name = "github-app-key"; key = "private-key"; };
       # More connections: a GitHub Enterprise Server on a personal access token, and
       # one more github.com org on its own token.
-      profiles.work = { host = "ghe.example.com"; tokenSecret = { name = "ghes-pat"; key = "token"; }; };
+      profiles.work = {
+        host = "ghe.example.com";
+        tokenSecret = { name = "ghes-pat"; key = "token"; };
+        # Users link their GHES account too, with a pasted PAT (no clientId).
+        userAuth.enable = true;
+      };
       profiles.oss = { host = "github.com"; owners = [ "my-oss-org" ]; tokenSecret = { name = "oss-pat"; key = "token"; }; };
       # Appended to the agent's comments, so they read apart from the user's.
       commentSignature = "— ExampleBot";

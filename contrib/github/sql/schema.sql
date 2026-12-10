@@ -6,9 +6,11 @@
 -- (scooter_broker_lib.user_auth.user_token_table) mirrors it; tests/test_db.py
 -- holds them together.
 
--- Each user's linked GitHub account; both tokens are sealed (scooter_broker_lib.user_secrets).
+-- Each user's linked GitHub account per connection; tokens sealed (scooter_broker_lib.user_secrets).
 CREATE TABLE "github_user_tokens" (
   "user_id"            character varying NOT NULL,
+  -- The contribs.github.profiles name; '' for the root connection.
+  "connection"         character varying NOT NULL DEFAULT '',
   "kind"               character varying NOT NULL,
   "login"              character varying NOT NULL,
   "name"               character varying NOT NULL,
@@ -21,5 +23,5 @@ CREATE TABLE "github_user_tokens" (
   "refresh_expires_at" bigint NULL,
   "broken"             boolean NOT NULL,
   "updated_at"         bigint NOT NULL,
-  PRIMARY KEY ("user_id")
+  PRIMARY KEY ("user_id", "connection")
 );

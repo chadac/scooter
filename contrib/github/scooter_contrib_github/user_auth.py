@@ -10,12 +10,14 @@ import logging
 from dataclasses import dataclass, field
 
 import httpx
+from fastapi import APIRouter, Depends
 
 from scooter_broker_lib.commit_identity import Person
 from scooter_broker_lib.identity_links import IdentityLinks
 from scooter_broker_lib.ssh_keys import SshKeyChange, public_key
 from scooter_broker_lib.store import StoreConfig
-from scooter_broker_lib.types import Credential
+from scooter_broker_lib.types import AuthDependency, Credential, Provider
+from scooter_broker_lib.user import user_identity
 from scooter_broker_lib.user_auth import Forge, ForgeAuthError, Profile, UserAuth
 from scooter_broker_lib.user_auth import user_token_table
 from scooter_broker_lib.user_secrets import SecretBox, UserGrant
@@ -34,7 +36,7 @@ class Base(DeclarativeBase):
     pass
 
 
-GitHubUserToken = user_token_table(Base, "github_user_tokens")
+GitHubUserToken = user_token_table(Base, "github_user_tokens", connections=True)
 
 
 def noreply_email(host: str, user_id: int, login: str) -> str:
@@ -112,7 +114,7 @@ class GitHubUsers:
     def forge(self, redirect_uri: str) -> Forge:
         return Forge(
             name="github",
-            label="GitHub",
+            label="GitHub" if self.host == DOTCOM else f"GitHub ({self.host})",
             authorize_url=f"https://{self.host}/login/oauth/authorize",
             token_url=f"https://{self.host}/login/oauth/access_token",
             client_id=self.client_id,
@@ -150,9 +152,13 @@ class GitHubBot:
 
 
 def build(
-    config: StoreConfig, box: SecretBox, users: GitHubUsers, redirect_uri: str, links: IdentityLinks | None = None
+    config: StoreConfig, box: SecretBox, users: GitHubUsers, redirect_uri: str, links: IdentityLinks | None = None,
+    connection: str = "",
 ) -> UserAuth:
-    auth = UserAuth(forge=users.forge(redirect_uri), table=GitHubUserToken, config=config, box=box, identity_links=links)
+    auth = UserAuth(
+        forge=users.forge(redirect_uri), table=GitHubUserToken, config=config, box=box, identity_links=links,
+        connection=connection,
+    )
 
     async def register_key(grant: UserGrant, token: str) -> None:
         key = await public_key(grant)
@@ -171,3 +177,21 @@ async def on_key_change(auth: UserAuth, users: GitHubUsers, change: SshKeyChange
     if change.old:
         await users.remove_ssh_key(token, change.old)
     await users.add_ssh_key(token, change.new)
+
+
+@dataclass
+class LinkableConnections:
+    """GET /user/connections: where the Settings tab offers to link an account, root first."""
+
+    connections: list[dict]
+    name: str = "user-auth-connections"
+
+    def routes(self, provider: Provider, authed: AuthDependency) -> APIRouter:
+        router = APIRouter()
+        user_dep = user_identity(authed)
+
+        @router.get("/user/connections")
+        async def connections(_: str = Depends(user_dep)) -> list[dict]:
+            return self.connections
+
+        return router

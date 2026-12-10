@@ -813,6 +813,7 @@ let
       contribs.gcp = lib.mkForce { enable = false; };
       contribs.atlassian = lib.mkForce { enable = false; };
       contribs.github.userAuth.enable = lib.mkForce false;
+      contribs.github.profiles.work.userAuth.enable = lib.mkForce false;
       contribs.gitlab.userAuth.enable = lib.mkForce false;
     };
   };
@@ -1745,6 +1746,25 @@ let
     }).config.kubernetes.resources; in
     (builtins.tryEval (builtins.deepSeq
       [ (contribEnvValue (deployEnv r "agent-broker") "GITHUB_PROFILES") r.configMaps.scooter-permissions-github.data ] true)).success;
+
+  # userAuth on a profile alone still brings its client secret and the OAuth callback base.
+  githubUserAuthOnProfileOnly =
+    let
+      e = evalPlatform {
+        module = { lib, ... }: {
+          imports = [ ./kubenix-config.nix ];
+          contribs.github.userAuth.enable = lib.mkForce false;
+          contribs.github.profiles = lib.mkForce {
+            a = { host = "ghe.example.com"; tokenSecret.name = "p"; userAuth = { enable = true; clientId = "cid"; clientSecretSecret.name = "cs"; }; };
+          };
+        };
+      };
+      env = deployEnv e.config.kubernetes.resources "agent-broker";
+      secret = map (x: x.valueFrom.secretKeyRef or null) (builtins.filter (x: x.name == "GITHUB_PROFILE_A_APP_CLIENT_SECRET") env);
+    in
+    contribEnvValue env "GITHUB_OAUTH_REDIRECT_URL" != null
+    && secret == [ { name = "cs"; key = "client-secret"; } ]
+    && (builtins.fromJSON (contribEnvValue env "GITHUB_PROFILES")).a.user_auth;
   githubProfilesProblems =
     let
       secretOf = n: map (e: e.valueFrom.secretKeyRef or null) (builtins.filter (e: e.name == n) brokerEnv);
@@ -1754,8 +1774,8 @@ let
       dotcom = extra: { host = "github.com"; tokenSecret = pat; } // extra;
     in
     (if builtins.fromJSON (contribEnvValue brokerEnv "GITHUB_PROFILES") == {
-          work = { host = "ghe.example.com"; owners = [ ]; app_id = ""; installation_id = ""; };
-          oss = { host = "github.com"; owners = [ "my-oss-org" ]; app_id = ""; installation_id = ""; };
+          work = { host = "ghe.example.com"; owners = [ ]; app_id = ""; installation_id = ""; user_auth = true; client_id = ""; };
+          oss = { host = "github.com"; owners = [ "my-oss-org" ]; app_id = ""; installation_id = ""; user_auth = false; client_id = ""; };
         } then [ ]
      else [ "broker.env.GITHUB_PROFILES is not the example's work and oss: ${contribEnvValue brokerEnv "GITHUB_PROFILES"}" ])
     ++ (if secretOf "GITHUB_PROFILE_WORK_TOKEN" == [ pat ] && secretOf "GITHUB_PROFILE_OSS_TOKEN" == [ { name = "oss-pat"; key = "token"; } ] then [ ]
@@ -1763,6 +1783,8 @@ let
     ++ (if sandboxEnv "GH_TOKEN" == "scooter-forge-proxy" && sandboxEnv "GH_ENTERPRISE_TOKEN" == "scooter-forge-proxy"
           && sandboxEnv "GH_HOST" == null && sandboxEnv "SCOOTER_GH_HOSTS" == "github.com ghe.example.com" then [ ]
         else [ "sandboxPod.extraEnv: gh lacks a placeholder for github.com or the GHES host, or SCOOTER_GH_HOSTS is wrong" ])
+    ++ (if githubUserAuthOnProfileOnly then [ ]
+        else [ "github.profiles: userAuth on a profile alone lost its client secret, its user_auth flag or the OAuth callback" ])
     ++ (if githubProfilesRenders { a = ghes; b = dotcom { owners = [ "x" ]; }; c = dotcom { owners = [ ]; }; } then [ ]
         else [ "github.profiles: a GHES profile and two github.com ones split by owner failed the render" ])
     ++ (if githubProfilesRenders { a = { host = "ghe.example.com"; appId = "1"; privateKeySecret.name = "k"; }; } then [ ]

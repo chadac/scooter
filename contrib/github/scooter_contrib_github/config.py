@@ -29,6 +29,14 @@ class Connection:
     installation_id: int = 0
     owners: tuple[str, ...] = ()
     token: str = ""
+    # Acting as the user: the App's OAuth client (empty leaves only a pasted PAT).
+    user_auth: bool = False
+    client_id: str = ""
+    client_secret: str = ""
+
+    @property
+    def is_root(self) -> bool:
+        return self.name == DEFAULT
 
     @property
     def uses_app(self) -> bool:
@@ -48,6 +56,9 @@ class Connection:
             installation_id=int(raw.get("installation_id") or 0),
             owners=tuple(str(o).strip().lower() for o in raw.get("owners", ()) if str(o).strip()),
             token=os.environ.get(profile_env(name, "TOKEN"), "").strip(),
+            user_auth=bool(raw.get("user_auth")),
+            client_id=str(raw.get("client_id", "")),
+            client_secret=os.environ.get(profile_env(name, "APP_CLIENT_SECRET"), ""),
         )
 
 
@@ -67,7 +78,7 @@ class GitHubSettings(ScooterBaseSettings):
     github_commit_email: str = ""
     # github.com, or a GHES hostname.
     github_host: str = "github.com"
-    # JSON {name: {host, app_id, installation_id, owners}}; secrets via profile_env.
+    # JSON {name: {host, app_id, owners, user_auth, ...}}; secrets via profile_env.
     github_profiles: str = "{}"
     # A `module:attr` ForgePolicy (scooter_broker_lib.forge) checked on every request the broker makes to GitHub; empty allows all.
     github_forge_policy: str = ""
@@ -93,9 +104,18 @@ class GitHubSettings(ScooterBaseSettings):
         root = Connection(
             name=DEFAULT, host=self.host, app_id=self.github_app_id, private_key=self.github_app_private_key,
             installation_id=self.github_app_installation_id, owners=self.app_owners, token=self.github_token,
+            user_auth=self.github_user_auth_enabled,
+            client_id=self.github_app_client_id, client_secret=self.github_app_client_secret,
         )
         profiles = json.loads(self.github_profiles or "{}")
         return [root] + [Connection.from_profile(name, profiles[name]) for name in sorted(profiles)]
+
+    def redirect_url(self, c: Connection) -> str:
+        """The connection's OAuth callback: a profile's sits under its name."""
+        base = self.github_oauth_redirect_url
+        if c.is_root or not base.endswith("/callback"):
+            return base
+        return f"{base.removesuffix('/callback')}/{c.name}/callback"
 
     def served_hosts(self) -> tuple[str, ...]:
         """Every host the github_* tools may call: the root one first."""

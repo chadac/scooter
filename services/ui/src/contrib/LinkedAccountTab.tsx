@@ -25,9 +25,11 @@ export interface LinkedAccountTabProps {
   description: ReactNode;
   /** Shown beside the token field, e.g. which scopes a PAT needs. */
   patHint?: ReactNode;
+  /** A named connection's routes sit under /user/<connection>/. */
+  connection?: string;
 }
 
-export function LinkedAccountTab({ contrib, label, description, patHint }: LinkedAccountTabProps) {
+export function LinkedAccountTab({ contrib, label, description, patHint, connection }: LinkedAccountTabProps) {
   const [account, setAccount] = useState<Account | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -35,11 +37,11 @@ export function LinkedAccountTab({ contrib, label, description, patHint }: Linke
 
   const call = useCallback(
     async (path: string, init?: RequestInit & { json?: unknown }) => {
-      const res = await contribFetch(contrib, path, init);
+      const res = await contribFetch(contrib, connection ? `${connection}/${path}` : path, init);
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       return (await res.json()) as Account & { url?: string };
     },
-    [contrib],
+    [contrib, connection],
   );
 
   const load = useCallback(async () => {
@@ -86,7 +88,7 @@ export function LinkedAccountTab({ contrib, label, description, patHint }: Linke
     });
 
   return (
-    <div className="space-y-4" data-testid={`${contrib}-linked-account`}>
+    <div className="space-y-4" data-testid={`${contrib}${connection ? `-${connection}` : ""}-linked-account`}>
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">{label}</h2>
         <div className="text-sm text-muted-foreground">{description}</div>
@@ -94,7 +96,7 @@ export function LinkedAccountTab({ contrib, label, description, patHint }: Linke
 
       {account.connected ? (
         <section className="space-y-2">
-          <p className="text-sm" data-testid={`${contrib}-account-status`}>
+          <p className="text-sm" data-testid={`${contrib}${connection ? `-${connection}` : ""}-account-status`}>
             Linked as <strong>{account.login}</strong>
             {account.kind === "pat" ? " with a personal access token" : ""}.
           </p>

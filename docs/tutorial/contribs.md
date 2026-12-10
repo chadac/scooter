@@ -89,10 +89,10 @@ exactly which repos it can reach.
 
 7. To reach another GitHub host, or one more account through a different App or
    token, add a **profile**. A profile takes the same connection options as the root
-   (`host`, `appId`/`privateKeySecret` or `tokenSecret`, `installationId`, `owners`).
-   `git`, `gh` and the `github_*` tools then reach every profile's host. Webhooks,
-   user accounts, `commitAs`, `commentSignature` and `prNotifications` stay with the
-   root for now.
+   (`host`, `appId`/`privateKeySecret` or `tokenSecret`, `installationId`, `owners`,
+   `userAuth`). `git`, `gh` and the `github_*` tools then reach every
+   profile's host. Webhooks, `commitAs`, `commentSignature` and `prNotifications`
+   stay with the root for now.
 
     ```bash
     kubectl -n scooter create secret generic ghes-app-key --from-file=private-key=ghes-app.pem
@@ -164,6 +164,10 @@ exactly which repos it can reach.
 
     Connections that share a host (split by `owners`) match the same requests, so
     the strictest of their rules applies to both.
+
+   With `userAuth` on a profile, Settings → GitHub offers to link an account there
+   too, and that profile's requests use it. Its App's callback URL is
+   `https://<ingress host>/contrib-api/github/<profile>/callback`.
 
    When several connections share a host, each request goes to the connection
    whose `owners` lists the account it names, else to the one with no `owners`.

@@ -368,3 +368,82 @@ async def test_connect_is_404_without_oauth_configured(app, auth):
         assert (await c.post("/forge/user/connect")).status_code == 404
         assert (await c.get("/forge/user/account")).json()["oauth"] is False
 
+
+
+# -- named connections -----------------------------------------------------------
+
+class ConnBase(DeclarativeBase):
+    pass
+
+
+ConnTable = user_token_table(ConnBase, "test_conn_user_tokens", connections=True)
+
+
+@pytest.fixture
+async def pair(auth, clock):
+    """The default and a `work` connection, on one table with a connection column."""
+    box = SecretBox.of(KeyRing.generate())
+    default = UserAuth(forge=auth.forge, table=ConnTable, config=sqlite_config(), box=box, clock=clock)
+    await create_schema(default, ConnBase)
+    work = UserAuth(forge=auth.forge, table=ConnTable, config=default.config, box=box, clock=clock, connection="work")
+    await work._engine.dispose()
+    work._engine, work._session = default._engine, default._session
+    links = FakeLinks()
+    default.identity_links = work.identity_links = links
+    yield default, work, links
+    await default._engine.dispose()
+
+
+async def test_each_connection_keeps_its_own_account(pair):
+    default, work, links = pair
+    await work.link_pat(g("alice"), "work-pat")
+    assert await default.account("alice") is None
+    assert (await work.credential(g("alice"))).value == "work-pat"
+    await default.link_pat(g("alice"), "default-pat")
+    assert (await default.credential(g("alice"))).value == "default-pat"
+    assert (await work.credential(g("alice"))).value == "work-pat"
+    # Account ids on two hosts may collide, so the identity link names the connection.
+    assert set(links.linked) == {("forge", "alice"), ("forge:work", "alice")}
+    await work.unlink(g("alice"))
+    assert await work.account("alice") is None and await default.account("alice") is not None
+    assert set(links.linked) == {("forge", "alice")}
+
+
+async def test_a_token_sealed_for_one_connection_does_not_open_as_another(pair):
+    default, work, _ = pair
+    await work.link_pat(g("alice"), "work-pat")
+    async with work._session() as s:
+        row = await s.get(ConnTable, ("alice", "work"))
+    with pytest.raises(Exception):
+        await default.box.open(g("alice"), default._purpose("access"), row.access_token)
+
+
+async def test_a_connection_refreshes_only_its_own_row(pair, fake, clock):
+    default, work, _ = pair
+    for a in (default, work):
+        q = await connect(a)
+        await a.complete(g("alice"), "good-code", q["state"])
+    clock.t += 3600
+    assert (await work.credential(g("alice"))).value == "access-3"
+    assert (await default.credential(g("alice"))).value == "access-4"
+
+
+async def test_a_connection_s_routes_sit_under_its_name(pair):
+    _, work, _ = pair
+    caller: dict[str, Identity] = {}
+
+    async def authed() -> Identity:
+        return caller["identity"]
+
+    a = FastAPI()
+    a.include_router(work.routes(Provider(name="forge", transports=[work]), authed), prefix="/forge")
+    a.state.caller = caller
+    async with client(a, "alice") as c:
+        assert (await c.post("/forge/user/work/pat", json={"token": "work-pat"})).json()["login"] == "alice-gh"
+        assert (await c.get("/forge/user/work/account")).json()["connected"] is True
+        assert (await c.get("/forge/user/account")).status_code == 404
+
+
+def test_a_connection_needs_a_table_with_the_column(auth):
+    with pytest.raises(ValueError):
+        UserAuth(forge=auth.forge, table=Table, config=sqlite_config(), box=auth.box, connection="work")

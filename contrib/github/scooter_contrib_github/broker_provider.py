@@ -65,22 +65,29 @@ def github(ctx: BrokerContext | None = None) -> Provider:
 
     transports: list = []
     bot = user_auth.GitHubBot(credential, settings.host) if isinstance(credential, GitHubAppSource) else None
-    auth = _user_auth(settings, ctx) if root.enabled else None
-    if auth is not None:
-        credential = UserFirstSource(resolver=ctx.owners, user_credential=auth.credential, fallback=credential)
-        transports.append(auth)
-    routes = [Route(root, credential)]
-    for profile in profiles:
-        if profile.enabled:
-            routes.append(Route(profile, _source(profile)))
-        else:
-            logger.warning("contribs.github.profiles.%s: no App key or token; leaving it out", profile.name)
+    routes: list[Route] = []
+    auths: list[user_auth.UserAuth] = []
+    for c in (root, *profiles):
+        if not c.enabled and not c.is_root:
+            logger.warning("contribs.github.profiles.%s: no App key or token; leaving it out", c.name)
+            continue
+        source = credential if c.is_root else _source(c)
+        auth = _user_auth(settings, ctx, c) if c.enabled else None
+        if auth is not None:
+            source = UserFirstSource(resolver=ctx.owners, user_credential=auth.credential, fallback=source)
+            auths.append(auth)
+        routes.append(Route(c, source))
+    if auths:
+        transports += [*auths, user_auth.LinkableConnections([
+            {"name": a.connection, "label": a.forge.label, "oauth": a.forge.oauth_enabled} for a in auths
+        ])]
+    credential = routes[0].source
     connections = Connections(routes)
     enabled = any(r.connection.enabled for r in routes)
     if root.enabled:
         fixed = Person(settings.github_commit_name, settings.github_commit_email) \
             if settings.github_commit_name and settings.github_commit_email else None
-        _register_commit_identity(bot, auth, fixed)
+        _register_commit_identity(bot, auths, fixed)
 
     return Provider(
         name="github",
@@ -117,32 +124,31 @@ def _source(c: Connection) -> CredentialSource:
     return StaticTokenSource(token=c.token)
 
 
-def _user_auth(settings: GitHubSettings, ctx: BrokerContext | None) -> user_auth.UserAuth | None:
-    """User auth when enabled and the broker supplies what it needs, else None."""
-    if not settings.github_user_auth_enabled or ctx is None or ctx.owners is None or ctx.user_secrets is None:
+def _user_auth(settings: GitHubSettings, ctx: BrokerContext | None, c: Connection) -> user_auth.UserAuth | None:
+    """The connection's user auth when enabled and the broker supplies what it needs, else None."""
+    if not c.user_auth or ctx is None or ctx.owners is None or ctx.user_secrets is None:
         return None
-    users = user_auth.GitHubUsers(
-        host=settings.host,
-        client_id=settings.github_app_client_id,
-        client_secret=settings.github_app_client_secret,
-    )
+    users = user_auth.GitHubUsers(host=c.host, client_id=c.client_id, client_secret=c.client_secret)
     auth = user_auth.build(
         ctx.contrib_store_config("github"),
         ctx.user_secrets,
         users,
-        settings.github_oauth_redirect_url,
+        settings.redirect_url(c),
         IdentityLinks(settings.agent_host_url) if settings.agent_host_url else None,
+        connection="" if c.is_root else c.name,
     )
 
-    @ssh_keys.on_ssh_key_change
     async def _on_key_change(change: ssh_keys.SshKeyChange) -> None:
         await user_auth.on_key_change(auth, users, change)
 
+    # Listeners are keyed by qualified name, so each connection needs its own.
+    _on_key_change.__qualname__ += f"[{auth.connection}]"
+    ssh_keys.on_ssh_key_change(_on_key_change)
     return auth
 
 
 def _register_commit_identity(
-    bot: user_auth.GitHubBot | None, auth: user_auth.UserAuth | None, fixed: Person | None = None
+    bot: user_auth.GitHubBot | None, auths: list[user_auth.UserAuth], fixed: Person | None = None
 ) -> None:
     @register_commit_identity
     async def _github_identity(user: str | None) -> Person | None:
@@ -150,5 +156,8 @@ def _register_commit_identity(
             if fixed is not None:
                 return fixed
             return await bot.person() if bot is not None else None
-        profile = await auth.profile(user) if auth is not None else None
-        return Person(profile.name, profile.email) if profile else None
+        # The root's linked account first, then each profile's.
+        for auth in auths:
+            if profile := await auth.profile(user):
+                return Person(profile.name, profile.email)
+        return None

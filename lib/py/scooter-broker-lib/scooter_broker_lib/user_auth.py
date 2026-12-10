@@ -6,6 +6,9 @@ table built by `user_token_table`; `UserAuth` adds the settings-tab routes and
 http-proxy and the agent tools. Everything that opens or seals a token takes a
 `UserGrant`; only reading the account's public profile takes a bare user id.
 
+Routes sit under /user, or /user/<connection> for a named connection (a forge
+contrib serving several hosts or Apps), each with its own linked account:
+
     GET    /user/account    the linked account, or {"connected": false}
     POST   /user/connect    {"url"}: where the tab sends the browser to authorize
     GET    /user/callback   the forge's redirect back; answers HTML that returns to Settings
@@ -132,13 +135,18 @@ class Forge:
         }, now)
 
 
-def user_token_table(base: type, tablename: str) -> type:
-    """The row model for one forge's linked accounts, on the contrib's own declarative `base`."""
+def user_token_table(base: type, tablename: str, *, connections: bool = False) -> type:
+    """The row model for one forge's linked accounts, on the contrib's own declarative `base`.
+
+    With `connections`, a user has one row per named connection ("" for the default).
+    """
 
     class UserToken(base):  # type: ignore[valid-type, misc]
         __tablename__ = tablename
 
         user_id: Mapped[str] = mapped_column(String, primary_key=True)
+        if connections:
+            connection: Mapped[str] = mapped_column(String, primary_key=True, default="")
         kind: Mapped[str] = mapped_column(String)            # "oauth" | "pat"
         login: Mapped[str] = mapped_column(String)
         name: Mapped[str] = mapped_column(String)
@@ -187,21 +195,40 @@ class UserAuth:
     on_linked: list[Callable[[UserGrant, str], Awaitable[None]]] = field(default_factory=list)
     # Records linked accounts as their users; None skips that.
     identity_links: IdentityLinks | None = None
+    # A named connection's accounts ("" is the default); its table needs `connections=True`.
+    connection: str = ""
     name: str = "user-auth"
 
     def __post_init__(self) -> None:
+        if self.connection and not hasattr(self.table, "connection"):
+            raise ValueError(f"{self.table.__tablename__} has no connection column for {self.connection!r}")
         self._engine, self._session = open_sessions(self.config)
         # Users whose identity link this replica has written.
         self._identity_linked: set[str] = set()
 
     # -- storage --------------------------------------------------------------
 
+    @property
+    def provider(self) -> str:
+        """The forge name, qualified by the connection: account ids on two hosts may collide."""
+        return f"{self.forge.name}:{self.connection}" if self.connection else self.forge.name
+
     def _purpose(self, what: str) -> str:
-        return f"{self.forge.name}:{what}"
+        return f"{self.provider}:{what}"
+
+    def _key(self, user: str):
+        return (user, self.connection) if hasattr(self.table, "connection") else user
+
+    def _of(self, user: str):
+        """The where clause for one user's row."""
+        if hasattr(self.table, "connection"):
+            return (self.table.user_id == user) & (self.table.connection == self.connection)
+        return self.table.user_id == user
 
     async def _save(self, grant: UserGrant, kind: str, profile: Profile, tokens: Tokens) -> None:
         row = self.table(
             user_id=grant.user,
+            **({"connection": self.connection} if hasattr(self.table, "connection") else {}),
             kind=kind,
             login=profile.login,
             name=profile.name,
@@ -221,7 +248,7 @@ class UserAuth:
 
     async def account(self, user: str) -> Account | None:
         async with self._session() as s:
-            row = await s.get(self.table, user)
+            row = await s.get(self.table, self._key(user))
         if row is None:
             return None
         return Account(kind=row.kind, profile=Profile(row.login, row.name, row.email), broken=row.broken)
@@ -235,7 +262,7 @@ class UserAuth:
 
     async def _open_access(self, grant: UserGrant) -> str | None:
         async with self._session() as s:
-            row = await s.get(self.table, grant.user)
+            row = await s.get(self.table, self._key(grant.user))
             if row is None or row.broken:
                 return None
             if row.access_expires_at is None or row.access_expires_at - REFRESH_MARGIN_SECONDS > self.clock():
@@ -246,7 +273,7 @@ class UserAuth:
         user = grant.user
         # The row lock makes one replica spend the single-use refresh token; others wait, then reuse.
         async with self._session() as s, s.begin():
-            row = (await s.execute(select(self.table).where(self.table.user_id == user).with_for_update())).scalar_one_or_none()
+            row = (await s.execute(select(self.table).where(self._of(user)).with_for_update())).scalar_one_or_none()
             if row is None or row.broken:
                 return None
             if row.access_expires_at is not None and row.access_expires_at - REFRESH_MARGIN_SECONDS > self.clock():
@@ -260,7 +287,7 @@ class UserAuth:
             except (ForgeAuthError, SecretError) as e:
                 logger.warning(
                     "user token refresh refused; the user must reconnect",
-                    extra={"forge": self.forge.name, "user": user, "error": format_error(e)},
+                    extra={"forge": self.provider, "user": user, "error": format_error(e)},
                 )
                 row.broken = True
                 return None
@@ -287,7 +314,7 @@ class UserAuth:
             return
         try:
             async with self._session() as s:
-                row = await s.get(self.table, grant.user)
+                row = await s.get(self.table, self._key(grant.user))
             if row is None:
                 return
             external_id, login = row.external_id, row.login
@@ -299,14 +326,14 @@ class UserAuth:
                 async with self._session() as s, s.begin():
                     await s.execute(
                         update(self.table)
-                        .where(self.table.user_id == grant.user)
+                        .where(self._of(grant.user))
                         .values(external_id=external_id, login=login)
                     )
-            await self.identity_links.link(self.forge.name, grant.user, external_id, login)
+            await self.identity_links.link(self.provider, grant.user, external_id, login)
         except (ForgeAuthError, httpx.HTTPError) as e:
             logger.warning(
                 "could not link the account to its user; its messages still taint",
-                extra={"forge": self.forge.name, "user": grant.user, "error": format_error(e)},
+                extra={"forge": self.provider, "user": grant.user, "error": format_error(e)},
             )
             return
         self._identity_linked.add(grant.user)
@@ -315,7 +342,7 @@ class UserAuth:
         # Unlinked first, so a failure leaves a retryable account.
         if self.identity_links is not None:
             try:
-                await self.identity_links.unlink(self.forge.name, grant.user)
+                await self.identity_links.unlink(self.provider, grant.user)
             except httpx.HTTPError as e:
                 raise HTTPException(status_code=502, detail=f"could not unlink the account: {format_error(e)}") from e
         self._identity_linked.discard(grant.user)
@@ -325,7 +352,7 @@ class UserAuth:
         except (SecretError, httpx.HTTPError):
             pass
         async with self._session() as s, s.begin():
-            row = await s.get(self.table, grant.user)
+            row = await s.get(self.table, self._key(grant.user))
             kind = row.kind if row else None
             if row is not None:
                 await s.delete(row)
@@ -333,7 +360,7 @@ class UserAuth:
             try:
                 await self.forge.revoke(token)
             except httpx.HTTPError as e:
-                logger.warning("grant revoke failed", extra={"forge": self.forge.name, "error": format_error(e)})
+                logger.warning("grant revoke failed", extra={"forge": self.provider, "error": format_error(e)})
 
     async def _linked(self, grant: UserGrant, token: str) -> None:
         # A new link may name another account.
@@ -343,7 +370,7 @@ class UserAuth:
             try:
                 await hook(grant, token)
             except Exception as e:  # noqa: BLE001 - a hook failing must not undo the link
-                logger.warning("on_linked hook failed", extra={"forge": self.forge.name, "error": format_error(e)})
+                logger.warning("on_linked hook failed", extra={"forge": self.provider, "error": format_error(e)})
 
     # -- the connect flow ---------------------------------------------------------
 
@@ -396,23 +423,23 @@ class UserAuth:
     # -- routes ---------------------------------------------------------------------
 
     def routes(self, provider: Provider, authed: AuthDependency) -> APIRouter:
-        router = APIRouter()
+        router = APIRouter(prefix=f"/user/{self.connection}" if self.connection else "/user")
         user_dep = user_identity(authed)
         grant_dep = user_grant(authed)
 
-        @router.get("/user/account")
+        @router.get("/account")
         async def get_account(user: str = Depends(user_dep)) -> dict:
             account = await self.account(user)
             base = account.payload() if account else {"connected": False}
             return {**base, "oauth": self.forge.oauth_enabled}
 
-        @router.post("/user/connect")
+        @router.post("/connect")
         async def connect(grant: UserGrant = Depends(grant_dep)) -> dict:
             if not self.forge.oauth_enabled:
                 raise HTTPException(status_code=404, detail=f"{self.forge.label} sign-in is not configured")
             return {"url": await self.connect_url(grant)}
 
-        @router.get("/user/callback", response_class=HTMLResponse)
+        @router.get("/callback", response_class=HTMLResponse)
         async def callback(
             grant: UserGrant = Depends(grant_dep),
             code: str = Query(""),
@@ -427,7 +454,7 @@ class UserAuth:
                 return _page(f"{self.forge.label} was not linked: {e.detail}", self.forge.name, ok=False, status=e.status_code)
             return _page(f"Linked {self.forge.label} account {profile.login}.", self.forge.name, ok=True)
 
-        @router.post("/user/pat")
+        @router.post("/pat")
         async def pat(body: dict = Body(...), grant: UserGrant = Depends(grant_dep)) -> dict:
             token = body.get("token")
             if not isinstance(token, str) or not token.strip():
@@ -437,7 +464,7 @@ class UserAuth:
             assert account is not None
             return {**account.payload(), "oauth": self.forge.oauth_enabled}
 
-        @router.delete("/user/account")
+        @router.delete("/account")
         async def unlink(grant: UserGrant = Depends(grant_dep)) -> dict:
             await self.unlink(grant)
             return {"connected": False, "oauth": self.forge.oauth_enabled}

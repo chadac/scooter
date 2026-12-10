@@ -22,7 +22,7 @@ in
       ];
 
     # The relay maps /contrib-api/github/<x> to the broker's /github/user/<x>.
-    scooter.broker.extraEnv = lib.mkIf (ccfg.userAuth.enable && host != "") [
+    scooter.broker.extraEnv = lib.mkIf ((ccfg.userAuth.enable || lib.any (p: p.userAuth.enable) (lib.attrValues ccfg.profiles)) && host != "") [
       { name = "GITHUB_OAUTH_REDIRECT_URL"; value = "https://${host}/contrib-api/github/callback"; }
     ];
   };

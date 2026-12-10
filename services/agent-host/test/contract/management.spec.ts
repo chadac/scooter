@@ -1075,9 +1075,22 @@ describe("management API", () => {
       expect((await call(linked().api, method, "/identity-links/github/alice", body, BROKER)).status).toBe(403);
     });
 
+    it("keeps a named connection's account apart from the forge's", async () => {
+      const { api, identityRegistry } = linked(isBroker);
+      await call(api, "PUT", "/identity-links/github/alice", { externalId: "7", handle: "dotcom" }, BROKER);
+      expect((await call(api, "PUT", "/identity-links/github%3Awork/alice", { externalId: "7", handle: "ghes" }, BROKER)).status).toBe(204);
+      expect([...identityRegistry.rows.values()].map((r) => [r.provider, r.scooterUser]).sort()).toEqual([
+        ["github", "alice"],
+        ["github:work", "alice"],
+      ]);
+      expect((await call(api, "DELETE", "/identity-links/github%3Awork/alice", undefined, BROKER)).status).toBe(204);
+      expect(userOf(identityRegistry, "7")).toBe("alice");
+    });
+
     it("rejects an unknown provider or a missing id", async () => {
       const { api } = linked(isBroker);
       expect((await call(api, "PUT", "/identity-links/slack/alice", { externalId: "U1", handle: "a" }, BROKER)).status).toBe(400);
+      expect((await call(api, "PUT", "/identity-links/github%3AWork/alice", { externalId: "U1", handle: "a" }, BROKER)).status).toBe(400);
       expect((await call(api, "PUT", "/identity-links/github/alice", { handle: "a" }, BROKER)).status).toBe(400);
     });
   });

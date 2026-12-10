@@ -49,6 +49,32 @@ let
       '';
     });
 
+    userAuth = {
+      enable = lib.mkEnableOption ''
+        acting as the user on GitHub in their private conversations. Each user links
+        their account on Settings → GitHub, through the App's user authorization
+        (OAuth) or a fine-grained PAT. In the App's settings, turn on "Expire user
+        authorization tokens" and set the callback URL to
+        `https://<ingress host>/contrib-api/github/callback`, or for a profile
+        `https://<ingress host>/contrib-api/github/<profile>/callback`. To have
+        Scooter add each user's SSH key to their account, grant the "Git SSH keys"
+        account permission
+      '';
+
+      clientId = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        example = "Iv23liAbCdEf";
+        description = "The GitHub App's client ID. Empty leaves only the PAT option.";
+      };
+
+      clientSecretSecret = clib.mkSecretOption {
+        key = "client-secret";
+        holds = "the GitHub App client secret";
+        nullable = true;
+        description = "Secret holding the GitHub App's client secret, in the broker namespace.";
+      };
+    };
 
     privateKeySecret = clib.mkSecretOption {
       key = "private-key";
@@ -75,6 +101,8 @@ let
       '';
     };
   };
+
+  anyUserAuth = cfg: cfg.userAuth.enable || lib.any (p: p.userAuth.enable) (lib.attrValues cfg.profiles);
 
   # A throw, since kubenix has no `assertions` option. Two connections on one host
   # must split it by `owners`, with at most one serving every other account.
@@ -104,6 +132,8 @@ let
     else if clashing != [ ] then throw "contribs.github.profiles: connections on ${lib.concatStringsSep ", " clashing} need disjoint `owners`, with at most one leaving it empty"
     else builtins.toJSON (lib.mapAttrs (_: p: {
       inherit (p) host owners;
+      user_auth = p.userAuth.enable;
+      client_id = p.userAuth.clientId;
       app_id = p.appId;
       installation_id = p.installationId;
     }) cfg.profiles);
@@ -185,8 +215,9 @@ in
           hostname) through its own App or token. `git`, `gh`, the API and the
           `github_*` tools reach every profile's host. On a host several connections
           serve, a request goes to the one whose `owners` lists the account it names,
-          else to the one with no `owners`. `permissions` has a copy of every
-          capability per profile, as `<profile>.<capability>`. Webhooks, user auth, `commitAs`,
+          else to the one with no `owners`. With `userAuth`, users link an account
+          per profile, used for that profile's requests. `permissions` has a copy of
+          every capability per profile, as `<profile>.<capability>`. Webhooks, `commitAs`,
           `commentSignature` and `prNotifications` stay with the root.
         '';
       };
@@ -225,30 +256,6 @@ in
         '';
       };
 
-      userAuth = {
-        enable = lib.mkEnableOption ''
-          acting as the user on GitHub in their private conversations. Each user links
-          their account on Settings → GitHub, through the App's user authorization
-          (OAuth) or a fine-grained PAT. In the App's settings, turn on "Expire user
-          authorization tokens" and set the callback URL to
-          `https://<ingress host>/contrib-api/github/callback`. To have Scooter add each
-          user's SSH key to their account, grant the "Git SSH keys" account permission
-        '';
-
-        clientId = lib.mkOption {
-          type = lib.types.str;
-          default = "";
-          example = "Iv23liAbCdEf";
-          description = "The GitHub App's client ID. Empty leaves only the PAT option.";
-        };
-
-        clientSecretSecret = clib.mkSecretOption {
-          key = "client-secret";
-          holds = "the GitHub App client secret";
-          nullable = true;
-          description = "Secret holding the GitHub App's client secret, in the broker namespace.";
-        };
-      };
 
       commitAs = lib.mkOption {
         type = lib.types.nullOr (lib.types.submodule {
@@ -276,12 +283,12 @@ in
 
       # pyjwt+cryptography sign the RS256 App JWT that both halves mint.
       # Its own database (contrib_github) for linked user accounts.
-      db = lib.mkIf config.userAuth.enable {
+      db = lib.mkIf (anyUserAuth config) {
         enable = true;
         tables.github_user_tokens = { };
       };
 
-      ui.settingsTabs = lib.mkIf config.userAuth.enable [{
+      ui.settingsTabs = lib.mkIf (anyUserAuth config) [{
         label = "GitHub";
         order = 55;
         entry = "ui/SettingsTab.tsx";
@@ -312,7 +319,8 @@ in
           SCOOTER_COMMENT_SIGNATURE = lib.mkIf (config.commentSignature != "") config.commentSignature;
         } // lib.concatMapAttrs (n: p:
           lib.optionalAttrs (p.privateKeySecret != null) { ${profileEnv n "APP_PRIVATE_KEY"} = p.privateKeySecret; }
-          // lib.optionalAttrs (p.tokenSecret != null) { ${profileEnv n "TOKEN"} = p.tokenSecret; }) config.profiles;
+          // lib.optionalAttrs (p.tokenSecret != null) { ${profileEnv n "TOKEN"} = p.tokenSecret; }
+          // lib.optionalAttrs (p.userAuth.clientSecretSecret != null) { ${profileEnv n "APP_CLIENT_SECRET"} = p.userAuth.clientSecretSecret; }) config.profiles;
       };
       # Opt in with `contribs.github.permissions.profile`; forgePolicy still applies.
       permissions = import ./permissions.nix { inherit lib; inherit (config) host profiles; inherit (config.permissions) catalog; };

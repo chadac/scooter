@@ -189,3 +189,100 @@ async def test_a_token_deployment_commits_as_commit_as(token_env, monkeypatch):
     alice = Person("Alice", "alice@example.com")
     assert await commit_identity.resolve(None) == commit_identity.CommitIdentity(author=alice)
     assert await commit_identity.resolve("bob", owner="bob") == commit_identity.CommitIdentity(author=alice)
+
+
+# -- a profile's user auth -------------------------------------------------------------
+
+
+@pytest.fixture
+def work_profile(token_env, monkeypatch):
+    """The root with user auth, and a GHES `work` profile with its own OAuth client."""
+    monkeypatch.setenv("GITHUB_USER_AUTH_ENABLED", "true")
+    monkeypatch.setenv("GITHUB_OAUTH_REDIRECT_URL", "https://scooter.test/contrib-api/github/callback")
+    monkeypatch.setenv("GITHUB_PROFILES", json.dumps({"work": {"host": "ghe.example.com", "user_auth": True, "client_id": "work-cid"}}))
+    monkeypatch.setenv("GITHUB_PROFILE_WORK_TOKEN", "ghes-pat")
+    monkeypatch.setenv("GITHUB_PROFILE_WORK_APP_CLIENT_SECRET", "work-cs")
+
+
+def _auths(p) -> dict[str, UserAuth]:
+    return {t.connection: t for t in p.transports if isinstance(t, UserAuth)}
+
+
+def _req(host: str):
+    from scooter_broker_lib.forge.policy import ForgeRequest
+    from scooter_broker_lib.types import Identity
+
+    ident = Identity(conversation_id="c", namespace="ns", service_account="sa")
+    return ForgeRequest(identity=ident, provider="github", via="forge-proxy", method="GET", host=host, path="/", kind="api")
+
+
+def test_each_profile_with_user_auth_gets_its_own_oauth_client_and_callback(work_profile):
+    auths = _auths(github(_ctx()))
+    assert set(auths) == {"", "work"}
+    work = auths["work"].forge
+    assert (work.client_id, work.client_secret) == ("work-cid", "work-cs")
+    assert work.authorize_url == "https://ghe.example.com/login/oauth/authorize"
+    assert work.redirect_uri == "https://scooter.test/contrib-api/github/work/callback"
+    assert auths[""].forge.redirect_uri == "https://scooter.test/contrib-api/github/callback"
+    # The agent-host keeps a GHES account apart from a github.com one with the same id.
+    assert (auths[""].provider, auths["work"].provider) == ("github", "github:work")
+
+
+def test_a_profile_s_requests_try_its_own_linked_account(work_profile):
+    connections = github(_ctx()).credential
+    for host in ("ghe.example.com", "api.github.com"):
+        assert isinstance(connections.pick(_req(host)).source, UserFirstSource)
+    work = connections.pick(_req("ghe.example.com")).source
+    assert work.user_credential.__self__.connection == "work"
+
+
+def test_a_profile_without_user_auth_never_uses_a_linked_account(work_profile, monkeypatch):
+    monkeypatch.setenv("GITHUB_PROFILES", json.dumps({"work": {"host": "ghe.example.com"}}))
+    p = github(_ctx())
+    assert set(_auths(p)) == {""}
+    assert not isinstance(p.credential.pick(_req("ghe.example.com")).source, UserFirstSource)
+
+
+def test_user_auth_on_a_profile_alone(token_env, monkeypatch):
+    monkeypatch.setenv("GITHUB_PROFILES", json.dumps({"work": {"host": "ghe.example.com", "user_auth": True}}))
+    monkeypatch.setenv("GITHUB_PROFILE_WORK_TOKEN", "ghes-pat")
+    p = github(_ctx())
+    assert set(_auths(p)) == {"work"}
+    assert not isinstance(p.credential.pick(_req("api.github.com")).source, UserFirstSource)
+
+
+async def test_the_settings_tab_lists_each_connection(work_profile):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from scooter_broker_lib.types import Identity
+
+    p = github(_ctx())
+    listing = next(t for t in p.transports if isinstance(t, user_auth.LinkableConnections))
+
+    async def authed() -> Identity:
+        return Identity(conversation_id="", namespace="ns", service_account="sa", relayed_user="alice")
+
+    app = FastAPI()
+    app.include_router(listing.routes(p, authed), prefix="/github")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://broker") as c:
+        assert (await c.get("/github/user/connections")).json() == [
+            {"name": "", "label": "GitHub", "oauth": False},  # the root has no client id here
+            {"name": "work", "label": "GitHub (ghe.example.com)", "oauth": True},
+        ]
+
+
+async def test_the_commit_identity_falls_back_to_a_profile_s_linked_account(work_profile):
+    auths = _auths(github(_ctx()))
+    await create_schema(auths[""], user_auth.Base)
+    work = auths["work"]
+    work._engine, work._session = auths[""]._engine, auths[""]._session
+    ghes = Profile("alice-ghes", "Alice W", "7+alice-ghes@users.noreply.ghe.example.com")
+    await work._save(_mint("alice", "settings-session"), "pat", ghes, Tokens("x"))
+    got = await commit_identity.resolve("alice")
+    assert got.author == Person("Alice W", "7+alice-ghes@users.noreply.ghe.example.com")
+
+
+def test_each_connection_keeps_its_own_ssh_key_hook(work_profile):
+    github(_ctx())
+    names = [n for n in ssh_keys._listeners if "_on_key_change" in n]
+    assert any(n.endswith("[]") for n in names) and any(n.endswith("[work]") for n in names)
