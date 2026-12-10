@@ -170,6 +170,14 @@ export function decorateSystemMessage(source: string, text: string): string {
   );
 }
 
+/** Stands in for the text of a message that has only attachments. */
+export const ATTACHMENTS_ONLY_TEXT = "(The user sent attachments with no message text.)";
+
+/** Drops blank text blocks, which model providers reject. */
+function nonBlankText(blocks: ContentBlock[]): ContentBlock[] {
+  return blocks.filter((b) => b.type !== "text" || b.text.trim() !== "");
+}
+
 /** Sent after a lost agent container cuts a working turn short. */
 export const RESUME_AFTER_DISCONNECT =
   "Your previous turn was cut off by a lost connection to your agent container. Tool calls " +
@@ -1122,7 +1130,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       if (out.stop) return undefined;
       reason = out.block;
     }
-    const parts = [...feedback, ...(reason ? [reason] : [])];
+    const parts = [...feedback, ...(reason ? [reason] : [])].filter((p) => p.trim() !== "");
     if (parts.length === 0) return undefined;
     if (stopBlocks >= maxStopBlocks) {
       log.warn("hooks kept the agent going past the limit; letting it stop", { run_id: st.runId, limit: maxStopBlocks });
@@ -1465,10 +1473,15 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         }
         hookContext.push(...submit.context);
       }
-      const hookBlocks: ContentBlock[] = hookContext.length
-        ? [{ type: "text", text: decorateSystemMessage("hook", hookContext.join("\n\n")) }]
+      const hookText = hookContext.filter((c) => c.trim() !== "");
+      const hookBlocks: ContentBlock[] = hookText.length
+        ? [{ type: "text", text: decorateSystemMessage("hook", hookText.join("\n\n")) }]
         : [];
-      const promptBlocks = [...textBlocks, ...hookBlocks, ...fileNoteBlocks, ...imageBlocks];
+      const sentText = nonBlankText([...textBlocks, ...hookBlocks, ...fileNoteBlocks]);
+      const promptBlocks: ContentBlock[] = [
+        ...(sentText.length ? sentText : [{ type: "text" as const, text: ATTACHMENTS_ONLY_TEXT }]),
+        ...imageBlocks,
+      ];
       // Raced against the watchdogs: a rejection still lands in the catch below, and
       // Promise.race marks the loser handled.
       // A Stop hook's block sends the agent back in this run.
