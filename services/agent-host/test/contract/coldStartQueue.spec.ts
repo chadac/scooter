@@ -88,6 +88,12 @@ const userTexts = (events: AguiEvent[]): string[] => {
   return out;
 };
 
+// A run's reply is logged after its prompt resolves, and meta saves are fire-and-forget, so
+// tests wait for RUN_FINISHED and the removal retries ENOTEMPTY (#1363).
+const runFinished = async (logged: (id: SessionId) => Promise<AguiEvent[]>, id: SessionId) =>
+  vi.waitFor(async () => expect((await logged(id)).some((e) => e.type === "RUN_FINISHED")).toBe(true));
+const removeRoot = (root: string) => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+
 describe("a prompt to a conversation that is still waking up", () => {
   it("is logged and queued before the sandbox is ready, and runs in the order sent", async () => {
     const root = mkdtempSync(join(tmpdir(), "cold-queue-"));
@@ -117,7 +123,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       expect(agent.prompts.map((p) => p.match(/message [AB]/)?.[0])).toEqual(["message A", "message B"]);
       expect(userTexts(await logged(conv.id))).toEqual(["message A", "message B"]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 
@@ -144,7 +150,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       await vi.waitFor(() => expect(sessions.get(conv.id)?.status).toBe("running"));
       expect(agent.prompts, "a stopped message is never sent").toEqual([]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 
@@ -173,7 +179,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       expect(attempts, "the second send revives again").toBe(2);
       expect(userTexts(await logged(conv.id))).toEqual(["first try", "second try"]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 });
@@ -192,7 +198,7 @@ describe("start() with a provisioner that knows the ref up front", () => {
     try {
       let land!: () => void;
       const landed = new Promise<void>((r) => (land = r));
-      const { agent, sessions } = predicting(root, async (id) => {
+      const { agent, sessions, logged } = predicting(root, async (id) => {
         await landed;
         return { name: `conv-${id}`, namespace: "ns" };
       });
@@ -206,8 +212,9 @@ describe("start() with a provisioner that knows the ref up front", () => {
       land();
       await run;
       expect(agent.prompts.some((p) => p.includes("hello"))).toBe(true);
+      await runFinished(logged, conv.id);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 
@@ -215,19 +222,20 @@ describe("start() with a provisioner that knows the ref up front", () => {
     const root = mkdtempSync(join(tmpdir(), "cold-start-fail-"));
     try {
       let calls = 0;
-      const { agent, provisioner, sessions } = predicting(root, async (id) => {
+      const { agent, provisioner, sessions, logged } = predicting(root, async (id) => {
         if (++calls === 1) throw new Error("quota exceeded");
         return { name: `conv-${id}`, namespace: "ns" };
       });
       // The k8s provisioner's resume recreates a Sandbox that is gone.
       provisioner.resume = vi.fn(async (ref) => provisioner.create(ref.name.replace(/^conv-/, "")));
-      await sessions.start("thread-fail");
+      const conv = await sessions.start("thread-fail");
       await sessions.promptByThread("thread-fail" as never, "first", undefined).catch(() => {});
       await sessions.promptByThread("thread-fail" as never, "second", undefined);
       expect(calls).toBe(2);
       expect(agent.prompts.some((p) => p.includes("second"))).toBe(true);
+      await runFinished(logged, conv.id);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 });
