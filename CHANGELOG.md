@@ -4,6 +4,113 @@ Each release's section becomes its GitHub Release notes. Images keep their
 content tags and also gain `vX.Y.Z`; the flake is published to
 [FlakeHub](https://flakehub.com/flake/chadac-me/scooter).
 
+## v1.6.0
+
+### Upgrading
+
+- **Make someone admin.** The Admin Area is hidden, and `GET /users` returns
+  403, until `scooter.roles.admin.members` lists someone. Only an admin can add
+  members in the UI, so the first admin must come from Nix. (#1522)
+- **AWS permissions are configured differently.** `contribs.aws.permissions`
+  replaces `approval_rules`, `ruleSets` and `auto_approve_read_only` (#1530),
+  and capabilities are named per account (`<alias>.read`), so `forAccounts` and
+  `accounts.<a>.profile` are retired too (#1536). The render fails on the old
+  options and names the rules that replace them. An account alias may no
+  longer contain `.`. With FGA off, AWS approver lists are now enforced (#1522).
+- **k8s grants are now permission rules.** `clusters.<c>.readOnly`, `approvers`
+  and `grants` are retired in favour of `contribs.k8s.permissions`; the render
+  says which rules replace them. The `k8s_request_*` and `k8s_grants` tools,
+  the k8s grant store and its database are gone, so open k8s grants don't carry
+  over. Agents ask with `permissions_request` instead. The Kubernetes audit log
+  no longer records who approved; the broker's approval rows still do. (#1533)
+- **Migrations**: new tables for role members (#1522) and permission grants
+  (#1531), and new columns for web-service activity (#1494) and who wrote a
+  scheduled task's prompt (#1479).
+- **Resource defaults changed** for control-plane services, from measured
+  usage: CPU requests drop on mostly idle services, and conversation-controller,
+  agent-broker, byoc-controller and openfga get more. (#1484, #1487)
+
+### Features
+
+- **Provider permissions**: each contrib ships a catalog of capabilities and
+  allow/ask/deny profiles, and the broker checks every credentialed request
+  against them, on the http-proxy, the forge proxy and MCP tools. Nothing
+  changes until a deployment picks a profile. (#1528) Approvals can be scoped
+  (a namespace, a Secret, one exact request), offer Allow once, and are listed
+  in the Approvals tab (#1531). A rule's `priority` lets a narrow capability
+  outrank a broad one (#1535). AWS (#1530, #1532, #1536) and k8s (#1533, #1537)
+  use it, and k8s ships narrow restart, scale, ConfigMap and pod-delete
+  capabilities.
+- **User roles**: `scooter.roles.<name>` declares groups of users that
+  approvers and other settings name as `role:<name>`. Admins add members in the
+  new Admin Area → Roles. (#1522)
+- **GitHub profiles**: more GitHub connections beside the main one, such as a
+  GitHub Enterprise Server or another account on github.com (#1526). Users can
+  link their own account on each profile (#1527).
+- **GitHub comment signature**: with `contribs.github.commentSignature` set,
+  comments an agent posts as its user end with that signature, and webhooks
+  don't feed the agent its own comments back. (#1500, #1516)
+- **Merge-queue CI failures reach the PR's conversation** as soon as the run
+  fails. `contribs.github.prNotifications = "all"` also reports every CI
+  result and every enqueue. (#1486)
+- **PR and MR state on links**: linked PRs show open, draft, merged or closed
+  as a git icon in the Linked panel and on kanban cards, kept current by
+  webhooks. (#1492, #1493)
+- **New contribs**: read-only Jenkins (#1518) and Spinnaker (#1507), both on a
+  session cookie.
+- **Atlassian API tokens**: `contribs.atlassian.auth = "token"` adds Jira and
+  Confluence with a Cloud API token or a Data Center PAT, without an OAuth
+  app. (#1509)
+- **Databricks** reaches Databricks Apps and serving endpoints, and a workspace
+  can be path-only. (#1513)
+- **Read-only tokenproxies**: `tokenproxy.readOnly` or `tokenproxy.methods`
+  refuses other HTTP methods. (#1510)
+- **Token refresh**: the broker can ask the host for a new token when one is
+  missing, expiring or refused, then retry once. scooter-local implements the
+  host side. (#1515)
+- **Stop and restart wait for users**: `stop_sandbox` and `restart_sandbox`
+  refuse while someone is using one of the sandbox's web services. (#1494)
+- **Going private asks the owner**: `make_conversation_private` raises an
+  approval card for the owner instead of acting. (#1480)
+- **Warm Paper Dark**, a second built-in theme. (#1514)
+- **The 🛴 mark** in the header shows the running version and a link to
+  GitHub. (#1523)
+- **scooter-local**: `scooter.local.dns.hosts` pins names in the cluster's
+  DNS, so `host.k3d.internal` survives a k3s restart. (#1501)
+- MCP tools may call their provider's other API hosts (#1525) and absolute URLs
+  on their upstream's origin (#1502).
+
+### Bug fixes
+
+- **goose's shell and file tools run in the sandbox again.** Since goose 1.60.2
+  (v1.5.1), goose ran them itself, in the agent-host pod. (#1482)
+- **goose on Bedrock** no longer gets stuck after the model calls a tool by an
+  invalid name. A session that is already stuck still needs a Compact. (#1541)
+- **Shell commands**: timed-out and stopped commands are killed in the sandbox
+  instead of running on (#1495), and BYOC conversations honour the timeout
+  (#1489).
+- **New conversations** no longer vanish right after their first send. (#1485)
+- **A changed default model** shows without a hard refresh. (#1488)
+- **Setup** that stalls on a pod says why and stops retrying. (#1511)
+- **Langfuse** groups goose traces by conversation id. (#1483)
+- **Scheduled-task prompts** count as the owner's only when the owner wrote
+  them. (#1479)
+- **GitHub Enterprise Server**: `github_pr_summary` and `github_resolve_thread`
+  post GraphQL to `/api/graphql`. (#1517)
+- **Forge proxy**: responses aren't gzipped unless the client asks, and a host
+  added after the sandbox started tells the agent to restart it instead of
+  failing TLS. (#1503)
+- **http-proxy** forwards every value of a repeated query parameter. (#1539)
+- **scooter-local**: the Nix builder image is pinned, and `local.build` works
+  for agent-host under `claude-code`. (#1505)
+- **Dependencies**: nixpkgs is updated. (#1491)
+
+### Docs and tests
+
+- An example of a contrib kept in a deployment's own flake, and
+  `deploymentModules` in the options reference. (#1504)
+- `flake-check` can test vitest tests. (#1540)
+
 ## v1.5.1
 
 ### Upgrading
