@@ -8,14 +8,14 @@ from urllib.parse import unquote
 
 from scooter_broker_lib.forge import ForgeHost
 
-_API_PROJECT = re.compile(r"^/api/v4/projects/(?P<id>[^/]+)")
+_API_PROJECT = re.compile(r"^/api/v4/projects/(?P<id>[^/]+)(?P<rest>/.*)?$")
 
 
 @dataclass(frozen=True)
 class GitLabDialect:
-    def api_repo(self, path: str) -> str | None:
+    def split_repo(self, path: str) -> tuple[str, str] | None:
         m = _API_PROJECT.match(path if path.startswith("/") else "/" + path)
-        return unquote(m.group("id")) if m else None
+        return (unquote(m.group("id")), m.group("rest") or "") if m else None
 
     def is_graphql(self, path: str) -> bool:
         return "/" + path.lstrip("/") == "/api/graphql"

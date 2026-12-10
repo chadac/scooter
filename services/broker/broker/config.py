@@ -59,6 +59,9 @@ class BrokerSettings(ScooterBaseSettings):
     # The ones that ask the host for a new token, as JSON {name: {name, key}} of the
     # Secret to refresh (scooter-local's `contribs.<name>.local.refresh`).
     tokenproxy_refresh: str = "{}"
+    # Providers with <permissions_dir>/<name>.json, as a JSON list.
+    permissions: str = "[]"
+    permissions_dir: str = "/etc/scooter/permissions"
 
     # --- The shared `broker` database ---------------------------------------
     # Components for the platform Postgres database named `broker`, which every broker

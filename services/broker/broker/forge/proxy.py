@@ -28,6 +28,7 @@ from scooter_broker_lib.forge import (
     ForgeHosts,
     ForgeRequest,
     PushHeadReader,
+    body_params,
     classify,
     denial_message,
     enforce,
@@ -46,6 +47,8 @@ _READ_SIZE = 64 * 1024
 # A push's command list precedes its pack; past this the policy gets ref_updates=None.
 _PUSH_HEAD_LIMIT = 4 * 1024 * 1024
 _GRAPHQL_LIMIT = 8 * 1024 * 1024
+# Form and JSON bodies read for permissions' params matchers.
+_PARAMS_LIMIT = 1024 * 1024
 
 # Never forwarded upstream: hop-by-hop headers and every client-side credential.
 _DROP_REQUEST = frozenset({
@@ -232,6 +235,7 @@ class ForgeProxy:
 
         # Bytes read ahead of the policy check, re-sent before the rest of the body.
         prefix: list[bytes] = []
+        body_read = not has_body
         ref_updates = None
         graphql = graphql_body = None
         if has_body and c.kind == "git" and method == "POST" and c.git_service == "git-receive-pack":
@@ -253,6 +257,7 @@ class ForgeProxy:
                     return False
             graphql_body = b"".join(prefix)
             graphql = parse_graphql_body(graphql_body)
+            body_read = True
         elif has_body and c.kind == "api" and signature.wants_rest(method, path):
             # A comment body, read whole so it can be signed below; comments are small.
             size = 0
@@ -262,12 +267,24 @@ class ForgeProxy:
                 if size > _GRAPHQL_LIMIT:
                     await io.send_simple(413, "comment request too large for the forge proxy")
                     return False
+            body_read = True
+        elif has_body and route.provider.permissions is not None and _readable(hmap.get("content-type", "")):
+            # Read for params matchers; a larger body streams on unread, so its params stay unknown.
+            size = 0
+            async for chunk in io.body():
+                prefix.append(chunk)
+                size += len(chunk)
+                if size > _PARAMS_LIMIT:
+                    break
+            body_read = size <= _PARAMS_LIMIT
 
         forge_req = ForgeRequest(
             identity=identity, provider=route.provider.name, via="forge-proxy",
             method=method, host=host, path=path, query=query, kind=c.kind,
-            repo=c.repo, git_service=c.git_service, ref_updates=ref_updates, graphql=graphql,
+            repo=c.repo, repo_path=c.repo_path, git_service=c.git_service, ref_updates=ref_updates, graphql=graphql,
             graphql_body=graphql_body,
+            # A streamed body is unread, so its fields are unknown.
+            body_params=body_params(hmap.get("content-type", ""), b"".join(prefix)) if body_read else None,
         )
         decision = await enforce(route.provider.forge_policy, forge_req)
         if not decision.allowed:
@@ -486,3 +503,8 @@ async def _reply(writer: asyncio.StreamWriter, status: int, message: str, *, ext
         f"Connection: close\r\n{extra}\r\n".encode() + body
     )
     await writer.drain()
+
+
+def _readable(content_type: str) -> bool:
+    """A body type body_params can read."""
+    return content_type.split(";", 1)[0].strip().lower() in ("application/json", "application/x-www-form-urlencoded")

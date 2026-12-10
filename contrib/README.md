@@ -67,6 +67,7 @@ contrib/<name>/
   sandbox.nix               # optional: a NIXOS module  -> goes into the sandbox-os image
   stubs.nix, stubs.lock     # optional: tools shipped as nix-stubs shims (see "Tools that download on first use")
   module.nix                # optional: its own packages -> scooter.packages, for the platform eval
+  permissions.nix           # optional: its `permissions` catalog and layers, imported by contrib.nix
   scooter_contrib_<name>/
     __init__.py             # neutral; imports NEITHER broker nor webhooks
     broker_provider.py      # imports broker.*  (only loaded in the broker image)

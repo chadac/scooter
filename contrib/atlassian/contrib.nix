@@ -198,6 +198,8 @@ in
         };
       };
       skills."scooter-atlassian.md" = ./skills/scooter-atlassian.md;
+      # Opt in with `contribs.atlassian.permissions.profile`; forgePolicy still applies.
+      permissions = import ./permissions.nix { inherit lib; };
     };
   };
 

@@ -22,9 +22,9 @@ from scooter_broker_lib.types import Identity, Provider
 class _GitHubish:
     """Stand-in contrib dialect: `/repos/<o>/<r>` and `/graphql`."""
 
-    def api_repo(self, path):
+    def split_repo(self, path):
         p = path.strip("/").split("/")
-        return f"{p[1]}/{p[2]}" if len(p) >= 3 and p[0] == "repos" else None
+        return (f"{p[1]}/{p[2]}", "".join("/" + s for s in p[3:])) if len(p) >= 3 and p[0] == "repos" else None
 
     def is_graphql(self, path):
         return path == "/graphql"
@@ -33,10 +33,10 @@ class _GitHubish:
 class _GitLabish:
     """Stand-in contrib dialect: `/api/v4/projects/<id>`."""
 
-    def api_repo(self, path):
+    def split_repo(self, path):
         from urllib.parse import unquote
         p = path.strip("/").split("/")
-        return unquote(p[3]) if len(p) >= 4 and p[:3] == ["api", "v4", "projects"] else None
+        return (unquote(p[3]), "".join("/" + s for s in p[4:])) if len(p) >= 4 and p[:3] == ["api", "v4", "projects"] else None
 
     def is_graphql(self, path):
         return path == "/api/graphql"
@@ -168,6 +168,7 @@ def world(ca, monkeypatch):
         upstream=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         agent_host_url="http://agent-host",
     )
+    proxy.github = github
     proxy.kube_seen = kube_seen
     proxy.kube_policy = kube_policy
     return proxy, upstream_seen, links, gh_policy, gl_policy
@@ -562,3 +563,21 @@ async def test_other_writes_and_an_unset_signature_pass_through_byte_identical(r
         await c.post("https://api.github.com/repos/o/r/pulls", json={"title": "T", "body": "pr text"})
     assert seen[-2][1] == plain
     assert json.loads(seen[-1][1]) == {"title": "T", "body": "pr text"}
+
+
+async def test_a_provider_with_permissions_gets_small_bodies_read_and_still_sent(running, ca):
+    from scooter_broker_lib.permissions import Permissions
+
+    proxy, seen, _, policy, _ = running
+    body = {"content": b'{"title": "fine"}', "headers": {"content-type": "application/json"}}
+    async with _client(proxy, ca) as c:
+        # No permissions: the body streams unread.
+        assert (await c.post("https://api.github.com/repos/o/r/labels", **body)).status_code == 200
+        proxy.github.permissions = Permissions.from_json("github", {})
+        policy.deny = lambda fr: (fr.body_params or {}).get("title") == ("nope",)
+        assert (await c.post("https://api.github.com/repos/o/r/labels", **body)).status_code == 200
+        no = await c.post("https://api.github.com/repos/o/r/labels", content=b'{"title": "nope"}',
+                          headers={"content-type": "application/json"})
+    assert no.status_code == 403
+    assert [fr.body_params for fr in policy.seen] == [None, {"title": ("fine",)}, {"title": ("nope",)}]
+    assert [b for _, b in seen] == [b'{"title": "fine"}'] * 2

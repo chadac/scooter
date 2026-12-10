@@ -46,6 +46,8 @@ in
       };
       # How to format for Slack (mrkdwn, not Markdown).
       skills."slack-formatting.md" = ./skills/slack-formatting.md;
+      # Opt in with `contribs.slack.permissions.profile`, e.g. [ "standard" "tools-only" ].
+      permissions = import ./permissions.nix { inherit lib; };
     };
   };
 }

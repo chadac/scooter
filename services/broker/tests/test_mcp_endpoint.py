@@ -294,3 +294,41 @@ async def test_a_GATED_tool_still_counts_toward_uniqueness():
     gate(_closed)(await gated.transports[0].server.get_tool("shared_name"))
     with pytest.raises(RuntimeError):
         await assert_tool_names_unique([gated, _tool_provider("two", "shared_name")])
+
+
+# --- permissions ------------------------------------------------------------------
+
+async def test_a_tool_its_permissions_deny_is_unlisted_and_refused():
+    from dataclasses import replace
+
+    from scooter_broker_lib.permissions import Permissions
+
+    perms = Permissions.from_json("probe", {
+        "capabilities": {"finish": {"tools": ["probe_succeeds"]}}, "rules": {"finish": "deny"},
+    })
+    provider = replace(_build_provider(attached=True), permissions=perms)
+    async with _Mcp(_app(provider, authenticate=_ok_auth)) as mcp:
+        names = await mcp.tool_names()
+        result = await mcp._send("tools/call", {"name": "probe_succeeds", "arguments": {}})
+        reply = await mcp.call("probe_conversation")
+    assert "probe_succeeds" not in names and "probe_conversation" in names
+    assert "probe:finish is denied" in json.dumps(_Mcp._payload(result))
+    assert reply == f"conversation={CONV}"
+
+
+async def test_an_upstream_request_carries_its_tool_to_the_policy():
+    from broker.mcp.routes import _Upstream
+    from scooter_broker_lib.forge import Decision
+
+    seen = []
+
+    class Record:
+        async def check(self, request):
+            seen.append(request)
+            return Decision.deny("no")
+
+    provider = Provider(name="probe", transports=[], forge_policy=Record())
+    identity = await _ok_auth(None)
+    response = await _Upstream(provider, identity, "https://example.test", "probe_tool").request("GET", "/x")
+    assert response.status_code == 403
+    assert [(r.via, r.tool) for r in seen] == [("mcp", "probe_tool")]

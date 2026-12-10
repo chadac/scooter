@@ -235,6 +235,17 @@
         apiPrefixes = [ "/v1/" ];
         credential = { kind = "header"; headerName = "X-Api-Key"; secret = { name = "billing-token"; key = "api-key"; }; };
       };
+      # Reads, plus invoice drafts; refunds never. Anything else is denied.
+      permissions = {
+        capabilities = {
+          "invoices.read" = { description = "Read invoices"; match = [ { method = "GET"; path = "/v1/invoices/**"; } ]; };
+          "invoices.draft" = { match = [ { method = "POST"; path = "/v1/invoices"; params.status = "draft"; } ]; };
+          "refunds.create" = { match = [ { method = "POST"; path = "/v1/refunds/**"; } ]; };
+        };
+        profiles.reader.rules."invoices.*" = "allow";
+        profile = [ "reader" ];
+        rules."refunds.*" = "deny";
+      };
     };
     # One in the cluster that trusts the network: plain http, no token, no Secret, reads only.
     inventory = {

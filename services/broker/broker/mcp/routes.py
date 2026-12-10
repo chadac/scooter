@@ -10,6 +10,7 @@ stateless because the broker runs several replicas behind a load balancer.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -19,10 +20,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 
 from scooter_broker_lib.autolink import list_links, router_headers
-from scooter_broker_lib.forge import DENY_HEADER, api_forge_request, denial_message, enforce, find_forge_hosts
+from scooter_broker_lib.forge import DENY_HEADER, Decision, api_forge_request, denial_message, enforce, find_forge_hosts
 from scooter_broker_lib.mcp import ToolContext, collect_mcp_servers, gate_for, tool_context
 from scooter_broker_lib.types import Identity, Provider
 from scooter_lib.logging_config import format_error
@@ -41,10 +43,11 @@ def _origin(url: str) -> tuple[str, str]:
 class _Upstream:
     """Issue a request to a provider's upstream with its credential injected the same way HttpProxy does."""
 
-    def __init__(self, provider: Provider, identity: Identity, upstream: str) -> None:
+    def __init__(self, provider: Provider, identity: Identity, upstream: str, tool: str | None = None) -> None:
         self._provider = provider
         self._identity = identity
         self._upstream = (upstream or "").rstrip("/")
+        self._tool = tool
 
     def _origins(self) -> set[tuple[str, str]]:
         """The upstream's origin and each of the provider's forge API hosts, which its credential already covers."""
@@ -86,8 +89,10 @@ class _Upstream:
             forge_req = api_forge_request(
                 self._provider, self._identity, via="mcp",
                 method=outbound.method, url=outbound.url, body=outbound.content,
+                content_type=outbound.headers.get("content-type", ""),
             )
             if forge_req is not None:
+                forge_req = replace(forge_req, tool=self._tool)
                 decision = await enforce(self._provider.forge_policy, forge_req)
                 if not decision.allowed:
                     # A response, not an exception, so tools surface it the way they surface any upstream 403.
@@ -182,11 +187,11 @@ class ProviderToolMiddleware(Middleware):
         self.upstream = upstream
         self.agent_host_url = agent_host_url
 
-    def _context(self, identity: Identity) -> ToolContext:
+    def _context(self, identity: Identity, tool: str | None = None) -> ToolContext:
         return ToolContext(
             identity=identity,
             provider=self.provider,
-            upstream=_Upstream(self.provider, identity, self.upstream),
+            upstream=_Upstream(self.provider, identity, self.upstream, tool),
             links=_Links(self.agent_host_url, identity.conversation_id),
         )
 
@@ -199,7 +204,12 @@ class ProviderToolMiddleware(Middleware):
         ctx = self._context(identity)
         kept = []
         for tool in tools:
-            gate = gate_for(getattr(tool, "name", "") or "")
+            name = getattr(tool, "name", "") or ""
+            # An `ask` tool stays listed; calling it raises the approval.
+            perms = self.provider.permissions
+            if perms is not None and perms.tool_effect(name).effect == "deny":
+                continue
+            gate = gate_for(name)
             if gate is None:
                 kept.append(tool)
                 continue
@@ -227,7 +237,17 @@ class ProviderToolMiddleware(Middleware):
         if identity is None:
             # Unreachable through the mounted app, since auth runs first.
             raise RuntimeError("no verified identity for this tool call")
-        with tool_context(self._context(identity)):
+        tool = context.message.name
+        perms = self.provider.permissions
+        decision = await perms.check_tool(tool, identity) if perms is not None else Decision.allow()
+        if not decision.allowed:
+            logger.info(
+                "tool call denied by permissions",
+                extra={"tool": tool, "provider": self.provider.name,
+                       "conversation_id": identity.conversation_id, "reason": decision.reason},
+            )
+            raise ToolError(denial_message(decision))
+        with tool_context(self._context(identity, tool)):
             return await call_next(context)
 
 

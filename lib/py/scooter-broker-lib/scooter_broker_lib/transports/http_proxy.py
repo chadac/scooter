@@ -83,6 +83,7 @@ class HttpProxy(Transport):
                 forge_req = api_forge_request(
                     provider, identity, via="http-proxy",
                     method=request.method, url=outbound.url, body=body,
+                    content_type=request.headers.get("content-type", ""),
                 )
                 if forge_req is not None:
                     decision = await enforce(provider.forge_policy, forge_req)

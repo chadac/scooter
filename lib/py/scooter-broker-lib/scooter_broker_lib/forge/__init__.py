@@ -13,6 +13,7 @@ from .parse import (
 )
 from .policy import (
     ALLOW_ALL,
+    AllOf,
     DENY_HEADER,
     AllowAll,
     Decision,
@@ -21,6 +22,7 @@ from .policy import (
     GraphQLOperation,
     RefUpdate,
     audit,
+    body_params,
     denial_message,
     enforce,
     load_policy,
@@ -28,6 +30,7 @@ from .policy import (
 
 __all__ = [
     "ALLOW_ALL",
+    "AllOf",
     "READ_ONLY_METHODS",
     "DENY_HEADER",
     "AllowAll",
@@ -45,6 +48,7 @@ __all__ = [
     "PushHeadReader",
     "RefUpdate",
     "audit",
+    "body_params",
     "denial_message",
     "classify",
     "decoded_path",

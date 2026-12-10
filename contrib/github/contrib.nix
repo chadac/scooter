@@ -202,6 +202,8 @@ in
           SCOOTER_COMMENT_SIGNATURE = lib.mkIf (config.commentSignature != "") config.commentSignature;
         };
       };
+      # Opt in with `contribs.github.permissions.profile`; forgePolicy still applies.
+      permissions = import ./permissions.nix { inherit lib; };
       services.webhooks = {
         enable = true;
         pythonDeps = ps: [ ps.pyjwt ps.cryptography ];

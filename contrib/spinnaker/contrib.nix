@@ -50,6 +50,8 @@ in
         };
       };
       skills."scooter-spinnaker.md" = ./skills/scooter-spinnaker.md;
+      # Opt in with `contribs.spinnaker.permissions.profile`; allowWrites still applies.
+      permissions = import ./permissions.nix { inherit lib; };
     };
   };
 }

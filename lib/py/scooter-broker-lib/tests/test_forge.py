@@ -38,9 +38,11 @@ IDENT = Identity(conversation_id="c1", namespace="ns", service_account="system:s
 class _Dialect:
     """A stand-in for a contrib's dialect: `/repos/<o>/<r>` and `/graphql`."""
 
-    def api_repo(self, path: str) -> str | None:
+    def split_repo(self, path: str) -> tuple[str, str] | None:
         parts = path.strip("/").split("/")
-        return f"{parts[1]}/{parts[2]}" if len(parts) >= 3 and parts[0] == "repos" else None
+        if len(parts) < 3 or parts[0] != "repos":
+            return None
+        return f"{parts[1]}/{parts[2]}", "".join("/" + p for p in parts[3:])
 
     def is_graphql(self, path: str) -> bool:
         return path == "/graphql"
@@ -71,7 +73,7 @@ def test_github_web_path_is_not_git():
 
 def test_github_api_repo():
     c = classify(path="/repos/o/r/pulls", **GH_API)
-    assert (c.kind, c.repo) == ("api", "o/r")
+    assert (c.kind, c.repo, c.repo_path) == ("api", "o/r", "/pulls")
     assert classify(path="/graphql", **GH_API).repo is None
 
 
@@ -296,3 +298,10 @@ def test_http_proxy_denial_never_reaches_upstream(monkeypatch):
     resp = client.get("/github/repos/o/r")
     assert resp.status_code == 200
     assert sent[0].headers["authorization"] == "Bearer ghs_real"
+
+
+def test_a_repo_that_could_read_as_another_path_has_no_repo_path():
+    from scooter_broker_lib.forge.parse import _plain_repo
+
+    assert _plain_repo("g/sub/p")
+    assert not any(_plain_repo(r) for r in ("g/../p", "g//p", "g/%2e%2e", "g\\p"))

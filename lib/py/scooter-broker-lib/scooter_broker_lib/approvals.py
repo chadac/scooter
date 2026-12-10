@@ -23,6 +23,7 @@ Rows live in the broker database's shared `approval_requests` table
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import time
@@ -75,6 +76,7 @@ class ApprovalRequest(Generic[P]):
     decided_by: str | None
     created_at: int
     expires_at: int | None
+    decided_at: int | None = None
 
     def expired(self) -> bool:
         return self.expires_at is not None and _now_ms() >= self.expires_at
@@ -180,8 +182,8 @@ class Approvals(Transport, Generic[P]):
     kind: str
     payload: type[P]
     render: Callable[[ApprovalRequest[P]], Card]
-    #: Who may press `gated`; the other verbs are open to anyone the agent-host shows the card.
-    may_approve: Callable[[ApprovalRequest[P], Approver], bool] = _owns
+    #: Who may press `gated` (sync or async); the other verbs are open to anyone the agent-host shows the card.
+    may_approve: Callable[[ApprovalRequest[P], Approver], bool | Awaitable[bool]] = _owns
     gated: str = "approve"
     #: Per conversation; None = no cap.
     max_pending: int | None = 5
@@ -218,6 +220,7 @@ class Approvals(Transport, Generic[P]):
             id=row.id, conversation_id=row.conversation_id, owner=row.owner,
             payload=self.payload(**json.loads(row.payload)), status=row.status,
             decided_by=row.decided_by, created_at=row.created_at, expires_at=row.expires_at,
+            decided_at=row.decided_at,
         )
 
     def card(self, req: ApprovalRequest[P]) -> dict[str, Any]:
@@ -277,6 +280,20 @@ class Approvals(Transport, Generic[P]):
         async with self._ready()() as s:
             return [self._request(r) for r in (await s.scalars(q)).all()]
 
+    async def answered(self, *, conversation_id: str, status: str, since: int) -> list[ApprovalRequest[P]]:
+        """Requests in `conversation_id` decided `status` at or after `since` (ms)."""
+        q = select(_Row).where(
+            _Row.contrib == self.contrib, _Row.conversation_id == conversation_id,
+            _Row.status == status, _Row.decided_at >= since,
+        )
+        async with self._ready()() as s:
+            return [self._request(r) for r in (await s.scalars(q)).all()]
+
+    async def allowed(self, req: ApprovalRequest[P], who: Approver) -> bool:
+        """`may_approve`, awaited when it is async."""
+        ok = self.may_approve(req, who)
+        return await ok if inspect.isawaitable(ok) else bool(ok)
+
     async def _claim(self, request_id: str, status: str, decided_by: str | None) -> bool:
         """Move a pending request to `status`, exactly once."""
         async with self._ready()() as s, s.begin():
@@ -309,7 +326,7 @@ class Approvals(Transport, Generic[P]):
             raise HTTPException(status_code=404, detail={"errors": ["no such request"]})
         if req.status != PENDING:
             raise HTTPException(status_code=409, detail={"errors": [f"request already {req.status}"]})
-        if verb == self.gated and not self.may_approve(req, who):
+        if verb == self.gated and not await self.allowed(req, who):
             raise HTTPException(status_code=403, detail={"errors": [f"{who.id} may not {verb} this request"]})
         if req.expired():
             if await self._claim(req.id, "expired", None):
@@ -350,7 +367,7 @@ class Approvals(Transport, Generic[P]):
             req = await self.get(request_id)
             ok = req is not None and req.status == PENDING and not req.expired()
             # `pending: false` lets the UI say the request is gone, not that an admin must approve.
-            allowed = ok and self.may_approve(req, _approver(body))
+            allowed = ok and await self.allowed(req, _approver(body))
             reason = None if allowed else "not_eligible" if ok else "not_pending"
             return {"can_approve": allowed, "pending": ok, "reason": reason}
 

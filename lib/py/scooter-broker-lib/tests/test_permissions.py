@@ -1,0 +1,257 @@
+"""Permissions: classifying requests into capabilities, then strictest-wins over their rules."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from scooter_broker_lib.forge import DENY_HEADER, ForgeRequest, GraphQLOperation, RefUpdate, body_params
+from scooter_broker_lib.permissions import Permissions, glob_match
+from scooter_broker_lib.transports.http_proxy import HttpProxy
+from scooter_broker_lib.types import Identity, Provider
+
+IDENT = Identity(conversation_id="c1", namespace="ns", service_account="system:serviceaccount:ns:sandbox-c1")
+
+SLACK = {
+    "read.channels": {"match": [{"method": "GET|POST", "path": "/api/conversations.{history,replies}"}]},
+    "read.dms": {"match": [{"path": "/api/conversations.{history,replies}", "params": {"channel": ["D*", "G*"]}}]},
+    "post": {"match": [{"method": "POST", "path": "/api/chat.{postMessage,update}"}]},
+    "post.as-other": {"match": [{"method": "POST", "path": "/api/chat.postMessage", "params": {"username": "*"}}]},
+}
+STANDARD = {"read.channels": "allow", "post": "allow", "read.dms": "deny", "post.as-other": "deny"}
+
+
+def perms(rules: dict | None = None, unclassified: str = "allow", caps: dict = SLACK) -> Permissions:
+    return Permissions.from_json("slack", {"capabilities": caps, "rules": rules or {}, "unclassified": unclassified})
+
+
+def req(method: str, path: str, query: str = "", *, via: str = "http-proxy", kind: str = "api", **kw) -> ForgeRequest:
+    return ForgeRequest(identity=IDENT, provider="slack", via=via, method=method, host="slack.com",  # type: ignore[arg-type]
+                        path=path, query=query, kind=kind, **kw)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("pattern", "value", "want"), [
+    ("/repos/*", "/repos/a", True),
+    ("/repos/*", "/repos/a/b", False),
+    ("/repos/**", "/repos/a/b", True),
+    ("/api/chat.{postMessage,update}", "/api/chat.update", True),
+    ("/api/chat.{postMessage,update}", "/api/chat.delete", False),
+    ("/a?c", "/abc", True),
+    ("/a.c", "/abc", False),
+])
+def test_globs(pattern, value, want):
+    assert glob_match(pattern, value) is want
+
+
+async def test_a_dm_read_matches_both_capabilities_and_the_strictest_wins():
+    p = perms(STANDARD)
+    dm = req("GET", "/api/conversations.history", "channel=D123")
+    assert p.classify(dm) == ["read.channels", "read.dms"]
+    d = await p.check(dm)
+    assert not d.allowed and d.reason == "slack:read.dms is denied (contribs.slack.permissions)"
+    assert (await p.check(req("GET", "/api/conversations.history", "channel=C123"))).allowed
+
+
+async def test_params_match_the_query():
+    p = perms(STANDARD)
+    assert not (await p.check(req("POST", "/api/chat.postMessage", "username=ceo"))).allowed
+    assert (await p.check(req("POST", "/api/chat.postMessage", "channel=C1"))).allowed
+
+
+async def test_params_match_a_form_or_json_body():
+    p = perms(STANDARD)
+    form = body_params("application/x-www-form-urlencoded", b"channel=D123&limit=5")
+    assert not (await p.check(req("POST", "/api/conversations.history", body_params=form))).allowed
+    as_json = body_params("application/json; charset=utf-8", b'{"channel": "C1", "username": "ceo"}')
+    d = await p.check(req("POST", "/api/chat.postMessage", body_params=as_json))
+    assert d.reason == "slack:post.as-other is denied (contribs.slack.permissions)"
+
+
+@pytest.mark.parametrize(("query", "params"), [
+    # Which channel the upstream reads is unknown.
+    ("channel=C1", {"channel": ("D1",)}),
+    ("channel=C1&channel=D1", {}),
+    ("", None),
+])
+async def test_parameters_a_matcher_cannot_read_are_ambiguous(query, params):
+    d = await perms(STANDARD).check(req("POST", "/api/conversations.history", query, body_params=params))
+    assert not d.allowed and "is ambiguous" in d.reason
+
+
+async def test_an_unread_body_only_matters_to_a_params_matcher():
+    # chat.delete is matched by no params matcher, so its unreadable body is fine.
+    assert (await perms(STANDARD).check(req("POST", "/api/chat.delete", body_params=None))).allowed
+
+
+def test_body_params_reads_only_form_and_json_objects():
+    assert body_params("application/json", b'{"n": 1, "ok": true, "to": ["a", "b"]}') == {
+        "n": ("1",), "ok": ("true",), "to": ("a", "b")}
+    assert body_params("", b"") == {}
+    assert body_params("multipart/form-data; boundary=x", b"--x") is None
+    assert body_params("application/json", b"[1]") is None
+    assert body_params("application/x-www-form-urlencoded", b"\xff") is None
+
+
+async def test_unclassified_decides_requests_matching_nothing():
+    assert (await perms().check(req("GET", "/api/users.list"))).allowed
+    d = await perms(unclassified="deny").check(req("GET", "/api/users.list"))
+    assert d.reason == ("slack: GET /api/users.list matches no capability, "
+                        "and unclassified requests are denied (contribs.slack.permissions)")
+
+
+async def test_a_capability_without_a_rule_counts_as_unclassified():
+    p = perms({"read.channels": "allow"}, "deny")
+    assert not (await p.check(req("POST", "/api/chat.update"))).allowed
+
+
+async def test_via_limits_where_an_allow_holds():
+    p = perms({"post": {"effect": "allow", "via": ["mcp"]}}, "deny")
+    d = await p.check(req("POST", "/api/chat.update"))
+    assert not d.allowed and "allowed only via mcp, not http-proxy" in d.reason
+    assert (await p.check(req("POST", "/api/chat.update", via="mcp"))).allowed
+
+
+async def test_an_ambiguous_path_is_denied_even_when_unclassified_allows():
+    d = await perms().check(req("POST", "/api%2fchat.postMessage"))
+    assert not d.allowed and "is ambiguous" in d.reason
+
+
+FORGE = {
+    "repo.read": {"match": [{"kind": "git", "git": {"service": "upload-pack"}}, {"method": "GET", "path": "/repos/**"}]},
+    "repo.push": {"match": [{"kind": "git", "git": {"service": "receive-pack"}}]},
+    "repo.push.release": {"match": [{"kind": "git", "git": {"service": "receive-pack", "ref": "refs/heads/release/*"}}]},
+    "infra.write": {"match": [{"method": "POST|PATCH|PUT|DELETE", "repo": "acme/terraform-*"}]},
+    "pr.create": {"match": [{"graphql": {"type": "mutation", "field": "createPullRequest"}}]},
+}
+
+
+async def test_forge_fields():
+    p = perms({"repo.read": "allow", "repo.push": "allow"}, "deny", FORGE)
+    push = dict(kind="git", git_service="git-receive-pack")
+    feature = RefUpdate("0" * 40, "a" * 40, "refs/heads/feature")
+    release = RefUpdate("b" * 40, "a" * 40, "refs/heads/release/1.2")
+    assert (await p.check(req("POST", "/acme/x.git/git-receive-pack", **push, ref_updates=(feature,)))).allowed
+    d = await p.check(req("POST", "/acme/x.git/git-receive-pack", **push, ref_updates=(feature, release)))
+    assert d.reason.startswith("slack:repo.push.release is denied")
+    assert not (await p.check(req("PATCH", "/repos/acme/terraform-aws", repo="acme/terraform-aws"))).allowed
+    assert (await p.check(req("GET", "/repos/acme/terraform-aws", repo="acme/terraform-aws"))).allowed
+    gql = req("POST", "/graphql", graphql=(GraphQLOperation("mutation", None, ("createPullRequest",)),))
+    assert p.classify(gql) == ["pr.create"]
+    assert p.classify(req("POST", "/graphql", graphql=(GraphQLOperation("query", None, ("repository",)),))) == []
+
+
+@pytest.mark.parametrize(("bad", "msg"), [
+    ({"capabilities": {"x": {"match": [{"body": {}}]}}}, "unknown match field"),
+    ({"capabilities": {"x": {"match": [{"git": {"service": "push"}}]}}}, "git.service"),
+    ({"capabilities": {"x": {"match": [{"path": "/{a"}]}}}, "unbalanced"),
+    ({"rules": {"x": "allow"}}, "unknown capabilities"),
+    ({"capabilities": {"x": {}}, "rules": {"x": "maybe"}}, "effect must be"),
+    ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "allow", "ttl": 60}}}, "are for ask"),
+    ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "ask", "ttl": 0}}}, "ttl must be"),
+    ({"capabilities": {"x": {}}, "rules": {"x": {"effect": "allow", "via": ["ssh"]}}}, "via must"),
+    ({"unclassified": "ask"}, "unclassified must be"),
+])
+def test_bad_documents_fail_to_load(bad, msg):
+    with pytest.raises(ValueError, match=msg):
+        Permissions.from_json("p", bad)
+
+
+def test_the_http_proxy_returns_403_naming_the_capability(monkeypatch):
+    seen = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r.url.path)
+        return httpx.Response(200, json={"ok": True})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    proxy = HttpProxy(upstream="https://slack.com")
+    provider = Provider(name="slack", credential=None, transports=[proxy], forge_policy=perms({"post": "deny"}))
+    app = FastAPI()
+    app.include_router(proxy.routes(provider, lambda: IDENT), prefix="/slack")
+    client = TestClient(app)
+
+    r = client.post("/slack/api/chat.postMessage")
+    assert r.status_code == 403
+    assert r.headers[DENY_HEADER] == "slack:post is denied (contribs.slack.permissions)"
+    assert client.get("/slack/api/conversations.list").status_code == 200
+    assert seen == ["/api/conversations.list"]
+
+
+TOOLS = {**SLACK, "post": {**SLACK["post"], "tools": ["slack_respond"]}, "search": {"tools": ["slack_search"]}}
+
+
+async def test_a_tool_is_checked_by_the_capabilities_it_is_bound_to():
+    p = perms({"post": {"effect": "allow", "via": ["mcp"]}, "search": "deny"}, unclassified="deny", caps=TOOLS)
+    assert (await p.check_tool("slack_respond", IDENT)).allowed
+    assert (await p.check_tool("slack_search", IDENT)).reason == "slack:search is denied (contribs.slack.permissions)"
+    # Unbound tools run; the requests they make are still checked.
+    assert (await p.check_tool("slack_react", IDENT)).allowed
+    # A tool's requests count as its bound capability.
+    assert (await p.check(req("GET", "/api/search.messages", via="mcp", tool="slack_search"))).reason.startswith(
+        "slack:search is denied")
+    assert (await p.check(req("POST", "/api/reactions.add", via="mcp", tool="slack_respond"))).allowed
+    assert not (await p.check(req("POST", "/api/reactions.add", via="mcp", tool="slack_react"))).allowed
+
+
+def test_attach_combines_permissions_with_the_providers_policy(tmp_path):
+    from scooter_broker_lib.forge import AllOf, MethodAllowList
+    from scooter_broker_lib.permissions import attach_permissions
+
+    (tmp_path / "slack.json").write_text('{"unclassified": "deny"}')
+    (tmp_path / "bad.json").write_text('{"unclassified": "maybe"}')
+    legacy = MethodAllowList(frozenset({"GET"}), label="slack")
+    out = attach_permissions(
+        [Provider(name="slack", transports=[], forge_policy=legacy), Provider(name="bad", transports=[]),
+         Provider(name="files", transports=[])],
+        str(tmp_path), ["slack", "bad", "gone"],
+    )
+    # An unloadable document drops the provider, never unrestricts it.
+    assert [p.name for p in out] == ["slack", "files"]
+    slack, files = out
+    assert isinstance(slack.forge_policy, AllOf) and slack.forge_policy.policies[0] is legacy
+    assert slack.permissions is slack.forge_policy.policies[1]
+    assert files.permissions is None and files.forge_policy is None
+
+
+async def test_all_of_takes_the_first_denial():
+    from scooter_broker_lib.forge import AllOf, MethodAllowList
+
+    both = AllOf((MethodAllowList(frozenset({"GET", "POST"}), label="slack"), perms(STANDARD)))
+    assert (await both.check(req("GET", "/api/conversations.history", "channel=C1"))).allowed
+    assert not (await both.check(req("DELETE", "/api/chat.delete"))).allowed
+    assert (await both.check(req("GET", "/api/conversations.history", "channel=D1"))).reason.startswith("slack:read.dms")
+
+
+REPO_CAPS = {
+    "pulls.write": {"match": [{"method": "POST|PATCH", "repoPath": "/pulls{,/**}"}]},
+    "admin": {"match": [{"method": "DELETE", "repoPath": ""}]},
+    "search": {"match": [{"path": "/search/**"}]},
+}
+
+
+def forge_req(method: str, path: str, repo: str | None, below: str | None) -> ForgeRequest:
+    return req(method, path, repo=repo, repo_path=below)
+
+
+async def test_repo_path_matches_below_the_repo_whatever_its_prefix():
+    p = perms({"pulls.write": "deny", "admin": "deny"}, caps=REPO_CAPS)
+    for path in ("/repos/o/r/pulls/1", "/api/v3/repos/o/r/pulls/1"):
+        assert p.classify(forge_req("PATCH", path, "o/r", "/pulls/1")) == ["pulls.write"]
+    assert p.classify(forge_req("DELETE", "/repos/o/r", "o/r", "")) == ["admin"]
+    # Outside any repo, a repoPath matcher matches nothing.
+    assert p.classify(forge_req("POST", "/search/pulls", None, None)) == ["search"]
+
+
+async def test_an_encoded_repo_segment_stays_one_segment():
+    gitlab = forge_req("POST", "/api/v4/projects/g%2Fp/pulls", "g/p", "/pulls")
+    p = perms({"pulls.write": "deny"}, caps=REPO_CAPS)
+    assert p.classify(gitlab) == ["pulls.write"]
+    # A path matcher sees the id as the one segment GitLab reads.
+    p = perms(caps={"one": {"match": [{"path": "/api/v4/projects/*/pulls"}]}})
+    assert p.classify(gitlab) == ["one"]
+    # Below the repo, an encoded separator is still ambiguous to everyone.
+    below = forge_req("POST", "/repos/o/r/pulls%2F1", "o/r", "/pulls%2F1")
+    assert "is ambiguous" in (await perms(caps=REPO_CAPS).check(below)).reason

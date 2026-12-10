@@ -120,6 +120,8 @@ in
         # Only this half reads Jira keys, and the grammar is jira's.
         pythonDeps = ps: [ ps.scooterContrib.jira ];
       };
+      # Opt in with `contribs.gitlab.permissions.profile`; forgePolicy still applies.
+      permissions = import ./permissions.nix { inherit lib; };
     };
   };
 }
