@@ -29,11 +29,21 @@ async function tool(request: APIRequestContext, thread: string, name: string, ar
   return (await res.json()) as ToolAnswer;
 }
 
-/** Approve the card the call raised, through the panel. */
+/** Allow the card the call raised for its full time, through the panel. */
 async function approve(page: Page) {
   await expect(page.locator(panel.root)).toBeVisible({ timeout: 60_000 });
-  await page.locator(panel.option).filter({ hasText: /^\s*approve/i }).first().click();
+  await page.locator(panel.option).filter({ hasText: /^\s*allow for/i }).first().click();
   await expect(page.locator(panel.root)).toBeHidden({ timeout: 60_000 });
+}
+
+/** Call a tool that needs approval: it fails naming its card, then works once allowed. */
+async function approved(page: Page, request: APIRequestContext, thread: string, name: string, args: object) {
+  const asked = await tool(request, thread, name, args);
+  expect(asked.error, asked.text).toBe(true);
+  expect(asked.text).toMatch(/ask:\S+ k8s:\S+ needs approval/);
+  await approve(page);
+  const done = await tool(request, thread, name, args);
+  expect(done.error, done.text).toBe(false);
 }
 
 /** A conversation with a running sandbox; its thread id. */
@@ -63,14 +73,9 @@ fullOnly("needs a real API server enforcing RBAC and impersonation")(
 
       const thread = await liveThread(chat, page);
       try {
-        const asked = await tool(request, thread, "k8s_apply", {
+        await approved(page, request, thread, "k8s_apply", {
           manifests: `apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ${name}\ndata:\n  who: scooter-k8s\n`,
         });
-        // The plan-time dry run is already a write, so it passing is the first proof.
-        expect(asked.error, asked.text).toBe(false);
-        expect(asked.text).toContain("pending_approval");
-
-        await approve(page);
         await expect
           .poll(async () => (await request.get(`${HOOK}/k8s/configmap/${name}`)).status(), { timeout: 60_000 })
           .toBe(200);
@@ -86,12 +91,9 @@ fullOnly("needs a real API server enforcing RBAC and impersonation")(
       const pod = await (await request.get(`${HOOK}/k8s/pod/${thread}`)).text();
       const token = `exec${Date.now()}`;
 
-      const asked = await tool(request, thread, "k8s_exec", {
+      await approved(page, request, thread, "k8s_exec", {
         pod, container: "sandbox", command: ["sh", "-c", `echo ${token} > ${MARK}`],
       });
-      expect(asked.error, asked.text).toBe(false);
-      expect(asked.text).toContain("pending_approval");
-      await approve(page);
       await expect
         .poll(async () => (await request.get(`${HOOK}/k8s/mark/${thread}`)).text(), { timeout: 60_000 })
         .toBe(token);
