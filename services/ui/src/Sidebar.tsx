@@ -42,6 +42,7 @@ import {
 } from "./sessions.js";
 import { LinkText } from "./LinkText.js";
 import { LinkedResources } from "./LinkedResources.js";
+import { Subscriptions } from "./Subscriptions.js";
 import { mobileNav, useDrawer } from "./mobileNav.js";
 import { SourceBadge, sourceLabel, TitleBadge } from "./sourceIcon.js";
 import { reloadInto } from "./appUpdate.js";
@@ -1066,6 +1067,8 @@ export const Sidebar = memo(function Sidebar({ app = false }: { app?: boolean })
       {/* The current conversation's external resources, collapsible and hidden when
           there are none. */}
       <LinkedResources />
+      {/* What the conversation listens for on the notification bus; hidden when nothing. */}
+      <Subscriptions />
       {app && (
         <div data-testid="sidebar-foot" className="flex items-center justify-between gap-2 border-t border-sidebar-border px-3 py-2">
           <span className="min-w-0">
