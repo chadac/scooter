@@ -93,6 +93,44 @@ describe("events.integrity — replays an in-flight (unflushed) append", () => {
   });
 });
 
+describe("events.integrity — a message mid-append when the replay reads", () => {
+  it("opens the message for the client when only its START was logged before the replay", async () => {
+    const root = mkdtempSync(join(tmpdir(), "integrity-route-"));
+    try {
+      const store = createFileConversationStore(root);
+      const id = "conv-split";
+      const api = createManagementApi({ sessions: stubSessions(id), store, server: stubServer, answerInterrupt: async () => ({ ok: true }) });
+      // Postgres commits per event, so replay can see START alone.
+      await store.appendEvent(id, { type: "RUN_STARTED", threadId: id, runId: "r1" } as unknown as AguiEvent);
+      await store.appendEvent(id, { type: "TEXT_MESSAGE_START", messageId: "u1", role: "user" } as unknown as AguiEvent);
+
+      const stream = startIntegrity(api, id);
+      await new Promise((r) => setTimeout(r, 50));
+      await store.appendEvent(id, userMsg("beta conversation"));
+      await store.appendEvent(id, { type: "TEXT_MESSAGE_END", messageId: "u1" } as unknown as AguiEvent);
+      await new Promise((r) => setTimeout(r, 20));
+      stream.close();
+      await stream.done;
+
+      // Live frames arrive after the handler returns.
+      const frames = stream.body()
+        .split("\n\n").filter(Boolean)
+        .map((f) => JSON.parse(f.replace(/^data: /, "")) as { event?: { type: string; messageId?: string; messages?: Array<{ id: string }> } });
+      const opensAt = frames.findIndex(
+        (f) =>
+          (f.event?.type === "MESSAGES_SNAPSHOT" && f.event.messages?.some((m) => m.id === "u1")) ||
+          (f.event?.type === "TEXT_MESSAGE_START" && f.event.messageId === "u1"),
+      );
+      const contentAt = frames.findIndex((f) => f.event?.type === "TEXT_MESSAGE_CONTENT" && f.event.messageId === "u1");
+      expect(contentAt, "the live CONTENT must reach the client").toBeGreaterThan(-1);
+      expect(opensAt, "something must open u1 before its CONTENT, or the client drops it").toBeGreaterThan(-1);
+      expect(opensAt).toBeLessThan(contentAt);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("events.integrity — system messages", () => {
   it("stamps each replayed SYSTEM_MESSAGE with the snapshot message it followed", async () => {
     const root = mkdtempSync(join(tmpdir(), "integrity-route-"));

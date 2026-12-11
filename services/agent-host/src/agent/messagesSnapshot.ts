@@ -41,6 +41,8 @@ export function foldToMessages(
   let openAssistant: SnapshotMessage | undefined;
   // SYSTEM_MESSAGE id -> index into `out` of the message open when it arrived (-1 = none yet).
   const sysAt: Array<[string, number]> = [];
+  // Messages still streaming, kept even while empty.
+  const streaming = new Set<string>();
 
   // The event being folded, so `open` can stamp the message with that event's `ts`.
   let ts: unknown;
@@ -49,6 +51,7 @@ export function foldToMessages(
     if (typeof ts === "number") m.createdAt = ts;
     byId.set(id, m);
     out.push(m);
+    streaming.add(id);
     return m;
   };
 
@@ -65,7 +68,12 @@ export function foldToMessages(
       case "REASONING_MESSAGE_START":
         open(e.messageId, "reasoning");
         break;
+      case "REASONING_MESSAGE_END":
+      case "REASONING_END":
+        streaming.delete(e.messageId);
+        break;
       case "TEXT_MESSAGE_END":
+        streaming.delete(e.messageId);
         // Close the assistant turn, so a tool call that starts after it belongs to the next turn.
         if (openAssistant?.id === e.messageId) openAssistant = undefined;
         break;
@@ -129,12 +137,19 @@ export function foldToMessages(
         // Not a message; only its position is recorded.
         if (anchors && e.messageId) sysAt.push([e.messageId, out.length - 1]);
         break;
+      case "RUN_STARTED":
+      case "RUN_FINISHED":
+      case "RUN_ERROR":
+        // A run boundary settles every message it left open.
+        streaming.clear();
+        break;
       default:
-        break; // RUN_*, QUEUE_UPDATED, CONTEXT_USAGE: not messages
+        break; // QUEUE_UPDATED, CONTEXT_USAGE: not messages
     }
   }
-  // Drop framing that produced nothing renderable (an opened-but-empty message).
-  const kept = (m: SnapshotMessage) => m.content !== "" || (m.toolCalls?.length ?? 0) > 0 || m.role === "tool";
+  // Drop empty framing unless its content is still streaming.
+  const kept = (m: SnapshotMessage) =>
+    m.content !== "" || (m.toolCalls?.length ?? 0) > 0 || m.role === "tool" || streaming.has(m.id);
   if (anchors) {
     // An anchor that was dropped as empty falls back to the nearest kept message before it.
     for (const [id, at] of sysAt) {

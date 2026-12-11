@@ -123,6 +123,36 @@ describe("foldToMessages", () => {
     expect(out).toEqual([]);
   });
 
+  it("keeps a message whose START is logged but whose CONTENT is still being appended", () => {
+    // The replay read START before CONTENT was appended.
+    const out = foldToMessages([
+      ev({ type: "RUN_STARTED", threadId: "t", runId: "r" }),
+      ev({ type: "TEXT_MESSAGE_START", messageId: "u1", role: "user" }),
+    ]);
+    expect(out).toEqual([{ id: "u1", role: "user", content: "" }]);
+  });
+
+  it("keeps an open, still-empty assistant or reasoning message mid-run", () => {
+    const out = foldToMessages([
+      ev({ type: "RUN_STARTED", threadId: "t", runId: "r" }),
+      ev({ type: "REASONING_MESSAGE_START", messageId: "r1" }),
+      ev({ type: "REASONING_MESSAGE_END", messageId: "r1" }),
+      ev({ type: "TEXT_MESSAGE_START", messageId: "a1", role: "assistant" }),
+    ]);
+    expect(out.map((m) => m.id)).toEqual(["a1"]);
+  });
+
+  it("drops an empty message a finished or superseded run left open", () => {
+    const out = foldToMessages([
+      ev({ type: "RUN_STARTED", threadId: "t", runId: "r1" }),
+      ev({ type: "TEXT_MESSAGE_START", messageId: "crashed", role: "assistant" }),
+      ev({ type: "RUN_STARTED", threadId: "t", runId: "r2" }),
+      ev({ type: "TEXT_MESSAGE_START", messageId: "unfinished", role: "assistant" }),
+      ev({ type: "RUN_ERROR", message: "boom" }),
+    ]);
+    expect(out).toEqual([]);
+  });
+
   it("THE REAL CONVERSATION: folds 9704 events without losing turns", () => {
     const LOG = "/tmp/claude-1000/-home-chadac-code-github-com-chadac-scooter/b878834b-0733-464c-a5a9-e6f74aa3e41a/scratchpad/events.jsonl";
     if (!existsSync(LOG)) return;
