@@ -11,6 +11,7 @@ triggers:
 - review this file with me
 - file viewer
 - share a file
+- download a file
 - walk me through the code
 - read along
 ---
@@ -63,8 +64,17 @@ platform auto-starts it.
 - **Diagrams**: ` ```mermaid ` and ` ```dot ` fences in markdown, and `.mmd`,
   `.mermaid`, `.dot` and `.gv` files, draw as Mermaid or Graphviz diagrams. A
   diagram that fails to parse shows its source and the error, so check it.
-- Other binaries and text files past 2 MB report themselves instead of rendering —
-  say so rather than retrying.
+- Other binaries and text files past 2 MB report themselves instead of rendering,
+  with a **Download** button. Every file has one in the header.
+- A folder (`?path=out/`) lists its entries with a **Download as .zip** button.
+  The zip leaves out the dimmed directories and symlinks, and is refused past
+  1 GiB or 20,000 entries, and for the workspace root.
+
+## Handing over a file
+
+To give the user an artifact (a zip, PDF, spreadsheet, parquet), link the
+**file itself**, `?path=out/report.zip`, not the folder it is in: the page opens
+on its Download button. Link the folder only when they want all of it as a zip.
 
 Two things worth using in a link, because they land the user where you mean:
 

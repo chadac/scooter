@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, CircleHelp, Code2, Eye, FileSearch, Loader2, MessageSquare, Moon, PanelLeft, RefreshCw, Sun } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleHelp, Code2, Download, Eye, FileSearch, Loader2, MessageSquare, Moon, PanelLeft, RefreshCw, Sun } from "lucide-react";
 import clsx from "clsx";
-import { api, CONVERSATION_URL, outbox, threadsOf, useOutbox, type Annotation, type FileView, type Question } from "./api";
+import { api, ApiError, CONVERSATION_URL, downloadUrl, outbox, threadsOf, useOutbox, type Annotation, type Entry, type FileView, type Question } from "./api";
 import { overlay, overlayQuestions } from "./outbox";
 import { Tree } from "./Tree";
 import { CodePane } from "./CodePane";
@@ -12,6 +12,7 @@ import { Diagram, diagramLang } from "./Diagram";
 import { RetryAll } from "./Thread";
 import { current, navigate, onNavigate } from "./nav";
 import { useNarrow } from "./media";
+import { DownloadLink, DownloadZip, FolderPane } from "./FolderPane";
 
 function useDark() {
   const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -66,6 +67,8 @@ function useLive() {
 export function App() {
   const [{ path, hash }, setLoc] = useState(current);
   const [file, setFile] = useState<FileView | null>(null);
+  // The entries, when the address names a folder.
+  const [dir, setDir] = useState<Entry[] | null>(null);
   const [error, setError] = useState("");
   const [served, setAnnotations] = useState<Annotation[]>([]);
   const [servedQuestions, setQuestions] = useState<Question[]>([]);
@@ -117,10 +120,15 @@ export function App() {
   useEffect(() => {
     if (!path) return;
     setError("");
+    setDir(null);
     etag.current = "";
-    load(path, true).catch((e) => {
+    load(path, true).catch(async (e) => {
       setFile(null);
-      setError(String(e.message ?? e));
+      // /api/file refuses a folder with 400; list it instead.
+      const entries = e instanceof ApiError && e.status === 400 ? await api.list(path).then((l) => l.entries, () => null) : null;
+      if (shown.current !== path) return;
+      if (entries) setDir(entries);
+      else setError(String(e.message ?? e));
     });
   }, [path, load]);
 
@@ -142,7 +150,7 @@ export function App() {
   // Live: the server pushes an event when the file or its notes change, and the page
   // refetches through the ordinary routes (the file costs nothing if it is unchanged).
   useEffect(() => {
-    if (!path || !live) return;
+    if (!path || !live || dir) return;
     // One load at a time; events that land mid-load fold into one more.
     let busy = false;
     let again = false;
@@ -166,7 +174,7 @@ export function App() {
     es.addEventListener("file", refetch);
     es.addEventListener("notes", refetch);
     return () => es.close();
-  }, [path, live, load]);
+  }, [path, live, load, dir]);
 
   const threads = useMemo(() => threadsOf(annotations), [annotations]);
   const refresh = () => {
@@ -247,6 +255,8 @@ export function App() {
               </button>
             </div>
           )}
+          {shownFile && <DownloadLink path={path} />}
+          {dir && <DownloadZip path={path} />}
           <span aria-hidden className="mx-0.5 h-5 w-px bg-border max-md:hidden" />
           <button
             className={clsx("icon-btn", live && "text-brand")}
@@ -293,10 +303,15 @@ export function App() {
             </div>
           )}
           {file && file.path === path && (file.renderer === "binary" || file.renderer === "too-large") && (
-            <div className="m-auto font-sans text-sm text-muted-foreground">
+            <div className="m-auto flex flex-col items-center gap-3 font-sans text-sm text-muted-foreground">
               {file.renderer === "binary" ? "Binary file, not shown." : "Too large to show."}
+              <a className="btn-primary" href={downloadUrl(path)} download>
+                <Download className="size-3.5" />
+                Download
+              </a>
             </div>
           )}
+          {dir && <FolderPane path={path} entries={dir} />}
           {file && file.path === path && image && !(previewable && source) && <ImagePane file={file} />}
           {file && file.path === path && html && !source && <HtmlPane path={path} body={file.body} />}
           {file && file.path === path && diagram && !source && (

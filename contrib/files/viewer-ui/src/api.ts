@@ -95,6 +95,24 @@ async function reach(url: string, init?: RequestInit): Promise<Response> {
 export const rawUrl = (path: string, v = "") =>
   `${BASE}/api/raw?${new URLSearchParams(v ? { path, v } : { path })}`;
 
+/** The file as an attachment, or the folder as a zip. */
+export const downloadUrl = (path: string) => `${BASE}/api/download?${new URLSearchParams({ path })}`;
+
+/** Why a download would be refused (e.g. a folder past the zip cap), or "" if it wouldn't. */
+export async function downloadRefusal(path: string): Promise<string> {
+  const head = await reach(downloadUrl(path), { method: "HEAD" });
+  if (head.ok) return "";
+  // HEAD has no body; the refused GET carries the message.
+  const stop = new AbortController();
+  const r = await reach(downloadUrl(path), { signal: stop.signal });
+  if (r.ok) {
+    stop.abort();
+    return "";
+  }
+  const data = await r.json().catch(() => ({}));
+  return data.error ?? `${r.status} ${r.statusText}`;
+}
+
 export const api = {
   list: (path: string) => call<Listing>("GET", "list", undefined, { path }),
   file: (path: string) => call<FileView>("GET", "file", undefined, { path }),

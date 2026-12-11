@@ -19,8 +19,10 @@ import mimetypes
 import os
 import posixpath
 import re
+import shutil
 import threading
 import urllib.parse
+import zipfile
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -71,7 +73,32 @@ RENDERERS = {
 MAX_BODY_BYTES = 128 * 1024
 
 # Readable and never writable; a POST to one of these is refused as 405.
-READ_ONLY_ROUTES = ("/api/list", "/api/file", "/api/raw", "/api/health", "/api/questions", "/api/events")
+READ_ONLY_ROUTES = (
+    "/api/list",
+    "/api/file",
+    "/api/raw",
+    "/api/download",
+    "/api/health",
+    "/api/questions",
+    "/api/events",
+)
+
+# Downloads stream in pieces this size, never whole.
+DOWNLOAD_CHUNK = 64 * 1024
+
+# A folder past either cap is refused before sending anything.
+ZIP_MAX_BYTES = 1024 * 1024 * 1024
+ZIP_MAX_ENTRIES = 20_000
+
+# Already compressed: deflating these again only burns CPU.
+PRECOMPRESSED = {
+    ".zip", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".whl", ".jar",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif",
+    ".mp3", ".mp4", ".mov", ".webm", ".pdf", ".parquet", ".xlsx", ".docx", ".pptx",
+}
+
+# Inert: HTML or SVG served from here never runs script.
+INERT_CSP = "default-src 'none'; style-src 'unsafe-inline'"
 
 # The event stream checks the open file this often (stdlib has no inotify; a stat is
 # cheap and local), and sends a comment line this often so a proxy never idles it out.
@@ -87,6 +114,10 @@ SHOW_DOTS = {".github", ".scooter"}
 
 class _Unavailable(Exception):
     """This viewer was configured without the feature the request needs."""
+
+
+class _TooLarge(Exception):
+    """A download past one of the zip caps, answered as 413."""
 
 
 @dataclass(frozen=True)
@@ -113,6 +144,8 @@ class Config:
     conversation_id: str = ""
     # This conversation's chat page, linked from the header.
     conversation_url: str = ""
+    zip_max_bytes: int = ZIP_MAX_BYTES
+    zip_max_entries: int = ZIP_MAX_ENTRIES
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -134,6 +167,8 @@ class Config:
             self_token_path=env.get("SCOOTER_SELF_TOKEN_PATH", ""),
             conversation_id=env.get("CONVERSATION_ID", ""),
             conversation_url=env.get("CONVERSATION_URL", ""),
+            zip_max_bytes=int(env.get("SCOOTER_FILES_ZIP_MAX_BYTES") or ZIP_MAX_BYTES),
+            zip_max_entries=int(env.get("SCOOTER_FILES_ZIP_MAX_ENTRIES") or ZIP_MAX_ENTRIES),
         )
 
 
@@ -155,6 +190,97 @@ def resolve(root: Path, rel: str) -> Path:
 
 def rel_of(root: Path, path: Path) -> str:
     return "" if path == root else str(path.relative_to(root))
+
+
+def attachment(name: str) -> str:
+    """A content-disposition that names the file in any browser."""
+    ascii_name = "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "_" for c in name)
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{urllib.parse.quote(name, safe='')}"
+
+
+@dataclass
+class ZipPlan:
+    """What a folder's zip will hold, decided before any byte is sent."""
+
+    # (path on disk, name in the archive), directories ending in "/".
+    entries: list[tuple[Path, str]]
+    # "name: reason" lines for _skipped.txt.
+    skipped: list[str]
+
+
+def plan_zip(top: Path, max_bytes: int, max_entries: int) -> ZipPlan:
+    """Walk `top` without following links; raise _TooLarge past a cap."""
+    plan = ZipPlan(entries=[], skipped=[])
+    total = 0
+    stack = [(top, top.name)]
+    while stack:
+        here, arc = stack.pop()
+        try:
+            with os.scandir(here) as it:
+                found = sorted(it, key=lambda e: e.name)
+        except OSError as exc:
+            if here == top:
+                raise
+            plan.skipped.append(f"{arc}/: {exc.strerror or exc}")
+            continue
+        plan.entries.append((here, f"{arc}/"))
+        for entry in found:
+            name = f"{arc}/{entry.name}"
+            path = Path(entry.path)
+            try:
+                if entry.is_symlink():
+                    plan.skipped.append(f"{name}: symlink, not followed")
+                elif entry.is_dir(follow_symlinks=False):
+                    if entry.name not in SKIP_DIRS:
+                        stack.append((path, name))
+                elif entry.is_file(follow_symlinks=False):
+                    total += entry.stat(follow_symlinks=False).st_size
+                    plan.entries.append((path, name))
+                else:
+                    plan.skipped.append(f"{name}: not a regular file")
+            except OSError as exc:
+                plan.skipped.append(f"{name}: {exc.strerror or exc}")
+            if len(plan.entries) > max_entries:
+                raise _TooLarge(f"folder has more than {max_entries:,} entries, the zip limit")
+            if total > max_bytes:
+                raise _TooLarge(f"folder is larger than {max_bytes / 2**20:,.0f} MiB, the zip limit")
+    return plan
+
+
+def copy_exact(src, out, n: int) -> None:
+    """Send exactly `n` bytes, so a growing file can't overrun content-length."""
+    while n > 0:
+        piece = src.read(min(DOWNLOAD_CHUNK, n))
+        if not piece:
+            raise OSError("file shrank while it was sent")
+        out.write(piece)
+        n -= len(piece)
+
+
+class Chunked:
+    """A write-only stream that frames its bytes as HTTP chunks."""
+
+    def __init__(self, out):
+        self.out = out
+        self.buf = bytearray()
+
+    def write(self, data) -> int:
+        self.buf += data
+        if len(self.buf) >= DOWNLOAD_CHUNK:
+            self.emit()
+        return len(data)
+
+    def flush(self) -> None:
+        """zipfile calls this; chunks go out by size instead."""
+
+    def emit(self) -> None:
+        if self.buf:
+            self.out.write(b"%x\r\n%s\r\n" % (len(self.buf), self.buf))
+            self.buf.clear()
+
+    def close(self) -> None:
+        self.emit()
+        self.out.write(b"0\r\n\r\n")
 
 
 def listing(root: Path, path: Path) -> dict:
@@ -245,7 +371,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("content-length", str(len(body)))
         self.send_header("cache-control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def send_json(self, payload: dict, status: HTTPStatus = HTTPStatus.OK) -> None:
         self.send_body(status, json.dumps(payload).encode(), "application/json")
@@ -273,6 +400,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.serve_file(want)
             if route == "/api/raw":
                 return self.serve_raw(want)
+            if route == "/api/download":
+                return self.serve_download(want)
             if route == "/api/annotations":
                 return self.serve_annotations(want)
             if route == "/api/questions":
@@ -291,6 +420,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
         except _Unavailable as exc:
             return self.fail(HTTPStatus.NOT_IMPLEMENTED, str(exc))
+        except _TooLarge as exc:
+            return self.fail(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
         except ValueError as exc:
             return self.fail(HTTPStatus.BAD_REQUEST, str(exc))
         except FileNotFoundError:
@@ -299,6 +430,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(HTTPStatus.FORBIDDEN, "permission denied")
 
         self.fail(HTTPStatus.NOT_FOUND, f"no route {route}")
+
+    def do_HEAD(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's casing
+        """A download's status without its body, so the page can check first."""
+        route, _ = self.route_of(self.path)
+        if route == "/api/download":
+            return self.do_GET()
+        self.fail(HTTPStatus.METHOD_NOT_ALLOWED, "HEAD is only answered for /api/download")
 
     # --- annotations ------------------------------------------------------------
 
@@ -623,11 +761,82 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("content-type", ctype or "application/octet-stream")
         self.send_header("content-length", str(len(body)))
         # An SVG is a document: inert, or it runs script in the viewer's origin.
-        self.send_header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'")
+        self.send_header("content-security-policy", INERT_CSP)
         self.send_header("x-content-type-options", "nosniff")
         self.send_header("cache-control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def serve_download(self, want: str) -> None:
+        """A file as an attachment, or a folder as a streamed zip."""
+        target = resolve(self.cfg.root, want)
+        if not target.exists():
+            raise FileNotFoundError(want)
+        if target == self.cfg.root:
+            return self.fail(HTTPStatus.BAD_REQUEST, "the workspace root can't be downloaded; pick a folder")
+        if target.is_dir():
+            return self.send_zip(target)
+        if not target.is_file():
+            return self.fail(HTTPStatus.BAD_REQUEST, "not a file or folder")
+        with target.open("rb") as src:
+            size = os.fstat(src.fileno()).st_size
+            self.send_download_headers(target.name, length=size)
+            if self.command != "HEAD":
+                self.stream(lambda: copy_exact(src, self.wfile, size))
+
+    def send_download_headers(self, name: str, length: int | None) -> None:
+        self.send_response(HTTPStatus.OK)
+        self.send_header("content-type", "application/zip" if length is None else "application/octet-stream")
+        self.send_header("content-disposition", attachment(name))
+        if length is None:
+            self.send_header("transfer-encoding", "chunked")
+        else:
+            self.send_header("content-length", str(length))
+        self.send_header("content-security-policy", INERT_CSP)
+        self.send_header("x-content-type-options", "nosniff")
+        self.send_header("cache-control", "no-store")
+        self.end_headers()
+
+    def send_zip(self, top: Path) -> None:
+        plan = plan_zip(top, self.cfg.zip_max_bytes, self.cfg.zip_max_entries)
+        self.send_download_headers(f"{top.name}.zip", length=None)
+        if self.command != "HEAD":
+            self.stream(lambda: self.write_zip(top, plan))
+
+    def write_zip(self, top: Path, plan: ZipPlan) -> None:
+        out = Chunked(self.wfile)
+        # Non-seekable output: zipfile writes data descriptors, no temp file.
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+            for path, arc in plan.entries:
+                if arc.endswith("/"):
+                    zf.mkdir(arc)
+                    continue
+                # Refused: a parent became a link after the walk.
+                if resolve(self.cfg.root, rel_of(self.cfg.root, path)) != path:
+                    plan.skipped.append(f"{arc}: left the workspace")
+                    continue
+                try:
+                    # Nix-store copies have 1970 mtimes, which zip can't hold.
+                    info = zipfile.ZipInfo.from_file(path, arc, strict_timestamps=False)
+                    src = path.open("rb")
+                except OSError as exc:
+                    plan.skipped.append(f"{arc}: {exc.strerror or exc}")
+                    continue
+                stored = path.suffix.lower() in PRECOMPRESSED
+                info.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+                with src, zf.open(info, "w") as dest:
+                    shutil.copyfileobj(src, dest, DOWNLOAD_CHUNK)
+            if plan.skipped:
+                zf.writestr(f"{top.name}/_skipped.txt", "\n".join(plan.skipped) + "\n")
+        out.close()
+
+    def stream(self, send) -> None:
+        """Run `send` after the headers; a failure can only cut the connection."""
+        try:
+            send()
+        except Exception as exc:  # noqa: BLE001 - nothing to answer once headers are out
+            self.log_message("download cut short: %s", exc)
+            self.close_connection = True
 
 
 class Server(ThreadingHTTPServer):

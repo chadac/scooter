@@ -9,11 +9,14 @@ socket rather than calling the handler's methods.
 from __future__ import annotations
 
 import contextlib
+import io
 import json
+import os
 import sys
 import threading
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -413,3 +416,205 @@ def test_config_without_a_base_serves_at_the_root(workspace: Path) -> None:
     # How it runs under `python server.py` on a developer's laptop.
     cfg = server.Config.from_env({"SCOOTER_FILES_ROOT": str(workspace)})
     assert cfg.base == ""
+
+
+# --- downloads --------------------------------------------------------------------
+
+
+def fetch(client, path: str, method: str = "GET"):
+    """(status, headers, body) for a request, errors included."""
+    req = urllib.request.Request(client.url(path), method=method)
+    try:
+        with urllib.request.urlopen(req) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.headers, exc.read()
+
+
+def unzip(body: bytes) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(body)) as zf:
+        return {i.filename: zf.read(i) for i in zf.infolist()}
+
+
+def test_download_serves_a_binary_file_as_an_attachment(client, workspace: Path) -> None:
+    status, headers, body = fetch(client, "/api/download?path=blob.bin")
+    assert status == 200 and body == (workspace / "blob.bin").read_bytes()
+    assert headers["content-length"] == str(len(body))
+    assert headers["content-type"] == "application/octet-stream"
+    assert headers["content-disposition"].startswith('attachment; filename="blob.bin"')
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["content-security-policy"] == server.INERT_CSP
+
+
+def test_download_never_serves_html_inline(client, workspace: Path) -> None:
+    (workspace / "page.html").write_text("<script>alert(1)</script>")
+    _, headers, _ = fetch(client, "/api/download?path=page.html")
+    assert headers["content-type"] == "application/octet-stream"
+    assert headers["content-disposition"].startswith("attachment;")
+
+
+def test_download_names_a_non_ascii_file(client, workspace: Path) -> None:
+    (workspace / "résumé ✓.pdf").write_bytes(b"%PDF")
+    status, headers, body = fetch(client, "/api/download?path=r%C3%A9sum%C3%A9%20%E2%9C%93.pdf")
+    assert status == 200 and body == b"%PDF"
+    disposition = headers["content-disposition"]
+    assert 'filename="r_sum_ _.pdf"' in disposition
+    assert "filename*=UTF-8''r%C3%A9sum%C3%A9%20%E2%9C%93.pdf" in disposition
+
+
+def test_download_streams_a_file_past_the_read_cap(client, workspace: Path) -> None:
+    big = os.urandom(server.MAX_READ_BYTES + 3)
+    (workspace / "big.zip").write_bytes(big)
+    status, _, body = fetch(client, "/api/download?path=big.zip")
+    assert status == 200 and body == big
+
+
+def test_download_zips_a_folder(client, workspace: Path) -> None:
+    out = workspace / "out"
+    (out / "sub").mkdir(parents=True)
+    (out / "a.txt").write_text("a\n")
+    (out / "sub" / "b.png").write_bytes(b"\x89PNG")
+    (out / ".env").write_text("K=v\n")
+    (out / "node_modules" / "x").mkdir(parents=True)
+    (out / "node_modules" / "x" / "i.js").write_text("1")
+    status, headers, body = fetch(client, "/api/download?path=out")
+    assert status == 200
+    assert headers["content-type"] == "application/zip"
+    assert headers["transfer-encoding"] == "chunked"
+    assert headers["content-disposition"].startswith('attachment; filename="out.zip"')
+    files = unzip(body)
+    assert files == {"out/": b"", "out/.env": b"K=v\n", "out/a.txt": b"a\n", "out/sub/": b"", "out/sub/b.png": b"\x89PNG"}
+
+
+def test_download_zips_a_file_older_than_1980(client, workspace: Path) -> None:
+    (workspace / "old").mkdir()
+    (workspace / "old" / "a.txt").write_text("a\n")
+    os.utime(workspace / "old" / "a.txt", (1, 1))
+    status, _, body = fetch(client, "/api/download?path=old")
+    assert status == 200 and unzip(body)["old/a.txt"] == b"a\n"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+def test_download_refuses_an_unreadable_folder(client, workspace: Path) -> None:
+    (workspace / "locked").mkdir()
+    (workspace / "locked").chmod(0)
+    try:
+        assert fetch(client, "/api/download?path=locked")[0] == 403
+    finally:
+        (workspace / "locked").chmod(0o700)
+
+
+def test_download_zips_an_empty_folder(client, workspace: Path) -> None:
+    (workspace / "empty").mkdir()
+    status, _, body = fetch(client, "/api/download?path=empty")
+    assert status == 200 and unzip(body) == {"empty/": b""}
+
+
+def test_download_refuses_the_workspace_root(client) -> None:
+    for path in ("", "/", "."):
+        status, _, body = fetch(client, f"/api/download?path={path}")
+        assert status == 400 and "root" in json.loads(body)["error"]
+
+
+@pytest.mark.parametrize("path", ["../outside.txt", "repo/../../outside.txt"])
+def test_download_refuses_traversal(client, path: str) -> None:
+    status, _, _ = fetch(client, f"/api/download?path={path}")
+    assert status == 400
+
+
+def test_download_reads_an_absolute_path_under_the_root(client, workspace: Path) -> None:
+    status, _, body = fetch(client, f"/api/download?path={workspace.parent}/outside.txt")
+    assert status == 404 and b"not in the workspace" not in body
+
+
+def test_download_refuses_a_symlink_out_of_the_root(client, workspace: Path) -> None:
+    (workspace / "link.txt").symlink_to(workspace.parent / "outside.txt")
+    (workspace / "linkdir").symlink_to(workspace.parent)
+    assert fetch(client, "/api/download?path=link.txt")[0] == 400
+    assert fetch(client, "/api/download?path=linkdir")[0] == 400
+
+
+def test_download_zip_leaves_out_symlinks(client, workspace: Path) -> None:
+    out = workspace / "out"
+    out.mkdir()
+    (out / "a.txt").write_text("a\n")
+    (out / "escape.txt").symlink_to(workspace.parent / "outside.txt")
+    (out / "up").symlink_to(workspace.parent)
+    status, _, body = fetch(client, "/api/download?path=out")
+    files = unzip(body)
+    assert status == 200
+    assert set(files) == {"out/", "out/a.txt", "out/_skipped.txt"}
+    assert b"not in the workspace" not in body
+    skipped = files["out/_skipped.txt"].decode()
+    assert "out/escape.txt: symlink" in skipped and "out/up: symlink" in skipped
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_download_zip_lists_unreadable_files(client, workspace: Path) -> None:
+    out = workspace / "out"
+    out.mkdir()
+    (out / "a.txt").write_text("a\n")
+    (out / "secret").write_text("s")
+    (out / "secret").chmod(0)
+    try:
+        status, _, body = fetch(client, "/api/download?path=out")
+    finally:
+        (out / "secret").chmod(0o600)
+    files = unzip(body)
+    assert status == 200 and files["out/a.txt"] == b"a\n" and "out/secret" not in files
+    assert "out/secret" in files["out/_skipped.txt"].decode()
+
+
+def test_download_refuses_a_folder_with_too_many_entries(workspace: Path, static: Path) -> None:
+    cfg = server.Config(root=workspace, base="/c/conv-test/files", port=0, static=static, zip_max_entries=3)
+    out = workspace / "out"
+    out.mkdir()
+    for i in range(5):
+        (out / f"{i}.txt").write_text("x")
+    with running(cfg) as client:
+        status, headers, body = fetch(client, "/api/download?path=out")
+    assert status == 413 and headers["content-type"] == "application/json"
+    assert "3 entries" in json.loads(body)["error"]
+
+
+def test_download_refuses_a_folder_past_the_byte_cap(workspace: Path, static: Path) -> None:
+    cfg = server.Config(root=workspace, base="/c/conv-test/files", port=0, static=static, zip_max_bytes=2**20)
+    out = workspace / "out"
+    out.mkdir()
+    (out / "big.bin").write_bytes(b"\0" * (2**20 + 1))
+    with running(cfg) as client:
+        status, _, body = fetch(client, "/api/download?path=out")
+        head = fetch(client, "/api/download?path=out", method="HEAD")
+    assert status == 413 and "1 MiB" in json.loads(body)["error"]
+    assert head[0] == 413 and head[2] == b""
+
+
+def test_download_head_checks_without_a_body(client, workspace: Path) -> None:
+    (workspace / "out").mkdir()
+    status, headers, body = fetch(client, "/api/download?path=out", method="HEAD")
+    assert status == 200 and body == b""
+    assert headers["content-disposition"].startswith("attachment;")
+    assert fetch(client, "/api/download?path=nope", method="HEAD")[0] == 404
+    assert fetch(client, "/api/list?path=", method="HEAD")[0] == 405
+
+
+def test_download_is_read_only(client) -> None:
+    req = urllib.request.Request(client.url("/api/download?path=main.py"), data=b"{}", method="POST")
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req)
+    assert exc.value.code == 405
+
+
+def test_download_answers_only_under_the_base(client) -> None:
+    assert client("/api/download?path=main.py", base=False)[0] == 404
+    assert client("/api/download?path=main.py") == (200, b"print('hi')\n")
+
+
+def test_download_of_a_missing_path_is_404(client) -> None:
+    assert fetch(client, "/api/download?path=nope.zip")[0] == 404
+
+
+def test_raw_still_refuses_an_archive(client, workspace: Path) -> None:
+    (workspace / "t.zip").write_bytes(b"PK\x05\x06" + b"\0" * 18)
+    status, payload = client.json("/api/raw?path=t.zip")
+    assert status == 400 and "image" in payload["error"]
