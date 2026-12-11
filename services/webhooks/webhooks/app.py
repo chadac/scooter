@@ -12,7 +12,7 @@ from scooter_webhooks_lib import store as db
 from .config import db_settings, require_relay_key, settings
 from scooter_lib.logging_config import configure_logging
 from scooter_webhooks_lib.registry import discover_webhooks
-from scooter_webhooks_lib import agent_host_client, policy, tasks
+from scooter_webhooks_lib import agent_host_client, events, policy, tasks
 from scooter_webhooks_lib.agent_host_client import resolve_sandbox_to_conversation
 
 # Bound at import rather than in the lifespan, since handlers are discovered at import.
@@ -25,6 +25,7 @@ configure_logging("webhooks", settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db(db_settings)
+    events.init_events(db_settings.event_queue_dsn)
     loops = [
         asyncio.create_task(h.background(), name=f"{h.name}.background")
         for h in _handlers if h.background is not None
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI):
     # Let in-flight deliveries finish before the pool closes.
     await tasks.drain(timeout=10)
     await db.close_db()
+    await events.close_events()
 
 
 app = FastAPI(title="agent-manager webhooks", version="0.1.0", lifespan=lifespan)

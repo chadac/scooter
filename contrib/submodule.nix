@@ -645,6 +645,25 @@ in
             the agent-host's `BLOCKING_TOOLS_JSON` by modules/platform.nix.
           '';
         };
+        options.topics = mkOption {
+          type = types.attrsOf (types.submodule {
+            options = {
+              description = mkOption { type = types.str; description = "One line on when the event fires, shown in list_subscriptions."; };
+              resources = mkOption { type = types.listOf types.str; description = "Resource kinds it accepts, as prefixes such as `github:repo:`."; };
+              scopes = mkOption { type = types.listOf types.str; default = [ ]; description = "Which of `resources` are scopes (a repo, a project) rather than one item."; };
+              filters = mkOption { type = types.listOf types.str; default = [ ]; description = "Event data fields a subscription may filter on."; };
+            };
+          });
+          default = { };
+          example = literalExpression ''
+            { "${name}.push" = { description = "A branch is pushed."; resources = [ "${name}:repo:" ]; scopes = [ "${name}:repo:" ]; filters = [ "ref" ]; }; }
+          '';
+          description = ''
+            The notification-bus topics this contrib publishes, keyed by topic, which must
+            start with `${name}.`. Rendered into the agent-host's `TOPICS_JSON`, so
+            agents can only subscribe to topics an enabled contrib publishes.
+          '';
+        };
         options.hooks = mkOption {
           type = types.attrsOf (types.submodule (import ./hook-module.nix { inherit lib; }));
           default = { };

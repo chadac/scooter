@@ -217,6 +217,9 @@ let
 
   # Kinds only the broker may raise: it checks `requires`.
   gatedCardKinds = builtins.attrNames (import ../contrib/card-requires.nix { inherit lib; } config.contribs);
+  # The notification topics enabled contribs publish, for TOPICS_JSON.
+  contribTopics = import ../contrib/topics.nix { inherit lib; }
+    (lib.filterAttrs (_: c: c.enable) config.contribs);
 
   # Deployment hooks plus enabled contribs' (`<contrib>.<id>`), for AGENT_HOOKS_JSON.
   agentHooks =
@@ -1630,7 +1633,7 @@ in
           note = "The background-job registry. Was jobs.json on the emptyDir that every rollout wipes.";
         };
         event_queue = {
-          writers = [ "agent-host" ];
+          writers = [ "agent-host" "webhooks" ];
           note = "Events every producer appends; agent-host matches them against subscriptions.";
         };
         conversation_subscriptions = {
@@ -1739,6 +1742,8 @@ in
 
     # The broker reads its users' conversation placements.
     scooter.postgres.grants.broker = [ (grantFor "broker" "agent_host") ];
+    # The webhooks service appends machine events to the event queue.
+    scooter.postgres.grants.webhooks = [ (grantFor "webhooks" "agent_host") ];
 
     # mkMerge, not //: the optional UI and ingress blocks also define `deployments` /
     # `services`, and a shallow update would drop agent-host.
@@ -2092,6 +2097,9 @@ in
                 ++ lib.optional (gatedCardKinds != [ ])
                   # Kinds an agent may not raise itself.
                   { name = "GATED_CARD_KINDS_JSON"; value = builtins.toJSON gatedCardKinds; }
+                ++ lib.optional (contribTopics != [ ])
+                  # Notification topics enabled contribs publish, for subscribe to check against.
+                  { name = "TOPICS_JSON"; value = builtins.toJSON contribTopics; }
                 ++ lib.optional (linkTypeAliases != { })
                   # Canonical resourceType per source, so links upsert onto one row.
                   { name = "LINK_TYPE_ALIASES_JSON"; value = builtins.toJSON linkTypeAliases; }

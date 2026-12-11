@@ -246,6 +246,8 @@ in
                   { name = "DB_NAME"; value = "webhooks"; }
                   { name = "DB_USER"; value = "webhooks"; }
                   { name = "DB_PASSWORD"; valueFrom.secretKeyRef = { name = "agent-pg-webhooks"; key = "password"; }; }
+                  # Machine events go to agent-host's event_queue, as this same role.
+                  { name = "EVENT_QUEUE_DB_NAME"; value = "agent_host"; }
                 ] ++ lib.optional (cfg.postgres.sslmode != null) { name = "DB_SSLMODE"; value = cfg.postgres.sslmode; }
                   ++ cfg.contribDbEnv.webhooks ++ wcfg.extraEnv;
                 # Provider signing secrets come from a Secret whose keys match the

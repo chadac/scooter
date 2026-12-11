@@ -1712,6 +1712,13 @@ export async function main(
         .list()
         .filter((c) => c.status !== "ended" && (!ownership || ownership.guard.owns(c.id)))
         .map((c) => c.id),
+    // Quoted text taints like a message from its author would.
+    recordAuthors: async (id, authors) => {
+      for (const a of authors) {
+        const author: Author = "kind" in a ? { kind: "unknown" } : { kind: "identity", id: await identityRegistry.upsert(a) };
+        await authorStore.record(id, author);
+      }
+    },
   });
   sessions.onMessage((id) => bus.messageArrived(id));
   const notifyToolsWiring: NotifyToolsWiring = {
