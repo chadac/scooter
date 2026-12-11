@@ -77,6 +77,11 @@ describe("subscription tools", () => {
     expect(subs[0]).toMatchObject({ createdBy: "implicit", delivery: "inbox", once: true, deadlineAt: 1_000 + 1_800_000 });
   });
 
+  it("accepts a sandbox topic its scripts publish", async () => {
+    const w = wiring();
+    expect((await handleSubscribe(w, "c1", { topic: "sandbox.build", timeout: "10m" })).isError).toBeUndefined();
+  });
+
   it("caps the timeout at 24h", async () => {
     const w = wiring();
     expect((await handleSubscribe(w, "c1", { topic: "job.exited", timeout: "25h" })).isError).toBe(true);

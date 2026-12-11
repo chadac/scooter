@@ -31,6 +31,7 @@ import type { AssetStore } from "../session/assetStore.js";
 import { steeringAuthor, type AuthorStore, type ResolvedAuthor } from "../session/authorStore.js";
 import { describeAuthor, describeTaint, parseShown, shownRows, taintingAuthors } from "../session/taint.js";
 import { SubagentLimitError, type SubagentManager } from "../agent/subagentTools.js";
+import type { NotificationBus } from "../notify/bus.js";
 import type { IdentityRegistry } from "../session/identityRegistry.js";
 import { targetError, type ConversationOwnerLookup, type SchedulerClient } from "../agent/schedulerTools.js";
 import { mountContribApi, type ContribApiDeps } from "./contribApi.js";
@@ -110,6 +111,9 @@ export function parseByteRange(header: string, size: number): [number, number] |
 
 /** A source, titlePrefix or origin: a short lowercase name. */
 const LOWERCASE_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** A published topic: a source, then dotted lowercase names. */
+const NOTIFY_TOPIC = /^[a-z][a-z0-9_-]{0,31}(\.[a-z0-9_-]{1,32}){1,4}$/;
 
 /** Whether a POST /messages caller may tag its message with this system source. */
 export function isPostableSource(source: unknown): source is string {
@@ -259,6 +263,8 @@ export interface ManagementDeps {
   authorStore?: AuthorStore;
   /** Spawns sessions within subagent limits; absent, sessions routes 501. */
   subagents?: SubagentManager;
+  /** The notification bus; absent, POST /notifications 501s. */
+  notify?: NotificationBus;
   /** Forge accounts and the users who linked them. */
   identityRegistry?: IdentityRegistry;
   /** Whether a request is the broker, who alone may link accounts. */
@@ -1000,6 +1006,44 @@ export function createManagementApi(deps: ManagementDeps): Router {
     await recordSteering(ctx.params.id, ctx.req, ctx.user);
     await sessions.enqueueByThread(ctx.params.id, body.text, source, PRIORITY_INTERRUPT);
     return { status: 202, json: { ok: true } };
+  });
+
+  // A sandbox script or service (scooter-notify, the files viewer) publishes an event for
+  // this conversation. Its first event creates an implicit subscription the agent can mute.
+  r.post("/conversations/:id/notifications", async (ctx) => {
+    if (!deps.notify) return { status: 501, json: { error: "notifications unavailable" } };
+    const body = await ctx.body<{ topic?: unknown; title?: unknown; body?: unknown; resource?: unknown; data?: unknown; dedupe_key?: unknown }>();
+    const topic = typeof body.topic === "string" ? body.topic : "";
+    const source = topic.split(".")[0];
+    if (!NOTIFY_TOPIC.test(topic) || !isPostableSource(source)) {
+      return { status: 400, json: { error: "topic must be <source>.<name>, lowercase, with a non-reserved source such as sandbox" } };
+    }
+    if (typeof body.title !== "string" || !body.title.trim()) return { status: 400, json: { error: "title required" } };
+    if (body.body !== undefined && typeof body.body !== "string") return { status: 400, json: { error: "body must be a string" } };
+    if (body.resource !== undefined && (typeof body.resource !== "string" || !body.resource.startsWith(`${source}:`))) {
+      return { status: 400, json: { error: `resource must start with "${source}:"` } };
+    }
+    if (body.data !== undefined && (typeof body.data !== "object" || body.data === null || Array.isArray(body.data))) {
+      return { status: 400, json: { error: "data must be an object" } };
+    }
+    if (body.dedupe_key !== undefined && typeof body.dedupe_key !== "string") return { status: 400, json: { error: "dedupe_key must be a string" } };
+    // The same caller rule as POST /messages: the router has already authorized it.
+    await recordSteering(ctx.params.id, ctx.req, ctx.user);
+    const conv = sessions.get(ctx.params.id);
+    if (!conv) return { status: 404, json: { error: "not found" } };
+    const added = await deps.notify.publish({
+      topic,
+      source,
+      resource: (body.resource as string | undefined) ?? `${source}:${conv.id}`,
+      conversationId: conv.id,
+      linked: [conv.id],
+      title: body.title.slice(0, 300),
+      body: ((body.body as string | undefined) ?? "").slice(0, 20_000),
+      data: (body.data as Record<string, unknown> | undefined) ?? {},
+      // Scoped to the conversation, so one sandbox can't suppress another's events.
+      ...(body.dedupe_key ? { dedupeKey: `${conv.id}:${body.dedupe_key as string}` } : {}),
+    });
+    return { status: 202, json: { ok: true, duplicate: !added } };
   });
 
   // Stop the running turn (the UI's Stop button); a conversation with no live bridge or

@@ -25,6 +25,8 @@ var selfRoutes = []selfRouteDef{
 	{method: http.MethodGet, re: regexp.MustCompile(`^/conversations/([^/]+)/events\.integrity$`)},
 	{method: http.MethodGet, re: regexp.MustCompile(`^/conversations/([^/]+)/history$`)},
 	{method: http.MethodPost, re: regexp.MustCompile(`^/conversations/([^/]+)/messages$`), limit: limitMessages},
+	// scooter-notify events, under the messages rate cap.
+	{method: http.MethodPost, re: regexp.MustCompile(`^/conversations/([^/]+)/notifications$`), limit: limitMessages},
 	{method: http.MethodPost, re: regexp.MustCompile(`^/conversations/([^/]+)/cancel$`)},
 	// Sessions: children a pod service, such as VS Code, drives.
 	{method: http.MethodPost, re: regexp.MustCompile(`^/conversations/([^/]+)/sessions$`), limit: limitSessions},

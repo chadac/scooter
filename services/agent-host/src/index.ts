@@ -1177,9 +1177,7 @@ export async function main(
     // The agent is not waiting on the card, so wake it with the outcome.
     const message = approvalAgentMessage(await res.text().catch(() => ""));
     if (!message) return;
-    void sessions
-      .prompt(sessionId as SessionId, message, undefined, undefined, undefined, undefined, undefined, "broker")
-      .catch((e) => hostLog.errorWith("failed to tell the agent its approval was answered", e, { contrib, request_id: requestId }));
+    brokerNotice(sessionId, "broker.approval.answered", message);
   };
 
   // Background jobs (run_background): the job's output stays on the workspace PVC, and the
@@ -1566,10 +1564,7 @@ export async function main(
     access: rootAccess,
     events: (id) => collectEventsSafe(store.readEvents(id as SessionId)),
     store: authorStore,
-    tell: (id, text) =>
-      void sessions
-        .prompt(id as SessionId, text, undefined, undefined, undefined, undefined, undefined, "broker")
-        .catch((e) => hostLog.errorWith("failed to tell the agent the untaint answer", e, { conversation_id: id })),
+    tell: (id, text) => brokerNotice(id, "broker.approval.answered", text),
   };
   const answerUntaint = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
     answerUntaintCard(untaintDeps, id, requestId, optionId, approver);
@@ -1697,11 +1692,11 @@ export async function main(
     maxRunningPerHost: envLimit("SUBAGENT_MAX_RUNNING_PER_HOST", DEFAULT_SUBAGENT_LIMITS.maxRunningPerHost),
   });
 
-  // The notification bus: jobs, subagents and contribs publish events, and agents subscribe.
+  // The notification bus that jobs, subagents and contribs publish to.
   const notifyStore = agentHostDb ? createPgNotificationStore({ db: agentHostDb }) : createMemoryNotificationStore();
   const bus = createNotificationBus({
     store: notifyStore,
-    // Not awaited: prompt() resolves when the run ends, and delivery only enqueues it.
+    // Not awaited: prompt() resolves only when the run ends.
     deliverTurn: async (id, text, source) => {
       void sessions
         .prompt(id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, source)
@@ -1721,11 +1716,18 @@ export async function main(
     },
   });
   sessions.onMessage((id) => bus.messageArrived(id));
+  /** An approval answer or grant change, as a notification. */
+  function brokerNotice(id: string, topic: string, text: string): void {
+    const [title, ...rest] = text.trim().split("\n");
+    void bus
+      .publish({ topic, source: "broker", resource: `broker:${id}`, conversationId: id, linked: [id], title, body: rest.join("\n").trim() })
+      .catch((e) => hostLog.errorWith("failed to publish a broker notice", e, { conversation_id: id, topic }));
+  }
   const notifyToolsWiring: NotifyToolsWiring = {
     bus,
     topics: createTopicRegistry(parseTopics(process.env.TOPICS_JSON, (m) => hostLog.warn(m))),
   };
-  /** An implicit subscription, so a job or subagent reports back unless the agent unsubscribes. */
+  /** Subscribes the agent to its job or subagent finishing. */
   const implicitSubscription = (conversationId: string, topic: string, resource: string, once: boolean) =>
     notifyStore
       .upsertSubscription(
@@ -2085,10 +2087,7 @@ export async function main(
   const grantsRelay = createGrantsRelay({
     contribs: approvalContribs,
     brokerAuth,
-    notify: (sessionId, message) =>
-      void sessions
-        .prompt(sessionId as SessionId, message, undefined, undefined, undefined, undefined, undefined, "broker")
-        .catch((e) => hostLog.errorWith("failed to tell the agent its grant changed", e, { conversation_id: sessionId })),
+    notify: (sessionId, message) => brokerNotice(sessionId, "broker.grant.changed", message),
     warn: (msg, fields) => hostLog.warn(msg, fields),
   });
   /** The broker keys a conversation's grants are filed under; `own` leaves out a subagent's shared root key. */
@@ -2130,6 +2129,7 @@ export async function main(
     // Rounded up, so a sub-hour default never reads as "forever".
     defaultLifetimeHours: Math.ceil(config.retentionMaxAgeMs / 3_600_000),
     subagents: subagentManager,
+    notify: bus,
     accessCheck,
     authEnforced: process.env.AUTH_ENFORCE === "true",
     // Live appends only reach the owner's local store, so the integrity stream reports

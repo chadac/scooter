@@ -22,6 +22,7 @@ import { createMemoryIdentityRegistry } from "../../src/session/identityRegistry
 import { RoleDirectory, createMemoryRoleMemberStore, parseRoles } from "../../src/auth/roles.js";
 import type { Conversation, SessionManager, ConversationStore, ConversationLink } from "../../src/session/manager.js";
 import type { AguiServer } from "../../src/agui/server.js";
+import type { NotificationBus } from "../../src/notify/bus.js";
 import { PRIORITY_INTERRUPT, PRIORITY_NORMAL, type AguiEvent } from "../../src/bridge.js";
 
 const conv = (over: Partial<Conversation> = {}): Conversation => ({
@@ -810,6 +811,53 @@ describe("management API", () => {
       expect(sessions.enqueueByThread).not.toHaveBeenCalled();
     },
   );
+
+  describe("POST /conversations/:id/notifications", () => {
+    const withBus = () => {
+      const published: unknown[] = [];
+      const notify = { publish: vi.fn(async (e: unknown) => (published.push(e), true)) } as unknown as NotificationBus;
+      const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
+      return { api, published };
+    };
+
+    it("publishes an event for the conversation, linked so it subscribes on first sight", async () => {
+      const { api, published } = withBus();
+      const { status } = await call(api, "POST", "/conversations/c1/notifications", { topic: "sandbox.build", title: "Build done", body: "ok", dedupe_key: "b1" });
+      expect(status).toBe(202);
+      expect(published).toEqual([
+        expect.objectContaining({
+          topic: "sandbox.build",
+          source: "sandbox",
+          resource: "sandbox:c1",
+          conversationId: "c1",
+          linked: ["c1"],
+          title: "Build done",
+          body: "ok",
+          dedupeKey: "c1:b1",
+        }),
+      ]);
+    });
+
+    it.each([
+      [{ topic: "github.push", title: "x" }],
+      [{ topic: "sandbox", title: "x" }],
+      [{ topic: "Sandbox.x", title: "x" }],
+      [{ topic: "sandbox.build", title: "" }],
+      [{ topic: "sandbox.build", title: "x", resource: "github:repo:o/r" }],
+      [{ topic: "sandbox.build", title: "x", data: [1] }],
+    ])("refuses %j", async (body) => {
+      const { api, published } = withBus();
+      expect((await call(api, "POST", "/conversations/c1/notifications", body)).status).toBe(400);
+      expect(published).toEqual([]);
+    });
+
+    it("404s an unknown conversation and 501s without a bus", async () => {
+      const { api } = withBus();
+      expect((await call(api, "POST", "/conversations/nope/notifications", { topic: "sandbox.x", title: "x" })).status).toBe(404);
+      const bare = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
+      expect((await call(bare, "POST", "/conversations/c1/notifications", { topic: "sandbox.x", title: "x" })).status).toBe(501);
+    });
+  });
 
   it("GET /conversations/:id/history returns the event log", async () => {
     const events: AguiEvent[] = [

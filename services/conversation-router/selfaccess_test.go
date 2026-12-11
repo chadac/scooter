@@ -81,6 +81,8 @@ func TestSelfRouteAllowlist(t *testing.T) {
 		{"GET", "/conversations/c/eventsXintegrity", false},
 		{"GET", "/conversations/c/history", true},
 		{"POST", "/conversations/c/messages", true},
+		{"POST", "/conversations/c/notifications", true},
+		{"GET", "/conversations/c/notifications", false},
 		{"POST", "/conversations/c/cancel", true},
 		{"POST", "/conversations/c/permission/tool-1", false}, // approvals stay with humans
 		{"GET", "/conversations/c/messages", false},
