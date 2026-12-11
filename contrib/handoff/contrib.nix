@@ -58,6 +58,12 @@
 
       skills."scooter-handoff.md" = ./skills/scooter-handoff.md;
 
+      # A deployment may tighten this, never loosen it.
+      permissions = {
+        capabilities.read-private.description = "Search and read the owner's other private conversations.";
+        rules.read-private = lib.mkDefault { effect = "allow"; requires = [ "untainted" ]; };
+      };
+
       ui.source = { label = "Handoff"; icon = ./icon.svg; };
 
       # Mapped in as scooter.systemTasks.handoff-index only while this contrib is enabled.

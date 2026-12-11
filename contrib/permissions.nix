@@ -9,6 +9,8 @@ let
   strictness = { allow = 0; ask = 1; deny = 2; };
   seconds = { s = 1; m = 60; h = 3600; d = 86400; };
   vias = [ "forge-proxy" "http-proxy" "mcp" ];
+  # Mirrors scooter_broker_lib.permissions.CONDITIONS.
+  conditions = types.listOf (types.enum [ "private" "untainted" ]);
 
   rule = types.either effect (types.submodule {
     options = {
@@ -59,6 +61,17 @@ let
         type = types.nullOr types.bool;
         default = null;
         description = "For `ask`: whether the conversation owner may approve their own agent's request. `null` is yes.";
+      };
+      requires = mkOption {
+        type = types.nullOr conditions;
+        default = null;
+        example = [ "untainted" ];
+        description = ''
+          What the asking conversation must be before the effect holds; otherwise the
+          request is denied, telling the agent how to get there. `private`: only its owner
+          can see it. `untainted`: private, and nobody but its owner wrote in it. `null` is
+          the contrib's `defaultRequires`.
+        '';
       };
     };
   });
@@ -200,7 +213,7 @@ let
   isGlob = k: lib.hasInfix "*" k || lib.hasInfix "?" k;
   globRegex = k: builtins.replaceStrings [ "\\*" "\\?" ] [ ".*" "." ] (lib.escapeRegex k);
   literals = k: lib.stringLength (builtins.replaceStrings [ "*" "?" ] [ "" "" ] k);
-  ruleFields = [ "effect" "via" "ttl" "approvers" "selfApprove" "priority" ];
+  ruleFields = [ "effect" "via" "ttl" "approvers" "selfApprove" "priority" "requires" ];
   # A rule with every field, unset ones null.
   fieldsOf = r: if builtins.isString r then lib.genAttrs ruleFields (f: if f == "effect" then r else null)
     else lib.genAttrs ruleFields (f: r.${f});
@@ -252,6 +265,12 @@ rec {
       type = types.listOf types.str;
       default = [ ];
       description = "Who may approve this contrib's `ask` rules that name no approvers of their own.";
+    };
+    defaultRequires = mkOption {
+      type = conditions;
+      default = [ ];
+      example = [ "untainted" ];
+      description = "`requires` for this contrib's rules that leave it unset.";
     };
     mode = mkOption {
       type = types.enum [ "request" "grant" ];
@@ -330,20 +349,22 @@ rec {
           ttl = if o.ttl == null then null else
             let m = builtins.match "([0-9]+)([smhd])" o.ttl; in lib.toInt (builtins.head m) * seconds.${builtins.elemAt m 1};
           priority = if o.priority == 0 then null else o.priority;
-          plain = { inherit (o) effect via; inherit priority; ttl = if lasts then ttl else null; };
+          requires = if o.requires == null then null else lib.unique (lib.sort lib.lessThan o.requires);
+          plain = { inherit (o) effect via; inherit priority requires; ttl = if lasts then ttl else null; };
         in
         if o.effect == null then throw "${at}: sets no effect, and no profile layer gives it one"
         else if grants && o.via != null then throw "${at}: via is for mode = \"request\""
+        else if grants && o.requires != null then throw "${at}: requires is for mode = \"request\""
         else if o.effect != "ask" then
           (if askOnly != [ ] then throw "${at}: ${lib.concatStringsSep ", " askOnly} are for ask, not ${o.effect}"
-           else if lib.all (f: plain.${f} == null) [ "via" "priority" "ttl" ] then o.effect
+           else if lib.all (f: plain.${f} == null) [ "via" "priority" "ttl" "requires" ] then o.effect
            else lib.filterAttrs (_: v: v != null) plain)
         else if undeclared != [ ] then throw "${at}: approver `${builtins.head undeclared}` is not a role in scooter.roles"
         else if !selfApprove && resolved == [ ] then throw "${at}: selfApprove = false needs approvers, or nobody could approve it"
         else lib.filterAttrs (_: v: v != null) {
           effect = "ask";
           inherit (o) via;
-          inherit ttl priority;
+          inherit ttl priority requires;
           approvers = if resolved == [ ] then null else resolved;
           selfApprove = if selfApprove then null else false;
         };
@@ -385,11 +406,12 @@ rec {
     in
     # A catalog with no layer in force changes nothing, so the broker skips it.
     if layers == [ ] && !hasTop then null
+    else if grants && cfg.defaultRequires != [ ] then throw "${where}: defaultRequires is for mode = \"request\""
     else if !grants && unclassifiedEffect == "ask" then throw "${where}: unclassified = \"ask\" is only for mode = \"grant\" (AWS)"
     else {
       capabilities = lib.mapAttrs checkCapability cfg.capabilities;
       rules = folded;
       unclassified = if grants && unclassifiedEffect == "ask" then ruleJson "unclassified" "ask" else unclassifiedEffect;
-    };
+    } // lib.optionalAttrs (cfg.defaultRequires != [ ]) { defaultRequires = lib.unique (lib.sort lib.lessThan cfg.defaultRequires); };
   render = renderWith { };
 }

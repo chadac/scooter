@@ -129,10 +129,23 @@ async def _check_folder(source_id: str, folder: str) -> str | None:
     return None
 
 
-async def _reads_owned(source_id: str) -> bool:
-    """True when the owner alone wrote this private conversation."""
+# The capability for reading the owner's other private conversations.
+READ_PRIVATE = "read-private"
+
+
+async def _owned_refusal(ctx: ToolContext) -> str | None:
+    """Why this conversation may not read its owner's private ones, None when it may."""
+    source_id = ctx.identity.conversation_id
+    perms = ctx.provider.permissions
+    if perms is not None:
+        d = await perms.check_capability(READ_PRIVATE, ctx.identity, "reading your other private conversations")
+        if not d.allowed:
+            return d.reason
+    # A floor no rule loosens, since any prompter could read them.
     access = await _owners.access(source_id) if _owners and source_id else None
-    return access is not None and access.acting_user is not None
+    if access is None or access.acting_user is None:
+        return "only a private conversation that nobody but its owner wrote in reads the owner's private ones"
+    return None
 
 
 @mcp.tool
@@ -149,7 +162,7 @@ async def handoff_search(query: str, limit: int = 10, ctx: ToolContext = ToolCon
         return ToolResult.error("query is required")
     limit = max(1, min(limit, 25))
     source_id = ctx.identity.conversation_id
-    owned = await _agent_host.owned(source_id) if await _reads_owned(source_id) else []
+    owned = [] if await _owned_refusal(ctx) else await _agent_host.owned(source_id)
     owner = next((row.get("owner") for row in owned if row.get("id") == source_id), None)
     if owner:
         try:
@@ -186,12 +199,15 @@ async def handoff_read(
     before, limit = before if before > 0 else 2**53 - 1, max(1, min(limit, 3000))
     source_id = ctx.identity.conversation_id
     page = None
-    reads_owned = await _reads_owned(source_id)
+    refusal = await _owned_refusal(ctx)
+    reads_owned = refusal is None
     if reads_owned:
         page = await _agent_host.owned_messages(source_id, conversation_id, before=before, limit=limit)
     if page is None:
         page = await _agent_host.messages(conversation_id, before=before, limit=limit)
     if page is None:
+        if refusal:
+            return ToolResult.error(f"no such shared conversation, and private ones are closed here: {refusal}")
         return ToolResult.error("no such conversation, or it is someone else's private one")
     messages = [
         {"role": m["role"], "text": _clip(m["content"])}

@@ -199,6 +199,9 @@ class PermissionAsks:
         effect = perms.rule(capability).on("mcp")
         if effect != "ask":
             raise AskError(f"{provider}:{capability} is {'already allowed' if effect == 'allow' else 'denied'}; there is nothing to ask for")
+        # A card the conversation could never use is not raised.
+        if unmet := await perms.unmet(perms.requires(capability), identity):
+            raise AskError(unmet)
         if set(scope) != set(cap.scope):
             raise AskError(f"{provider}:{capability} is scoped by {list(cap.scope) or 'nothing'}; give exactly those keys "
                            "(a glob such as \"*\" for any value)")

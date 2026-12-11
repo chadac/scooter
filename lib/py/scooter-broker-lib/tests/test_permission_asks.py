@@ -335,3 +335,16 @@ async def test_a_card_stored_before_scopes_still_loads():
     old = _payload(provider="gh", capability="merge", description="", what="PUT /merge", ttl=600,
                    approvers=["role:a"], self_approve=False)
     assert old.asking[0].approvers == ["role:a"] and not old.asking[0].self_approve and old.once is None
+
+
+async def test_asking_ahead_is_refused_where_the_rule_could_never_hold():
+    from scooter_broker_lib.owner import OwnerResolver
+
+    async def shared(_cid):
+        return {"owner": OWNER, "visibility": "shared", "authors": [{"user": OWNER}]}
+    asks, perms, cards = await _kube()
+    doc = {**KUBE, "rules": {**KUBE["rules"], "write": {"effect": "ask", "ttl": 3600, "requires": ["private"]}}}
+    asks.perms = {"k8s": replace(Permissions.from_json("k8s", doc), asker=asks, owners=OwnerResolver(shared))}
+    with pytest.raises(AskError, match="make_conversation_private"):
+        await asks.request(IDENT, "k8s", "write", {"namespace": "pay"}, 5, "deploy")
+    assert not cards.raised

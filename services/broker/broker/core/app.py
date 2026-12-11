@@ -72,7 +72,7 @@ def create_app() -> FastAPI:
         store_config, context.owners, authorizer, HostCards(settings.agent_host_url) if settings.agent_host_url else None,
     ) if permitted else None
     providers = attach_permissions(
-        discover_providers([builtin_providers], context=context), settings.permissions_dir, permitted, asks,
+        discover_providers([builtin_providers], context=context), settings.permissions_dir, permitted, asks, context.owners,
     )
     if asks is not None:
         providers.append(asks.provider(providers))

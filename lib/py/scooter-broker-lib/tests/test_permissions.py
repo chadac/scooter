@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -355,3 +357,90 @@ def test_a_capture_is_one_segment_and_braces_still_alternate():
     assert not glob_match("/a/{x}/b", "/a/q/r/b")
     assert not glob_match("/a/{x}/b", "/a//b")
     assert glob_match("{,/api/v3}/repos", "/api/v3/repos")
+
+
+def owners(visibility: str = "private", authors: list[str | None] | None = None, *, found: bool = True):
+    """An OwnerResolver over one conversation owned by alice."""
+    from scooter_broker_lib.owner import OwnerResolver
+
+    async def fetch(_cid: str):
+        if not found:
+            return None
+        return {"owner": "alice", "visibility": visibility,
+                "authors": [{"user": u} for u in (["alice"] if authors is None else authors)]}
+    return OwnerResolver(fetch)
+
+
+def required(rules: dict, conv, *, default: list[str] | None = None) -> Permissions:
+    doc = {"capabilities": SLACK, "rules": rules, **({"defaultRequires": default} if default else {})}
+    return replace(Permissions.from_json("slack", doc), owners=conv)
+
+
+@pytest.mark.parametrize(("visibility", "authors", "want"), [
+    ("private", ["alice"], True),
+    ("shared", ["alice"], False),
+    ("private", ["alice", "bob"], False),
+    ("private", ["alice", None], False),
+])
+async def test_untainted_needs_a_private_conversation_only_its_owner_wrote(visibility, authors, want):
+    p = required({"post": {"effect": "allow", "requires": ["untainted"]}}, owners(visibility, authors))
+    assert (await p.check(req("POST", "/api/chat.postMessage"))).allowed is want
+
+
+async def test_untainted_implies_private():
+    p = required({"post": {"effect": "allow", "requires": ["untainted"]}}, owners())
+    assert p.requires("post") == {"private", "untainted"}
+
+
+async def test_an_unmet_requirement_names_each_remedy():
+    p = required({"post": {"effect": "allow", "requires": ["untainted"]}}, owners("shared", ["bob"]))
+    d = await p.check(req("POST", "/api/chat.postMessage"))
+    assert not d.allowed
+    assert "make_conversation_private" in d.reason and "request_untaint" in d.reason
+
+
+async def test_only_the_failing_condition_is_named():
+    p = required({"post": {"effect": "allow", "requires": ["untainted"]}}, owners("private", ["bob"]))
+    d = await p.check(req("POST", "/api/chat.postMessage"))
+    assert "request_untaint" in d.reason and "make_conversation_private" not in d.reason
+
+
+@pytest.mark.parametrize("conv", [None, owners(found=False)])
+async def test_an_unknown_conversation_meets_no_requirement(conv):
+    p = required({"post": {"effect": "allow", "requires": ["private"]}}, conv)
+    assert not (await p.check(req("POST", "/api/chat.postMessage"))).allowed
+
+
+async def test_an_ask_is_refused_before_anyone_is_asked():
+    class Never:
+        async def ask(self, *_a):
+            raise AssertionError("asked")
+    p = replace(required({"post": {"effect": "ask", "requires": ["private"]}}, owners("shared")), asker=Never())
+    assert not (await p.check(req("POST", "/api/chat.postMessage"))).allowed
+
+
+async def test_a_requirement_holds_on_tools_too():
+    caps = {"post": {"tools": ["slack_respond"]}}
+    p = replace(Permissions.from_json("slack", {"capabilities": caps, "rules": {"post": {"effect": "allow", "requires": ["private"]}}}),
+                owners=owners("shared"))
+    assert not (await p.check_tool("slack_respond", IDENT)).allowed
+    assert (await replace(p, owners=owners()).check_tool("slack_respond", IDENT)).allowed
+
+
+async def test_default_requires_covers_rules_without_their_own():
+    p = required({"post": {"effect": "allow"}, "read.channels": {"effect": "allow", "requires": []}},
+                 owners("shared"), default=["private"])
+    assert not (await p.check(req("POST", "/api/chat.postMessage"))).allowed
+    assert (await p.check(req("GET", "/api/conversations.history", "channel=C1"))).allowed
+
+
+async def test_check_capability_applies_the_rule():
+    p = required({"read.dms": {"effect": "allow", "requires": ["untainted"]}}, owners("private", ["bob"]))
+    assert not (await p.check_capability("read.dms", IDENT, "reading DMs")).allowed
+    assert (await replace(p, owners=owners()).check_capability("read.dms", IDENT, "reading DMs")).allowed
+    assert not (await p.check_capability("nope", IDENT, "x")).allowed
+
+
+def test_an_unknown_condition_fails_to_load():
+    with pytest.raises(ValueError, match="unknown conditions"):
+        Permissions.from_json("slack", {"capabilities": SLACK, "rules": {"post": {"effect": "allow", "requires": ["sealed"]}}})

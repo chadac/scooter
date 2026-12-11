@@ -12,7 +12,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -21,6 +21,7 @@ from urllib.parse import parse_qs
 
 from .forge.methods import decoded_path
 from .forge.policy import AllOf, Decision, ForgeRequest, Via
+from .owner import ConversationAccess, OwnerResolver
 from .types import Identity, Provider
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,38 @@ _RANK = {"allow": 0, "ask": 1, "deny": 2}
 # How long an approved `ask` lasts unless its rule says otherwise.
 DEFAULT_TTL = 3600
 VIAS: tuple[Via, ...] = ("forge-proxy", "http-proxy", "mcp")
+
+
+@dataclass(frozen=True)
+class Condition:
+    """Something the asking conversation must be before a rule takes effect."""
+
+    # Weaker conditions this one includes.
+    implies: tuple[str, ...]
+    holds: "Callable[[ConversationAccess], bool]"
+    # What the deny reason tells the agent to do.
+    need: str
+    remedy: str
+
+
+CONDITIONS: Mapping[str, Condition] = {
+    "private": Condition((), lambda a: a.visibility == "private" and bool(a.owner),
+                         "a private conversation", "call make_conversation_private"),
+    "untainted": Condition(("private",), lambda a: not a.tainted,
+                           "a conversation only its owner wrote in", "call request_untaint"),
+}
+
+
+def _closure(names: Iterable[str]) -> frozenset[str]:
+    """`names` with every condition they imply."""
+    out: set[str] = set()
+    todo = list(names)
+    while todo:
+        n = todo.pop()
+        if n not in out:
+            out.add(n)
+            todo.extend(CONDITIONS[n].implies)
+    return frozenset(out)
 
 
 # Scope keys and values; hooks may add lists.
@@ -49,6 +82,8 @@ class Outcome:
     scopes: Mapping[str, Scope] = field(default_factory=dict)
     # Matched, but below a covering capability's priority.
     outranked: tuple[str, ...] = ()
+    # What the asking conversation must be, implied conditions included.
+    requires: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -100,10 +135,14 @@ class Permissions:
     rules: Mapping[str, Rule]
     unclassified: Literal["allow", "deny"] = "allow"
     name: str = "permissions"
+    # What a rule leaving `requires` unset requires.
+    default_requires: frozenset[str] = frozenset()
     # Where `ask` goes; without one, `ask` is denied.
     asker: Asker | None = field(default=None, compare=False)
     # The provider's own additions to `ask`.
     hooks: AskHooks | None = field(default=None, compare=False)
+    # Reads the asking conversation; without it no requirement holds.
+    owners: OwnerResolver | None = field(default=None, compare=False)
 
     @classmethod
     def from_json(cls, provider: str, doc: str | bytes | Mapping[str, object]) -> "Permissions":
@@ -117,9 +156,11 @@ class Permissions:
             if unclassified not in ("allow", "deny"):
                 raise ValueError(f"unclassified must be allow or deny, not {unclassified!r}")
             rules = {cid: Rule.from_json(r) for cid, r in (raw.get("rules") or {}).items()}
+            default_requires = _conditions(raw.get("defaultRequires") or [], "defaultRequires")
         except ValueError as e:
             raise ValueError(f"contribs.{provider}.permissions: {e}") from None
-        return cls(provider=provider, capabilities=caps, rules=rules, unclassified=unclassified)
+        return cls(provider=provider, capabilities=caps, rules=rules, unclassified=unclassified,
+                   default_requires=default_requires)
 
     def classify(self, req: ForgeRequest) -> list[str] | None:
         """The ids of every capability the request matches; None when it is ambiguous."""
@@ -194,6 +235,9 @@ class Permissions:
         outcomes = [self.effect(r) for r in reqs]
         if denied := next((o for o in outcomes if o.effect == "deny"), None):
             return Decision.deny(denied.reason)
+        unmet = await self.unmet(frozenset().union(*(o.requires for o in outcomes)), reqs[0].identity)
+        if unmet:
+            return Decision.deny(unmet)
         asking = [(r, o) for r, o in zip(reqs, outcomes) if o.effect == "ask"]
         if not asking:
             return Decision.allow("; ".join(o.reason for o in outcomes if o.reason))
@@ -215,6 +259,12 @@ class Permissions:
         what = f"the {tool} tool"
         return await self._act(self.tool_effect(tool), identity, Asked(what, f"tool:{tool}"))
 
+    async def check_capability(self, cid: str, identity: Identity, what: str) -> Decision:
+        """For a capability a contrib's own code exercises, such as reading private data."""
+        if self.capability(cid) is None:
+            return Decision.deny(f"{self.provider}: no capability {cid} ({self._where})")
+        return await self._act(self._decide([cid], "mcp"), identity, Asked(what, f"capability:{cid}"))
+
     def capability(self, cid: str) -> Capability | None:
         return next((c for c in self.capabilities if c.id == cid), None)
 
@@ -222,11 +272,31 @@ class Permissions:
         # A capability with no rule of its own counts as unclassified.
         return self.rules.get(cid, Rule(self.unclassified))
 
+    def requires(self, cid: str) -> frozenset[str]:
+        """What `cid`'s rule requires of the asking conversation, implied conditions included."""
+        own = self.rule(cid).requires
+        return _closure(self.default_requires if own is None else own)
+
+    async def unmet(self, needed: frozenset[str], identity: Identity) -> str | None:
+        """Why the asking conversation falls short of `needed`, None when it doesn't."""
+        if not needed:
+            return None
+        # An unknown or unreadable conversation meets no condition.
+        access = await self.owners.access(identity.conversation_id) if self.owners else None
+        failing = [n for n in sorted(needed) if access is None or not CONDITIONS[n].holds(access)]
+        if not failing:
+            return None
+        parts = " and ".join(f"{CONDITIONS[n].need} ({CONDITIONS[n].remedy})" for n in failing)
+        return f"{self.provider}: allowed only from {parts} ({self._where})"
+
     @property
     def _where(self) -> str:
         return f"contribs.{self.provider}.permissions"
 
     def _decide(self, caps: list[str], via: Via) -> Outcome:
+        return replace(self._effect_of(caps, via), requires=frozenset().union(*(self.requires(c) for c in caps)))
+
+    def _effect_of(self, caps: list[str], via: Via) -> Outcome:
         effects = {c: self.rule(c).on(via) for c in caps}
         worst = max(effects.values(), key=_RANK.__getitem__)
         if worst == "allow":
@@ -242,6 +312,8 @@ class Permissions:
         return Outcome("deny", (denied,), f"{self.provider}:{denied} is denied ({self._where})")
 
     async def _act(self, outcome: Outcome, identity: Identity, asked: Asked) -> Decision:
+        if outcome.effect != "deny" and (unmet := await self.unmet(outcome.requires, identity)):
+            return Decision.deny(unmet)
         if outcome.effect == "allow":
             return Decision.allow(outcome.reason)
         if outcome.effect == "deny":
@@ -264,6 +336,8 @@ class Rule:
     self_approve: bool = True
     # A matching capability drops lower ones the request matched.
     priority: int = 0
+    # None takes the contrib's defaultRequires.
+    requires: frozenset[str] | None = None
 
     @classmethod
     def from_json(cls, raw: object) -> "Rule":
@@ -288,8 +362,10 @@ class Rule:
             raise ValueError(f"ttl, approvers and selfApprove are for ask, not {effect}")
         if not isinstance(ttl, int) or ttl <= 0:
             raise ValueError(f"ttl must be a positive number of seconds, not {ttl!r}")
+        requires = raw.get("requires")
         return cls(effect=effect, via=via, ttl=ttl, approvers=approvers,
-                   self_approve=bool(raw.get("selfApprove", True)), priority=priority)
+                   self_approve=bool(raw.get("selfApprove", True)), priority=priority,
+                   requires=None if requires is None else _conditions(requires, "requires"))
 
     def on(self, via: str) -> Effect:
         return self.effect if self.via is None or via in self.via else "deny"
@@ -542,8 +618,17 @@ def _opt_str(raw: Mapping[str, object], key: str) -> str | None:
     return v
 
 
+def _conditions(raw: object, key: str) -> frozenset[str]:
+    names = frozenset(_strings(raw, key))
+    # An unknown name fails closed rather than being ignored.
+    if unknown := names - set(CONDITIONS):
+        raise ValueError(f"{key}: unknown conditions {sorted(unknown)}; known are {sorted(CONDITIONS)}")
+    return names
+
+
 def attach_permissions(
     providers: Iterable[Provider], directory: str, names: Iterable[str], asker: Asker | None = None,
+    owners: OwnerResolver | None = None,
 ) -> list[Provider]:
     """Each provider named in `names` with <directory>/<name>.json checked alongside its own policy, `ask` going to `asker`.
 
@@ -557,7 +642,7 @@ def attach_permissions(
             continue
         try:
             perms = replace(Permissions.from_json(p.name, (Path(directory) / f"{p.name}.json").read_text()),
-                            asker=asker, hooks=p.ask_hooks)
+                            asker=asker, hooks=p.ask_hooks, owners=owners)
         except Exception:
             logger.exception("provider permissions FAILED to load; the provider is now ABSENT", extra={"provider": p.name})
             continue

@@ -2037,6 +2037,10 @@ let
         else [ "handoff spawns did not default to needing approval (HANDOFF_REQUIRE_APPROVAL)" ])
     ++ (if builtins.any (e: e.name == "CONVERSATION_READER_SERVICE_ACCOUNTS" && nixpkgsLib.hasSuffix ":agent-broker" e.value) handoffRouterEnv then [ ]
         else [ "enabling handoff did not add the broker to conversationController.readers" ])
+    # Its private reads ship as a rule a deployment can tighten.
+    ++ (if (builtins.fromJSON (handoffEval.config.kubernetes.resources.configMaps.scooter-permissions-handoff.data."handoff.json" or "{}")).rules.read-private or null
+           == { effect = "allow"; requires = [ "untainted" ]; } then [ ]
+        else [ "handoff's read-private rule did not render as allow, requiring untainted" ])
     ++ (if schedImageOf (sysEval { contribs.handoff.enable = nixpkgsLib.mkForce true; scooter.systemTasks.broker-health.enable = false; }) == publishedSchedImage then [ ]
         else [ "with handoff enabled the scheduler image differs from the published one" ])
     ++ (if (sysEchoTuned.echo-greet.interval_seconds or null) == 14400 then [ ]
