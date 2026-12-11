@@ -3,7 +3,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Tokens copied from services/ui/src/globals.css so the viewer matches the main UI. */
+/* Token values come from the viewer's Scooter theme (src/theme.ts). */
 @theme inline {
   /* The three-column shell (sidebar | thread | right panel) needs real width to
      not feel cramped; below this it switches to the mobile off-canvas-drawer
@@ -60,84 +60,6 @@
 }
 :root {
   --radius: 0.625rem;
-  --background: #faf8f3; /* warm paper body */
-  --foreground: #1c1917; /* near-black ink (stone-900) */
-  --card: #fffefa; /* raised surfaces, a hair warm of white */
-  --card-foreground: #1c1917;
-  --popover: #fffefa;
-  --popover-foreground: #1c1917;
-  --primary: #1c1917; /* same near-black for buttons/emphasis */
-  --primary-foreground: #faf8f3;
-  --secondary: #f0ece1; /* warm fill */
-  --secondary-foreground: #1c1917;
-  --muted: #f0ece1;
-  --muted-foreground: #57534e; /* stone-600 — 7.4:1, AAA */
-  --accent: #e6e1d3; /* deeper warm fill for hover/active */
-  --accent-foreground: #1c1917;
-  --destructive: #b3261e;
-  --success: #4d6b00;
-  --warning: #8a6100;
-  --border: #d2ccbc; /* dividers only — see the note above */
-  --input: #948d80; /* control boundaries: 3.3:1 on --card */
-  --ring: #145d8f;
-  --brand: #145d8f; /* darkened blue: 6.8:1 as link text */
-  --brand-foreground: #fffefa;
-  --status-active: #145d8f;
-  --header: #f3f0e7;
-  --chat: #fdfcf8; /* the conversation pane, lightest surface */
-  --chart-1: #145d8f; /* blue   */
-  --chart-2: #1f6f68; /* teal   */
-  --chart-3: #4d6b00; /* green  */
-  --chart-4: #8a6100; /* yellow */
-  --chart-5: #a6390f; /* orange */
-  --sidebar: #f3f0e7;
-  --sidebar-foreground: #1c1917;
-  --sidebar-primary: #1c1917;
-  --sidebar-primary-foreground: #faf8f3;
-  --sidebar-accent: #e6e1d3;
-  --sidebar-accent-foreground: #1c1917;
-  --sidebar-border: #d2ccbc;
-  --sidebar-ring: #145d8f;
-}
-.dark {
-  --background: #002b36; /* base03 */
-  --foreground: #839496; /* base0 — body ink */
-  --card: #073642; /* base02 — raised */
-  --card-foreground: #93a1a1; /* base1 */
-  --popover: #073642;
-  --popover-foreground: #93a1a1;
-  --primary: #93a1a1; /* base1 — light ink for buttons/emphasis */
-  --primary-foreground: #002b36;
-  --secondary: #073642;
-  --secondary-foreground: #93a1a1;
-  --muted: #073642;
-  --muted-foreground: #657b83; /* base00 */
-  --accent: #0d4a58; /* a step lighter than base02 for hover/active */
-  --accent-foreground: #93a1a1;
-  --destructive: #dc322f;
-  --success: #859900;
-  --warning: #b58900;
-  --border: #0d4a58;
-  --input: #0d4a58;
-  --ring: #268bd2;
-  --brand: #268bd2;
-  --brand-foreground: #fdf6e3;
-  --status-active: #268bd2;
-  --header: #073642;
-  --chat: #002b36;
-  --chart-1: #268bd2;
-  --chart-2: #2aa198;
-  --chart-3: #859900;
-  --chart-4: #b58900;
-  --chart-5: #cb4b16;
-  --sidebar: #002b36;
-  --sidebar-foreground: #839496;
-  --sidebar-primary: #93a1a1;
-  --sidebar-primary-foreground: #002b36;
-  --sidebar-accent: #0d4a58;
-  --sidebar-accent-foreground: #93a1a1;
-  --sidebar-border: #0d4a58;
-  --sidebar-ring: #268bd2;
 }
 
 html,
