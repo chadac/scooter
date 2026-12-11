@@ -259,15 +259,25 @@ class SelfTransport:
         return bool(self.base_url and self.token_path and self.conversation_id)
 
     def send(self, text: str) -> None:
-        """Deliver once. A failure with maybe_delivered set must not be retried."""
+        """Deliver once; never retry a maybe_delivered failure."""
+        title, _, body = text.partition("\n")
+        try:
+            self._post("notifications", {"topic": "files.remark", "title": title, "body": body.strip()})
+        except TransportError as exc:
+            # An older agent-host still takes a message.
+            if exc.status != 404:
+                raise
+            # Tagged so the UI shows a Files event.
+            self._post("messages", {"text": text, "source": "files"})
+
+    def _post(self, route: str, payload: dict) -> None:
         try:
             token = Path(self.token_path).read_text().strip()
         except OSError as exc:
             raise TransportError(f"no self-access token: {exc}") from exc
         request = urllib.request.Request(
-            f"{self.base_url}/conversations/{self.conversation_id}/messages",
-            # Tagged with this contrib's name so the UI shows a review remark as a Files event, not a user turn.
-            data=json.dumps({"text": text, "source": "files"}).encode(),
+            f"{self.base_url}/conversations/{self.conversation_id}/{route}",
+            data=json.dumps(payload).encode(),
             method="POST",
             headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
         )
