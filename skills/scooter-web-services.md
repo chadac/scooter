@@ -96,6 +96,30 @@ Key rules for the `command`:
 **Who can open the link.** Any signed-in user, not just the owner, so links can be
 shared. Don't serve anything private. The caller's id arrives as `x-scooter-user`.
 
+## Matching the user's Scooter theme
+
+Every service origin also serves the **viewer's** Scooter theme (their Settings →
+Appearance choice), beside the service at `$SCOOTER_SERVICE_PREFIX/_scooter/`. In the
+page, that's the service's base path with its last segment swapped for `_scooter`:
+`/<name>/` → `/_scooter/`, `/c/<id>/<name>/` → `/c/<id>/_scooter/`.
+
+- **`theme.css`**: the simplest option. Link it and use the variables:
+  `<link rel="stylesheet" href="../_scooter/theme.css">` from the service's root page, then
+  `background: var(--scooter-background); color: var(--scooter-foreground)`. It sets
+  `color-scheme` and switches with the OS when the user picked "system".
+- **`theme.json`**: for code that needs the values (a chart, a canvas):
+  `{ themeId, mode: "light"|"dark"|"system", fixed?: "light"|"dark", variants: { light?, dark? } }`.
+  Each variant has complete tokens. Use `fixed`, else `mode`, else the OS's
+  `prefers-color-scheme`.
+
+Token names are the UI's own (`--scooter-<name>` in the CSS): `background`, `foreground`,
+`card`, `popover`, `primary`, `secondary`, `muted`, `accent` (each with a `-foreground`),
+`border`, `input`, `ring`, `brand`, `destructive`, `success`, `warning`, `chart-1`…`chart-5`,
+`sidebar*`, and `terminal-background`, `terminal-foreground`, `terminal-black`…`terminal-bright-white`
+for ANSI colours. Fetch with `cache: "no-cache"` and refetch on `visibilitychange` to
+pick up a change without a reload. The built-in files, terminal, Jupyter and marimo
+services already do this. VS Code takes its owner's theme when it starts.
+
 ## Starting a service and giving the user the link
 
 Prefer **`scooter-service start <name>`** (not raw `systemctl start`). It starts the

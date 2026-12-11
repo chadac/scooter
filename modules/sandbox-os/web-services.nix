@@ -263,7 +263,9 @@ let
           env the provisioner injects at pod creation, and the unit's ExecStart
           expands it at start time, so no proxy-side templating is needed. The service must be
           configured to emit links/assets under this prefix (e.g. marimo
-          `--base-url ${"$"}{basePath}`).
+          `--base-url ${"$"}{basePath}`). Its sibling `''${SCOOTER_SERVICE_PREFIX}/_scooter/`
+          serves the viewer's Scooter theme (`theme.css`, `theme.json`; see the
+          scooter-web-services skill) for the service to match the UI.
         '';
       };
 
