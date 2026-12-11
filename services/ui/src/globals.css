@@ -113,6 +113,23 @@
   --sidebar-accent-foreground: #1c1917;
   --sidebar-border: #d2ccbc;
   --sidebar-ring: #145d8f;
+  /* The terminal service's ANSI palette (ttyd), AA on --background. */
+  --terminal-black: #1c1917;
+  --terminal-red: #b3261e;
+  --terminal-green: #4d6b00;
+  --terminal-yellow: #8a6100;
+  --terminal-blue: #145d8f;
+  --terminal-magenta: #b0246a;
+  --terminal-cyan: #1f6f68;
+  --terminal-white: #78716c;
+  --terminal-bright-black: #57534e;
+  --terminal-bright-red: #a6390f;
+  --terminal-bright-green: #3f5800;
+  --terminal-bright-yellow: #6f4e00;
+  --terminal-bright-blue: #0f4c75;
+  --terminal-bright-magenta: #8f1d56;
+  --terminal-bright-cyan: #185a54;
+  --terminal-bright-white: #44403c;
 }
 
 /* Solarized Dark — canonical values: base03 #002b36 background, base02 #073642
@@ -159,6 +176,23 @@
   --sidebar-accent-foreground: #93a1a1;
   --sidebar-border: #0d4a58;
   --sidebar-ring: #268bd2;
+  /* Solarized's ANSI accents, with brighter twins so bold colours differ. */
+  --terminal-black: #073642;
+  --terminal-red: #dc322f;
+  --terminal-green: #859900;
+  --terminal-yellow: #b58900;
+  --terminal-blue: #268bd2;
+  --terminal-magenta: #d33682;
+  --terminal-cyan: #2aa198;
+  --terminal-white: #eee8d5;
+  --terminal-bright-black: #657b83;
+  --terminal-bright-red: #f2625f;
+  --terminal-bright-green: #a3b830;
+  --terminal-bright-yellow: #d6a92a;
+  --terminal-bright-blue: #5aa9e6;
+  --terminal-bright-magenta: #e467a2;
+  --terminal-bright-cyan: #45c0b5;
+  --terminal-bright-white: #fdf6e3;
 }
 
 @layer base {

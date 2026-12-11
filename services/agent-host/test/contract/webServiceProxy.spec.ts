@@ -172,6 +172,7 @@ describe("web-service proxy", () => {
       user?: { id: string; email?: string; anonymous: boolean };
       resolveUser?: () => never;
       recordVisitor?: WebServiceProxyDeps["recordVisitor"];
+      serviceTheme?: WebServiceProxyDeps["serviceTheme"];
     } = {},
   ): WebServiceProxy {
     const resolvePodTarget = async () => ({
@@ -189,6 +190,7 @@ describe("web-service proxy", () => {
       publicHost: "scooter.example.com",
       resolveUser: opts.resolveUser ?? (() => opts.user ?? ANON),
       recordVisitor: opts.recordVisitor,
+      serviceTheme: opts.serviceTheme,
     });
   }
 
@@ -242,6 +244,20 @@ describe("web-service proxy", () => {
     const { status, echoPath } = await proxyGet(proxy, "/c/conv-1/marimo/app?x=1");
     expect(status).toBe(200);
     expect(echoPath).toBe("/app?x=1");
+  });
+
+  it("serves the viewer's theme under _scooter without reaching the pod", async () => {
+    const seen: unknown[] = [];
+    const theme = { themeId: "scooter", mode: "dark" as const, variants: {} };
+    const proxy = makeProxy(fakeRegistry(svc.port), undefined, () => {}, {
+      user: { id: "alice", anonymous: false },
+      serviceTheme: async (user) => (seen.push(user?.id), theme),
+    });
+    const { status, body, echoPath } = await proxyGet(proxy, "/c/conv-1/_scooter/theme.json");
+    expect(status).toBe(200);
+    expect(JSON.parse(body)).toEqual(theme);
+    expect(echoPath).toBe("");
+    expect(seen).toEqual(["alice"]);
   });
 
   // --- sandbox hosts (<label>.<sandbox domain>/<service>/) --------------------

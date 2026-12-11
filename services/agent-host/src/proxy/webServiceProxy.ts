@@ -25,6 +25,7 @@ import { logger } from "../log.js";
 import type { Conversation, SandboxProvisioner, SessionManager } from "../session/manager.js";
 import type { AccessCheck } from "../session/access.js";
 import type { SandboxRef, SessionId } from "../types.js";
+import { serveServiceTheme, type ServiceTheme } from "../theme/serviceTheme.js";
 import { sandboxOrigin } from "./sandboxOrigin.js";
 
 const log = logger("webServiceProxy");
@@ -104,6 +105,8 @@ export interface WebServiceProxyDeps {
   /** Parent domain of the per-conversation service hosts (SANDBOX_DOMAIN). When set, services are
    *  served only on their conversation's own host, at /<service>/, and never on the main host. */
   sandboxDomain?: string;
+  /** The viewer's theme for `_scooter/theme.*`; absent, those 404. */
+  serviceTheme?: (user: UserContext | undefined) => Promise<ServiceTheme>;
   /** Scheme of the sandbox hosts ("https" unless PUBLIC_URL says otherwise), for redirects to them. */
   sandboxScheme?: string;
 }
@@ -179,6 +182,9 @@ type Resolution =
 
 /** The reserved sub-path (under /c/<id>/<service>/) the loading page polls for readiness and the unit's journal. */
 export const STATUS_SEGMENT = "__scooter_status";
+
+/** Served by agent-host on every service origin (ACP, theme). */
+export const PLATFORM_SEGMENT = "_scooter";
 
 const USER_CACHE_TTL_MS = 60_000;
 const USER_CACHE_MAX = 1000;
@@ -308,7 +314,7 @@ function podHeaders(headers: IncomingMessage["headers"], host: string): Incoming
 }
 
 export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProxy {
-  const { sessions, resolvePodTarget, registry, wake, resolveUser } = deps;
+  const { sessions, resolvePodTarget, registry, wake, resolveUser, serviceTheme } = deps;
   const sandboxDomain = deps.sandboxDomain || undefined;
 
   /** Whether this request may reach a service at all: with sandbox hosts on, only through the
@@ -588,8 +594,14 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     const startedAt = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
     // First, before the status poll (which returns logs and wakes the pod) or any resolve.
-    if (await refuseHidden(req, parseProxyPath(url.pathname)?.conversationId, (s) =>
+    const parsed = parseProxyPath(url.pathname);
+    if (await refuseHidden(req, parsed?.conversationId, (s) =>
       res.writeHead(s, { "content-type": "text/plain; charset=utf-8" }).end(s === 404 ? "not found\n" : "unavailable\n"))) return;
+
+    // The viewer's theme, so services can match the UI.
+    if (parsed?.service === PLATFORM_SEGMENT && serviceTheme) {
+      if (await serveServiceTheme(req, res, parsed.rest, async () => serviceTheme(await userFor(req)))) return;
+    }
 
     // Answer the loading page's poll before the normal resolve, which would 502 while the unit is down.
     const label = sandboxLabelOf(req);
