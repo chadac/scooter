@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 
 import { createAcpClient } from "../../src/acp/client.js";
-import { assertOnlyOffered, enabledExtensions, tapAgentInfo, type AgentInfo } from "../../src/acp/gooseExtensions.js";
+import { assertOnlyOffered, enabledExtensions, SCOOTER_ENV_TIMEOUT_S, tapAgentInfo, type AgentInfo } from "../../src/acp/gooseExtensions.js";
 import type { ExecBackend } from "../../src/types.js";
 
 const env = { type: "http", name: "scooter-env", url: "http://127.0.0.1/mcp", headers: [] };
@@ -11,9 +11,9 @@ const sandbox = { type: "http", name: "sandbox", url: "http://127.0.0.1/sandbox-
 const goose = { name: "goose", version: "1.60.2" };
 
 describe("enabledExtensions", () => {
-  it("lists only the offered servers, the sandbox tools with their timeout", () => {
+  it("lists only the offered servers, scooter-env and the sandbox tools with their timeouts", () => {
     expect(enabledExtensions([env], { server: sandbox, timeoutS: 1860 })).toEqual([
-      { type: "mcp", server: env },
+      { type: "mcp", server: env, timeout: SCOOTER_ENV_TIMEOUT_S },
       { type: "mcp", server: sandbox, timeout: 1860 },
     ]);
   });

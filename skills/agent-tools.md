@@ -258,3 +258,19 @@ message: that is NOT an error and you did nothing wrong.** It means a subagent
 just finished (or a message arrived) and its result is queued for you. Simply
 **end your turn** — you'll receive the pending item on your next turn. Do not
 retry the tool, apologize, or work around it.
+
+## Notifications: subscribe, then end your turn
+
+Background jobs, subagents and (where enabled) PRs, CI and other events reach you as
+**notifications**. A finished job or subagent already wakes you, so never poll or
+`sleep` waiting for one.
+
+- **subscribe(topic, resource?, filter?, delivery?, timeout?)**: listen for a topic
+  (`list_subscriptions` shows what exists) and return at once. Add `timeout` (e.g.
+  `"30m"`, max 24h) to also set a deadline: **end your turn** after the call, and you
+  are woken by the first match or when the deadline passes. With only a timeout it is
+  a plain timer ("wake me in 10m").
+- **wait_for_notification(topic?, timeout?)**: block this run for at most 30m when
+  you expect something within minutes. Any other message cancels it.
+- **list_notifications** reads the inbox; **unsubscribe(id)** stops one, including
+  the implicit ones for your jobs and subagents.
