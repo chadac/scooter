@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -35,6 +36,8 @@ type ConversationRow struct {
 	AwaitingInputAt *int64
 	// "shared" or "private"; NOT NULL in the schema, and "" (a test row) reads as shared.
 	Visibility string
+	// Locked private for good; set on roots only.
+	PrivateLocked bool
 	// "session" for a child a person drives; nil otherwise.
 	Kind *string
 	// Where a session was started from, e.g. "vscode"; nil otherwise.
@@ -44,7 +47,7 @@ type ConversationRow struct {
 // conversationColumns is the one projection list, shared by the SELECTs and the write path's RETURNING so they cannot drift.
 const conversationColumns = `id, thread_id, title, created_at, last_activity_at,
                              model, owner, parent_id, user_titled, phase, sandbox_ref,
-                             run_started_at, last_reply_at, visibility, kind, origin`
+                             run_started_at, last_reply_at, visibility, private_locked, kind, origin`
 
 // scannable is satisfied by both pgx.Row and pgx.Rows, so one scan helper serves every read.
 type scannable interface {
@@ -54,7 +57,7 @@ type scannable interface {
 func scanConversation(s scannable, c *ConversationRow) error {
 	return s.Scan(&c.ID, &c.ThreadID, &c.Title, &c.CreatedAt, &c.LastActivityAt,
 		&c.Model, &c.Owner, &c.ParentID, &c.UserTitled, &c.Phase, &c.SandboxRef,
-		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.Kind, &c.Origin)
+		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.PrivateLocked, &c.Kind, &c.Origin)
 }
 
 // Store is a read-only handle on the agent_host database, nil when no DSN is configured.
@@ -233,18 +236,32 @@ func (s *WriteStore) withAwaiting(ctx context.Context) func(*ConversationRow, er
 	}
 }
 
+// ErrPrivateLocked is a write that would share a conversation locked private.
+var ErrPrivateLocked = errors.New("this conversation is locked private and can never be shared")
+
+// privateLockedConstraint is the CHECK that keeps a locked row private.
+const privateLockedConstraint = "conversations_private_locked_is_private"
+
 // SetVisibility sets the visibility of a conversation and every descendant (they share its pod)
-// in one statement, returning the root's updated row, (nil, nil) if it raced a delete.
-func (s *WriteStore) SetVisibility(ctx context.Context, id, visibility string) (*ConversationRow, error) {
-	return s.withAwaiting(ctx)(scanUpdated(s.pool.QueryRow(ctx, `
+// in one statement, returning the root's updated row, (nil, nil) if it raced a delete. lock also
+// locks the root private for good; a locked tree refuses shared with ErrPrivateLocked.
+func (s *WriteStore) SetVisibility(ctx context.Context, id, visibility string, lock bool) (*ConversationRow, error) {
+	row, err := scanUpdated(s.pool.QueryRow(ctx, `
 		WITH RECURSIVE tree(id) AS (
 		  SELECT $1::text
 		  UNION SELECT c.id FROM conversations c JOIN tree t ON c.parent_id = t.id
 		), upd AS (
-		  UPDATE conversations SET visibility = $2 WHERE id IN (SELECT id FROM tree)
+		  UPDATE conversations
+		     SET visibility = $2,
+		         private_locked = private_locked OR (id = $1 AND $3)
+		   WHERE id IN (SELECT id FROM tree)
 		  RETURNING `+writeColumns+`
 		)
-		SELECT `+writeColumns+` FROM upd WHERE id = $1`, id, visibility)))
+		SELECT `+writeColumns+` FROM upd WHERE id = $1`, id, visibility, lock))
+	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.ConstraintName == privateLockedConstraint {
+		return nil, ErrPrivateLocked
+	}
+	return s.withAwaiting(ctx)(row, err)
 }
 
 // CreateConversation inserts the create-time row, which is the conversation: it lists before its first prompt and the controller assigns it from there.

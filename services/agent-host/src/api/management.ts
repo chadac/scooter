@@ -43,7 +43,7 @@ import { PRIORITY_INTERRUPT, PRIORITY_NORMAL, userAssertionOf, type AguiEvent, t
 import { formatError, logger } from "../log.js";
 import type { Grant } from "../grants.js";
 import type { AccessCheck } from "../session/access.js";
-import { isVisibility } from "../session/visibility.js";
+import { isVisibility, PrivateLockedError } from "../session/visibility.js";
 import { serviceUrl, type SandboxOrigins } from "../proxy/sandboxOrigin.js";
 import { createStateHub, sandboxWatcher, type StateHub } from "../session/stateHub.js";
 import { mountStateStream } from "./stateStream.js";
@@ -141,6 +141,8 @@ function view(c: Conversation, now = Date.now()) {
     userTitled: c.userTitled ?? false,
     starred: c.starred ?? false,
     visibility: c.visibility ?? "shared",
+    // Locked private for good; the UI hides Make shared.
+    ...(c.privateLocked ? { privateLocked: true } : {}),
     sandbox: { name: c.sandbox.name, namespace: c.sandbox.namespace },
   };
 }
@@ -833,12 +835,13 @@ export function createManagementApi(deps: ManagementDeps): Router {
   };
 
   // Owner only, both ways. Going shared exposes everything Scooter fetched while private, so it
-  // needs `confirm: true` (the UI's warning dialog sets it). A subagent follows its root.
+  // needs `confirm: true` (the UI's warning dialog sets it). A subagent follows its root. `lock`
+  // locks it private for good, so it needs `confirm: true` too; a locked one never goes shared.
   r.patch("/conversations/:id/visibility", async (ctx) => {
     if (!sessions.get(ctx.params.id)) await sessions.ensureReadable(ctx.params.id);
     const conv = sessions.get(ctx.params.id);
     if (!conv) return { status: 404, json: { error: "not found" } };
-    const body = await ctx.body<{ visibility?: unknown; confirm?: unknown }>();
+    const body = await ctx.body<{ visibility?: unknown; confirm?: unknown; lock?: unknown }>();
     if (!isVisibility(body.visibility)) {
       return { status: 400, json: { error: "visibility must be shared or private" } };
     }
@@ -847,11 +850,25 @@ export function createManagementApi(deps: ManagementDeps): Router {
     }
     if (conv.parentId) return { status: 409, json: { error: "a subagent takes its parent's visibility" } };
     // Fresh, not memory: the router or another replica may have changed it.
-    const current = (await store.readAccess?.(conv.id))?.visibility ?? conv.visibility ?? "shared";
+    const access = await store.readAccess?.(conv.id);
+    const current = access?.visibility ?? conv.visibility ?? "shared";
+    if (body.visibility === "shared" && (access?.privateLocked ?? conv.privateLocked)) {
+      return { status: 409, json: { error: new PrivateLockedError().message } };
+    }
+    const lock = body.lock === true;
+    if (lock && (body.visibility !== "private" || body.confirm !== true)) {
+      return { status: 400, json: { error: "locking needs visibility private and confirm: true" } };
+    }
     if (body.visibility === "shared" && current === "private" && body.confirm !== true) {
       return { status: 409, json: { error: "making a private conversation shared needs confirm: true" } };
     }
-    await sessions.setVisibility(conv.id, body.visibility);
+    try {
+      await sessions.setVisibility(conv.id, body.visibility, { lock });
+    } catch (e) {
+      // The CHECK caught a lock that raced the read.
+      if (e instanceof PrivateLockedError) return { status: 409, json: { error: e.message } };
+      throw e;
+    }
     return { json: view(sessions.get(conv.id)!) };
   });
 

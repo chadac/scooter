@@ -332,12 +332,14 @@ export async function placeConversation(config: AgentHostConfig, conversationId:
   return (await folderRequest(config, "placeConversation", url, "PUT", { folderId })) !== null;
 }
 
-/** Make a conversation private or shared; `confirm` acknowledges that going shared exposes it. Returns the updated view, or null on error. */
+/** Make a conversation private or shared; `confirm` acknowledges that going shared exposes it, or
+ *  that `lock` locks it private for good. Returns the updated view, or null on error. */
 export async function setConversationVisibility(
   config: AgentHostConfig,
   conversationId: string,
   visibility: "shared" | "private",
   confirm = false,
+  lock = false,
 ): Promise<ConversationView | null> {
   try {
     const res = await fetch(
@@ -345,7 +347,7 @@ export async function setConversationVisibility(
       {
         method: "PATCH",
         headers: { ...authHeaders(config), "content-type": "application/json" },
-        body: JSON.stringify({ visibility, ...(confirm ? { confirm: true } : {}) }),
+        body: JSON.stringify({ visibility, ...(confirm ? { confirm: true } : {}), ...(lock ? { lock: true } : {}) }),
       },
     );
     if (!res.ok) {

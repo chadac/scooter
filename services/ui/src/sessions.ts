@@ -45,6 +45,8 @@ export interface Session {
   starred?: boolean;
   /** "private" when only its owner may see and drive it, server-sourced; absent means shared. */
   visibility?: "shared" | "private";
+  /** Locked private for good; server-sourced. */
+  privateLocked?: boolean;
   /** Set while the agent is mid-turn (ms epoch), server-sourced; absent when idle. */
   runStartedAt?: number;
   /** When the agent's last turn ended (ms epoch), server-sourced. */
@@ -71,6 +73,7 @@ export type ServerConversation = {
   origin?: string;
   userTitled?: boolean;
   visibility?: "shared" | "private";
+  privateLocked?: boolean;
   runStartedAt?: number;
   lastReplyAt?: number;
   awaitingInputAt?: number;
@@ -167,6 +170,7 @@ const sameSession = (a: Session, b: Session): boolean => {
     a.userTitled !== b.userTitled ||
     a.starred !== b.starred ||
     a.visibility !== b.visibility ||
+    a.privateLocked !== b.privateLocked ||
     a.createdAt !== b.createdAt ||
     a.lastActivityAt !== b.lastActivityAt ||
     a.model !== b.model ||
@@ -532,6 +536,8 @@ export const sessionStore = {
         serverId: c.id,
         starred: starredKeys.has(c.id) || undefined,
         visibility: c.visibility ?? existing?.visibility,
+        // Locks are permanent; an omitted flag keeps the known one.
+        privateLocked: c.privateLocked || existing?.privateLocked || undefined,
         createdAt: c.createdAt ?? existing?.createdAt ?? Date.now(),
         lastActivityAt: c.lastActivityAt ?? existing?.lastActivityAt ?? Date.now(),
         // Only an unsent pick outranks the server, which also records the agent's switches.
@@ -697,6 +703,21 @@ export const sessionStore = {
     const key = s.serverId ?? s.id;
     const sessions = state.sessions.map((x) =>
       x.id === id || x.parentId === key ? { ...x, visibility } : x,
+    );
+    setState({ ...state, sessions });
+  },
+
+  /** Optimistically lock private; its subagents follow. */
+  setPrivateLocked(id: string, locked = true) {
+    const s = state.sessions.find((x) => x.id === id);
+    if (!s || !!s.privateLocked === locked) return;
+    const key = s.serverId ?? s.id;
+    const sessions = state.sessions.map((x) =>
+      x.id === id
+        ? { ...x, visibility: locked ? ("private" as const) : x.visibility, privateLocked: locked || undefined }
+        : x.parentId === key && locked
+          ? { ...x, visibility: "private" as const }
+          : x,
     );
     setState({ ...state, sessions });
   },

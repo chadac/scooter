@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -17,7 +18,7 @@ type metaReader interface {
 
 type metaWriter interface {
 	SetUserTitle(ctx context.Context, id, title string) (*ConversationRow, error)
-	SetVisibility(ctx context.Context, id, visibility string) (*ConversationRow, error)
+	SetVisibility(ctx context.Context, id, visibility string, lock bool) (*ConversationRow, error)
 }
 
 // routerServesPatch: live visibility belongs to the owner pod.
@@ -74,6 +75,8 @@ func serveConversationMetadataPatch(w http.ResponseWriter, r *http.Request, fiel
 		var body struct {
 			Visibility string `json:"visibility"`
 			Confirm    bool   `json:"confirm"`
+			// Lock private for good; irreversible, so it needs confirm too.
+			Lock bool `json:"lock"`
 		}
 		if err := decodeBody(r, &body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
@@ -92,11 +95,24 @@ func serveConversationMetadataPatch(w http.ResponseWriter, r *http.Request, fiel
 			writeJSONError(w, http.StatusConflict, "a subagent takes its parent's visibility")
 			return
 		}
+		if body.Visibility == VisibilityShared && row.PrivateLocked {
+			writeJSONError(w, http.StatusConflict, ErrPrivateLocked.Error())
+			return
+		}
+		if body.Lock && (body.Visibility != VisibilityPrivate || !body.Confirm) {
+			writeJSONError(w, http.StatusBadRequest, "locking needs visibility private and confirm: true")
+			return
+		}
 		if body.Visibility == VisibilityShared && visibilityOf(row.Visibility) == VisibilityPrivate && !body.Confirm {
 			writeJSONError(w, http.StatusConflict, "making a private conversation shared needs confirm: true")
 			return
 		}
-		updated, err = writeStore.SetVisibility(r.Context(), id, body.Visibility)
+		updated, err = writeStore.SetVisibility(r.Context(), id, body.Visibility, body.Lock)
+		// The CHECK caught a lock that raced the read.
+		if errors.Is(err, ErrPrivateLocked) {
+			writeJSONError(w, http.StatusConflict, err.Error())
+			return
+		}
 	default:
 		writeJSONError(w, http.StatusNotFound, "not found")
 		return

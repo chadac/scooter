@@ -48,7 +48,8 @@ export const canChangeVisibility = (s: Session, currentUser: string, anonymous: 
 /** Make a conversation private, or shared after the user confirms the warning; reverts the optimistic change when the server refuses. */
 export async function toggleVisibility(s: Session, confirmShared: (msg: string) => boolean = (m) => window.confirm(m)): Promise<void> {
   const id = serverIdOf(s);
-  if (id === undefined) return;
+  // A locked conversation never goes shared; the server refuses it too.
+  if (id === undefined || s.privateLocked) return;
   const current = s.visibility ?? "shared";
   const next = current === "private" ? "shared" : "private";
   if (next === "shared" && !confirmShared(MAKE_SHARED_WARNING)) return;
@@ -58,6 +59,22 @@ export async function toggleVisibility(s: Session, confirmShared: (msg: string) 
   if ((sessionStore.get().sessions.find((x) => x.id === s.id)?.visibility ?? "shared") === next) {
     sessionStore.setVisibility(s.id, current);
   }
+}
+
+/** Confirm text before locking a conversation private for good. */
+export const LOCK_PRIVATE_WARNING =
+  "Lock this conversation private for good? Only you will ever be able to see it: it can never be " +
+  "made shared again, and nothing can undo this.";
+
+/** Lock private for good once confirmed; undone if refused. */
+export async function lockPrivate(s: Session, confirmLock: (msg: string) => boolean = (m) => window.confirm(m)): Promise<void> {
+  const id = serverIdOf(s);
+  if (id === undefined || s.privateLocked || !confirmLock(LOCK_PRIVATE_WARNING)) return;
+  const current = s.visibility ?? "shared";
+  sessionStore.setPrivateLocked(s.id); // optimistic, by local key
+  if (await setConversationVisibility(agentHostConfig, id, "private", true, true)) return;
+  sessionStore.setPrivateLocked(s.id, false);
+  sessionStore.setVisibility(s.id, current);
 }
 
 /** Pick a model: switch now if server-backed, else on next prompt. */

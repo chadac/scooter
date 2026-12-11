@@ -111,6 +111,7 @@ import {
   type UntaintRequest,
 } from "./session/taint.js";
 import { MAKE_PRIVATE_CONTRIB, answerMakePrivate, makePrivateMessage, type MakePrivateAnswerDeps } from "./session/makePrivate.js";
+import { LOCK_PRIVATE_CONTRIB, answerLockPrivate, lockPrivateMessage, type LockPrivateAnswerDeps } from "./session/lockPrivate.js";
 import {
   answerWorkspaceExpand,
   parseWorkspaceLimits,
@@ -1464,6 +1465,10 @@ export async function main(
   // conversation_status and make_conversation_private, which only asks the owner.
   const conversationToolsWiring: ConversationToolsWiring = {
     get: (id) => sessions.get(id as SessionId),
+    privateLocked: async (id) => {
+      const fresh = await store.readAccess?.(id as SessionId);
+      return fresh ? fresh.privateLocked === true : sessions.get(id as SessionId)?.privateLocked === true;
+    },
     currentVisibility: async (id) =>
       (await store.readAccess?.(id as SessionId))?.visibility ?? sessions.get(id as SessionId)?.visibility ?? "shared",
     requestPrivate: async (id, reason) => {
@@ -1483,6 +1488,27 @@ export async function main(
           void answerPrivate(id, optionId, approver ?? { id }).catch((e) => {
             hostLog.errorWith("make-private answer NOT applied", e, { conversation_id: id, request_id: requestId });
             untaintDeps.tell(id, `The owner's answer to your make-private request could not be applied: ${e instanceof Error ? e.message : String(e)}`);
+          });
+        },
+      });
+    },
+    requestLock: async (id, reason, shared) => {
+      const bridge = sessions.get(id as SessionId)?.bridge;
+      if (!bridge) throw new Error("this conversation has no live run to show the card in");
+      const requestId = `lock-${randomUUID()}`;
+      bridge.raiseInterrupt({
+        id: requestId,
+        message: lockPrivateMessage(reason, shared),
+        options: [
+          { optionId: "approve", name: "Lock private", kind: "allow_once" },
+          { optionId: "deny", name: "Not now", kind: "reject_once" },
+        ],
+        metadata: { contrib: LOCK_PRIVATE_CONTRIB, requestId, reason },
+        onAnswer: (optionId, approver) => {
+          if (optionId === null) return;
+          void answerLock(id, optionId, approver ?? { id }).catch((e) => {
+            hostLog.errorWith("lock-private answer NOT applied", e, { conversation_id: id, request_id: requestId });
+            untaintDeps.tell(id, `The owner's answer to your lock-private request could not be applied: ${e instanceof Error ? e.message : String(e)}`);
           });
         },
       });
@@ -1522,7 +1548,12 @@ export async function main(
     let root = sessions.get(id as SessionId);
     while (root?.parentId) root = sessions.get(root.parentId as SessionId);
     if (!root) return undefined;
-    return { owner: root.owner, visibility: (await store.readAccess?.(root.id as SessionId))?.visibility ?? root.visibility };
+    const fresh = await store.readAccess?.(root.id as SessionId);
+    return {
+      owner: root.owner,
+      visibility: fresh?.visibility ?? root.visibility,
+      privateLocked: fresh ? fresh.privateLocked === true : root.privateLocked === true,
+    };
   };
   const untaintDeps: UntaintAnswerDeps = {
     access: rootAccess,
@@ -1546,6 +1577,17 @@ export async function main(
   };
   const answerPrivate = (id: string, optionId: string, approver: ApproverIdentity) =>
     answerMakePrivate(privateDeps, id, optionId, approver);
+  const lockDeps: LockPrivateAnswerDeps = {
+    access: rootAccess,
+    lock: async (id) => {
+      let root = sessions.get(id as SessionId);
+      while (root?.parentId) root = sessions.get(root.parentId as SessionId);
+      await sessions.setVisibility((root?.id ?? id) as SessionId, "private", { lock: true });
+    },
+    tell: untaintDeps.tell,
+  };
+  const answerLock = (id: string, optionId: string, approver: ApproverIdentity) =>
+    answerLockPrivate(lockDeps, id, optionId, approver);
   const answerWorkspace = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) => {
     if (!workspaceLimits || !workspaceVolume) return Promise.reject(new Error("growing /workspace is not enabled here"));
     return answerWorkspaceExpand(
@@ -1560,15 +1602,21 @@ export async function main(
     );
   };
 
-  /** Untaint, make-private and workspace cards are answered here. */
-  const resolveApproval = (sessionId: string, contrib: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
-    contrib === UNTAINT_CONTRIB
-      ? answerUntaint(sessionId, requestId, optionId, approver)
-      : contrib === MAKE_PRIVATE_CONTRIB
-        ? answerPrivate(sessionId, optionId, approver)
-        : contrib === WORKSPACE_EXPAND_CONTRIB
-          ? answerWorkspace(sessionId, requestId, optionId, approver)
-          : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver);
+  /** Untaint, make-private, lock-private and workspace cards are answered here. */
+  const resolveApproval = (sessionId: string, contrib: string, requestId: string, optionId: string, approver: ApproverIdentity) => {
+    switch (contrib) {
+      case UNTAINT_CONTRIB:
+        return answerUntaint(sessionId, requestId, optionId, approver);
+      case MAKE_PRIVATE_CONTRIB:
+        return answerPrivate(sessionId, optionId, approver);
+      case LOCK_PRIVATE_CONTRIB:
+        return answerLock(sessionId, optionId, approver);
+      case WORKSPACE_EXPAND_CONTRIB:
+        return answerWorkspace(sessionId, requestId, optionId, approver);
+      default:
+        return resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver);
+    }
+  };
 
   // One HTTP client to the scheduler service, shared by the agent MCP tools and the UI
   // settings proxy, with every call scoped to an owner.
@@ -2104,7 +2152,7 @@ export async function main(
       resolveApproval,
       grants,
       canApproveRequest: async (sessionId, contrib, requestId, approver) => {
-        if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
+        if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === LOCK_PRIVATE_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
           const owner = (await rootAccess(sessionId))?.owner;
           return { canApprove: !!owner && approver.id === owner };
         }

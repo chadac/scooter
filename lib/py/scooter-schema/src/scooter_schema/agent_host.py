@@ -124,6 +124,7 @@ class ConversationJobs(Base):
 class Conversations(Base):
     __tablename__ = 'conversations'
     __table_args__ = (
+        CheckConstraint("NOT private_locked OR visibility = 'private'::text", name='conversations_private_locked_is_private'),
         CheckConstraint("kind = ANY (ARRAY['subagent'::text, 'session'::text])", name='conversations_kind_check'),
         CheckConstraint("model_set_by = ANY (ARRAY['user'::text, 'agent'::text])", name='conversations_model_set_by_check'),
         CheckConstraint("origin ~ '^[a-z][a-z0-9_-]{0,31}$'::text", name='conversations_origin_check'),
@@ -143,6 +144,7 @@ class Conversations(Base):
     last_activity_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
     oneshot: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('false'))
     visibility: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'shared'::text"))
+    private_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('false'))
     host_generation: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text('0'))
     last_web_activity_at: Mapped[Optional[int]] = mapped_column(BigInteger)
     last_web_service: Mapped[Optional[str]] = mapped_column(Text)

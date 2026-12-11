@@ -44,6 +44,7 @@ type fakeMeta struct {
 	writeErr    error
 	setTitle    *string
 	setVis      *string
+	setLock     bool
 	writeCalled bool
 }
 
@@ -69,9 +70,10 @@ func (f *fakeMeta) SetUserTitle(_ context.Context, id, title string) (*Conversat
 	return row, nil
 }
 
-func (f *fakeMeta) SetVisibility(_ context.Context, id, visibility string) (*ConversationRow, error) {
+func (f *fakeMeta) SetVisibility(_ context.Context, id, visibility string, lock bool) (*ConversationRow, error) {
 	f.writeCalled = true
 	f.setVis = &visibility
+	f.setLock = lock
 	if f.writeErr != nil {
 		return nil, f.writeErr
 	}
@@ -80,6 +82,7 @@ func (f *fakeMeta) SetVisibility(_ context.Context, id, visibility string) (*Con
 		return nil, nil
 	}
 	row.Visibility = visibility
+	row.PrivateLocked = row.PrivateLocked || lock
 	return row, nil
 }
 
@@ -219,4 +222,53 @@ func TestRouterServesPatch(t *testing.T) {
 			t.Errorf("routerServesPatch(%T%v, %q) = %v, want %v", c.resolver, c.resolver, c.field, got, c.want)
 		}
 	}
+}
+
+func TestVisibilityPatchLock(t *testing.T) {
+	owned := func(vis string, locked bool) *fakeMeta {
+		row := rowFixture("c1", strptr("alice"))
+		row.Visibility, row.PrivateLocked = vis, locked
+		return &fakeMeta{rows: map[string]*ConversationRow{"c1": row}}
+	}
+
+	t.Run("a locked conversation refuses shared, even confirmed", func(t *testing.T) {
+		f := owned(VisibilityPrivate, true)
+		w := patch(t, f, "visibility", "c1", `{"visibility":"shared","confirm":true}`, "alice")
+		if w.Code != http.StatusConflict || f.writeCalled {
+			t.Fatalf("want 409 and no write, got %d (wrote %v)", w.Code, f.writeCalled)
+		}
+	})
+
+	t.Run("a confirmed lock goes private and locks", func(t *testing.T) {
+		f := owned(VisibilityShared, false)
+		w := patch(t, f, "visibility", "c1", `{"visibility":"private","lock":true,"confirm":true}`, "alice")
+		if w.Code != 200 || !f.setLock {
+			t.Fatalf("want 200 and a locking write, got %d (lock %v)", w.Code, f.setLock)
+		}
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		if out["privateLocked"] != true || out["visibility"] != VisibilityPrivate {
+			t.Errorf("response = %v", out)
+		}
+	})
+
+	for name, body := range map[string]string{
+		"an unconfirmed lock":    `{"visibility":"private","lock":true}`,
+		"a lock that goes shared": `{"visibility":"shared","lock":true,"confirm":true}`,
+	} {
+		t.Run("400 on "+name, func(t *testing.T) {
+			f := owned(VisibilityPrivate, false)
+			if w := patch(t, f, "visibility", "c1", body, "alice"); w.Code != 400 || f.writeCalled {
+				t.Fatalf("want 400 and no write, got %d", w.Code)
+			}
+		})
+	}
+
+	t.Run("409 when a lock lands between the read and the write", func(t *testing.T) {
+		f := owned(VisibilityPrivate, false)
+		f.writeErr = ErrPrivateLocked
+		if w := patch(t, f, "visibility", "c1", `{"visibility":"shared","confirm":true}`, "alice"); w.Code != http.StatusConflict {
+			t.Fatalf("want 409, got %d", w.Code)
+		}
+	})
 }

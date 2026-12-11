@@ -1,8 +1,9 @@
 /**
- * The conversation_status, make_conversation_private and request_untaint MCP tools. Going
- * private is the owner's call: the agent asks with a card, and the owner's answer narrows
- * access so the broker vends their personal credentials. Going back to shared stays an
- * owner-only action in the UI (PATCH /visibility). Clearing a taint is the owner's too.
+ * The conversation_status, make_conversation_private, lock_conversation_private and
+ * request_untaint MCP tools. Going private, and locking it private for good, are the owner's
+ * call: the agent asks with a card, and the owner's answer narrows access so the broker vends
+ * their personal credentials. Going back to shared stays an owner-only action in the UI
+ * (PATCH /visibility), refused once locked. Clearing a taint is the owner's too.
  */
 
 import type { ToolResult } from "./mcpServer.js";
@@ -26,6 +27,10 @@ export interface ConversationToolsWiring {
   get(conversationId: string): Conversation | undefined;
   /** The root's visibility as the shared store has it now. */
   currentVisibility(rootId: string): Promise<Visibility>;
+  /** Whether the root is locked private. */
+  privateLocked?(rootId: string): Promise<boolean>;
+  /** Card asking the owner to lock the tree private. */
+  requestLock?(conversationId: string, reason: string, shared: boolean): Promise<void>;
   /** Card asking the owner to make the tree private. */
   requestPrivate(conversationId: string, reason: string): Promise<void>;
   /** The sandbox's recorded size; absent for a fake sandbox. */
@@ -69,12 +74,13 @@ export async function handleConversationStatus(
   const root = rootOf(deps, conversationId);
   if (!self || !root) return text("This conversation is not known here.", true);
   const visibility = await deps.currentVisibility(root.id);
+  const locked = (await deps.privateLocked?.(root.id).catch(() => false)) === true;
   const lines = [
     `id: ${self.id}`,
     `title: ${self.title}`,
     ...(self.parentId ? [`subagent of: ${root.id} (shares its sandbox and visibility)`] : []),
     `owner: ${root.owner ?? "(none)"}`,
-    `visibility: ${visibility} — ` +
+    `visibility: ${visibility}${locked ? " (locked: it can never be shared)" : ""} — ` +
       (visibility === "private"
         ? "only the owner can see or prompt it"
         : "anyone who can see it may prompt it; no personal credentials (see make_conversation_private)"),
@@ -155,5 +161,25 @@ export async function handleRequestUntaint(
     `Asked the owner to clear the taint from ${describeTaint(authors)}. A card in the conversation ` +
       "shows them the authors and your reason. You'll get a message with their answer; don't ask again " +
       "in chat, and carry on with work that doesn't need their credentials meanwhile.",
+  );
+}
+
+/** lock_conversation_private: asks the owner; only their answer locks it. */
+export async function handleLockConversationPrivate(
+  deps: ConversationToolsWiring,
+  conversationId: string,
+  args: { reason?: string } = {},
+): Promise<ToolResult> {
+  const root = rootOf(deps, conversationId);
+  if (!root || !deps.privateLocked || !deps.requestLock) return text("Locking a conversation private is not available here.", true);
+  if (!root.owner) return text("This conversation has no owner, so it cannot be locked private. Tell the user.", true);
+  if (await deps.privateLocked(root.id)) return text("This conversation is already locked private; no change.");
+  const reason = args.reason?.trim();
+  if (!reason) return text("Give a reason: the owner reads it on the card.", true);
+  const shared = (await deps.currentVisibility(root.id)) !== "private";
+  await deps.requestLock(conversationId, reason, shared);
+  return text(
+    "Asked the owner to lock this conversation private for good. A card in the conversation shows " +
+      "your reason, and you get a message with their answer. Don't ask in chat as well.",
   );
 }

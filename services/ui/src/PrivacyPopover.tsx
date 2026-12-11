@@ -1,15 +1,16 @@
 /**
  * A private conversation's visibility menu: whether it acts as its owner, who keeps it from
- * doing so, and the owner's "Clear taint" and "Make shared" actions.
+ * doing so, and the owner's "Clear taint", "Make shared" and "Lock private" actions. A locked one
+ * offers no way back to shared.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Lock, LockOpen, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Lock, LockKeyhole, LockOpen, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Popover } from "radix-ui";
 
 import { clearConversationTaint, getConversationTaint, type TaintView } from "./client.js";
 import { agentHostConfig } from "./config.js";
-import { clearTaintWarning, serverIdOf, toggleVisibility } from "./sessionActions.js";
+import { clearTaintWarning, lockPrivate, serverIdOf, toggleVisibility } from "./sessionActions.js";
 import type { Session } from "./sessions.js";
 import { Button } from "@/components/ui/button";
 
@@ -103,10 +104,10 @@ export function PrivacyPopover({
             data-testid="session-visibility"
             aria-label={`Privacy of ${s.title}`}
             aria-pressed
-            title="Private: only you can see it"
+            title={s.privateLocked ? "Locked private: only you can ever see it" : "Private: only you can see it"}
             className="text-muted-foreground"
           >
-            <Lock />
+            {s.privateLocked ? <LockKeyhole /> : <Lock />}
           </Button>
         </Popover.Trigger>
       )}
@@ -119,25 +120,42 @@ export function PrivacyPopover({
           sideOffset={6}
           className="z-50 flex w-80 flex-col gap-3 rounded-md border bg-popover outline-none p-3 text-sm text-popover-foreground shadow-md"
         >
-          <p className="flex items-center gap-2 font-medium">
-            <Lock className="size-4 text-muted-foreground" />
-            Private: only you can see it
+          <p data-testid={s.privateLocked ? "privacy-locked" : undefined} className="flex items-center gap-2 font-medium">
+            {s.privateLocked ? <LockKeyhole className="size-4 shrink-0 text-muted-foreground" /> : <Lock className="size-4 shrink-0 text-muted-foreground" />}
+            {s.privateLocked ? "Locked private: this conversation can never be shared" : "Private: only you can see it"}
           </p>
           <TaintStatus load={load} busy={busy} onClear={() => void clear()} />
-          <div className="h-px bg-border" />
-          <Button
-            data-testid="privacy-make-shared"
-            variant="ghost"
-            size="sm"
-            className="self-start"
-            onClick={() => {
-              setOpen(false);
-              void toggleVisibility(s);
-            }}
-          >
-            <LockOpen />
-            Make shared
-          </Button>
+          {!s.privateLocked && (
+            <>
+              <div className="h-px bg-border" />
+              <div className="flex flex-wrap gap-1">
+                <Button
+                  data-testid="privacy-make-shared"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setOpen(false);
+                    void toggleVisibility(s);
+                  }}
+                >
+                  <LockOpen />
+                  Make shared
+                </Button>
+                <Button
+                  data-testid="privacy-lock"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setOpen(false);
+                    void lockPrivate(s);
+                  }}
+                >
+                  <LockKeyhole />
+                  Lock private…
+                </Button>
+              </div>
+            </>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

@@ -27,7 +27,13 @@ import { registerWebFetch } from "./agentTools.js";
 import { registerSchedulerTools, type SchedulerToolsWiring } from "./schedulerTools.js";
 import { handleListModels, handleSwitchModel, type ModelToolsWiring } from "./modelTools.js";
 import { handleExpandWorkspace } from "./workspaceTools.js";
-import { handleConversationStatus, handleMakeConversationPrivate, handleRequestUntaint, type ConversationToolsWiring } from "./conversationTools.js";
+import {
+  handleConversationStatus,
+  handleLockConversationPrivate,
+  handleMakeConversationPrivate,
+  handleRequestUntaint,
+  type ConversationToolsWiring,
+} from "./conversationTools.js";
 import {
   handleSetConversationTitle,
   MAX_TITLE_LENGTH,
@@ -219,6 +225,24 @@ export async function buildServer(
       async (args) =>
         handleMakeConversationPrivate(conversation, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
     );
+    if (conversation.requestLock) {
+      server.registerTool(
+        "lock_conversation_private",
+        {
+          title: "Lock this conversation private for good",
+          description:
+            "Ask the owner to lock THIS conversation private permanently: it becomes private if it " +
+            "isn't, and can never be shared again, nor handed off as shared. Puts an approval card in " +
+            "the conversation with your reason; you get a message with the answer. Irreversible, so " +
+            "only call it when the work needs it, e.g. before showing the owner their settings.",
+          inputSchema: {
+            reason: z.string().describe("Why this conversation should stay private for good; the owner reads this."),
+          },
+        },
+        async (args) =>
+          handleLockConversationPrivate(conversation, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+      );
+    }
     if (conversation.requestUntaint) {
       server.registerTool(
         "request_untaint",

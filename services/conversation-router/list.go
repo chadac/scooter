@@ -44,6 +44,8 @@ type listRow struct {
 	AwaitingInputAt *int64 `json:"awaitingInputAt,omitempty"`
 	// "shared" or "private"; the sidebar shows a lock for private.
 	Visibility string `json:"visibility"`
+	// Locked private for good; the UI hides Make shared.
+	PrivateLocked bool `json:"privateLocked,omitempty"`
 	// "subagent" or "session"; absent for a top-level conversation.
 	Kind *string `json:"kind,omitempty"`
 	// Where a session was started from, e.g. "vscode" or "web".
@@ -97,6 +99,7 @@ func makeListRow(m ConversationRow, ls []Link, now int64) listRow {
 		Model:          m.Model,
 		Owner:          m.Owner,
 		Visibility:     visibilityOf(m.Visibility),
+		PrivateLocked:  m.PrivateLocked,
 		ParentID:       m.ParentID,
 		Kind:           m.Kind,
 		Origin:         m.Origin,

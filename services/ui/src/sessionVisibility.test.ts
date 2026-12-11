@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { conversationFor, sessionStore, setConversationMinter, type Session } from "./sessions.js";
-import { MAKE_SHARED_WARNING, canChangeVisibility, toggleVisibility } from "./sessionActions.js";
+import { LOCK_PRIVATE_WARNING, MAKE_SHARED_WARNING, canChangeVisibility, lockPrivate, toggleVisibility } from "./sessionActions.js";
 
 const stubFetch = (status = 200) => {
   const calls: Array<{ url: string; method: string; body?: string }> = [];
@@ -26,7 +26,14 @@ const created = async (serverId: string, over: Partial<Session> = {}): Promise<S
   setConversationMinter(async () => serverId);
   const key = sessionStore.newSession();
   await conversationFor(current(key)).ensureCreated();
-  sessionStore.mergeFromServer([{ id: serverId, owner: "alice", ...(over.visibility ? { visibility: over.visibility } : {}) }]);
+  sessionStore.mergeFromServer([
+    {
+      id: serverId,
+      owner: "alice",
+      ...(over.visibility ? { visibility: over.visibility } : {}),
+      ...(over.privateLocked ? { privateLocked: true } : {}),
+    },
+  ]);
   return current(key);
 };
 
@@ -93,5 +100,49 @@ describe("merge", () => {
     const s = await created("conv-v5");
     sessionStore.mergeFromServer([{ id: "conv-v5", visibility: "private" }]);
     expect(current(s.id).visibility).toBe("private");
+  });
+});
+
+describe("lockPrivate", () => {
+  it("asks first, then locks and makes it private in one confirmed request", async () => {
+    const s = await created("conv-l1");
+    const calls = stubFetch();
+    const confirm = vi.fn(() => true);
+    await lockPrivate(s, confirm);
+    expect(confirm).toHaveBeenCalledWith(LOCK_PRIVATE_WARNING);
+    expect(JSON.parse(calls.find((c) => c.method === "PATCH")!.body!)).toEqual({ visibility: "private", confirm: true, lock: true });
+    expect(current(s.id)).toMatchObject({ visibility: "private", privateLocked: true });
+  });
+
+  it("does nothing when the user declines", async () => {
+    const s = await created("conv-l2", { visibility: "private" });
+    const calls = stubFetch();
+    await lockPrivate(s, () => false);
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    expect(current(s.id).privateLocked).toBeFalsy();
+  });
+
+  it("reverts both the lock and the visibility when the server refuses", async () => {
+    const s = await created("conv-l3");
+    stubFetch(409);
+    await lockPrivate(s, () => true);
+    expect(current(s.id).privateLocked).toBeFalsy();
+    expect(current(s.id).visibility ?? "shared").toBe("shared");
+  });
+
+  it("a locked conversation offers no way back to shared", async () => {
+    const s = await created("conv-l4", { visibility: "private", privateLocked: true });
+    const calls = stubFetch();
+    const confirm = vi.fn(() => true);
+    await toggleVisibility(s, confirm);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    expect(current(s.id).visibility).toBe("private");
+  });
+
+  it("a merge that omits the lock keeps it, since a lock is permanent", async () => {
+    const s = await created("conv-l5", { visibility: "private", privateLocked: true });
+    sessionStore.mergeFromServer([{ id: "conv-l5", visibility: "private" }]);
+    expect(current(s.id).privateLocked).toBe(true);
   });
 });

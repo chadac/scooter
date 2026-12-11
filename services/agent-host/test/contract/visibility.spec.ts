@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { PassThrough } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { canAccess, type Visibility } from "../../src/session/visibility.js";
+import { canAccess, PrivateLockedError, type Visibility } from "../../src/session/visibility.js";
 import { createAccessCheck } from "../../src/session/access.js";
 import { createManagementApi } from "../../src/api/management.js";
 import type { Conversation, ConversationStore, SessionManager } from "../../src/session/manager.js";
@@ -118,8 +118,9 @@ function setup(initial: Partial<Conversation> = {}, opts: { readAccessFails?: bo
     }),
     setTitle: vi.fn(async () => {}),
     refreshRouterMeta: vi.fn(async () => {}),
-    setVisibility: vi.fn(async (id: string, visibility: Visibility) => {
-      convs.set(id, { ...convs.get(id)!, visibility });
+    setVisibility: vi.fn(async (id: string, visibility: Visibility, o?: { lock?: boolean }) => {
+      const c = convs.get(id)!;
+      convs.set(id, { ...c, visibility, ...(o?.lock || c.privateLocked ? { privateLocked: true } : {}) });
     }),
   } as unknown as SessionManager;
   const store = {
@@ -129,7 +130,7 @@ function setup(initial: Partial<Conversation> = {}, opts: { readAccessFails?: bo
     readAccess: async (id: string) => {
       if (opts.readAccessFails) throw new Error("db down");
       const c = convs.get(id);
-      return c ? { owner: c.owner, visibility: c.visibility ?? "shared" } : undefined;
+      return c ? { owner: c.owner, visibility: c.visibility ?? "shared", privateLocked: c.privateLocked } : undefined;
     },
   } as unknown as ConversationStore;
   const accessCheck = createAccessCheck({
@@ -231,7 +232,7 @@ describe("PATCH /conversations/:id/visibility", () => {
     const got = await call(api, "PATCH", "/conversations/c1/visibility", { visibility: "private" }, "alice");
     expect(got.status).toBe(200);
     expect(got.json.visibility).toBe("private");
-    expect(sessions.setVisibility).toHaveBeenCalledWith("c1", "private");
+    expect(sessions.setVisibility).toHaveBeenCalledWith("c1", "private", { lock: false });
   });
 
   it("refuses anyone but the owner, even on a shared conversation", async () => {
@@ -248,6 +249,30 @@ describe("PATCH /conversations/:id/visibility", () => {
     const ok = await call(api, "PATCH", "/conversations/c1/visibility", { visibility: "shared", confirm: true }, "alice");
     expect(ok.status).toBe(200);
     expect(ok.json.visibility).toBe("shared");
+  });
+
+  it("locks private for good only when confirmed, and reports the lock", async () => {
+    const { api, sessions } = setup();
+    expect((await call(api, "PATCH", "/conversations/c1/visibility", { visibility: "private", lock: true }, "alice")).status).toBe(400);
+    expect((await call(api, "PATCH", "/conversations/c1/visibility", { visibility: "shared", lock: true, confirm: true }, "alice")).status).toBe(400);
+    expect(sessions.setVisibility).not.toHaveBeenCalled();
+    const got = await call(api, "PATCH", "/conversations/c1/visibility", { visibility: "private", lock: true, confirm: true }, "alice");
+    expect(got.status).toBe(200);
+    expect(got.json).toMatchObject({ visibility: "private", privateLocked: true });
+  });
+
+  it("refuses to share a locked conversation, even confirmed", async () => {
+    const { api, sessions } = setup({ visibility: "private", privateLocked: true });
+    const got = await call(api, "PATCH", "/conversations/c1/visibility", { visibility: "shared", confirm: true }, "alice");
+    expect(got.status).toBe(409);
+    expect(got.json.error).toMatch(/locked private/);
+    expect(sessions.setVisibility).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 when the store's lock check refuses a share that raced a lock", async () => {
+    const { api, sessions } = setup({ visibility: "private" });
+    vi.mocked(sessions.setVisibility).mockRejectedValueOnce(new PrivateLockedError());
+    expect((await call(api, "PATCH", "/conversations/c1/visibility", { visibility: "shared", confirm: true }, "alice")).status).toBe(409);
   });
 
   it("refuses a subagent, which follows its parent", async () => {

@@ -10,6 +10,7 @@ import { createSessionManager, type SandboxProvisioner, type ConversationStore }
 import {
   formatDuration,
   handleConversationStatus,
+  handleLockConversationPrivate,
   handleMakeConversationPrivate,
   handleRequestUntaint,
   type ConversationToolsWiring,
@@ -54,13 +55,16 @@ const idleBridge = () =>
 function setup() {
   const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore(), bridgeFactory: idleBridge });
   const cards: Array<{ id: string; reason: string }> = [];
+  const locks: Array<{ id: string; reason: string; shared: boolean }> = [];
   const wiring: ConversationToolsWiring = {
     get: (id) => sessions.get(id as SessionId),
     currentVisibility: async (id) => sessions.get(id as SessionId)?.visibility ?? "shared",
     requestPrivate: async (id, reason) => { cards.push({ id, reason }); },
+    privateLocked: async (id) => sessions.get(id as SessionId)?.privateLocked === true,
+    requestLock: async (id, reason, shared) => { locks.push({ id, reason, shared }); },
     resources: async () => ({ limits: { cpu: "2", memory: "4Gi" } }),
   };
-  return { sessions, wiring, cards };
+  return { sessions, wiring, cards, locks };
 }
 
 const textOf = (r: { content: Array<{ text: string }> }) => r.content.map((c) => c.text).join("");
@@ -107,6 +111,58 @@ describe("make_conversation_private", () => {
     const { wiring } = setup();
     const r = await handleMakeConversationPrivate(wiring, "nope", { reason: "x" });
     expect(r.isError).toBe(true);
+  });
+});
+
+describe("lock_conversation_private", () => {
+  it("asks the owner with a card, saying whether it is still shared, and locks nothing itself", async () => {
+    const { sessions, wiring, locks } = setup();
+    await sessions.start("t", undefined, "alice");
+    await sessions.start("p", undefined, "alice", { visibility: "private" });
+    expect(textOf(await handleLockConversationPrivate(wiring, "t", { reason: "show settings" }))).toMatch(/Asked the owner/);
+    await handleLockConversationPrivate(wiring, "p", { reason: "show settings" });
+    expect(locks).toEqual([
+      { id: "t", reason: "show settings", shared: true },
+      { id: "p", reason: "show settings", shared: false },
+    ]);
+    expect(sessions.get("t" as SessionId)?.privateLocked).toBeFalsy();
+  });
+
+  it("reports an already-locked conversation without a card, and conversation_status shows the lock", async () => {
+    const { sessions, wiring, locks } = setup();
+    await sessions.start("t", undefined, "alice");
+    await sessions.setVisibility("t" as SessionId, "private", { lock: true });
+    expect(textOf(await handleLockConversationPrivate(wiring, "t", { reason: "x" }))).toMatch(/already locked/);
+    expect(locks).toEqual([]);
+    expect(textOf(await handleConversationStatus(wiring, "t"))).toMatch(/visibility: private \(locked: it can never be shared\)/);
+  });
+
+  it("refuses a conversation with no owner, and a missing reason", async () => {
+    const { sessions, wiring, locks } = setup();
+    await sessions.start("t");
+    expect((await handleLockConversationPrivate(wiring, "t", { reason: "x" })).isError).toBe(true);
+    await sessions.start("u", undefined, "alice");
+    expect(textOf(await handleLockConversationPrivate(wiring, "u", { reason: " " }))).toMatch(/Give a reason/);
+    expect(locks).toEqual([]);
+  });
+});
+
+describe("a locked conversation", () => {
+  it("can never go shared again, and its subagents stay private", async () => {
+    const { sessions } = setup();
+    const root = await sessions.start("root", undefined, "alice");
+    const child = await sessions.spawnChild(root.id, "child", { prompt: "x" });
+    await sessions.setVisibility(root.id, "private", { lock: true });
+    await expect(sessions.setVisibility(root.id, "shared")).rejects.toThrow(/locked private/);
+    expect(sessions.get(root.id)?.visibility).toBe("private");
+    expect(sessions.get(child.id)?.visibility).toBe("private");
+  });
+
+  it("refuses a lock that would leave it shared", async () => {
+    const { sessions } = setup();
+    await sessions.start("t", undefined, "alice");
+    await expect(sessions.setVisibility("t" as SessionId, "shared", { lock: true })).rejects.toThrow(/only a private/);
+    expect(sessions.get("t" as SessionId)?.privateLocked).toBeFalsy();
   });
 });
 

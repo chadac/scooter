@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestPgVisibility(t *testing.T) {
 		insertOwned(t, pool, "t-kid", "alice", "", "t-root")
 		insertOwned(t, pool, "t-grandkid", "alice", "", "t-kid")
 		insertOwned(t, pool, "t-other", "alice", "", "")
-		row, err := ws.SetVisibility(ctx, "t-root", VisibilityPrivate)
+		row, err := ws.SetVisibility(ctx, "t-root", VisibilityPrivate, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,8 +84,30 @@ func TestPgVisibility(t *testing.T) {
 		if got := visibilityOfRow(t, pool, "t-other"); got != VisibilityShared {
 			t.Errorf("an unrelated conversation became %q", got)
 		}
-		if row, err := ws.SetVisibility(ctx, "t-missing", VisibilityPrivate); err != nil || row != nil {
+		if row, err := ws.SetVisibility(ctx, "t-missing", VisibilityPrivate, false); err != nil || row != nil {
 			t.Fatalf("missing row: %+v, %v", row, err)
+		}
+	})
+
+	t.Run("a locked tree can never go shared again", func(t *testing.T) {
+		insertOwned(t, pool, "l-root", "alice", "", "")
+		insertOwned(t, pool, "l-kid", "alice", "", "l-root")
+		row, err := ws.SetVisibility(ctx, "l-root", VisibilityPrivate, true)
+		if err != nil || row == nil || !row.PrivateLocked || row.Visibility != VisibilityPrivate {
+			t.Fatalf("lock: %+v, %v", row, err)
+		}
+		if got := visibilityOfRow(t, pool, "l-kid"); got != VisibilityPrivate {
+			t.Errorf("subagent = %q, want private", got)
+		}
+		if _, err := ws.SetVisibility(ctx, "l-root", VisibilityShared, false); !errors.Is(err, ErrPrivateLocked) {
+			t.Fatalf("sharing a locked root: %v, want ErrPrivateLocked", err)
+		}
+		if got := visibilityOfRow(t, pool, "l-kid"); got != VisibilityPrivate {
+			t.Errorf("a refused share still changed the subagent to %q", got)
+		}
+		// Re-saving private keeps the lock rather than clearing it.
+		if row, err := ws.SetVisibility(ctx, "l-root", VisibilityPrivate, false); err != nil || !row.PrivateLocked {
+			t.Fatalf("re-save private: %+v, %v", row, err)
 		}
 	})
 
@@ -110,7 +133,7 @@ func TestPgVisibility(t *testing.T) {
 				}
 			}
 		}
-		if _, err := ws.SetVisibility(ctx, "n-conv", VisibilityPrivate); err != nil {
+		if _, err := ws.SetVisibility(ctx, "n-conv", VisibilityPrivate, false); err != nil {
 			t.Fatal(err)
 		}
 		if c := next(); !c.WentPrivate || c.Visibility != VisibilityPrivate || c.activityOnly() {
@@ -122,7 +145,7 @@ func TestPgVisibility(t *testing.T) {
 		if c := next(); c.WentPrivate || c.Visibility != VisibilityPrivate {
 			t.Fatalf("activity on a private row: %+v", c)
 		}
-		if _, err := ws.SetVisibility(ctx, "n-conv", VisibilityShared); err != nil {
+		if _, err := ws.SetVisibility(ctx, "n-conv", VisibilityShared, false); err != nil {
 			t.Fatal(err)
 		}
 		if c := next(); c.WentPrivate || c.Visibility != VisibilityShared || c.activityOnly() {

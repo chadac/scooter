@@ -74,7 +74,7 @@ describe("SessionManager visibility", () => {
 
     await sessions.setVisibility(root.id, "private");
 
-    expect(s.setVisibility).toHaveBeenCalledWith(root.id, "private");
+    expect(s.setVisibility).toHaveBeenCalledWith(root.id, "private", undefined);
     for (const id of [root.id, kid.id, grandkid.id]) expect(sessions.get(id)?.visibility).toBe("private");
     expect(sessions.get(other.id)?.visibility ?? "shared").toBe("shared");
   });

@@ -16,7 +16,7 @@ import { noopRegistry, type ConversationRecord, type ConversationRegistry } from
 import { formatError, logger } from "../log.js";
 import { isDbUnavailable } from "../db/pgPool.js";
 import { DERIVED_SOURCES, humanTriggerFromLog, latestTrigger } from "../acp/remoteAgentRegistry.js";
-import type { AccessFacts, ConversationKind, Visibility } from "./visibility.js";
+import { PrivateLockedError, type AccessFacts, type ConversationKind, type Visibility } from "./visibility.js";
 
 const log = logger("manager");
 
@@ -191,6 +191,8 @@ export interface ConversationMeta {
   /** shared (default) or private (owner only). The Postgres store never writes it from saveMeta,
    *  only from setVisibility, so a stale full-row save cannot flip a private conversation back. */
   visibility?: Visibility;
+  /** Never shared again; set on roots only. */
+  privateLocked?: boolean;
   /** Messages still queued in the bridge when the conversation was suspended; revive() re-enqueues
    *  them and clears the field. */
   pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
@@ -274,7 +276,7 @@ export interface ConversationStore {
   /** Folder lifetimes in hours, 0 = forever, for filed `ids`. */
   readLifetimes?(ids: SessionId[]): Promise<Map<SessionId, number>>;
   /** Set the visibility of `rootId` and every descendant in one write; optional. */
-  setVisibility?(rootId: SessionId, visibility: Visibility): Promise<void>;
+  setVisibility?(rootId: SessionId, visibility: Visibility, opts?: { lock?: boolean }): Promise<void>;
   /** Mark a conversation one-shot; the router writes it in multi-replica. Optional. */
   setOneshot?(id: SessionId): Promise<void>;
   /** Read a conversation's owner and visibility fresh from the shared store, since another
@@ -356,6 +358,8 @@ export interface Conversation {
   readonly starred?: boolean;
   /** shared (default) or private; a subagent always has its root's. */
   readonly visibility?: Visibility;
+  /** Locked private: never shared again. */
+  readonly privateLocked?: boolean;
 }
 
 export interface SessionManager {
@@ -451,8 +455,9 @@ export interface SessionManager {
   /** Pull the router-owned star and title into memory; throws on a failed read. */
   refreshRouterMeta(id: SessionId): Promise<void>;
   /** Set a top-level conversation's visibility and every descendant's (they share its pod);
-   *  throws for a subagent, or for private on an unowned conversation. */
-  setVisibility(id: SessionId, visibility: Visibility): Promise<void>;
+   *  throws for a subagent, for private on an unowned conversation, and PrivateLockedError for
+   *  shared on a locked one. `lock` locks it private for good. */
+  setVisibility(id: SessionId, visibility: Visibility, opts?: { lock?: boolean }): Promise<void>;
   /** Load persisted conversations into the in-memory list after a restart; persisted-but-not-live
    *  ones come back as "suspended". */
   hydrate(): Promise<void>;
@@ -533,6 +538,7 @@ interface Entry {
   userTitled?: boolean;
   starred?: boolean;
   visibility?: Visibility;
+  privateLocked?: boolean;
   /** Messages still queued in the bridge when this conversation was suspended, for revive() to
    *  re-enqueue. */
   pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
@@ -628,6 +634,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     userTitled: e.userTitled,
     starred: e.starred,
     visibility: e.visibility,
+    ...(e.privateLocked ? { privateLocked: true } : {}),
   });
 
   // Mark the conversation active now; fire-and-forget because it runs on the prompt path and proxy
@@ -683,6 +690,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       starred: m.starred,
       pendingQueue: m.pendingQueue,
       visibility: m.visibility,
+      ...(m.privateLocked ? { privateLocked: true } : {}),
       ...(m.parentId || m.sandboxRef || onCluster ? {} : { neverProvisioned: true }),
     };
     entries.set(m.id, entry);
@@ -890,6 +898,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       userTitled: e.userTitled,
       starred: e.starred,
       visibility: e.visibility,
+      ...(e.privateLocked ? { privateLocked: true } : {}),
       pendingQueue: e.pendingQueue,
       ...(e.parentId ? {} : { sandboxRef: e.sandbox.name }),
     };
@@ -912,6 +921,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // An absent or undefined key leaves the entry's value unchanged.
     if (m.owner !== undefined) e.owner = m.owner;
     if (m.visibility !== undefined) e.visibility = m.visibility;
+    if (m.privateLocked !== undefined) e.privateLocked = m.privateLocked;
     if (m.starred !== undefined) e.starred = m.starred;
     if (m.userTitled !== undefined) e.userTitled = m.userTitled;
     if (e.userTitled && m.title !== undefined) e.title = m.title;
@@ -2044,14 +2054,17 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (entry) await refreshRouterMeta(entry);
     },
 
-    async setVisibility(id, visibility) {
+    async setVisibility(id, visibility, opts) {
       const entry = entries.get(id);
       if (!entry) throw new Error(`unknown conversation: ${id}`);
       if (entry.parentId) throw new Error("a subagent takes its parent's visibility");
       if (visibility === "private" && !entry.owner) throw new Error("a private conversation needs an owner");
+      if (visibility === "shared" && entry.privateLocked) throw new PrivateLockedError();
+      if (opts?.lock && visibility !== "private") throw new Error("only a private conversation can be locked");
       // Durable first, and it throws: a failed write must fail the request, not leave memory saying
       // private while the store (the truth every access check reads) says shared.
-      await store.setVisibility?.(id, visibility);
+      await store.setVisibility?.(id, visibility, opts);
+      if (opts?.lock) entry.privateLocked = true;
       // The whole tree, since every descendant runs in this conversation's pod.
       const tree = new Set<SessionId>([id]);
       for (let grew = true; grew; ) {
