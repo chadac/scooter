@@ -1,7 +1,4 @@
-/**
- * The agent's subscription tools: list_subscriptions, subscribe, unsubscribe,
- * list_notifications and the blocking wait_for_notification. Only the wait blocks.
- */
+/** The agent's subscription tools; only wait_for_notification blocks. */
 
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -155,6 +152,7 @@ export async function handleSubscribe(w: NotifyToolsWiring, conversationId: stri
   const verb = existing ? "Updated" : "Subscribed";
   const head = `${verb} (${describeSub(sub, now)}).`;
   if (ready.length) {
+    await w.bus.admit(conversationId, ready);
     return ok(`${head}\nAlready arrived:\n\n${renderBatch(ready)}`);
   }
   if (timeoutMs === undefined) return ok(head);
@@ -168,7 +166,7 @@ export async function handleSubscribe(w: NotifyToolsWiring, conversationId: stri
 export async function handleUnsubscribe(w: NotifyToolsWiring, conversationId: string, args: { id: string }): Promise<ToolResult> {
   const now = (w.now ?? Date.now)();
   const sub = await w.bus.store.getSubscription(conversationId, args.id);
-  // A muted implicit subscription stays, so its linked resource doesn't re-create it.
+  // Muted, not deleted, so its linked resource won't re-create it.
   if (sub?.createdBy === "implicit") {
     await w.bus.store.upsertSubscription({ ...sub, delivery: "off" }, now);
     return ok(`Muted ${args.id}; subscribe to the same topic and resource to turn it back on.`);

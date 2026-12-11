@@ -30,7 +30,7 @@ const event = (over: Partial<BusEvent> = {}): BusEvent => ({
   ...over,
 });
 
-function setup(owned = ["c1"]) {
+function setup(owned = ["c1"], recordAuthors?: (id: string, authors: unknown[]) => Promise<void>) {
   let t = 1_000;
   const store = createMemoryNotificationStore();
   const turns: Array<{ id: string; text: string; source: string }> = [];
@@ -42,6 +42,7 @@ function setup(owned = ["c1"]) {
       bus.messageArrived(id);
     },
     ownedConversations: () => owned,
+    recordAuthors,
   });
   const subscribe = (over: Partial<Subscription> = {}) => store.upsertSubscription(sub(over), t);
   return { store, bus, turns, subscribe, advance: (ms: number) => (t += ms) };
@@ -170,6 +171,26 @@ describe("notification bus", () => {
     await bus.pump();
     expect(turns).toHaveLength(1);
     expect(await store.listSubscriptions("c1", 0)).toHaveLength(1);
+  });
+
+  it("records who wrote quoted text before the agent sees it", async () => {
+    const recorded: unknown[] = [];
+    const { bus, turns, subscribe } = setup(["c1"], async (_id, authors) => void recorded.push(...authors));
+    await subscribe();
+    await bus.publish(event({ authoredBy: [{ kind: "unknown" }] }));
+    await bus.pump();
+    expect(recorded).toEqual([{ kind: "unknown" }]);
+    expect(turns).toHaveLength(1);
+  });
+
+  it("drops a notification whose authors can't be recorded", async () => {
+    const { bus, turns, subscribe } = setup(["c1"], async () => {
+      throw new Error("db down");
+    });
+    await subscribe();
+    await bus.publish(event({ authoredBy: [{ kind: "unknown" }] }));
+    await bus.pump();
+    expect(turns).toHaveLength(0);
   });
 
   describe("wait", () => {

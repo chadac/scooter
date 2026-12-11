@@ -27,6 +27,8 @@ class DatabaseSettings(BaseSettings):
     db_password: str = ""  # when set, a Postgres DSN is assembled
     db_name: str = "webhooks"
     db_sslmode: str = ""  # e.g. "require" for RDS; empty means no ssl param
+    # agent-host's database for machine events; empty sends directly.
+    event_queue_db_name: str = ""
 
     model_config = {"env_prefix": "", "case_sensitive": False}
 
@@ -42,6 +44,16 @@ class DatabaseSettings(BaseSettings):
                 dsn += f"?ssl={self.db_sslmode}"
             self.dsn = dsn
         return self
+
+    @property
+    def event_queue_dsn(self) -> str | None:
+        """The event_queue database's DSN, as this role, or None."""
+        if not (self.event_queue_db_name and self.dsn.startswith("postgresql")):
+            return None
+        base, _, query = self.dsn.partition("?")
+        server = base.rsplit("/", 1)[0]
+        dsn = f"{server}/{self.event_queue_db_name}"
+        return f"{dsn}?{query}" if query else dsn
 
 
 class WebhooksSettings(ScooterBaseSettings):

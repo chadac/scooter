@@ -52,7 +52,7 @@ conversation_subscriptions = { writers = ["agent-host"], readers = [] }
 # The broker reads it to resolve the conversations its users filed.
 conversations              = { writers = ["agent-host", "conversation-router", "conversation-controller"], readers = ["broker"] }
 # Events every producer appends; agent-host matches them against subscriptions.
-event_queue                = { writers = ["agent-host"], readers = [] }
+event_queue                = { writers = ["agent-host", "webhooks"], readers = [] }
 # One account in one system (scooter, github, gitlab, slack, jira), keyed by the
 # system's stable id. Every inbound message's sender is one of these.
 identities                 = { writers = ["agent-host"], readers = [] }
