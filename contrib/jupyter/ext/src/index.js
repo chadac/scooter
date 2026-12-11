@@ -3,6 +3,8 @@ import { PageConfig } from '@jupyterlab/coreutils';
 import { LabIcon } from '@jupyterlab/ui-components';
 import { Widget } from '@lumino/widgets';
 
+import themePlugin from './theme.js';
+
 const scooterIcon = new LabIcon({
   name: 'scooter:chat',
   svgstr:
@@ -49,4 +51,4 @@ const plugin = {
   }
 };
 
-export default plugin;
+export default [plugin, themePlugin];
