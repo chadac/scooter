@@ -30,7 +30,10 @@ logger = logging.getLogger(__name__)
 _GITHUB_LINK_RULES = [
     rule(
         "POST", r"^(?:api/v3/)?repos/[^/]+/[^/]+/pulls/?$",
-        lambda r: Link(source="github", resource_type="pr", url=r.get("html_url", ""), title=r.get("title")),
+        lambda r: Link(
+            source="github", resource_type="pr", url=r.get("html_url", ""), title=r.get("title"),
+            state="draft" if r.get("draft") else "open",
+        ),
     ),
     rule(
         "POST", r"^(?:api/v3/)?repos/[^/]+/[^/]+/issues/?$",
@@ -46,7 +49,10 @@ def _graphql_link(field: str, resource_type: str):
         url = node.get("url")
         # gh's create response has no title; the input does.
         title = node.get("title") or (variables.get("input") or {}).get("title")
-        return Link(source="github", resource_type=resource_type, url=url, title=title) if url else None
+        state = None
+        if resource_type == "pr":
+            state = "draft" if node.get("isDraft", (variables.get("input") or {}).get("draft")) else "open"
+        return Link(source="github", resource_type=resource_type, url=url, title=title, state=state) if url else None
     return link
 
 

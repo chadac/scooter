@@ -229,6 +229,17 @@ in
         description = "Enable webhooks.";
       };
 
+      pollPrState = lib.mkOption {
+        type = lib.types.bool;
+        default = config.enable && !config.webhooksEnabled;
+        defaultText = lib.literalExpression "config.contribs.github.enable && !config.contribs.github.webhooksEnabled";
+        description = ''
+          Check every linked PR that isn't merged or closed once a minute, so its icon in
+          the UI turns merged or closed without webhooks. For a deployment GitHub can't
+          reach, such as `scooter-local`.
+        '';
+      };
+
       commentSignature = lib.mkOption {
         type = lib.types.str;
         default = "";
@@ -331,6 +342,9 @@ in
         env = {
           GITHUB_HOST = config.host;
           GITHUB_ENABLED = lib.boolToString config.webhooksEnabled;
+          GITHUB_POLL_PR_STATE = lib.boolToString config.pollPrState;
+          # The poll's credential when there's no App.
+          GITHUB_TOKEN = lib.mkIf (config.tokenSecret != null) config.tokenSecret;
           GITHUB_PR_NOTIFICATIONS = config.prNotifications;
           GITHUB_APP_ID = config.appId;
           GITHUB_APP_OWNERS = lib.concatStringsSep "," config.owners;

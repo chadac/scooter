@@ -15,13 +15,15 @@ def test_github_pr_rule():
     r = _match(_GITHUB_LINK_RULES, "POST", "repos/acme/app/pulls")
     assert r is not None
     link = r.extract({"html_url": "https://github.com/acme/app/pull/7", "title": "Add X"})
-    assert link == Link("github", "pr", "https://github.com/acme/app/pull/7", "Add X")
+    assert link == Link("github", "pr", "https://github.com/acme/app/pull/7", "Add X", state="open")
+    assert r.extract({"html_url": "https://github.com/acme/app/pull/8", "draft": True}).state == "draft"
 
 
 def test_github_issue_rule():
     r = _match(_GITHUB_LINK_RULES, "POST", "repos/acme/app/issues")
     assert r is not None
-    assert r.extract({"html_url": "https://github.com/acme/app/issues/3", "title": "Bug"}).resource_type == "issue"
+    link = r.extract({"html_url": "https://github.com/acme/app/issues/3", "title": "Bug"})
+    assert (link.resource_type, link.state) == ("issue", None)
 
 
 def test_github_rules_do_not_match_reads_or_comments():

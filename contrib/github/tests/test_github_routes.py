@@ -76,6 +76,16 @@ def test_gh_graphql_creates_take_the_title_from_the_input():
     assert rules["createIssue"]({"issue": {"url": "https://github.com/o/r/issues/8"}}, {}).title is None
 
 
+def test_gh_graphql_pr_creates_seed_the_state():
+    """A new PR is open, or draft when gh asked for one; the icon shows it before any webhook."""
+    from scooter_broker_lib.forge import find_forge_hosts
+
+    create = find_forge_hosts(github()).graphql_link_rules["createPullRequest"]
+    made = {"pullRequest": {"url": "https://github.com/o/r/pull/7"}}
+    assert create(made, {"input": {"title": "T"}}).state == "open"
+    assert create(made, {"input": {"title": "T", "draft": True}}).state == "draft"
+
+
 def test_forge_policy_is_loaded_from_settings(monkeypatch):
     monkeypatch.setenv("GITHUB_FORGE_POLICY", "scooter_broker_lib.forge:AllowAll")
     from scooter_broker_lib.forge import AllowAll

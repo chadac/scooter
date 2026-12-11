@@ -91,6 +91,8 @@ class GitHubSettings(ScooterBaseSettings):
     github_oauth_redirect_url: str = ""
 
     github_enabled: bool = False
+    # Poll linked PRs for their state, for a deployment GitHub's webhooks can't reach.
+    github_poll_pr_state: bool = False
     github_webhook_secret: str = ""
     # "all" adds green-CI summaries and clean enqueues to "actionable".
     github_pr_notifications: Literal["actionable", "all"] = "actionable"

@@ -34,6 +34,7 @@ from scooter_webhooks_lib.identity import resolve_owner
 from scooter_webhooks_lib.reply_workflow import reply_workflow
 from scooter_webhooks_lib.sender import Sender
 from scooter_webhooks_lib.tasks import spawn
+from .pr_state_poll import poll_forever, pr_state
 from .responses import get_app_login, post_github_comment
 from .senders import actor_on, sender_from
 
@@ -884,15 +885,6 @@ async def _handle_push(payload: dict):
     spawn(_check_pulls_into(owner, repo, ref.removeprefix("refs/heads/")))
 
 
-def _pr_state(pr: dict) -> str:
-    """open, draft, merged or closed, as the PR in a webhook payload stands."""
-    if pr.get("merged"):
-        return "merged"
-    if pr.get("state") == "closed":
-        return "closed"
-    return "draft" if pr.get("draft") else "open"
-
-
 async def _record_pr_state(payload: dict) -> None:
     """Keep the link's state current so the UI's icon matches; every PR event carries it, so an old link catches up on its next event."""
     pr = payload.get("pull_request") or {}
@@ -902,7 +894,7 @@ async def _record_pr_state(payload: dict) -> None:
     if not (owner and repo and pr.get("number")):
         return
     try:
-        await db.set_resource_state("github", "pull_request", _resource_id(owner, repo, pr["number"]), _pr_state(pr))
+        await db.set_resource_state("github", "pull_request", _resource_id(owner, repo, pr["number"]), pr_state(pr))
     except Exception as e:
         # The icon is cosmetic; the event's real work below must still run.
         logger.warning("could not record the PR's state", extra={**_C, "source": "github", "error": str(e)})
@@ -1087,4 +1079,6 @@ from . import resources  # noqa: F401
 
 @register_webhook
 def github() -> WebhookHandler:
-    return WebhookHandler(name="github", router=router)
+    return WebhookHandler(
+        name="github", router=router, background=poll_forever if settings.github_poll_pr_state else None,
+    )
