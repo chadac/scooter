@@ -26,8 +26,11 @@ on:
         description: "`flake-runner:` playwright | vitest (optional)"
         default: ""
       repeat:
-        description: Repetitions (cap 100; blank for the target's default)
+        description: Repetitions per runner (cap 100; blank for the target's default)
         default: ""
+      shards:
+        description: "Runners, each running every repetition (1-8)"
+        default: "1"
       repro:
         description: A repro-script comment URL (optional)
         default: ""
@@ -45,10 +48,58 @@ env:
   PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/flake-report.json
 
 jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.pat.outputs.shards }}
+      shard_list: ${{ steps.pat.outputs.shard_list }}
+      runner: ${{ steps.pat.outputs.runner }}
+      pattern: ${{ steps.pat.outputs.pattern }}
+      specs_run: ${{ steps.pat.outputs.specs_run }}
+      repeat: ${{ steps.pat.outputs.repeat }}
+      knobs: ${{ steps.pat.outputs.knobs }}
+      mode: ${{ steps.pat.outputs.mode }}
+      repro: ${{ steps.pat.outputs.repro }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      # Inputs become a PR body for the shared parser.
+      - name: resolve the experiment
+        id: pat
+        env:
+          TARGET: ${{ inputs.target }}
+          TEST: ${{ inputs.test }}
+          SPECS: ${{ inputs.specs }}
+          MODE: ${{ inputs.mode }}
+          RUNNER: ${{ inputs.runner }}
+          REPEAT: ${{ inputs.repeat }}
+          SHARDS: ${{ inputs.shards }}
+          REPRO: ${{ inputs.repro }}
+          KNOBS: ${{ inputs.knobs }}
+        run: |
+          set -euo pipefail
+          key=flake-repeat
+          if [ "$TARGET" = full ]; then key=flake-full-repeat; export FULL_TARGET=1; fi
+          PR_BODY="$(printf 'flake-test: %s\nflake-specs: %s\nflake-mode: %s\nflake-runner: %s\n%s: %s\nflake-shards: %s\nflake-repro: %s\n' \
+            "$TEST" "$SPECS" "$MODE" "$RUNNER" "$key" "$REPEAT" "$SHARDS" "$REPRO")"
+          PR_BODY+=$'\n'"$(tr ';' '\n' <<<"$KNOBS" | sed -E 's/^[[:space:]]+//')"
+          export PR_BODY
+          .github/scripts/flake-focus-pattern.sh
+
   repro:
-    name: flake repro (${{ inputs.target }})
+    name: flake repro (${{ inputs.target }}) shard ${{ matrix.shard }}
+    needs: plan
     runs-on: ${{ inputs.target == 'full' && fromJSON('["self-hosted","linux","x64","nix"]') || 'ubuntu-latest' }}
     timeout-minutes: 480
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shard_list) }}
+    outputs:
+      repro_sha: ${{ steps.repro.outputs.sha }}
+      repro_hooks: ${{ steps.repro.outputs.hooks }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -67,36 +118,17 @@ jobs:
           skipAddingSubstituter: ${{ startsWith(runner.name, 'onprem') }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-      # Inputs become a PR body for the shared parser.
-      - name: resolve the experiment
-        id: pat
-        env:
-          TARGET: ${{ inputs.target }}
-          TEST: ${{ inputs.test }}
-          SPECS: ${{ inputs.specs }}
-          MODE: ${{ inputs.mode }}
-          RUNNER: ${{ inputs.runner }}
-          REPEAT: ${{ inputs.repeat }}
-          REPRO: ${{ inputs.repro }}
-          KNOBS: ${{ inputs.knobs }}
-        run: |
-          set -euo pipefail
-          key=flake-repeat
-          if [ "$TARGET" = full ]; then key=flake-full-repeat; export FULL_TARGET=1; fi
-          PR_BODY="$(printf 'flake-test: %s\nflake-specs: %s\nflake-mode: %s\nflake-runner: %s\n%s: %s\nflake-repro: %s\n' \
-            "$TEST" "$SPECS" "$MODE" "$RUNNER" "$key" "$REPEAT" "$REPRO")"
-          PR_BODY+=$'\n'"$(tr ';' '\n' <<<"$KNOBS" | sed -E 's/^[[:space:]]+//')"
-          export PR_BODY
-          .github/scripts/flake-focus-pattern.sh
-
       # No PR author here: only maintainers' comments count.
       - name: fetch the repro script
         id: repro
-        if: steps.pat.outputs.repro != ''
+        if: needs.plan.outputs.repro != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPRO: ${{ steps.pat.outputs.repro }}
-        run: nix develop --command node scripts/flake-repro.mjs fetch "$REPRO" "$RUNNER_TEMP/flake-repro"
+          REPRO: ${{ needs.plan.outputs.repro }}
+        run: |
+          nix develop --command node scripts/flake-repro.mjs fetch "$REPRO" "$RUNNER_TEMP/flake-repro"
+          # The verdict job checks every shard fetched the same script.
+          cp "$RUNNER_TEMP/flake-repro/meta.json" flake-repro-meta.json
 
       - name: apply the repro patch
         if: steps.repro.outputs.dir != ''
@@ -119,12 +151,12 @@ jobs:
           E2E_CLUSTER_URL: ${{ inputs.target == 'full' && 'http://127.0.0.1:8899' || '' }}
           E2E_ROLLOUT_HOOK: ${{ inputs.target == 'full' && 'http://127.0.0.1:8898' || '' }}
           FLAKE_TARGET: ${{ inputs.target }}
-          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
-          FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
-          FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
-          FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
-          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
-          FLAKE_MODE: ${{ steps.pat.outputs.mode }}
+          FLAKE_RUNNER: ${{ needs.plan.outputs.runner }}
+          FLAKE_PATTERN: ${{ needs.plan.outputs.pattern }}
+          FLAKE_SPECS: ${{ needs.plan.outputs.specs_run }}
+          FLAKE_REPEAT: ${{ needs.plan.outputs.repeat }}
+          FLAKE_KNOBS: ${{ needs.plan.outputs.knobs }}
+          FLAKE_MODE: ${{ needs.plan.outputs.mode }}
           # Every repetition traced: a failure is the evidence.
           FLAKE_TRACE: "on"
           FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
@@ -137,47 +169,26 @@ jobs:
         if: always() && inputs.target == 'full'
         run: .github/scripts/k3d-dump-state.sh
 
-      - name: the repro script was not edited during the run
-        if: "!cancelled() && steps.repro.outputs.dir != ''"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: nix develop --command node scripts/flake-repro.mjs verify "$RUNNER_TEMP/flake-repro"
-
-      - name: verdict
-        if: "!cancelled() && steps.pat.outcome == 'success'"
-        env:
-          TARGET: ${{ inputs.target }}
-          REF: ${{ inputs.ref }}
-          FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
-          FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
-          FLAKE_MODE: ${{ steps.pat.outputs.mode }}
-          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
-          REPRO: ${{ steps.pat.outputs.repro }}
-          REPRO_SHA: ${{ steps.repro.outputs.sha }}
-          REPRO_HOOKS: ${{ steps.repro.outputs.hooks }}
-          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          repro=()
-          [ -n "$REPRO_SHA" ] && repro=(--repro-url "$REPRO" --repro-sha "$REPRO_SHA" --repro-hooks "$REPRO_HOOKS")
-          [ -n "$FLAKE_KNOBS" ] && repro+=(--knobs "$FLAKE_KNOBS")
-          nix develop --command bash -c 'node scripts/flake-focus-report.mjs "$@" > flake-verdict.md' _ \
-            "$PLAYWRIGHT_JSON_OUTPUT_NAME" --reproduction \
-            --ref "$REF@$(git rev-parse --short HEAD)" --pattern "$FLAKE_PATTERN" \
-            --target "$TARGET" --mode "$FLAKE_MODE" --runner "$FLAKE_RUNNER" \
-            --specs "$FLAKE_SPECS" --run-url "$RUN_URL" "${repro[@]}"
-          cat flake-verdict.md >> "$GITHUB_STEP_SUMMARY"
+      # Small, so the verdict job downloads reports without the traces.
+      - name: upload this shard's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flake-repro-report-${{ matrix.shard }}
+          path: |
+            flake-report.json
+            flake-repro-meta.json
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flake-repro-results
+          name: flake-repro-results-${{ matrix.shard }}
           path: |
             test-results/
             flake-report.json
-            flake-verdict.md
             /tmp/cluster-sampler.log
             /tmp/rollout-hook.log
             /tmp/platform-logs/
@@ -187,3 +198,70 @@ jobs:
       - name: tear down k3d
         if: always() && inputs.target == 'full'
         run: nix shell nixpkgs#k3d -c k3d cluster delete scooter-ci || true
+
+  verdict:
+    name: flake repro verdict
+    needs: [plan, repro]
+    if: "!cancelled() && needs.plan.result == 'success'"
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/flake-report.json
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      # A shard that died before uploading leaves nothing to match; the merge says so.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: flake-repro-report-*
+          path: shards
+
+      - name: merge the shards
+        id: merge
+        env:
+          SHARDS: ${{ needs.plan.outputs.shards }}
+        run: .github/scripts/flake-focus-merge.sh shards "$SHARDS"
+
+      - name: the repro script was not edited during the run
+        id: repro_verify
+        if: steps.merge.outputs.repro_dir != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPRO_DIR: ${{ steps.merge.outputs.repro_dir }}
+        run: node scripts/flake-repro.mjs verify "$REPRO_DIR"
+
+      - name: verdict
+        env:
+          TARGET: ${{ inputs.target }}
+          REF: ${{ inputs.ref }}
+          FLAKE_PATTERN: ${{ needs.plan.outputs.pattern }}
+          FLAKE_SPECS: ${{ needs.plan.outputs.specs_run }}
+          FLAKE_MODE: ${{ needs.plan.outputs.mode }}
+          FLAKE_RUNNER: ${{ needs.plan.outputs.runner }}
+          REPRO: ${{ needs.plan.outputs.repro }}
+          REPRO_SHA: ${{ needs.repro.outputs.repro_sha }}
+          REPRO_HOOKS: ${{ needs.repro.outputs.repro_hooks }}
+          FLAKE_KNOBS: ${{ needs.plan.outputs.knobs }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          repro=()
+          [ -n "$REPRO_SHA" ] && repro=(--repro-url "$REPRO" --repro-sha "$REPRO_SHA" --repro-hooks "$REPRO_HOOKS")
+          [ -n "$FLAKE_KNOBS" ] && repro+=(--knobs "$FLAKE_KNOBS")
+          node scripts/flake-focus-report.mjs "$PLAYWRIGHT_JSON_OUTPUT_NAME" --reproduction \
+            --ref "$REF@$(git rev-parse --short HEAD)" --pattern "$FLAKE_PATTERN" \
+            --target "$TARGET" --mode "$FLAKE_MODE" --runner "$FLAKE_RUNNER" \
+            --specs "$FLAKE_SPECS" --run-url "$RUN_URL" "${repro[@]}" > flake-verdict.md
+          cat flake-verdict.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: upload the verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flake-repro-verdict
+          path: |
+            flake-report.json
+            flake-verdict.md
+          retention-days: 14
+          if-no-files-found: ignore

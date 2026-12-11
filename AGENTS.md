@@ -151,6 +151,7 @@ flake-repeat: 40                              # repetitions on the FAST job (cap
 flake-full-repeat: 14                         # repetitions on the FULL job (cap 100)
 flake-mode: targeted                          # force the path: targeted | contention
 flake-repro: https://github.com/…#issuecomment-…  # optional repro script, see below
+flake-shards: 4                               # optional: repeat × 4 runners (1-8)
 flake-cpu-throttle: 20                        # optional built-in knobs, see below
 ```
 
@@ -182,6 +183,11 @@ flake needs no CI change, and so the PR records what was actually run:
   repetition, which is why its defaults are lower. The keys are deliberately
   per-target: one number must not silently apply to both. The control run uses the
   same budget, or the two rates would not be comparable, so a raise costs double.
+- **`flake-shards:`** (1–8) runs the whole experiment, control included, on that
+  many runners at once, so the total is shards × repeat: `flake-repeat: 100` with
+  `flake-shards: 4` is 400 repetitions a side, in the wall clock of 100. One
+  runner caps at 100, so a rare flake (1 in 200 or worse) needs shards. A shard
+  that dies leaves its runs out of the count, with a warning.
 - **`flake-mode:`** forces the path instead of inferring it from `flake-specs:`.
   This is worth knowing about: naming specs selects the contention path, whose
   default budget is *smaller*, so a PR reaching for more realism silently gets
@@ -256,10 +262,11 @@ with the PR skips the push — for a test-only fix, all of them.
 | `e2e-full-flake-check` | flake focus full (k3d, targeted ×5) | **full** — a real k3d cluster |
 | `e2e-full` | e2e full (k3d) | the whole full suite, once (the nightly sweeps it ×5) |
 
-The job names quote the *default* budgets (×20, ×5). A `flake-repeat:` line
-changes what runs, not the name: the names are how `.github/ci-gates.yml` matches
-its gates, so the comment — not the title — says how many repetitions a verdict
-rests on.
+The job names quote the *default* budgets (×20, ×5). A `flake-repeat:` or
+`flake-shards:` line changes what runs, not the name: the names are how
+`.github/ci-gates.yml` matches its gates, so the comment — not the title — says
+how many repetitions a verdict rests on. Each runner is a `flake focus … shard (n)`
+job, and the named job merges them into the one verdict.
 
 Both full-target jobs run on the **self-hosted fleet**, the same runners as the
 nightly. A control on different hardware is being asked to reproduce a
@@ -316,10 +323,10 @@ gh workflow run flake-repro.yml -R chadac-me/scooter -f target=full \
 ```
 
 The inputs mirror the PR keys (`test`, `specs`, `mode`, `runner`, `repeat`,
-`repro`) and go through the same parser. With no PR there's no PR author, so
+`shards`, `repro`) and go through the same parser. With no PR there's no PR author, so
 the repro comment must come from a maintainer or the scooter app. A comment on
 the flake's ledger issue is a good home for it. Every repetition keeps a trace,
-uploaded as `flake-repro-results`.
+uploaded as `flake-repro-results-<shard>`.
 
 ### Built-in knobs
 

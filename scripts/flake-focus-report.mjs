@@ -173,8 +173,17 @@ export function repetitionsFor(rate, alpha = 0.05) {
 /** The PR-description key and cap that set this target's repetition budget (see .github/scripts/flake-focus-pattern.sh). */
 export function budgetKnob(target) {
   return target === "full"
-    ? { key: "flake-full-repeat", cap: 100 }
-    : { key: "flake-repeat", cap: 100 };
+    ? { key: "flake-full-repeat", cap: 100, maxShards: 8 }
+    : { key: "flake-repeat", cap: 100, maxShards: 8 };
+}
+
+/** The PR lines that buy `need` repetitions, or null past cap × maxShards. */
+export function budgetLines(target, need) {
+  const { key, cap, maxShards } = budgetKnob(target);
+  if (need <= cap) return `\`${key}: ${need}\``;
+  const shards = Math.ceil(need / cap);
+  if (shards > maxShards) return null;
+  return `\`${key}: ${Math.ceil(need / shards)}\` and \`flake-shards: ${shards}\``;
 }
 
 /**
@@ -182,12 +191,13 @@ export function budgetKnob(target) {
  * cap — a 1-in-200 flake cannot be cornered by repetitions on a shared fleet.
  */
 function budgetAdvice(target, rate, source) {
-  const { key, cap } = budgetKnob(target);
+  const { key, cap, maxShards } = budgetKnob(target);
   const need = repetitionsFor(rate);
-  if (!need) return `Raise the budget from the PR description with \`${key}: <n>\` (cap ${cap}).`;
-  return need <= cap
-    ? `At the ${source} rate of **${pct(rate)}**, a clean run only means something from about **${need} repetitions** up — put \`${key}: ${need}\` in the PR description (cap ${cap}) and re-run.`
-    : `At the ${source} rate of **${pct(rate)}** it would take about **${need} repetitions** for a clean run to be meaningful, which is past this target's cap of ${cap} — the budget alone cannot settle this one. Reproduce it locally, or argue the fix from the failure's mechanism (trace, logs) instead of from a count.`;
+  if (!need) return `Raise the budget from the PR description with \`${key}: <n>\` (cap ${cap} per runner, \`flake-shards:\` up to ${maxShards}).`;
+  const lines = budgetLines(target, need);
+  return lines
+    ? `At the ${source} rate of **${pct(rate)}**, a clean run only means something from about **${need} repetitions** up — put ${lines} in the PR description and re-run.`
+    : `At the ${source} rate of **${pct(rate)}** it would take about **${need} repetitions** for a clean run to be meaningful, which is past this target's cap of ${cap * maxShards} (${cap} × ${maxShards} shards) — the budget alone cannot settle this one. Reproduce it locally, or argue the fix from the failure's mechanism (trace, logs) instead of from a count.`;
 }
 
 /**
@@ -249,7 +259,7 @@ function knobsLine(knobs) {
 export function renderReproduction(summary, opts = {}) {
   const { target = "fast", ref = "main", runUrl = "", reproUrl = "", reproSha = "", reproHooks = "", knobs = "" } = opts;
   if (summary.verdict === "not-run") return renderMarkdown(summary, opts);
-  const { key, cap } = budgetKnob(target);
+  const { cap, maxShards } = budgetKnob(target);
   const L = [];
   if (summary.verdict === "reproduced") {
     const rate = summary.failed / summary.runs;
@@ -257,10 +267,10 @@ export function renderReproduction(summary, opts = {}) {
     let advice;
     if (need === null)
       advice = "It failed every repetition, so a fix PR running this same experiment has power at any budget.";
-    else if (need <= cap)
-      advice = `A fix PR running this same experiment has power from about **${need} repetitions**: below that, a clean run is more than 5% likely by luck. Put \`${key}: ${Math.max(need, summary.runs)}\` in its description, with the same mode, specs and repro script.`;
+    else if (budgetLines(target, Math.max(need, summary.runs)))
+      advice = `A fix PR running this same experiment has power from about **${need} repetitions**: below that, a clean run is more than 5% likely by luck. Put ${budgetLines(target, Math.max(need, summary.runs))} in its description, with the same mode, specs and repro script.`;
     else
-      advice = `At this rate a clean run only means something after about **${need} repetitions**, past the cap of ${cap}. Widen the window first (a repro \`patch\` that holds the race open, or \`stress\`) until the rate is higher.`;
+      advice = `At this rate a clean run only means something after about **${need} repetitions**, past the cap of ${cap * maxShards} (${cap} × ${maxShards} shards). Widen the window first (a repro \`patch\` that holds the race open, or \`stress\`) until the rate is higher.`;
     L.push(
       `### 🔁 flake repro (${target}) — reproduced on \`${ref}\`: ${summary.failed}/${summary.runs} (${pct(rate)})`,
       "",
@@ -405,7 +415,7 @@ export function renderMarkdown(summary, opts = {}) {
     } else if (control.kind === "inconclusive") {
       // The remedy differs by target: a full run is already under the label the fast
       // nudge would name, so the budget and the mode are the knobs it has left.
-      const { key, cap } = budgetKnob(target);
+      const { key, cap, maxShards } = budgetKnob(target);
       // With no failures on the base there is no rate here to size a budget from, so
       // borrow the nightly window's when it has one.
       const sizedClause =
@@ -413,10 +423,10 @@ export function renderMarkdown(summary, opts = {}) {
       sized = sizedClause !== "";
       L.push(
         runner === "vitest"
-          ? `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". Raise the repetitions with \`${key}: <n>\` in the PR description (cap ${cap}), or add \`flake-mode: contention\` with more \`flake-specs:\` files so it runs alongside other tests.${sizedClause}`
+          ? `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". Raise the repetitions with \`${key}: <n>\` (cap ${cap}) and \`flake-shards: <n>\` (up to ${maxShards} runners) in the PR description, or add \`flake-mode: contention\` with more \`flake-specs:\` files so it runs alongside other tests.${sizedClause}`
           : target === "full"
-          ? `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". This is already the strongest target there is, so the experiment itself is the knob: raise the repetitions with \`${key}: <n>\` in the PR description (cap ${cap}), or add \`flake-specs:\` so the test runs under cross-spec contention rather than alone.${sizedClause}`
-          : `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". Raise the repetitions with \`${key}: <n>\` in the PR description (cap ${cap}), add \`flake-specs:\` so it runs under contention, or — if it was seen on the nightly \`e2e-full\` — use the \`e2e-full-flake-check\` label, since the fast stack cannot produce those conditions at all.${sizedClause}`,
+          ? `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". This is already the strongest target there is, so the experiment itself is the knob: raise the repetitions with \`${key}: <n>\` (cap ${cap}) and \`flake-shards: <n>\` (up to ${maxShards} runners) in the PR description, or add \`flake-specs:\` so the test runs under cross-spec contention rather than alone.${sizedClause}`
+          : `**The experiment had no power.** The flake did not fire on the base either, so this run cannot distinguish "fixed" from "did not happen to fire". Raise the repetitions with \`${key}: <n>\` (cap ${cap}) and \`flake-shards: <n>\` (up to ${maxShards} runners) in the PR description, add \`flake-specs:\` so it runs under contention, or — if it was seen on the nightly \`e2e-full\` — use the \`e2e-full-flake-check\` label, since the fast stack cannot produce those conditions at all.${sizedClause}`,
       );
       // `flake-specs:` silently buys the smaller contention budget, which is how a
       // PR ends up with less power than the default it thought it was getting.

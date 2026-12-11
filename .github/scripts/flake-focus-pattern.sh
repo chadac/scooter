@@ -31,7 +31,8 @@
 # is a browser against fakes, while a full one boots a real sandbox pod on the
 # shared fleet, so one number must not silently apply to both.
 #
-# Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=`, `repeat=`, `repro=` and `knobs=`
+# Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=`, `repeat=`,
+# `shards=`, `shard_list=`, `repro=` and `knobs=`
 # to $GITHUB_OUTPUT, and fails when the label is set but no `flake-test:` line
 # exists, or when a tuning key is malformed.
 set -euo pipefail
@@ -206,7 +207,7 @@ if [[ -n "$repeat_raw" ]]; then
     echo "::error::'$repeat_key: $repeat_raw' exceeds the cap of $repeat_cap for this" \
          "target. A focused job holds a runner (and, on the full target, the shared" \
          "k3d fleet) for the whole run, and the control run doubles it. Split the" \
-         "experiment across re-runs instead."
+         "experiment across runners with 'flake-shards: <n>' instead."
     exit 1
   fi
   repeat="$repeat_raw"
@@ -214,6 +215,17 @@ if [[ -n "$repeat_raw" ]]; then
 fi
 echo "Focused flake repetitions: $repeat (per test, mode=$mode)"
 echo "repeat=$repeat" >>"$GITHUB_OUTPUT"
+
+# Runners that each run the whole experiment, so the total is shards × repeat.
+shards="$(pr_key 'flake-shards')"
+shards="${shards:-1}"
+if [[ ! "$shards" =~ ^[1-8]$ ]]; then
+  echo "::error::'flake-shards: $shards' is not valid: use 1 to 8 runners."
+  exit 1
+fi
+echo "Focused flake shards: $shards (×$repeat each)"
+echo "shards=$shards" >>"$GITHUB_OUTPUT"
+echo "shard_list=[$(seq -s, 1 "$shards")]" >>"$GITHUB_OUTPUT"
 
 # Repro comment URL; flake-repro.mjs checks it and its author.
 repro="$(pr_key 'flake-repro')"
@@ -261,5 +273,7 @@ if [[ "$runner" == vitest ]] && printf '%s\n' "${knobs[@]}" | grep -qE '^FLAKE_(
   echo "::error::flake-cpu-throttle and flake-network throttle the browser; a vitest run has none."
   exit 1
 fi
+# Named in the verdict footer with the knobs.
+(( shards > 1 )) && knobs+=("FLAKE_SHARDS=$shards")
 [[ ${#knobs[@]} -gt 0 ]] && echo "Focused flake knobs: ${knobs[*]}"
 echo "knobs=${knobs[*]}" >>"$GITHUB_OUTPUT"

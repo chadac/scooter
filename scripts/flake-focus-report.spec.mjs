@@ -365,11 +365,16 @@ describe("sizing the repetition budget", () => {
     expect(body).toContain("`flake-full-repeat: 14`");
   });
 
-  // The full target caps at 100 repetitions, so a rare flake must be argued from the
-  // failure's mechanism rather than chased with a budget that is not available.
-  it("admits when the required budget is past the cap instead of suggesting it", () => {
+  it("splits a budget past one runner's cap across shards", () => {
     const body = renderMarkdown(clean(5), { target: "full", baseline: baseWith(1, 40), baselineRef: "main@abc" });
-    expect(body).toContain("past this target's cap of 100");
+    expect(body).toContain("about **119 repetitions**");
+    expect(body).toContain("`flake-full-repeat: 60` and `flake-shards: 2`");
+  });
+
+  // Past 100 × 8, a rare flake must be argued from the failure's mechanism.
+  it("admits when the required budget is past every shard's cap instead of suggesting it", () => {
+    const body = renderMarkdown(clean(5), { target: "full", baseline: baseWith(1, 1000), baselineRef: "main@abc" });
+    expect(body).toContain("past this target's cap of 800");
     expect(body).not.toContain("flake-full-repeat: 1");
   });
 
@@ -378,9 +383,10 @@ describe("sizing the repetition budget", () => {
   it("quotes the keys and caps the PR-description parser actually enforces", () => {
     const sh = readFileSync(new URL("../.github/scripts/flake-focus-pattern.sh", import.meta.url), "utf8");
     for (const target of ["fast", "full"]) {
-      const { key, cap } = budgetKnob(target);
+      const { key, cap, maxShards } = budgetKnob(target);
       expect(sh).toContain(`repeat_key='${key}'`);
       expect(sh).toContain(`repeat_cap=${cap}`);
+      expect(sh).toContain(`^[1-${maxShards}]$`);
     }
   });
 
@@ -509,9 +515,14 @@ describe("renderReproduction", () => {
     expect(body).toContain("`flake-repeat: 20`");
   });
 
-  it("names the full target's key and admits a rate past the cap", () => {
+  it("sizes a rare reproduction's fix PR across shards", () => {
     const body = renderReproduction(run(1, 100), { target: "full" });
-    expect(body).toContain("past the cap of 100");
+    expect(body).toContain("`flake-full-repeat: 100` and `flake-shards: 3`");
+  });
+
+  it("names the full target's key and admits a rate past every shard's cap", () => {
+    const body = renderReproduction(run(1, 1000), { target: "full" });
+    expect(body).toContain("past the cap of 800");
     expect(body).toContain("Widen the window");
   });
 

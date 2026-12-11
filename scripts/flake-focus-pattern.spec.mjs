@@ -178,6 +178,33 @@ describe("the repetition budget", () => {
   });
 });
 
+describe("flake-shards", () => {
+  it("defaults to one runner", () => {
+    const { outputs } = run("flake-test: a test");
+    expect(outputs.shards).toBe("1");
+    expect(outputs.shard_list).toBe("[1]");
+  });
+
+  it("emits a matrix list for both targets, leaving the per-runner budget alone", () => {
+    for (const env of [{}, FULL]) {
+      const { outputs } = run("flake-test: a test\nflake-repeat: 100\nflake-full-repeat: 100\nflake-shards: 4", env);
+      expect(JSON.parse(outputs.shard_list)).toEqual([1, 2, 3, 4]);
+      expect(outputs.repeat).toBe("100");
+    }
+  });
+
+  it("names more than one shard in the knobs the footer lists", () => {
+    expect(run("flake-test: a test").outputs.knobs).toBe("");
+    expect(run("flake-test: a test\nflake-shards: 3").outputs.knobs).toBe("FLAKE_SHARDS=3");
+  });
+
+  it.each(["0", "9", "two", "-1"])("rejects `flake-shards: %s`", (value) => {
+    const { ok, log } = run(`flake-test: a test\nflake-shards: ${value}`);
+    expect(ok).toBe(false);
+    expect(log).toContain("use 1 to 8 runners");
+  });
+});
+
 describe("flake-runner: vitest", () => {
   const SPEC = "services/agent-host/test/contract/coldStartQueue.spec.ts";
 
