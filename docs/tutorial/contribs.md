@@ -478,6 +478,36 @@ such as Blue Ocean's `/blue/rest` are refused too, since plugins can add GET han
 that act. `/logout` is refused even with `allowWrites`, since every conversation shares
 the session.
 
+## Snowflake
+
+The broker runs one SQL statement per request as the signed-in user, sending a
+connector session token the agent never sees.
+
+```nix
+contribs.snowflake = {
+  enable = true;
+  account = "https://example.snowflakecomputing.com";
+  role = "ANALYST";              # give it read access only
+  tokensSecret = "snowflake-tokens";  # the default; key `token`
+};
+```
+
+`contribs.snowflake.permissions` checks each statement by its first keyword.
+The default profile, `read-only`, allows reads (`SELECT`, `WITH`, `SHOW`,
+`DESCRIBE`, `EXPLAIN`, `LIST`), asks a person before a query runs as a role
+other than `role` (the approval covers that role), and denies the rest.
+`profile = [ "standard" ]` asks before each write, DDL statement or procedure call
+instead. Statements the catalog doesn't name, such as `USE` or `SET`, are denied
+under both.
+
+A first keyword can't fully describe what a statement does: a `SELECT` can call a
+function with side effects. So treat these rules as a guard against mistakes, and
+give `role` read access only.
+
+With scooter-local, `contribs.snowflake.local.refresh = true` has the broker ask
+your machine for a new token when Snowflake refuses one, then retry the query once
+([Running locally](deploying/local.md)).
+
 ## Kanban boards
 
 Kanban shows a folder as a board at `/boards`, with each conversation in it as a card.

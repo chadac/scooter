@@ -1637,6 +1637,11 @@ let
   # Slack, GitHub and GitLab ship layers but enable none, so by default nothing changes.
   slackDoc = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-slack.data."slack.json";
   shippedPermProblems =
+    # Snowflake is read-only by default; its tests load this same document.
+    (let d = builtins.fromJSON (res.configMaps.scooter-permissions-snowflake.data."snowflake.json" or "null"); in
+      if d == builtins.fromJSON (builtins.readFile ../contrib/snowflake/tests/permissions.json) then [ ]
+      else [ "snowflake's read-only permissions differ from contrib/snowflake/tests/permissions.json: ${builtins.toJSON d}" ])
+    ++
     (if res.configMaps ? scooter-permissions-slack then [ "slack enforces permissions with no layer chosen" ] else [ ])
     ++ (let d = slackDoc (sysEval { contribs.slack.permissions = {
           profile = [ "standard" "tools-only" ];
@@ -1678,10 +1683,11 @@ let
           unclassified = "deny";
         } then [ ] else [ "scooter-permissions-billing is not the folded billing permissions: ${builtins.toJSON permDoc}" ])
     ++ (if builtins.any (v: v.name == "scooter-permissions" && v.projected.sources == [
-              { configMap.name = "scooter-permissions-billing"; } { configMap.name = "scooter-permissions-k8s"; } ])
+              { configMap.name = "scooter-permissions-billing"; } { configMap.name = "scooter-permissions-k8s"; }
+              { configMap.name = "scooter-permissions-snowflake"; } ])
           (res.deployments.agent-broker.spec.template.spec.volumes or [ ])
           && builtins.any (m: m.name == "scooter-permissions" && m.mountPath == "/etc/scooter/permissions") (brokerCtr.volumeMounts or [ ])
-        then [ ] else [ "broker does not mount scooter-permissions-billing and -k8s at /etc/scooter/permissions" ])
+        then [ ] else [ "broker does not mount scooter-permissions-billing, -k8s and -snowflake at /etc/scooter/permissions" ])
     # Exact beats glob within a layer; a later layer beats both; `via` survives.
     ++ (let d = permDocOf (permWith { capabilities = permCaps; profile = [
             { rules = { "read.*" = "deny"; "read.a" = "allow"; "*" = "allow"; }; }
@@ -1716,11 +1722,12 @@ let
           && e.config.scooter.approvals.permissions.grantsPrefix == "/permissions/grants"
           && (!e.config.scooter.broker.fga.enable || fga ? permission)
         then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
-    # The example's k8s clusters ask; without them nothing does.
-    ++ (if (sysEval { contribs.k8s = { clusters = nixpkgsLib.mkForce { }; permissions.rules = nixpkgsLib.mkForce { }; }; })
+    # The example's k8s clusters and Snowflake's role switch ask; without them nothing does.
+    ++ (if (sysEval { contribs.k8s = { clusters = nixpkgsLib.mkForce { }; permissions.rules = nixpkgsLib.mkForce { }; };
+                      contribs.snowflake.enable = nixpkgsLib.mkForce false; })
           .config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
-    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" "k8s" ]; } ] then [ ]
-        else [ "broker.env.PERMISSIONS does not list billing and k8s" ])
+    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" "k8s" "snowflake" ]; } ] then [ ]
+        else [ "broker.env.PERMISSIONS does not list billing, k8s and snowflake" ])
     # Scope keys and exceptParams reach the broker.
     ++ (let d = permDocOf (permWith { rules.w = "ask"; capabilities.w = { scope = [ "labels" ];
             match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }; }); in

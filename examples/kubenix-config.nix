@@ -274,6 +274,7 @@
     # Static shares: agents publish bundles the broker serves at /s/<uuid>/.
     shares.enable = true;
     slack.enable = true;
+    snowflake.enable = true;
     spinnaker.enable = true;
     # Per-user commit identity: a Settings tab, filled in once by an agent if empty.
     commits.enable = true;
@@ -390,6 +391,11 @@
     # Gate on a session cookie a sign-in helper off the cluster keeps fresh in the
     # `spinnaker-session` Secret (key `cookie`); read-only unless allowWrites.
     spinnaker.gateUrl = "https://spinnaker-gate.example.com";
+
+    snowflake = {
+      account = "https://example.snowflakecomputing.com";
+      role = "ANALYST";
+    };
 
     # Mounts only when url and token both resolve.
     grafana = {

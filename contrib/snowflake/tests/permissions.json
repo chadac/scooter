@@ -1,0 +1,120 @@
+{
+  "capabilities": {
+    "ddl": {
+      "match": [
+        {
+          "params": {
+            "statement": [
+              "create",
+              "alter",
+              "drop",
+              "undrop",
+              "grant",
+              "revoke",
+              "comment"
+            ]
+          }
+        }
+      ]
+    },
+    "procedures": {
+      "match": [
+        {
+          "params": {
+            "statement": [
+              "call",
+              "execute"
+            ]
+          }
+        }
+      ]
+    },
+    "read": {
+      "match": [
+        {
+          "params": {
+            "statement": [
+              "select",
+              "with",
+              "show",
+              "describe",
+              "desc",
+              "explain",
+              "list",
+              "ls"
+            ]
+          }
+        }
+      ]
+    },
+    "role": {
+      "description": "Run a statement as a role other than the configured one.",
+      "match": [
+        {
+          "params": {
+            "role": "{role}",
+            "statement": [
+              "create",
+              "alter",
+              "drop",
+              "undrop",
+              "grant",
+              "revoke",
+              "comment",
+              "call",
+              "execute",
+              "select",
+              "with",
+              "show",
+              "describe",
+              "desc",
+              "explain",
+              "list",
+              "ls",
+              "insert",
+              "update",
+              "delete",
+              "merge",
+              "truncate",
+              "copy",
+              "put",
+              "get",
+              "remove",
+              "rm"
+            ]
+          }
+        }
+      ]
+    },
+    "write": {
+      "match": [
+        {
+          "params": {
+            "statement": [
+              "insert",
+              "update",
+              "delete",
+              "merge",
+              "truncate",
+              "copy",
+              "put",
+              "get",
+              "remove",
+              "rm"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "rules": {
+    "ddl": "deny",
+    "procedures": "deny",
+    "read": "allow",
+    "role": {
+      "effect": "ask"
+    },
+    "write": "deny"
+  },
+  "unclassified": "deny"
+}

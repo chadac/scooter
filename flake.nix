@@ -521,6 +521,7 @@
             contrib-kagi = contribs.packages.kagi.broker;
             contrib-slack = contribs.packages.slack.broker;
             contrib-slack-webhooks = contribs.packages.slack.webhooks;
+            contrib-snowflake = contribs.packages.snowflake.broker;
             contrib-spinnaker = contribs.packages.spinnaker.broker;
             # files' broker half is the annotation store; its build carries the whole
             # suite, the sandbox viewer's stdlib tests included, as check inputs.
@@ -794,6 +795,7 @@
             contrib-kagi = contribs.packages.kagi.broker;
             contrib-slack = contribs.packages.slack.broker;
             contrib-slack-webhooks = contribs.packages.slack.webhooks;
+            contrib-snowflake = contribs.packages.snowflake.broker;
             contrib-spinnaker = contribs.packages.spinnaker.broker;
             contrib-commits = contribs.packages.commits.broker;
             contrib-files = contribs.packages.files.broker;

@@ -40,6 +40,7 @@
     ./shares/contrib.nix
     ./skills/contrib.nix
     ./slack/contrib.nix
+    ./snowflake/contrib.nix
     ./spinnaker/contrib.nix
     ./ssh/contrib.nix
     ./web-review/contrib.nix
