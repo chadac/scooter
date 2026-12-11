@@ -40,6 +40,8 @@ let
   # user or agent sets afterwards wins.
   defaultSettings = (pkgs.formats.toml { }).generate "marimo-default-settings.toml" {
     runtime.auto_instantiate = true;
+    # notebook/theme.js answers `system` with the viewer's Scooter appearance.
+    display.theme = "system";
   };
   # Every place marimo reads user settings from counts; marimo itself leaves an empty file.
   seedSettings = pkgs.writeShellScript "marimo-seed-settings" ''
@@ -85,7 +87,7 @@ in
         if [ -n "''${SCOOTER_SERVICES_ORIGIN:-}" ]; then origin_args+=(--allow-origins "''${SCOOTER_SERVICES_ORIGIN%/}"); fi
         if [[ "''${CONVERSATION_URL:-}" =~ ^https?://[^/?#]+ ]]; then origin_args+=(--allow-origins "''${BASH_REMATCH[0]}"); fi
         # The Agent panel's socket, on this page's origin; agent-host serves it, not the pod.
-        SCOOTER_MARIMO_HEAD="<script>window.SCOOTER_ACP_PATH=\"$prefix/_scooter/acp\";</script><script>$(${pkgs.coreutils}/bin/cat ${./notebook/agent-panel.js})</script>"
+        SCOOTER_MARIMO_HEAD="<script>window.SCOOTER_ACP_PATH=\"$prefix/_scooter/acp\";</script><script>$(${pkgs.coreutils}/bin/cat ${./notebook/agent-panel.js})</script><script>$(${pkgs.coreutils}/bin/cat ${./notebook/theme.js})</script>"
         export SCOOTER_MARIMO_HEAD
         ${seedSettings}
         # --no-token: access is gated by the platform proxy, and marimo-pair needs a token-less server.
