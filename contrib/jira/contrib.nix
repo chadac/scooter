@@ -27,6 +27,11 @@
 
     config = {
       src = ./.;
+      # Machine events on the notification bus.
+      agent.topics = {
+        "jira.issue.created" = { description = "An issue is created; the summary is quoted."; resources = [ "jira:project:" ]; scopes = [ "jira:project:" ]; filters = [ "type" "priority" ]; };
+        "jira.issue.transitioned" = { description = "An issue changes status; a linked issue's conversation hears it."; resources = [ "jira:issue:" "jira:project:" ]; scopes = [ "jira:project:" ]; filters = [ "from" "to" ]; };
+      };
       links.typeAliases = lib.importJSON ./scooter_contrib_jira/link_type_aliases.json;
       services.broker = {
         # A throw, since kubenix has no `assertions` option.
