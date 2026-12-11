@@ -1,19 +1,18 @@
-/** The topics a deployment publishes, so subscribe can reject what will never fire. */
+/** Published topics, so subscribe rejects what will never fire. */
 
 import { globMatch } from "./match.js";
 
 export interface TopicSpec {
   topic: string;
   description: string;
-  /** Resource kinds it accepts, as prefixes such as `job:` or `github:repo:`. */
+  /** Accepted resource kinds, as prefixes like `github:repo:`. */
   resources: string[];
-  /** Resource kinds that are scopes (a repo, a project) rather than a single item. */
+  /** Which kinds are scopes, like a repo, not one item. */
   scopes?: string[];
   /** Data fields a subscription may filter on. */
   filters?: string[];
 }
 
-/** Topics agent-host itself publishes. */
 export const CORE_TOPICS: TopicSpec[] = [
   {
     topic: "job.exited",
@@ -25,6 +24,16 @@ export const CORE_TOPICS: TopicSpec[] = [
     topic: "subagent.finished",
     description: "A subagent you spawned ends its run; the body is its final message.",
     resources: ["subagent:"],
+  },
+  {
+    topic: "broker.*",
+    description: "The broker answers an approval you asked for, or a grant you hold changes.",
+    resources: ["broker:"],
+  },
+  {
+    topic: "sandbox.*",
+    description: "An event your own scripts or services publish with `scooter-notify --topic sandbox.<name>`.",
+    resources: ["sandbox:"],
   },
 ];
 
@@ -39,11 +48,12 @@ export function createTopicRegistry(extra: TopicSpec[] = []): TopicRegistry {
   const all = [...CORE_TOPICS, ...extra];
   return {
     list: () => all,
-    matching: (glob) => all.filter((t) => globMatch(glob, t.topic)),
+    // Either side may be a glob, e.g. sandbox.* covers sandbox.build.
+    matching: (glob) => all.filter((t) => globMatch(glob, t.topic) || globMatch(t.topic, glob)),
   };
 }
 
-/** Topics from TOPICS_JSON (a list of TopicSpec); malformed rows are dropped. */
+/** Topics from TOPICS_JSON, dropping malformed rows. */
 export function parseTopics(raw: string | undefined, warn?: (msg: string) => void): TopicSpec[] {
   if (!raw?.trim()) return [];
   let doc: unknown;

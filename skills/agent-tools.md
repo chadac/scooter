@@ -274,3 +274,7 @@ Background jobs, subagents and (where enabled) PRs, CI and other events reach yo
   you expect something within minutes. Any other message cancels it.
 - **list_notifications** reads the inbox; **unsubscribe(id)** stops one, including
   the implicit ones for your jobs and subagents.
+- **scooter-notify** (shell): let your own scripts and services wake you, e.g.
+  `make test && scooter-notify --topic sandbox.tests "Tests passed"`. The first line
+  is the title, the rest the body. The first event subscribes you; `subscribe` with
+  `topic="sandbox.tests"` and a `timeout` waits for it.
