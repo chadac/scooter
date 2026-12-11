@@ -19,6 +19,7 @@
 //     --baseline-ref <r> how to name that base in the comment, e.g. `main@abc1234`
 //     --history <f>      a nightly e2e-full report (repeatable); --history-label <l> names it
 //     --repro-url <u> --repro-sha <s> --repro-hooks "<h …>"  the repro script both sides ran
+//     --knobs "<K=v …>"  the validated built-in knobs both sides ran with
 //     --reproduction     the flake-repro workflow's verdict: one side, no control
 //     --ref <r>          with --reproduction, the ref it ran on, e.g. `main@abc1234`
 //
@@ -235,9 +236,18 @@ function reproLine(url, sha, hooks) {
   return ` · repro script [\`${sha}\`](${url})${names}`;
 }
 
+/** Footer naming the built-in knobs both sides ran with. */
+function knobsLine(knobs) {
+  const keys = (knobs || "").split(" ").filter(Boolean).map((kv) => {
+    const [k, ...v] = kv.split("=");
+    return `\`${k.toLowerCase().replace(/_/g, "-")}: ${v.join("=")}\``;
+  });
+  return keys.length ? ` · ${keys.join(", ")}` : "";
+}
+
 /** Whether this experiment fires often enough to prove a fix. */
 export function renderReproduction(summary, opts = {}) {
-  const { target = "fast", ref = "main", runUrl = "", reproUrl = "", reproSha = "", reproHooks = "" } = opts;
+  const { target = "fast", ref = "main", runUrl = "", reproUrl = "", reproSha = "", reproHooks = "", knobs = "" } = opts;
   if (summary.verdict === "not-run") return renderMarkdown(summary, opts);
   const { key, cap } = budgetKnob(target);
   const L = [];
@@ -270,7 +280,7 @@ export function renderReproduction(summary, opts = {}) {
   const errors = [...new Set(summary.matched.flatMap((s) => s.errors))].slice(0, 3);
   if (errors.length) L.push("", "<details><summary>Failure output</summary>", "", "```", ...errors, "```", "</details>");
   const link = runUrl ? ` · [run log & traces](${runUrl})` : "";
-  L.push("", `<sub>${target} target${link}${reproLine(reproUrl, reproSha, reproHooks)}</sub>`, "");
+  L.push("", `<sub>${target} target${link}${reproLine(reproUrl, reproSha, reproHooks)}${knobsLine(knobs)}</sub>`, "");
   return L.join("\n");
 }
 
@@ -289,6 +299,7 @@ export function renderMarkdown(summary, opts = {}) {
     reproUrl = "",
     reproSha = "",
     reproHooks = "",
+    knobs = "",
   } = opts;
   const targetLabel =
     runner === "vitest"
@@ -492,7 +503,7 @@ export function renderMarkdown(summary, opts = {}) {
 
   L.push("", "<sub>");
   L.push(
-    `Mode: **${mode === "contention" ? `contention (\`${specs}\`)` : runner === "vitest" ? `targeted (\`-t\` in \`${specs}\`)` : "targeted (`-g`)"}** · ${targetLabel}${runUrl ? ` · [run log & traces](${runUrl})` : ""}${reproLine(reproUrl, reproSha, reproHooks)}`,
+    `Mode: **${mode === "contention" ? `contention (\`${specs}\`)` : runner === "vitest" ? `targeted (\`-t\` in \`${specs}\`)` : "targeted (`-g`)"}** · ${targetLabel}${runUrl ? ` · [run log & traces](${runUrl})` : ""}${reproLine(reproUrl, reproSha, reproHooks)}${knobsLine(knobs)}`,
   );
   if (summary.verdict === "fixed") {
     L.push(

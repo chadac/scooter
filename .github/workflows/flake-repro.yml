@@ -31,6 +31,9 @@ on:
       repro:
         description: A repro-script comment URL (optional)
         default: ""
+      knobs:
+        description: "Knob lines separated by ;, e.g. flake-cpu-throttle: 20; flake-cold: each"
+        default: ""
 
 concurrency:
   group: flake-repro-${{ github.run_id }}
@@ -75,12 +78,14 @@ jobs:
           RUNNER: ${{ inputs.runner }}
           REPEAT: ${{ inputs.repeat }}
           REPRO: ${{ inputs.repro }}
+          KNOBS: ${{ inputs.knobs }}
         run: |
           set -euo pipefail
           key=flake-repeat
           if [ "$TARGET" = full ]; then key=flake-full-repeat; export FULL_TARGET=1; fi
           PR_BODY="$(printf 'flake-test: %s\nflake-specs: %s\nflake-mode: %s\nflake-runner: %s\n%s: %s\nflake-repro: %s\n' \
             "$TEST" "$SPECS" "$MODE" "$RUNNER" "$key" "$REPEAT" "$REPRO")"
+          PR_BODY+=$'\n'"$(tr ';' '\n' <<<"$KNOBS" | sed -E 's/^[[:space:]]+//')"
           export PR_BODY
           .github/scripts/flake-focus-pattern.sh
 
@@ -118,6 +123,7 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
           # Every repetition traced: a failure is the evidence.
           FLAKE_TRACE: "on"
@@ -149,11 +155,13 @@ jobs:
           REPRO: ${{ steps.pat.outputs.repro }}
           REPRO_SHA: ${{ steps.repro.outputs.sha }}
           REPRO_HOOKS: ${{ steps.repro.outputs.hooks }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           repro=()
           [ -n "$REPRO_SHA" ] && repro=(--repro-url "$REPRO" --repro-sha "$REPRO_SHA" --repro-hooks "$REPRO_HOOKS")
+          [ -n "$FLAKE_KNOBS" ] && repro+=(--knobs "$FLAKE_KNOBS")
           nix develop --command bash -c 'node scripts/flake-focus-report.mjs "$@" > flake-verdict.md' _ \
             "$PLAYWRIGHT_JSON_OUTPUT_NAME" --reproduction \
             --ref "$REF@$(git rev-parse --short HEAD)" --pattern "$FLAKE_PATTERN" \

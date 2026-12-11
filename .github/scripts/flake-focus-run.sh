@@ -32,11 +32,40 @@ if has_hook stress; then
   # Its own process group, so the cleanup takes down everything it spawned.
   setsid bash "$hooks/stress" >"${RUNNER_TEMP:-/tmp}/flake-repro-stress.log" 2>&1 &
   stress_pid=$!
-  trap 'kill -- "-$stress_pid" 2>/dev/null || true' EXIT
 fi
 
-trace=()
-[[ "${FLAKE_TRACE:-}" == on ]] && trace=(--trace on)
+# shellcheck disable=SC2086  # FLAKE_KNOBS is validated KEY=value pairs without spaces.
+for kv in ${FLAKE_KNOBS:-}; do export "${kv?}"; done
+
+if [[ -n "${FLAKE_CPU_THROTTLE:-}${FLAKE_NETWORK:-}" ]]; then
+  export NODE_OPTIONS="${NODE_OPTIONS:-} --require $scripts/flake-knobs.cjs"
+fi
+
+if [[ -n "${FLAKE_STRESS:-}" ]]; then
+  cpu_load="$(sed -E 's/^cpu=([0-9]+).*/\1/' <<<"$FLAKE_STRESS")"
+  io="$(sed -nE 's/.*,io=([0-9]+)$/\1/p' <<<"$FLAKE_STRESS")"
+  stress_ng="$(nix build --no-link --print-out-paths nixpkgs#stress-ng)/bin/stress-ng"
+  setsid "$stress_ng" --cpu 0 --cpu-load "$cpu_load" ${io:+--io "$io"} \
+    >"${RUNNER_TEMP:-/tmp}/flake-stress.log" 2>&1 &
+  knob_stress_pid=$!
+  # A knob that silently failed would misreport the experiment.
+  sleep 2
+  if ! kill -0 "$knob_stress_pid" 2>/dev/null; then
+    echo "::error::flake-stress did not start:"; cat "${RUNNER_TEMP:-/tmp}/flake-stress.log"; exit 1
+  fi
+fi
+
+# shellcheck disable=SC2329  # invoked by the EXIT trap
+cleanup() {
+  [[ -z "${stress_pid:-}" ]] || kill -- "-$stress_pid" 2>/dev/null || true
+  [[ -z "${knob_stress_pid:-}" ]] || kill -- "-$knob_stress_pid" 2>/dev/null || true
+  true
+}
+trap cleanup EXIT
+
+opts=("--reporter=list,json")
+[[ "${FLAKE_TRACE:-}" == on ]] && opts+=(--trace on)
+results="${FLAKE_RESULTS_DIR:-test-results}"
 
 if has_hook test; then
   node "$scripts/flake-repro.mjs" test-loop "$hooks" "$FLAKE_REPEAT" "$PLAYWRIGHT_JSON_OUTPUT_NAME"
@@ -59,9 +88,30 @@ else
   pw=(npm run test:e2e --)
 fi
 
-# shellcheck disable=SC2086  # FLAKE_SPECS is a sanitised, space-separated list.
-if [[ "$FLAKE_MODE" == contention ]]; then
-  "${pw[@]}" --repeat-each="$FLAKE_REPEAT" "${trace[@]}" --reporter=list,json $FLAKE_SPECS
-else
-  "${pw[@]}" -g "$FLAKE_PATTERN" --repeat-each="$FLAKE_REPEAT" "${trace[@]}" --reporter=list,json
+select=(-g "$FLAKE_PATTERN")
+# shellcheck disable=SC2206  # FLAKE_SPECS is a sanitised, space-separated list.
+[[ "$FLAKE_MODE" == contention ]] && select=($FLAKE_SPECS)
+
+if [[ "${FLAKE_COLD:-}" != each ]]; then
+  "${pw[@]}" "${select[@]}" --repeat-each="$FLAKE_REPEAT" "${opts[@]}" --output "$results"
+  exit
 fi
+
+# Fresh stack per repetition: new process (fast), restarted agent-host (full).
+out="$PLAYWRIGHT_JSON_OUTPUT_NAME"
+parts=()
+rc=0
+for ((i = 1; i <= FLAKE_REPEAT; i++)); do
+  echo "::group::cold repetition $i/$FLAKE_REPEAT"
+  if [[ "$FLAKE_TARGET" == full ]]; then
+    curl -fsS -X POST "${E2E_ROLLOUT_HOOK:?}/restart" || echo "::warning::agent-host restart failed before repetition $i"
+  else
+    pkill -f scooter-e2e-pg 2>/dev/null || true
+  fi
+  part="${out%.json}.cold-$i.json"
+  PLAYWRIGHT_JSON_OUTPUT_NAME="$part" "${pw[@]}" "${select[@]}" "${opts[@]}" --output "$results/cold-$i" || rc=1
+  parts+=("$part")
+  echo "::endgroup::"
+done
+node "$scripts/flake-merge-reports.mjs" "$out" "${parts[@]}"
+exit "$rc"

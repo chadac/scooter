@@ -222,3 +222,44 @@ describe("the repro script line", () => {
     expect(run("flake-test: a test").outputs.repro).toBe("");
   });
 });
+
+describe("built-in knobs", () => {
+  const knobs = (body) => run(`flake-test: a test\n${body}`);
+
+  it("passes valid knobs on as KEY=value pairs", () => {
+    const { ok, outputs } = knobs(
+      "flake-cpu-throttle: 20\nflake-network: latency=200ms, down=1Mbps\nflake-stress: cpu=90,io=2\nflake-cold: each\nflake-trace: always",
+    );
+    expect(ok).toBe(true);
+    expect(outputs.knobs).toBe(
+      "FLAKE_CPU_THROTTLE=20 FLAKE_NETWORK=latency=200ms,down=1mbps FLAKE_STRESS=cpu=90,io=2 FLAKE_COLD=each FLAKE_TRACE=on",
+    );
+  });
+
+  it("emits nothing when no knob is set", () => {
+    expect(knobs("").outputs.knobs).toBe("");
+  });
+
+  it.each([
+    ["flake-cpu-throttle: 1"],
+    ["flake-cpu-throttle: 99"],
+    ["flake-cpu-throttle: fast"],
+    ["flake-network: latency=200"],
+    ["flake-network: jitter=5ms"],
+    ["flake-network: latency=1ms; rm -rf /"],
+    ["flake-stress: cpu=0"],
+    ["flake-stress: cpu=90,io=9"],
+    ["flake-stress: mem=50"],
+    ["flake-cold: sometimes"],
+    ["flake-trace: on"],
+  ])("rejects %s before the bring-up", (line) => {
+    expect(knobs(line).ok).toBe(false);
+  });
+
+  it("refuses browser knobs and cold starts on a vitest run", () => {
+    const vitest = "flake-runner: vitest\nflake-specs: services/agent-host/test/contract/x.spec.ts\n";
+    expect(knobs(`${vitest}flake-cpu-throttle: 4`).ok).toBe(false);
+    expect(knobs(`${vitest}flake-cold: each`).ok).toBe(false);
+    expect(knobs(`${vitest}flake-stress: cpu=50`).ok).toBe(true);
+  });
+});

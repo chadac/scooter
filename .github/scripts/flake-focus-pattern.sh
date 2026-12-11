@@ -31,7 +31,7 @@
 # is a browser against fakes, while a full one boots a real sandbox pod on the
 # shared fleet, so one number must not silently apply to both.
 #
-# Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=`, `repeat=` and `repro=`
+# Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=`, `repeat=`, `repro=` and `knobs=`
 # to $GITHUB_OUTPUT, and fails when the label is set but no `flake-test:` line
 # exists, or when a tuning key is malformed.
 set -euo pipefail
@@ -219,3 +219,47 @@ echo "repeat=$repeat" >>"$GITHUB_OUTPUT"
 repro="$(pr_key 'flake-repro')"
 [[ -n "$repro" ]] && echo "Focused flake repro script: '$repro'"
 echo "repro=$repro" >>"$GITHUB_OUTPUT"
+
+# Built-in knobs, validated here and passed on as space-free KEY=value pairs.
+knobs=()
+knob_fail() { echo "::error::'$1: $2' is not valid: $3"; exit 1; }
+
+v="$(pr_key 'flake-cpu-throttle')"
+if [[ -n "$v" ]]; then
+  { [[ "$v" =~ ^[0-9]+$ ]] && (( v >= 2 && v <= 50 )); } || knob_fail flake-cpu-throttle "$v" "use a slowdown factor from 2 to 50"
+  knobs+=("FLAKE_CPU_THROTTLE=$v")
+fi
+
+v="$(pr_key 'flake-network')"; v="${v// /}"
+if [[ -n "$v" ]]; then
+  part='(latency=[0-9]+(ms|s)|(down|up)=[0-9]+(kbps|mbps))'
+  [[ "${v,,}" =~ ^$part(,$part)*$ ]] || knob_fail flake-network "$v" "use e.g. 'latency=200ms,down=1mbps,up=512kbps'"
+  knobs+=("FLAKE_NETWORK=${v,,}")
+fi
+
+v="$(pr_key 'flake-stress')"; v="${v// /}"
+if [[ -n "$v" ]]; then
+  { [[ "${v,,}" =~ ^cpu=([0-9]+)(,io=([1-8]))?$ ]] && (( BASH_REMATCH[1] >= 1 && BASH_REMATCH[1] <= 100 )); } \
+    || knob_fail flake-stress "$v" "use 'cpu=<1-100>' with an optional ',io=<1-8>'"
+  knobs+=("FLAKE_STRESS=${v,,}")
+fi
+
+v="$(pr_key 'flake-cold')"
+if [[ -n "$v" ]]; then
+  [[ "${v,,}" == each ]] || knob_fail flake-cold "$v" "the only value is 'each'"
+  [[ "$runner" == vitest ]] && knob_fail flake-cold "$v" "vitest runs have no stack to restart"
+  knobs+=("FLAKE_COLD=each")
+fi
+
+v="$(pr_key 'flake-trace')"
+if [[ -n "$v" ]]; then
+  [[ "${v,,}" == always ]] || knob_fail flake-trace "$v" "the only value is 'always'"
+  knobs+=("FLAKE_TRACE=on")
+fi
+
+if [[ "$runner" == vitest ]] && printf '%s\n' "${knobs[@]}" | grep -qE '^FLAKE_(CPU_THROTTLE|NETWORK)='; then
+  echo "::error::flake-cpu-throttle and flake-network throttle the browser; a vitest run has none."
+  exit 1
+fi
+[[ ${#knobs[@]} -gt 0 ]] && echo "Focused flake knobs: ${knobs[*]}"
+echo "knobs=${knobs[*]}" >>"$GITHUB_OUTPUT"

@@ -151,6 +151,7 @@ flake-repeat: 40                              # repetitions on the FAST job (cap
 flake-full-repeat: 14                         # repetitions on the FULL job (cap 100)
 flake-mode: targeted                          # force the path: targeted | contention
 flake-repro: https://github.com/…#issuecomment-…  # optional repro script, see below
+flake-cpu-throttle: 20                        # optional built-in knobs, see below
 ```
 
 `flake-specs:` is optional — give it when the flake only reproduces under
@@ -319,6 +320,20 @@ The inputs mirror the PR keys (`test`, `specs`, `mode`, `runner`, `repeat`,
 the repro comment must come from a maintainer or the scooter app. A comment on
 the flake's ledger issue is a good home for it. Every repetition keeps a trace,
 uploaded as `flake-repro-results`.
+
+### Built-in knobs
+
+The common ways to change the conditions don't need a script. Each one is a line in the PR body (or the `flake-repro` workflow's `knobs` input, `;`-separated). Each applies to **every side**, PR and control alike, and the verdict footer names the knobs that ran:
+
+| Key | Does | Reach for it when |
+|---|---|---|
+| `flake-cpu-throttle: 20` | Chrome DevTools CPU throttling (2–50×) on every page | A UI race that a fast CPU always wins |
+| `flake-network: latency=200ms,down=1mbps,up=512kbps` | DevTools network emulation on every page (any subset) | Ordering between requests, or optimistic UI against a slow server |
+| `flake-stress: cpu=90` (`,io=2`) | stress-ng on the runner for the length of the repetitions, so on the k3d node too | Contention flakes, which only fire under load |
+| `flake-cold: each` | A fresh stack per repetition: a new process on fast, an agent-host restart on full | A flake that fires on the first test after boot |
+| `flake-trace: always` | A trace for every repetition, contention runs included | The failure needs evidence in contention mode |
+
+The control is now traced like the PR side, and its results upload as `test-results-control/`, so a failure on the base leaves evidence. A malformed knob fails the job before bring-up. The browser knobs and `flake-cold` don't apply to `flake-runner: vitest`. If stress-ng fails to start, the run fails instead of running without it.
 
 ### When is a flake fix DONE?
 

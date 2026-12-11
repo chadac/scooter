@@ -1905,6 +1905,7 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
           # `trace: on-first-retry` never fires under retries=0.
           FLAKE_TRACE: ${{ steps.pat.outputs.mode == 'targeted' && 'on' || '' }}
@@ -1963,9 +1964,13 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
           FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/flake-baseline.json
+          # Traced like the PR side, so a base failure has evidence.
+          FLAKE_TRACE: ${{ steps.pat.outputs.mode == 'targeted' && 'on' || '' }}
+          FLAKE_RESULTS_DIR: ${{ github.workspace }}/test-results-control
           # A different Postgres port: `pg_ctl` daemonizes, so the first run's database
           # can outlive playwright's webServer teardown and still hold 55432.
           E2E_PG_PORT: "55433"
@@ -1993,6 +1998,7 @@ jobs:
           REPRO: ${{ steps.pat.outputs.repro }}
           REPRO_SHA: ${{ steps.repro.outputs.sha }}
           REPRO_HOOKS: ${{ steps.repro.outputs.hooks }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
@@ -2013,6 +2019,7 @@ jobs:
           [ -f flake-baseline.json ] && base=(--baseline flake-baseline.json --baseline-ref "$BASE_REF@${BASE_SHA:0:7}")
           repro=()
           [ -n "$REPRO_SHA" ] && repro=(--repro-url "$REPRO" --repro-sha "$REPRO_SHA" --repro-hooks "$REPRO_HOOKS")
+          [ -n "$FLAKE_KNOBS" ] && repro+=(--knobs "$FLAKE_KNOBS")
           node scripts/flake-focus-report.mjs "$PLAYWRIGHT_JSON_OUTPUT_NAME" \
             --pattern "$FLAKE_PATTERN" --target fast --mode "$FLAKE_MODE" \
             --runner "$FLAKE_RUNNER" --specs "$FLAKE_SPECS" --run-url "$RUN_URL" \
@@ -2055,6 +2062,7 @@ jobs:
             test-results/
             flake-report.json
             flake-baseline.json
+            test-results-control/
           retention-days: 14
           if-no-files-found: ignore
 
@@ -2144,6 +2152,7 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
           # `trace: on-first-retry` never fires under retries=0.
           FLAKE_TRACE: ${{ steps.pat.outputs.mode == 'targeted' && 'on' || '' }}
@@ -2214,10 +2223,14 @@ jobs:
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
           FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
           # Absolute and under the PR's workspace so it outlives the baseline worktree.
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/flake-baseline.json
+          # Traced like the PR side, so a base failure has evidence.
+          FLAKE_TRACE: ${{ steps.pat.outputs.mode == 'targeted' && 'on' || '' }}
+          FLAKE_RESULTS_DIR: ${{ github.workspace }}/test-results-control
           # No E2E_PG_PORT override: the `full` project sets `webServer: undefined`,
           # so no local Postgres is started.
         run: |
@@ -2263,6 +2276,7 @@ jobs:
           REPRO: ${{ steps.pat.outputs.repro }}
           REPRO_SHA: ${{ steps.repro.outputs.sha }}
           REPRO_HOOKS: ${{ steps.repro.outputs.hooks }}
+          FLAKE_KNOBS: ${{ steps.pat.outputs.knobs }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           # Env, not inline `${{ }}`: these come from the PR description.
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
@@ -2279,6 +2293,7 @@ jobs:
           [ -f flake-baseline.json ] && base=(--baseline flake-baseline.json --baseline-ref "$BASE_REF@${BASE_SHA:0:7}")
           repro=()
           [ -n "$REPRO_SHA" ] && repro=(--repro-url "$REPRO" --repro-sha "$REPRO_SHA" --repro-hooks "$REPRO_HOOKS")
+          [ -n "$FLAKE_KNOBS" ] && repro+=(--knobs "$FLAKE_KNOBS")
           # `sort` on the run-id directory names is chronological (ids increase),
           # so the window reads oldest → newest, matching its label row.
           hist=()
@@ -2333,6 +2348,7 @@ jobs:
             test-results/
             flake-report.json
             flake-baseline.json
+            test-results-control/
             /tmp/pf.log
             /tmp/pf-sandbox.log
             /tmp/sandbox-edge.log
