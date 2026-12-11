@@ -23,7 +23,7 @@
       },
       "scooter-vscode-ahp": {
         "attr": "scooter-vscode-ahp",
-        "drv": "/nix/store/ysjgmqp197vawpn4574y5jyv4xn6pigh-scooter-vscode-ahp-0.0.0.drv",
+        "drv": "/nix/store/3sqnp5cvmjm8d5rr9ny4a9zc9knj77w7-scooter-vscode-ahp-0.0.0.drv",
         "output": "out",
         "bins": [
           "scooter-vscode-ahp"
@@ -43,7 +43,7 @@
       },
       "scooter-vscode-ahp": {
         "attr": "scooter-vscode-ahp",
-        "drv": "/nix/store/s9048387zq2l0pzd9hx1f0vc0np2h74c-scooter-vscode-ahp-0.0.0.drv",
+        "drv": "/nix/store/z1s6mfbdjsfaq09508wxxv632h5wpz9y-scooter-vscode-ahp-0.0.0.drv",
         "output": "out",
         "bins": [
           "scooter-vscode-ahp"
@@ -63,7 +63,7 @@
       },
       "scooter-vscode-ahp": {
         "attr": "scooter-vscode-ahp",
-        "drv": "/nix/store/409ysil9zjvj8hkbg326dz43gkjmcwkv-scooter-vscode-ahp-0.0.0.drv",
+        "drv": "/nix/store/0cidw9nv9ig6mfafxf595kjviqpzbnwj-scooter-vscode-ahp-0.0.0.drv",
         "output": "out",
         "bins": [
           "scooter-vscode-ahp"

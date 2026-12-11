@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ScooterBackend } from "./scooterBackend.js";
 import { ensureSettings } from "./settings.js";
+import { applyTheme, fetchOwnerTheme } from "./theme.js";
 import { routerApi } from "./routerApi.js";
 import { ProtocolCore } from "./vendor/hydra-ahp/protocol/core.js";
 import { AhpListener } from "./vendor/hydra-ahp/server/listener.js";
@@ -26,6 +27,23 @@ if (process.argv[2] === "ensure-settings") {
     process.exit(2);
   }
   console.error(`scooter-vscode-ahp: settings ${ensureSettings(path)}: ${path}`);
+  process.exit(0);
+}
+
+// `scooter-vscode-ahp apply-theme <user settings.json>`: the owner's Scooter theme, then exit.
+if (process.argv[2] === "apply-theme") {
+  const path = process.argv[3];
+  const { SCOOTER_SELF_URL: url, SCOOTER_SELF_TOKEN_PATH: token, CONVERSATION_ID: id } = process.env;
+  if (!path || !url || !token || !id) {
+    console.error("usage: SCOOTER_SELF_URL=… SCOOTER_SELF_TOKEN_PATH=… CONVERSATION_ID=… scooter-vscode-ahp apply-theme <settings.json>");
+    process.exit(2);
+  }
+  try {
+    console.error(`scooter-vscode-ahp: theme ${applyTheme(path, await fetchOwnerTheme(url, id, token))}: ${path}`);
+  } catch (err) {
+    // VS Code's own theme is a fine fallback.
+    console.error(`scooter-vscode-ahp: theme not applied: ${err instanceof Error ? err.message : String(err)}`);
+  }
   process.exit(0);
 }
 

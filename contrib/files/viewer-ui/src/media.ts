@@ -23,5 +23,5 @@ function onRootClass(cb: () => void) {
   return () => obs.disconnect();
 }
 
-/** Whether the page shows its dark theme, as the theme toggle set it. */
+/** Whether the Scooter theme put the page in dark mode. */
 export const useDarkTheme = () => useSyncExternalStore(onRootClass, darkNow);

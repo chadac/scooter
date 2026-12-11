@@ -61,5 +61,9 @@ for needle in 'claude:{port:3017' '}/message`' 'marimo:acp:sessions:v1' 'marimo:
   'marimo:chrome:ai-panel-tab' 'externalAgentSessionId' 'activeTabId' 'selectedPanel'; do
   grep -qrF -- "$needle" "$pkg/_static/assets" || fail "marimo's frontend no longer has: $needle"
 done
+# What theme.js assumes: body's dark-theme class and shadcn variables.
+for needle in '.dark-theme' '--muted-foreground:' '--card-foreground:'; do
+  grep -qrF -- "$needle" "$pkg/_static/assets" || fail "marimo's styles no longer have: $needle"
+done
 grep -qF '["-m", "marimo", *args]' "$pkg/_cli/sandbox.py" || fail "marimo's --sandbox relaunch changed shape"
 echo "ok: the Agent panel bridge fits this marimo"

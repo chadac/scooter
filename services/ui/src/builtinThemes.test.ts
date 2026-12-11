@@ -1,9 +1,10 @@
-/** The built-in themes: the ids agent-host and the Nix module reserve; Warm Paper Dark complete and WCAG AA. */
+/** Built-in themes: agent-host's ids and tokens match; Warm Paper Dark is AA. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import builtinThemeIds from "../../agent-host/src/theme/builtin-themes.json";
+import builtinTokens from "../../agent-host/src/theme/builtin-tokens.json";
 import { BUILTIN_THEMES, WARM_PAPER_DARK } from "./theme.js";
 
 const tokens = WARM_PAPER_DARK.variants[0].tokens;
@@ -47,6 +48,23 @@ const TEXT = [
 
 it("ships exactly the themes agent-host and modules/platform.nix reserve", () => {
   expect(BUILTIN_THEMES.map((t) => t.id)).toEqual(builtinThemeIds);
+});
+
+describe("agent-host's builtin-tokens.json (what web services get)", () => {
+  const css = readFileSync(fileURLToPath(new URL("./globals.css", import.meta.url)), "utf8");
+  const block = (re: RegExp) =>
+    Object.fromEntries([...(css.match(re)?.[1] ?? "").matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]).filter(([k]) => k !== "radius"));
+  const light = block(/^:root,\n\.light \{([^}]*)\}/m);
+  const dark = { ...light, ...block(/^\.dark \{([^}]*)\}/m) };
+
+  it("matches globals.css", () => {
+    expect(Object.keys(light).length).toBeGreaterThan(40);
+    expect(builtinTokens.scooter).toEqual({ light, dark });
+  });
+
+  it("matches Warm Paper Dark", () => {
+    expect(builtinTokens["warm-paper-dark"]).toEqual({ dark: { ...dark, ...tokens } });
+  });
 });
 
 describe("Warm Paper Dark", () => {

@@ -9,6 +9,26 @@
 
 let
   cfg = config.webServices.terminal;
+
+  # ttyd's page plus ./terminal-theme.js; `.real` bypasses the stub shim.
+  index = pkgs.runCommand "ttyd-index.html" {
+    src = (pkgs.ttyd.real or pkgs.ttyd).src;
+    nativeBuildInputs = [ pkgs.xxd ];
+  } ''
+    # src/html.h holds the page as a gzipped C byte array.
+    sed -n '/^unsigned char index_html/,/^};/p' $src/src/html.h \
+      | grep -o '0x[0-9a-f][0-9a-f]' | cut -c3- | tr -d '\n' | xxd -r -p | gunzip > page.html
+    awk -v js=${./terminal-theme.js} '
+      !done && (i = index($0, "</head>")) {
+        printf "%s<script>\n", substr($0, 1, i - 1)
+        while ((getline l < js) > 0) print l
+        printf "</script>%s\n", substr($0, i)
+        done = 1; next
+      }
+      { print }
+      END { exit !done }
+    ' page.html > $out
+  '';
 in
 {
   # tmux stays unconditional for the agent's own shells; ttyd rides the service.
@@ -31,6 +51,7 @@ in
         --base-path "$base" \
         --writable \
         --terminal-type xterm-256color \
+        --index ${index} \
         ${pkgs.tmux}/bin/tmux new -A -s main
     ''}";
   };

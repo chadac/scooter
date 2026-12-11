@@ -98,6 +98,7 @@ import { createSkillProviderRegistry, parseSkillProviders, type SkillProviderDef
 import type { HookDef, HookRunner } from "./hooks/types.js";
 import { createPgFolderReader } from "./hooks/folderReader.js";
 import { createPgUserHookSettingsStore } from "./hooks/userHookSettingsStore.js";
+import { loadServiceTheme } from "./theme/serviceTheme.js";
 import { createPgUserThemeStore } from "./theme/userThemeStore.js";
 import { ADMIN_ROLE, RoleDirectory, createPgRoleMemberStore, parseRoles } from "./auth/roles.js";
 import { createMemoryIdentityRegistry, createPgIdentityRegistry } from "./session/identityRegistry.js";
@@ -2172,6 +2173,7 @@ export async function main(
         },
         sandboxDomain: sandboxOrigins?.domain,
         sandboxScheme: sandboxOrigins?.scheme,
+        serviceTheme: (user) => loadServiceTheme({ themesDir: config.themesDir, userThemes, warn: (m) => hostLog.warn(m) }, user),
         publicHost: (() => {
           try {
             return process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).host : "";

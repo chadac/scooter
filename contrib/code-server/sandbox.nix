@@ -52,6 +52,8 @@ in
       for _ in $(seq 1 600); do [ -s "$state/bridge-token" ] && break; sleep 0.5; done
       [ -s "$state/bridge-token" ] || { echo "scooter-vscode-ahp did not start" >&2; exit 1; }
       ${vscodeAhp}/bin/scooter-vscode-ahp ensure-settings "''${HOME:-/root}/.local/share/code-server/User/settings.json" || true
+      SCOOTER_SELF_URL="$self_url" SCOOTER_SELF_TOKEN_PATH="$self_token" \
+        ${vscodeAhp}/bin/scooter-vscode-ahp apply-theme "''${HOME:-/root}/.local/share/code-server/User/settings.json" || true
       ${pkgs.code-server}/bin/code-server "''${args[@]}" \
         --vscode-option agent-host-bridge-port=${toString ahpPort} \
         --vscode-option "agent-host-bridge-connection-token=$(cat "$state/bridge-token")" \

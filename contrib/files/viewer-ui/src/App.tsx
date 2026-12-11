@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, CircleHelp, Code2, Download, Eye, FileSearch, Loader2, MessageSquare, Moon, PanelLeft, RefreshCw, Sun } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleHelp, Code2, Download, Eye, FileSearch, Loader2, MessageSquare, PanelLeft, RefreshCw } from "lucide-react";
 import clsx from "clsx";
 import { api, ApiError, CONVERSATION_URL, downloadUrl, outbox, threadsOf, useOutbox, type Annotation, type Entry, type FileView, type Question } from "./api";
 import { overlay, overlayQuestions } from "./outbox";
@@ -11,25 +11,8 @@ import { HtmlPane } from "./HtmlPane";
 import { Diagram, diagramLang } from "./Diagram";
 import { RetryAll } from "./Thread";
 import { current, navigate, onNavigate } from "./nav";
-import { useNarrow } from "./media";
+import { useDarkTheme, useNarrow } from "./media";
 import { DownloadLink, DownloadZip, FolderPane } from "./FolderPane";
-
-function useDark() {
-  const media = window.matchMedia("(prefers-color-scheme: dark)");
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem("files-theme");
-    return saved ? saved === "dark" : media.matches;
-  });
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-  }, [dark]);
-  const toggle = () =>
-    setDark((d) => {
-      localStorage.setItem("files-theme", d ? "light" : "dark");
-      return !d;
-    });
-  return [dark, toggle] as const;
-}
 
 /** A doc's first `# ` heading, outside code fences. */
 function mdTitle(body: string): string {
@@ -83,7 +66,7 @@ export function App() {
   useEffect(() => setDrawer(!path), [path]);
   const tree = narrow ? drawer : wideTree;
   const setTree = narrow ? setDrawer : setWideTree;
-  const [dark, toggleDark] = useDark();
+  const dark = useDarkTheme();
 
   useEffect(() => {
     // Rewrite an old-style `#/<file>` link to the canonical address once.
@@ -265,9 +248,6 @@ export function App() {
             aria-pressed={live}
           >
             <RefreshCw className="size-4" />
-          </button>
-          <button className="icon-btn" onClick={toggleDark} title="Toggle theme">
-            {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
         </div>
       </header>
