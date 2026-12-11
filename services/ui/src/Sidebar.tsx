@@ -42,6 +42,7 @@ import {
 } from "./sessions.js";
 import { LinkText } from "./LinkText.js";
 import { LinkedResources } from "./LinkedResources.js";
+import { Subscriptions } from "./Subscriptions.js";
 import { mobileNav, useDrawer } from "./mobileNav.js";
 import { SourceBadge, sourceLabel, TitleBadge } from "./sourceIcon.js";
 import { reloadInto } from "./appUpdate.js";
@@ -1025,6 +1026,8 @@ export const Sidebar = memo(function Sidebar() {
       {/* The current conversation's external resources, collapsible and hidden when
           there are none. */}
       <LinkedResources />
+      {/* What the conversation listens for on the notification bus; hidden when nothing. */}
+      <Subscriptions />
     </aside>
   );
 });

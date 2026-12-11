@@ -1008,8 +1008,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return { status: 202, json: { ok: true } };
   });
 
-  // A sandbox script or service (scooter-notify, the files viewer) publishes an event for
-  // this conversation. Its first event creates an implicit subscription the agent can mute.
+  // Sandbox scripts publish here; the first event subscribes the conversation.
   r.post("/conversations/:id/notifications", async (ctx) => {
     if (!deps.notify) return { status: 501, json: { error: "notifications unavailable" } };
     const body = await ctx.body<{ topic?: unknown; title?: unknown; body?: unknown; resource?: unknown; data?: unknown; dedupe_key?: unknown }>();
@@ -1027,23 +1026,49 @@ export function createManagementApi(deps: ManagementDeps): Router {
       return { status: 400, json: { error: "data must be an object" } };
     }
     if (body.dedupe_key !== undefined && typeof body.dedupe_key !== "string") return { status: 400, json: { error: "dedupe_key must be a string" } };
-    // The same caller rule as POST /messages: the router has already authorized it.
+    // Authorized by the router, as for POST /messages.
     await recordSteering(ctx.params.id, ctx.req, ctx.user);
     const conv = sessions.get(ctx.params.id);
     if (!conv) return { status: 404, json: { error: "not found" } };
     const added = await deps.notify.publish({
       topic,
       source,
-      resource: (body.resource as string | undefined) ?? `${source}:${conv.id}`,
+      resource: (body.resource as string | undefined) ?? `${source}:self`,
       conversationId: conv.id,
       linked: [conv.id],
       title: body.title.slice(0, 300),
       body: ((body.body as string | undefined) ?? "").slice(0, 20_000),
       data: (body.data as Record<string, unknown> | undefined) ?? {},
-      // Scoped to the conversation, so one sandbox can't suppress another's events.
+      // Per conversation, so sandboxes can't suppress each other's events.
       ...(body.dedupe_key ? { dedupeKey: `${conv.id}:${body.dedupe_key as string}` } : {}),
     });
     return { status: 202, json: { ok: true, duplicate: !added } };
+  });
+
+  // The subscriptions panel's list and unread count.
+  r.get("/conversations/:id/subscriptions", async (ctx) => {
+    if (!deps.notify) return { json: { subscriptions: [], unread: 0 } };
+    const now = Date.now();
+    const [subscriptions, unread] = await Promise.all([
+      deps.notify.store.listSubscriptions(ctx.params.id, now),
+      deps.notify.store.countUnread(ctx.params.id),
+    ]);
+    return { json: { subscriptions, unread } };
+  });
+
+  // The owner stops one; an implicit one is muted instead.
+  r.del("/conversations/:id/subscriptions/:sub", async (ctx) => {
+    if (!deps.notify) return { status: 501, json: { error: "notifications unavailable" } };
+    const { error } = mutableFor(ctx.params.id, ctx.user);
+    if (error === 404) return { status: 404, json: { error: "not found" } };
+    if (error === 403) return { status: 403, json: { error: "not your conversation" } };
+    const store = deps.notify.store;
+    const sub = await store.getSubscription(ctx.params.id, ctx.params.sub);
+    if (!sub) return { status: 404, json: { error: "no such subscription" } };
+    if (sub.createdBy === "implicit") await store.upsertSubscription({ ...sub, delivery: "off" }, Date.now());
+    else await store.deleteSubscription(ctx.params.id, sub.id);
+    stateHub.nudge(ctx.params.id);
+    return { json: { ok: true } };
   });
 
   // Stop the running turn (the UI's Stop button); a conversation with no live bridge or

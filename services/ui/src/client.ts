@@ -1141,3 +1141,50 @@ export async function removeRoleMember(config: AgentHostConfig, role: string, me
   );
   if (!res.ok) await skillError(res);
 }
+
+/** One subscription, from GET /conversations/:id/subscriptions. */
+export interface Subscription {
+  id: string;
+  topic: string;
+  /** "" for any of the conversation's own events. */
+  resource: string;
+  /** "off" is a muted implicit subscription. */
+  delivery: "wake" | "inbox" | "off";
+  once: boolean;
+  createdBy: "agent" | "implicit";
+  expiresAt?: number;
+  deadlineAt?: number;
+}
+
+/** The conversation's subscriptions and unread notification count; empty on failure. */
+export async function loadSubscriptions(
+  config: AgentHostConfig,
+  conversationId: string,
+): Promise<{ subscriptions: Subscription[]; unread: number }> {
+  try {
+    const res = await fetch(
+      `${config.baseUrl.replace(/\/$/, "")}/conversations/${encodeURIComponent(conversationId)}/subscriptions`,
+      { headers: config.token ? { Authorization: `Bearer ${config.token}` } : undefined },
+    );
+    if (!res.ok) return { subscriptions: [], unread: 0 };
+    const body = (await res.json()) as { subscriptions?: Subscription[]; unread?: number };
+    return { subscriptions: body.subscriptions ?? [], unread: body.unread ?? 0 };
+  } catch {
+    return { subscriptions: [], unread: 0 };
+  }
+}
+
+/** Stops (or mutes) a subscription; returns null or the error. */
+export async function unsubscribe(config: AgentHostConfig, conversationId: string, subscriptionId: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `${config.baseUrl.replace(/\/$/, "")}/conversations/${encodeURIComponent(conversationId)}/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { method: "DELETE", headers: config.token ? { Authorization: `Bearer ${config.token}` } : undefined },
+    );
+    if (res.ok) return null;
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    return body.error ?? `request failed (${res.status})`;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}

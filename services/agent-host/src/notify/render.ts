@@ -1,13 +1,12 @@
-/** How notifications read to the agent when delivered as a turn or a tool result. */
+/** How notifications read to the agent. */
 
 import type { Notification } from "./types.js";
 
-/** One notification as markdown. */
 export function renderOne(n: Notification): string {
-  return `**${n.title}**\n\n${n.body}`.trim();
+  return `${n.title}\n\n${n.body}`.trim();
 }
 
-/** A batch: one shown as-is, several as a list grouped by subscription. */
+/** One notification as-is; several grouped by subscription. */
 export function renderBatch(notes: Notification[]): string {
   if (notes.length === 1) return renderOne(notes[0]);
   const groups = new Map<string, Notification[]>();
@@ -23,7 +22,7 @@ export function renderBatch(notes: Notification[]): string {
   return parts.join("\n");
 }
 
-/** The message source a batch is shown under; one producer keeps its own icon. */
+/** One producer keeps its own source and icon. */
 export function batchSource(notes: Notification[]): string {
   const sources = new Set(notes.map((n) => n.source));
   return sources.size === 1 ? [...sources][0] : "notification";

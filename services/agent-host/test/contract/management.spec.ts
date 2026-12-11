@@ -23,6 +23,7 @@ import { RoleDirectory, createMemoryRoleMemberStore, parseRoles } from "../../sr
 import type { Conversation, SessionManager, ConversationStore, ConversationLink } from "../../src/session/manager.js";
 import type { AguiServer } from "../../src/agui/server.js";
 import type { NotificationBus } from "../../src/notify/bus.js";
+import { createMemoryNotificationStore } from "../../src/notify/memoryStore.js";
 import { PRIORITY_INTERRUPT, PRIORITY_NORMAL, type AguiEvent } from "../../src/bridge.js";
 
 const conv = (over: Partial<Conversation> = {}): Conversation => ({
@@ -828,7 +829,7 @@ describe("management API", () => {
         expect.objectContaining({
           topic: "sandbox.build",
           source: "sandbox",
-          resource: "sandbox:c1",
+          resource: "sandbox:self",
           conversationId: "c1",
           linked: ["c1"],
           title: "Build done",
@@ -856,6 +857,35 @@ describe("management API", () => {
       expect((await call(api, "POST", "/conversations/nope/notifications", { topic: "sandbox.x", title: "x" })).status).toBe(404);
       const bare = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
       expect((await call(bare, "POST", "/conversations/c1/notifications", { topic: "sandbox.x", title: "x" })).status).toBe(501);
+    });
+  });
+
+  describe("the subscriptions panel", () => {
+    const withStore = async () => {
+      const store = createMemoryNotificationStore();
+      const notify = { store, publish: vi.fn() } as unknown as NotificationBus;
+      const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
+      const base = { conversationId: "c1", kind: "linked" as const, filter: {}, delivery: "wake" as const, once: false };
+      const implicit = await store.upsertSubscription({ ...base, topic: "github.*", resource: "github:pull_request:o/r#1", createdBy: "implicit" }, 0);
+      const mine = await store.upsertSubscription({ ...base, topic: "github.push", resource: "github:repo:o/r", createdBy: "agent" }, 0);
+      return { api, store, implicit, mine };
+    };
+
+    it("lists the conversation's subscriptions and unread count", async () => {
+      const { api } = await withStore();
+      const { status, json } = await call(api, "GET", "/conversations/c1/subscriptions");
+      expect(status).toBe(200);
+      expect((json as { subscriptions: unknown[]; unread: number }).subscriptions).toHaveLength(2);
+      expect((json as { unread: number }).unread).toBe(0);
+    });
+
+    it("mutes an implicit subscription and removes the agent's own", async () => {
+      const { api, store, implicit, mine } = await withStore();
+      expect((await call(api, "DELETE", `/conversations/c1/subscriptions/${implicit.id}`)).status).toBe(200);
+      expect((await store.getSubscription("c1", implicit.id))?.delivery).toBe("off");
+      expect((await call(api, "DELETE", `/conversations/c1/subscriptions/${mine.id}`)).status).toBe(200);
+      expect(await store.getSubscription("c1", mine.id)).toBeUndefined();
+      expect((await call(api, "DELETE", "/conversations/c1/subscriptions/sub_nope")).status).toBe(404);
     });
   });
 
