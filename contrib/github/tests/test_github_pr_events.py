@@ -438,7 +438,7 @@ class TestChecksSummary:
             await gh._dispatch("check_suite", self._suite())
         assert forwarded.call_count == 1
         msg = forwarded.call_args[0][1]
-        assert "CI FINISHED on PR #431 (`abc1234`): all 2 check(s) passed." in msg
+        assert "CI FINISHED on PR #431 (`abc1234`): all 2 check(s) passed" in msg
         assert "Merge: nothing blocks it." in msg
 
     @pytest.mark.asyncio
@@ -496,7 +496,7 @@ class TestCleanEnqueue:
         no_merge_blocker_lookup.return_value = found
         await gh._handle_pr_event(self._queued())
         msg = forwarded.call_args[0][1]
-        assert "was ADDED TO THE MERGE QUEUE by @chadac." in msg and "No action needed." in msg
+        assert "was ADDED TO THE MERGE QUEUE by @chadac" in msg and "No action needed." in msg
 
 
 class TestPrStateOnTheLink:
@@ -527,3 +527,52 @@ class TestPrStateOnTheLink:
         recorded_states.side_effect = RuntimeError("db down")
         await gh._handle_pr_event(self._event("closed", state="closed", merged=True))
         assert "MERGED" in forwarded.call_args[0][1]
+
+
+class TestBusEvents:
+    """Machine events reach the bus with their repo scopes."""
+
+    @pytest.mark.asyncio
+    async def test_a_PR_failure_is_published_for_the_PR_and_its_repo(self, forwarded, published):
+        await gh._publish_pr("chadac-me", "scooter", 431, "github.ci.failed", "CI FAILED", "body", base="main")
+        (event,) = published
+        assert event.topic == "github.ci.failed"
+        assert event.resource == "github:pull_request:chadac-me/scooter#431"
+        assert event.scopes == ["github:repo:chadac-me/scooter", "github:branch:chadac-me/scooter@main"]
+        assert event.linked == ["conv-1"]
+        assert event.data["base"] == "main"
+
+    @pytest.mark.asyncio
+    async def test_an_unlinked_PR_still_publishes_for_subscribers(self, published):
+        with patch.object(gh.db, "lookup_conversation", new=AsyncMock(return_value=None)), \
+             patch.object(gh.db, "get_conversation_for_resource", new=AsyncMock(return_value=None)):
+            await gh._publish_pr("chadac-me", "scooter", 431, "github.pr.merged", "merged", "body")
+        assert published[0].linked == []
+
+    @pytest.mark.asyncio
+    async def test_every_finished_run_is_published_for_the_repo(self, published):
+        run = {"id": 7, "name": "ci", "conclusion": "cancelled", "head_branch": "main", "head_sha": "abc", "event": "push"}
+        await gh._handle_workflow_run({"action": "completed", "workflow_run": run, "repository": _repo()})
+        (event,) = published
+        assert event.topic == "github.ci.completed"
+        assert event.data["conclusion"] == "cancelled"
+        assert "github:branch:chadac-me/scooter@main" in event.scopes
+
+    @pytest.mark.asyncio
+    async def test_a_push_quotes_commits_and_names_their_authors(self, published):
+        payload = {
+            "ref": "refs/heads/main", "after": "f" * 40, "before": "0" * 40,
+            "repository": _repo(), "sender": {"login": "chadac", "id": 42}, "pusher": {"name": "chadac"},
+            "commits": [
+                {"id": "a" * 40, "message": "fix: thing", "author": {"username": "chadac"}},
+                {"id": "b" * 40, "message": "feat: other", "author": {"username": "someone"}},
+            ],
+        }
+        with patch.object(gh, "spawn"):
+            await gh._handle_push(payload)
+        (event,) = published
+        assert event.topic == "github.push"
+        assert event.data["ref"] == "main"
+        assert "fix: thing" in event.body and "@someone" in event.body
+        assert event.authored_by[0].external_id == "42"
+        assert None in event.authored_by
