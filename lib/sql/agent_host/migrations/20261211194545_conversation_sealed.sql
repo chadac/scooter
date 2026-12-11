@@ -38,7 +38,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER "conversations_notify_upd" ON "conversations";
+DROP TRIGGER IF EXISTS "conversations_notify_upd" ON "conversations";
 
 CREATE TRIGGER "conversations_notify_upd" AFTER UPDATE ON "conversations"
   FOR EACH ROW WHEN (
