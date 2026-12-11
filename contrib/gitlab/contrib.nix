@@ -70,6 +70,21 @@ in
 
     config = {
       src = ./.;
+      # Machine events; a linked MR gets them by default.
+      agent.topics = let
+        mr = [ "gitlab:merge_request:" "gitlab:repo:" "gitlab:branch:" ];
+        scopes = [ "gitlab:repo:" "gitlab:branch:" ];
+        mrTopic = description: { inherit description scopes; resources = mr; filters = [ "branch" ]; };
+      in {
+        "gitlab.ci.completed" = { description = "A pipeline finishes on any branch."; resources = [ "gitlab:repo:" "gitlab:branch:" ]; inherit scopes; filters = [ "status" "branch" "event" ]; };
+        "gitlab.ci.failed" = mrTopic "A pipeline fails on a linked MR.";
+        "gitlab.ci.passed" = mrTopic "A linked MR's pipeline goes green after failing.";
+        "gitlab.mr.merged" = mrTopic "A linked MR is merged.";
+        "gitlab.mr.closed" = mrTopic "A linked MR is closed without merging.";
+        "gitlab.mr.reopened" = mrTopic "A linked MR is reopened.";
+        "gitlab.mr.approved" = mrTopic "A linked MR is approved.";
+        "gitlab.mr.unapproved" = mrTopic "A linked MR loses its approval.";
+      };
       links.typeAliases = lib.importJSON ./scooter_contrib_gitlab/link_type_aliases.json;
       sandbox.module = ./sandbox.nix;
 

@@ -235,3 +235,40 @@ async def test_openhands_label_no_longer_triggers(trigger_policy):
 async def test_trigger_label_already_present_does_not_retrigger(trigger_policy):
     """Editing other labels on an issue that already has the trigger label is not an add."""
     assert (await _run_issue_updated(_label_event("scooter", "scooter bug"))).call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_new_issue_is_published_for_its_project(monkeypatch):
+    from scooter_contrib_jira import webhooks_handler as jira_h
+
+    published = []
+    monkeypatch.setattr(jira_h, "publish_event", AsyncMock(side_effect=lambda e: published.append(e) or True))
+    monkeypatch.setattr(jira_h, "sender_of", AsyncMock(return_value=None))
+    await jira_h._dispatch("jira:issue_created", {
+        "user": {"displayName": "Ana"},
+        "issue": {"key": "OPS-7", "fields": {"summary": "Disk full", "project": {"key": "OPS"}, "issuetype": {"name": "Bug"}}},
+    })
+    (event,) = published
+    assert event.topic == "jira.issue.created"
+    assert event.scopes == ["jira:project:OPS"]
+    assert "Disk full" in event.body
+    assert event.authored_by == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_status_change_reaches_the_linked_conversation(monkeypatch):
+    from scooter_contrib_jira import webhooks_handler as jira_h
+
+    published = []
+    monkeypatch.setattr(jira_h, "publish_event", AsyncMock(side_effect=lambda e: published.append(e) or True))
+    monkeypatch.setattr(jira_h.db, "lookup_conversation", AsyncMock(return_value="conv-9"))
+    monkeypatch.setattr(jira_h.db, "get_conversation_for_resource", AsyncMock(return_value=None))
+    await jira_h._publish_transition({
+        "user": {"displayName": "Ana", "accountId": "a1"},
+        "issue": {"key": "OPS-7", "fields": {"project": {"key": "OPS"}}},
+        "changelog": {"id": "100", "items": [{"field": "status", "fromString": "To Do", "toString": "In Progress"}]},
+    })
+    (event,) = published
+    assert event.topic == "jira.issue.transitioned"
+    assert event.linked == ["conv-9"]
+    assert event.data == {"issue": "OPS-7", "from": "To Do", "to": "In Progress"}

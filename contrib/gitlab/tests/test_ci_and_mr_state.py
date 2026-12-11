@@ -57,7 +57,22 @@ async def db(monkeypatch):
 
 
 @pytest.fixture
-def deliver(monkeypatch):
+def published(monkeypatch):
+    """Published events, replayed to linked conversations like the fallback."""
+    events = []
+
+    async def publish(event):
+        events.append(event)
+        for conv in event.linked:
+            await gitlab_h.deliver_message(conv, f"{event.title}\n\n{event.body}", source=event.source)
+        return True
+
+    monkeypatch.setattr(gitlab_h, "publish_event", publish)
+    return events
+
+
+@pytest.fixture
+def deliver(monkeypatch, published):
     mock = AsyncMock(return_value=SendOutcome.DELIVERED)
     monkeypatch.setattr(gitlab_h, "deliver_message", mock)
     return mock
@@ -195,3 +210,18 @@ async def test_the_blocker_lookup_fails_open(monkeypatch):
     monkeypatch.setattr(gitlab_h.httpx.AsyncClient, "get", boom)
     assert await gitlab_h._merge_blockers(9, 313) is None
     assert await gitlab_h._merge_note(9, 313) == ""
+
+
+async def test_every_pipeline_is_published_for_project_subscribers(deliver, published):
+    await gitlab_h._handle_pipeline(_pipeline("failed", with_mr=False))
+    completed = [e for e in published if e.topic == "gitlab.ci.completed"]
+    assert len(completed) == 1
+    assert completed[0].scopes == [f"gitlab:repo:{REPO}", f"gitlab:branch:{REPO}@bump"]
+    assert completed[0].linked == []
+
+
+async def test_a_linked_failure_is_a_ci_failed_event_for_the_MR(deliver, published, linked):
+    await gitlab_h._handle_pipeline(_pipeline("failed"))
+    (failed,) = [e for e in published if e.topic == "gitlab.ci.failed"]
+    assert failed.linked == ["conv-mr"]
+    assert failed.resource.startswith("gitlab:merge_request:")
