@@ -13,6 +13,8 @@
         + "proceed with your best judgement and say which option you assumed.";
     };
     ui.interruptRenderers."ask-user.questions".entry = "ui/QuestionCard.tsx";
+    # When to ask with the tool rather than in the reply.
+    skills."ask-user.md" = ./skills/ask-user.md;
 
     # Which conversations wait on the user, for the sidebar's "!" (sql/schema.sql).
     db = {
