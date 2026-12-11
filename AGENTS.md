@@ -306,6 +306,39 @@ Two more rules that catch most mistakes:
   A spec red in 1/5 baseline runs is a flake to take to
   `e2e-full-flake-check`, not a regression.
 
+### The flake lifecycle: reproduce, fix, or close
+
+Most flake PRs used to end in `⚠️ no power`: the agent guessed a cause, wrote a
+fix, and only then asked CI whether the flake fired at all. It usually didn't,
+so the PR proved nothing and waited for a human. Work in this order instead:
+
+1. **Reproduce on `main` first.** Before writing a fix, make the flake fire on
+   `main` on demand, locally or in CI. Raise the budget, add contention, move
+   to the full target, or widen the race with a local sleep. Don't open a fix
+   PR until the base rate is high enough that a clean run would be ≤5% likely
+   by luck (the report's sizing line gives the number).
+2. **Fix.** The PR body names the same experiment that reproduced it, so the
+   control fires.
+3. **Close anything that isn't `✅ … fixed`.** After at most one budget raise,
+   a PR with any other heading is closed (the report says so under the
+   heading). The closing comment records the hypothesis, the experiments, the
+   budgets and both rates. Then either:
+   - **start fresh** with a new hypothesis on a new branch, at most **two**
+     fresh starts per flake, or
+   - **give up**: add the flake to the **Unreproduced flakes** ledger issue
+     (label `flake-ledger`) and stop.
+4. **Check the ledger before starting.** One row per flake: test, first seen,
+   nightly rate, hypotheses tried (linking the closed PRs), candidate fixes,
+   and what evidence would help. Pick a flake back up only when there is new
+   evidence (a trace from `main`, a higher rate, a new failure message).
+   Otherwise skip it rather than open another PR.
+
+**Hardening is not a flake fix.** When a closed PR's change still looks right
+on its own merits (it follows a library's documented guidance, say), it may
+come back as a separate PR with no flake claim: no `flake-test:` line, no
+`flake-check` label, and no "fixes the flake" wording. It links the ledger row,
+and the row lists it as a candidate fix. The flake stays open in the ledger.
+
 ### Adding e2e-full tests: target them with `e2e-target`
 
 A PR that **adds new `e2e-full` tests** (browser stories under `--project=full`)

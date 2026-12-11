@@ -319,6 +319,30 @@ describe("control strength", () => {
   });
 });
 
+// Every verdict but a proven fix tells the PR to close.
+describe("the close line", () => {
+  const pattern = "THREE messages sent mid-run";
+  const run = (statuses) => summarize(targeted(statuses), pattern);
+  const clean = run(Array(20).fill("passed"));
+  const baseWith = (n) => run([...Array(20 - n).fill("passed"), ...Array(n).fill("failed")]);
+  const CLOSE = "**Not a fix.** Close this PR";
+
+  it("is absent only when the control proves a fix", () => {
+    expect(renderMarkdown(clean, { baseline: baseWith(6), baselineRef: "main@abc" })).not.toContain(CLOSE);
+  });
+
+  it("is present on no power, a weak control, no control and a reproduction", () => {
+    expect(renderMarkdown(clean, { baseline: clean, baselineRef: "main@abc" })).toContain(CLOSE);
+    expect(renderMarkdown(clean, { baseline: baseWith(2), baselineRef: "main@abc" })).toContain(CLOSE);
+    expect(renderMarkdown(clean, {})).toContain(CLOSE);
+    expect(renderMarkdown(baseWith(3), { baseline: baseWith(6), baselineRef: "main@abc" })).toContain(CLOSE);
+  });
+
+  it("is absent when the pattern matched nothing, which is a pattern bug", () => {
+    expect(renderMarkdown(summarize(targeted(["passed"]), "no such test"), {})).not.toContain(CLOSE);
+  });
+});
+
 // "Raise the budget" with no number is what leaves a PR guessing, so the report
 // sizes it: how many repetitions make a clean run mean something at a known rate.
 describe("sizing the repetition budget", () => {

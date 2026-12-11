@@ -304,6 +304,15 @@ export function renderMarkdown(summary, opts = {}) {
     );
   }
 
+  // Only a tight control proves a fix.
+  const fixed =
+    summary.verdict !== "reproduced" && control.kind === "strong" && control.strength === "tight";
+  if (summary.verdict !== "not-run" && !fixed)
+    L.push(
+      `> **Not a fix.** Close this PR, or change the experiment until the control fires. See "The flake lifecycle" in AGENTS.md.`,
+      "",
+    );
+
   if (summary.matched.length) {
     L.push("", "| targeted test | runs | passed | failed |", "|---|---:|---:|---:|");
     for (const s of summary.matched)
