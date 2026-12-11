@@ -227,6 +227,9 @@ let
   poolerRoles = lib.mapAttrs (_: c: c.user) consumers // lib.mapAttrs (_: r: r.user) readers;
   pwEnv = name: "PW_" + lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] name);
 
+  # Wait out endpoint removal, then exit after in-flight transactions.
+  poolerDrainScript = "sleep 5; kill -INT 1; while kill -0 1 2>/dev/null; do sleep 1; done";
+
   poolerIni = lib.generators.toINI { } {
     # Every database routes to the server as the client's role.
     databases."*" = "host=${host} port=${toString port}";
@@ -681,6 +684,8 @@ in
                     requests = { cpu = "10m"; memory = "64Mi"; };
                     limits = { memory = "256Mi"; };
                   };
+                  # SIGTERM waits on pooled clients forever; SIGINT drains transactions.
+                  lifecycle.preStop.exec.command = [ "/bin/sh" "-c" poolerDrainScript ];
                   readinessProbe = {
                     tcpSocket.port = "pg";
                     periodSeconds = 5; timeoutSeconds = 3;
