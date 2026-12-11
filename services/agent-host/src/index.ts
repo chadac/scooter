@@ -91,8 +91,13 @@ import {
 import { BASH_TIMEOUT_MAX_S, createSdkAcpClient } from "@scooter/claude-sdk-provider";
 import { ensureGooseConfig } from "./agent/gooseConfig.js";
 import { catalogFromEnv, availableIds, contextLimitOf, modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
-import { createJobManager, noticeTail, type JobStatus, type JobRegistry } from "./session/jobManager.js";
+import { createJobManager, noticeTail, type JobManager, type JobStatus, type JobRegistry } from "./session/jobManager.js";
 import { createPgJobStore } from "./session/jobStore.js";
+import { createNotificationBus } from "./notify/bus.js";
+import { createMemoryNotificationStore } from "./notify/memoryStore.js";
+import { createPgNotificationStore } from "./notify/pgStore.js";
+import { createTopicRegistry, parseTopics } from "./notify/topics.js";
+import { SUBSCRIPTION_TTL_MS, type NotifyToolsWiring } from "./notify/tools.js";
 import { createPgUserSkillStore } from "./session/userSkillStore.js";
 import { createHookRunner, parseHooks } from "./hooks/runner.js";
 import { createSkillProviderRegistry, parseSkillProviders, type SkillProviderDef } from "./agent/skillProviders.js";
@@ -1692,6 +1697,63 @@ export async function main(
     maxRunningPerHost: envLimit("SUBAGENT_MAX_RUNNING_PER_HOST", DEFAULT_SUBAGENT_LIMITS.maxRunningPerHost),
   });
 
+  // The notification bus: jobs, subagents and contribs publish events, and agents subscribe.
+  const notifyStore = agentHostDb ? createPgNotificationStore({ db: agentHostDb }) : createMemoryNotificationStore();
+  const bus = createNotificationBus({
+    store: notifyStore,
+    // Not awaited: prompt() resolves when the run ends, and delivery only enqueues it.
+    deliverTurn: async (id, text, source) => {
+      void sessions
+        .prompt(id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, source)
+        .catch((e) => hostLog.errorWith("notification delivery failed", e, { conversation_id: id }));
+    },
+    ownedConversations: () =>
+      sessions
+        .list()
+        .filter((c) => c.status !== "ended" && (!ownership || ownership.guard.owns(c.id)))
+        .map((c) => c.id),
+  });
+  sessions.onMessage((id) => bus.messageArrived(id));
+  const notifyToolsWiring: NotifyToolsWiring = {
+    bus,
+    topics: createTopicRegistry(parseTopics(process.env.TOPICS_JSON, (m) => hostLog.warn(m))),
+  };
+  /** An implicit subscription, so a job or subagent reports back unless the agent unsubscribes. */
+  const implicitSubscription = (conversationId: string, topic: string, resource: string, once: boolean) =>
+    notifyStore
+      .upsertSubscription(
+        {
+          conversationId,
+          topic,
+          resource,
+          kind: "linked",
+          filter: {},
+          delivery: "wake",
+          once,
+          createdBy: "implicit",
+          expiresAt: Date.now() + SUBSCRIPTION_TTL_MS,
+        },
+        Date.now(),
+      )
+      .catch((e) => hostLog.errorWith("implicit subscription failed", e, { conversation_id: conversationId, topic }));
+  const notifyingJobs: JobManager | undefined = jobManager && {
+    ...jobManager,
+    async start(id, command) {
+      const started = await jobManager.start(id, command);
+      await implicitSubscription(id, "job.exited", `job:${started.jobId}`, true);
+      return started;
+    },
+  };
+  const notifyingSubagents: SubagentManager = {
+    ...subagentManager,
+    async spawn(parentId, args) {
+      const child = await subagentManager.spawn(parentId, args);
+      if (args.kind !== "session") await implicitSubscription(parentId, "subagent.finished", `subagent:${child.id}`, false);
+      return child;
+    },
+  };
+  const stopBus = bus.start(Number(process.env.NOTIFY_PUMP_MS ?? 2_000));
+
   const convTokenSecret = process.env.CONV_TOKEN_SECRET ?? "";
   const brokerTokenPath = process.env.BROKER_TOKEN_PATH ?? "/var/run/secrets/broker/token";
   const imageToolsWiring: ImageToolsWiring | undefined = config.fakeSandbox ? undefined : { client: sandboxClientFor };
@@ -1716,15 +1778,16 @@ export async function main(
             ? Number(process.env.CONV_TOKEN_TTL_SECONDS)
             : undefined,
           agentTools: agentToolsWiring,
-          jobs: jobManager,
+          jobs: notifyingJobs,
           models: modelToolsWiring,
           resources: resourceToolsWiring,
           scheduler: schedulerToolsWiring,
-          subagents: subagentManager,
+          subagents: notifyingSubagents,
           titles: titleToolsWiring,
           images: imageToolsWiring,
           conversation: conversationToolsWiring,
           videos: videoToolsWiring,
+          notify: notifyToolsWiring,
         })
       : undefined;
 
@@ -2373,13 +2436,21 @@ export async function main(
                 `(the sandbox restarted or the process was terminated). Its output stops wherever it died, ` +
                 `and it did NOT complete — re-run it if you still need the result.`
               : `Background job \`${st.jobId}\` (${st.command}) finished with exit code ${st.exitCode}.`;
-            const text =
-              `${headline}\n` +
+            const body =
               (tail ? `Recent output:\n${tail}${more}\n\n` : "") +
               `React to this result if it's relevant to your task; otherwise acknowledge briefly.`;
-            await sessions
-              .prompt(c.id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, "background job")
-              .catch((e) => hostLog.errorWith("job-completion inject failed", e, { conversation_id: c.id }));
+            await bus
+              .publish({
+                topic: "job.exited",
+                source: "background job",
+                resource: `job:${st.jobId}`,
+                conversationId: c.id,
+                title: headline,
+                body,
+                data: { job_id: st.jobId, command: st.command, exit_code: st.exitCode, died: !!st.died },
+                dedupeKey: `job.exited:${c.id}:${st.jobId}`,
+              })
+              .catch((e) => hostLog.errorWith("job-completion publish failed", e, { conversation_id: c.id }));
           }
         })();
       }
@@ -2412,10 +2483,17 @@ export async function main(
       // A reply-less last run reports an earlier reply.
       if (!lastAssistantText(events)) events = await collectEventsSafe(store.readEvents(subagentId));
       if (sessions.get(parentId)) {
-        const text = subagentDoneNotice(subagentId, child?.title, lastAssistantText(events));
-        await sessions
-          .prompt(parentId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, "subagent")
-          .catch((e) => hostLog.errorWith("subagent-completion inject failed", e, { parent_id: parentId }));
+        await bus
+          .publish({
+            topic: "subagent.finished",
+            source: "subagent",
+            resource: `subagent:${subagentId}`,
+            conversationId: parentId,
+            title: child?.title ? `Subagent "${child.title}" finished` : `Subagent ${subagentId} finished`,
+            body: subagentDoneNotice(subagentId, child?.title, lastAssistantText(events)),
+            data: { subagent_id: subagentId },
+          })
+          .catch((e) => hostLog.errorWith("subagent-completion publish failed", e, { parent_id: parentId }));
       }
       // End the finished subagent (a child shares the parent's pod, so end() does not tear
       // the pod down).
@@ -2440,6 +2518,7 @@ export async function main(
   }
 
   return async () => {
+    stopBus();
     if (sweepTimer) clearInterval(sweepTimer);
     if (retentionTimer) clearInterval(retentionTimer);
     if (jobCleanupTimer) clearInterval(jobCleanupTimer);

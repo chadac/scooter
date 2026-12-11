@@ -15,7 +15,7 @@ import { FaSlack } from "react-icons/fa";
 // The Scooter mark for the "show the conversation title" option.
 import { SCOOTER_MARK } from "./brandMark.js";
 // Unbranded sources take a Lucide glyph.
-import { AlarmClockIcon, BotIcon, BoxIcon, CogIcon, KeyRoundIcon, LinkIcon, ShieldCheckIcon, SquareTerminalIcon } from "lucide-react";
+import { AlarmClockIcon, BellIcon, BotIcon, BoxIcon, CogIcon, KeyRoundIcon, LinkIcon, ShieldCheckIcon, SquareTerminalIcon, TimerIcon } from "lucide-react";
 import type { ContribIcon } from "./contribTypes.js";
 import { contribSources } from "./contribManifest.js";
 
@@ -49,6 +49,8 @@ const BUILTIN_SOURCES: Record<string, SourceRow> = {
   subagent: { label: "Subagent", mark: BotIcon, color: "currentColor" },
   hook: { label: "Hook", mark: ShieldCheckIcon, color: "currentColor" },
   sandbox: { label: "Sandbox", mark: BoxIcon, color: "currentColor" },
+  notification: { label: "Notification", mark: BellIcon, color: "currentColor" },
+  timer: { label: "Timer", mark: TimerIcon, color: "currentColor" },
 };
 
 /** Built-ins plus the deployment's contribs merged on top, resolved per call because

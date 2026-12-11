@@ -1,0 +1,213 @@
+/**
+ * The delivery engine. It drains the event queue into notifications, hands `wake`
+ * notifications to the conversations this replica owns as one batched turn, fires
+ * subscribe deadlines, and serves the blocking wait_for_notification.
+ */
+
+import { logger, formatError } from "../log.js";
+import { selectorMatches } from "./match.js";
+import { batchSource, renderBatch } from "./render.js";
+import type { BusEvent, Notification, NotificationSelector, NotificationStore } from "./types.js";
+
+const log = logger("notify");
+
+/** Events and notifications are kept this long. */
+export const RETENTION_MS = 7 * 24 * 3_600_000;
+
+export interface BusDeps {
+  store: NotificationStore;
+  /** Inject `text` into the conversation as a turn, waking it if suspended. */
+  deliverTurn(conversationId: string, text: string, source: string): Promise<void>;
+  /** The conversations this replica owns and may deliver to. */
+  ownedConversations(): string[];
+  now?: () => number;
+}
+
+export type WaitResult =
+  | { kind: "matched"; notifications: Notification[] }
+  | { kind: "timeout" }
+  | { kind: "cancelled"; reason: "message" | "replaced" | "stopped" };
+
+interface Waiter {
+  selector: NotificationSelector;
+  /** False when the wait had already ended. */
+  finish(r: WaitResult): boolean;
+}
+
+export interface NotificationBus {
+  readonly store: NotificationStore;
+  /** Append an event and match it at once; false when deduped. */
+  publish(event: BusEvent): Promise<boolean>;
+  /** One pass: match the queue, fire deadlines, deliver pending wake notifications. */
+  pump(): Promise<void>;
+  /** Block until a matching notification, the timeout, or any other message. */
+  wait(conversationId: string, selector: NotificationSelector, timeoutMs: number, signal?: AbortSignal): Promise<WaitResult>;
+  /** Tell the bus a message reached the conversation, which cancels its blocking wait. */
+  messageArrived(conversationId: string): void;
+  /** Whether a blocking wait is open in the conversation. */
+  waiting(conversationId: string): boolean;
+  /** Pump every `intervalMs` and reap daily; returns a stop function. */
+  start(intervalMs: number): () => void;
+}
+
+export function createNotificationBus(deps: BusDeps): NotificationBus {
+  const { store } = deps;
+  const now = deps.now ?? Date.now;
+  const waiters = new Map<string, Waiter>();
+  // The bus's own deliveries must not cancel a wait.
+  const delivering = new Set<string>();
+  let pumping: Promise<void> | undefined;
+  let again = false;
+
+  const deliver = async (conversationId: string, notes: Notification[]): Promise<void> => {
+    if (!notes.length) return;
+    delivering.add(conversationId);
+    try {
+      await deps.deliverTurn(conversationId, renderBatch(notes), batchSource(notes));
+    } finally {
+      delivering.delete(conversationId);
+    }
+  };
+
+  /** Hand what is pending to an open wait, or deliver it as a turn. */
+  const flush = async (conversationId: string): Promise<void> => {
+    const waiter = waiters.get(conversationId);
+    if (waiter) {
+      const taken = await store.takeUndelivered(conversationId, now(), waiter.selector);
+      if (taken.length) {
+        if (!waiter.finish({ kind: "matched", notifications: taken })) await deliver(conversationId, taken);
+        return;
+      }
+      // A wake notification the wait doesn't want ends it, then arrives as a turn.
+      const other = await store.conversationsWithPending([conversationId]);
+      if (!other.length) return;
+      waiter.finish({ kind: "cancelled", reason: "message" });
+    }
+    const notes = await store.takeUndelivered(conversationId, now(), { wakeOnly: true });
+    await deliver(conversationId, notes);
+  };
+
+  const fireDeadlines = async (owned: Set<string>): Promise<void> => {
+    for (const sub of await store.dueDeadlines(now())) {
+      if (!owned.has(sub.conversationId)) continue;
+      await store.clearDeadline(sub.conversationId, sub.id);
+      const what = sub.topic === "timer.fired" ? "Timer" : `${sub.id} (${sub.topic}${sub.resource ? ` ${sub.resource}` : ""})`;
+      await store.addNotification({
+        conversationId: sub.conversationId,
+        subscriptionId: sub.id,
+        topic: "timer.fired",
+        source: "timer",
+        resource: `timer:${sub.id}`,
+        title: sub.topic === "timer.fired" ? "Timer fired" : `Wait on ${sub.id} timed out`,
+        body: sub.topic === "timer.fired" ? "The timer you set has elapsed." : `${what}: nothing arrived before the deadline.`,
+        data: {},
+        delivery: "wake",
+        createdAt: now(),
+      });
+      if (sub.topic === "timer.fired") await store.deleteSubscription(sub.conversationId, sub.id);
+    }
+  };
+
+  const pumpOnce = async (): Promise<void> => {
+    const fresh = await store.matchPending(now());
+    const owned = new Set(deps.ownedConversations());
+    await fireDeadlines(owned);
+    const targets = new Set(fresh.map((n) => n.conversationId).filter((id) => owned.has(id)));
+    // Waits also take inbox notifications, so offer every fresh one to its waiter.
+    for (const id of waiters.keys()) if (fresh.some((n) => n.conversationId === id)) targets.add(id);
+    for (const id of await store.conversationsWithPending([...owned])) targets.add(id);
+    for (const id of targets) {
+      await flush(id).catch((e) => log.warn("notification delivery failed", { conversation_id: id, error: formatError(e) }));
+    }
+  };
+
+  const bus: NotificationBus = {
+    store,
+
+    async publish(event) {
+      const added = await store.appendEvent(event, now());
+      if (added) void bus.pump();
+      return added;
+    },
+
+    pump() {
+      if (pumping) {
+        again = true;
+        return pumping;
+      }
+      pumping = (async () => {
+        try {
+          do {
+            again = false;
+            await pumpOnce();
+          } while (again);
+        } catch (e) {
+          log.warn("notification pump failed", { error: formatError(e) });
+        } finally {
+          pumping = undefined;
+        }
+      })();
+      return pumping;
+    },
+
+    wait(conversationId, selector, timeoutMs, signal) {
+      // Registered before any await, so a message arriving meanwhile still cancels it.
+      waiters.get(conversationId)?.finish({ kind: "cancelled", reason: "replaced" });
+      return new Promise<WaitResult>((resolve) => {
+        const timer = setTimeout(() => waiter.finish({ kind: "timeout" }), timeoutMs);
+        const onAbort = () => waiter.finish({ kind: "cancelled", reason: "stopped" });
+        const waiter: Waiter = {
+          selector,
+          finish(r) {
+            if (waiters.get(conversationId) !== waiter) return false;
+            waiters.delete(conversationId);
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
+            resolve(r);
+            // A wait that ended without taking them leaves wake notifications to deliver.
+            if (r.kind !== "matched") void bus.pump();
+            return true;
+          },
+        };
+        waiters.set(conversationId, waiter);
+        if (signal?.aborted) {
+          waiter.finish({ kind: "cancelled", reason: "stopped" });
+          return;
+        }
+        signal?.addEventListener("abort", onAbort);
+        void store
+          .takeUndelivered(conversationId, now(), selector)
+          .then((ready) => {
+            if (!ready.length) return void bus.pump();
+            // The wait ended meanwhile, so what it took arrives as a turn.
+            if (!waiter.finish({ kind: "matched", notifications: ready })) return deliver(conversationId, ready);
+          })
+          .catch((e) => log.warn("wait could not read the inbox", { conversation_id: conversationId, error: formatError(e) }));
+      });
+    },
+
+    messageArrived(conversationId) {
+      if (delivering.has(conversationId)) return;
+      waiters.get(conversationId)?.finish({ kind: "cancelled", reason: "message" });
+    },
+
+    waiting(conversationId) {
+      return waiters.has(conversationId);
+    },
+
+    start(intervalMs) {
+      const pumpTimer = setInterval(() => void bus.pump(), intervalMs);
+      const reap = () =>
+        void store.reap(now() - RETENTION_MS, now()).catch((e) => log.warn("notification reap failed", { error: formatError(e) }));
+      const reapTimer = setInterval(reap, 3_600_000);
+      pumpTimer.unref?.();
+      reapTimer.unref?.();
+      return () => {
+        clearInterval(pumpTimer);
+        clearInterval(reapTimer);
+        for (const w of [...waiters.values()]) w.finish({ kind: "cancelled", reason: "stopped" });
+      };
+    },
+  };
+  return bus;
+}

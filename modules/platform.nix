@@ -1629,6 +1629,18 @@ in
           writers = [ "agent-host" ];
           note = "The background-job registry. Was jobs.json on the emptyDir that every rollout wipes.";
         };
+        event_queue = {
+          writers = [ "agent-host" ];
+          note = "Events every producer appends; agent-host matches them against subscriptions.";
+        };
+        conversation_subscriptions = {
+          writers = [ "agent-host" ];
+          note = "What each conversation listens for on the event queue.";
+        };
+        conversation_notifications = {
+          writers = [ "agent-host" ];
+          note = "Matched events per conversation: the agent's inbox and delivery state.";
+        };
         conversations = {
           writers = [ "agent-host" "conversation-router" "conversation-controller" ];
           note = ''

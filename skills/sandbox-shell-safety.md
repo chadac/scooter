@@ -59,7 +59,7 @@ a job id immediately, and lets you keep working:
 
 ```
 run_background("npm run build")      # returns a job id; keeps running
-check_background("<job id>")         # poll its status + output tail later
+check_background("<job id>")         # read its output; you are notified when it exits
 ```
 
 If a command DID time out, you'll see a message telling you so — don't just retry

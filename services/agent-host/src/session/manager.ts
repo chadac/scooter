@@ -379,6 +379,8 @@ export interface SessionManager {
   /** Subscribe to subagent completions, fired as (subagentId, parentId) when a subagent's run
    *  finishes or errors (an interrupt pause does not count); returns an unsubscribe. */
   onSubagentComplete(cb: (subagentId: SessionId, parentId: SessionId) => void): () => void;
+  /** Synchronously notified of each queued message; returns an unsubscribe. */
+  onMessage(cb: (id: SessionId, source: string | undefined) => void): () => void;
   /** Revive a suspended conversation already known to this pod: resume the sandbox and rebuild the
    *  bridge. */
   revive(id: SessionId): Promise<Conversation>;
@@ -603,6 +605,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const entries = new Map<SessionId, Entry>();
 
   // Fired when a subagent's bridge emits a terminal RUN_FINISHED/RUN_ERROR.
+  const messageSubs = new Set<(id: SessionId, source: string | undefined) => void>();
+  const emitMessage = (id: SessionId, source: string | undefined): void => {
+    for (const cb of messageSubs) {
+      try { cb(id, source); } catch (err) {
+        log.errorWith("onMessage listener threw", err, { conversation_id: id });
+      }
+    }
+  };
   const subagentCompleteSubs = new Set<(subagentId: SessionId, parentId: SessionId) => void>();
   const emitSubagentComplete = (subagentId: SessionId, parentId: SessionId): void => {
     for (const cb of subagentCompleteSubs) {
@@ -1105,6 +1115,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         // Callers create explicitly via the router and prompt the id returned.
         throw new UnknownConversationError(threadId);
       }
+      emitMessage(entry.id, source);
       await applyModelSwitch(entry, model, provider);
       const bridge = await bridgeFor(entry);
       touch(entry);
@@ -1766,6 +1777,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     async prompt(id, text, model, priority, interrupt, images, files, source) {
       const entry = entries.get(id);
       if (!entry) throw new Error(`unknown conversation: ${id}`);
+      emitMessage(id, source);
       touch(entry);
       const { run } = await inArrivalOrder(entry.threadId, async () => {
         await applyModelSwitch(entry, model);
@@ -2378,6 +2390,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     onSubagentComplete(cb) {
       subagentCompleteSubs.add(cb);
       return () => subagentCompleteSubs.delete(cb);
+    },
+
+    onMessage(cb) {
+      messageSubs.add(cb);
+      return () => messageSubs.delete(cb);
     },
 
     onCleanupDue(cb) {

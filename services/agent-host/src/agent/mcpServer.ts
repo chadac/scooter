@@ -47,6 +47,7 @@ import { handleViewImage, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./image
 import { handleShowVideo, type VideoToolsWiring } from "./videoTools.js";
 import { bearerFrom, mintConvToken, verifyConvToken } from "../auth/convToken.js";
 import { logger } from "../log.js";
+import { registerNotifyTools, type NotifyToolsWiring } from "../notify/tools.js";
 
 const log = logger("mcp-endpoint");
 
@@ -164,8 +165,10 @@ export async function buildServer(
   images?: ImageToolsWiring,
   conversation?: ConversationToolsWiring,
   videos?: VideoToolsWiring,
+  notify?: NotifyToolsWiring,
 ): Promise<McpServer> {
   const server = new McpServer({ name: "scooter-env", version: "1.0.0" });
+  if (notify) registerNotifyTools(server, notify, conversationId);
   if (titles) {
     server.registerTool(
       "set_conversation_title",
@@ -265,8 +268,8 @@ export async function buildServer(
         title: "Run a command in the background",
         description:
           "Start a long-running shell command (a build, a test suite) DETACHED in your sandbox and keep " +
-          "working — it does NOT block this turn. Returns a job id; poll it with check_background (you'll also " +
-          "be told automatically when it finishes), or stop it with kill_background. Output is captured to a log " +
+          "working — it does NOT block this turn. Returns a job id. You are notified when it finishes, so end your turn " +
+          "rather than polling; check_background reads its output, and subscribe with a timeout adds a deadline; kill_background stops it. Output is captured to a log " +
           "in the pod. Use this instead of a normal shell tool call for anything that takes more than a few seconds.",
         inputSchema: { command: z.string().describe("The shell command to run in the background.") },
       },
@@ -637,6 +640,8 @@ export function createMcpEndpoint(deps: {
   conversation?: ConversationToolsWiring;
   /** When provided, exposes show_video. */
   videos?: VideoToolsWiring;
+  /** When provided, exposes the subscription and notification tools. */
+  notify?: NotifyToolsWiring;
 }): McpEndpoint {
   const path = deps.path ?? "/mcp";
   const secret = deps.convTokenSecret ?? "";
@@ -671,7 +676,7 @@ export function createMcpEndpoint(deps: {
       }
       // Stateless transport with no session id.
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-      const server = await buildServer(conv, deps.agentTools, deps.jobs, deps.models, deps.resources, deps.scheduler, deps.subagents, deps.titles, deps.images, deps.conversation, deps.videos);
+      const server = await buildServer(conv, deps.agentTools, deps.jobs, deps.models, deps.resources, deps.scheduler, deps.subagents, deps.titles, deps.images, deps.conversation, deps.videos, deps.notify);
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
     },

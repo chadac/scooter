@@ -327,3 +327,73 @@ CREATE TABLE "role_members" (
   "added_at" bigint NOT NULL, -- epoch ms
   PRIMARY KEY ("role", "member")
 );
+
+-- Events producers append; agent-host matches them against subscriptions.
+CREATE TABLE "event_queue" (
+  "id"              bigint GENERATED ALWAYS AS IDENTITY,
+  "topic"           text   NOT NULL, -- github.push, job.exited, …
+  "source"          text   NOT NULL, -- the producer: agent-host, webhooks, …
+  "resource"        text   NOT NULL, -- github:pr:chadac-me/scooter#812, job:<id>, …
+  "scopes"          text[] NOT NULL, -- every resource the event also belongs to
+  "conversation_id" text   NULL,     -- set: only this conversation may match
+  "linked"          text[] NOT NULL, -- conversations subscribed on first sight
+  "title"           text   NOT NULL,
+  "body"            text   NOT NULL, -- markdown for the agent
+  "data"            jsonb  NOT NULL DEFAULT '{}',
+  "authored_by"     jsonb  NULL,     -- non-owner authors of quoted text, for tainting
+  "dedupe_key"      text   NULL,
+  "created_at"      bigint NOT NULL, -- epoch ms
+  "matched_at"      bigint NULL,     -- set once the consumer has fanned it out
+  PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "event_queue_dedupe" ON "event_queue" ("dedupe_key");
+CREATE INDEX "event_queue_unmatched" ON "event_queue" ("id") WHERE "matched_at" IS NULL;
+CREATE INDEX "event_queue_by_created" ON "event_queue" ("created_at");
+CREATE INDEX "event_queue_by_scope" ON "event_queue" USING gin ("scopes");
+
+-- What a conversation listens for; filter keys glob-match event data.
+CREATE TABLE "conversation_subscriptions" (
+  "id"              text    NOT NULL, -- sub_<random>
+  "conversation_id" text    NOT NULL,
+  "topic"           text    NOT NULL, -- exact or glob, e.g. github.ci.*
+  "resource"        text    NOT NULL, -- '' is any; no DEFAULT (drizzle-kit bug)
+  "kind"            text    NOT NULL CHECK ("kind" IN ('linked', 'scope')),
+  "filter"          jsonb   NOT NULL DEFAULT '{}',
+  "delivery"        text    NOT NULL CHECK ("delivery" IN ('wake', 'inbox', 'off')), -- off: a muted implicit one
+  "once"            boolean NOT NULL DEFAULT false,
+  "created_by"      text    NOT NULL CHECK ("created_by" IN ('agent', 'implicit')),
+  "created_at"      bigint  NOT NULL, -- epoch ms
+  "expires_at"      bigint  NULL,     -- epoch ms; NULL never expires
+  "deadline_at"     bigint  NULL,     -- epoch ms; a subscribe(timeout) wake-up
+  PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "conversation_subscriptions_key" ON "conversation_subscriptions" ("conversation_id", "topic", "resource", "filter");
+CREATE INDEX "conversation_subscriptions_by_resource" ON "conversation_subscriptions" ("resource");
+CREATE INDEX "conversation_subscriptions_deadlines" ON "conversation_subscriptions" ("deadline_at") WHERE "deadline_at" IS NOT NULL;
+
+-- A matched event in one conversation's inbox.
+CREATE TABLE "conversation_notifications" (
+  "id"              bigint GENERATED ALWAYS AS IDENTITY,
+  "conversation_id" text   NOT NULL,
+  "subscription_id" text   NULL,
+  "event_id"        bigint NULL,
+  "topic"           text   NOT NULL,
+  "source"          text   NOT NULL,
+  "resource"        text   NOT NULL,
+  "title"           text   NOT NULL,
+  "body"            text   NOT NULL,
+  "data"            jsonb  NOT NULL DEFAULT '{}',
+  "authored_by"     jsonb  NULL,
+  "delivery"        text   NOT NULL CHECK ("delivery" IN ('wake', 'inbox')),
+  "dedupe_key"      text   NULL,
+  "created_at"      bigint NOT NULL, -- epoch ms
+  "delivered_at"    bigint NULL,     -- handed to the agent
+  "seen_at"         bigint NULL,     -- read through list_notifications
+  PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "conversation_notifications_dedupe" ON "conversation_notifications" ("conversation_id", "dedupe_key");
+CREATE INDEX "conversation_notifications_undelivered" ON "conversation_notifications" ("conversation_id", "id") WHERE "delivered_at" IS NULL;
+CREATE INDEX "conversation_notifications_by_conv" ON "conversation_notifications" ("conversation_id", "id" DESC);
