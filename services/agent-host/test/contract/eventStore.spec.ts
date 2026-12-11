@@ -33,11 +33,14 @@ function fakeDb(): {
   /** Full-replay pages served so far. */
   replayPages: () => number;
   assign: (conv: string, a: { hostPod: string | null; hostGeneration?: number }) => void;
+  /** Runs before each INSERT, modelling a racing writer. */
+  beforeInsert: (fn: () => void) => void;
 } {
   const rows: Array<Record<string, unknown>> = [];
   // The conversations row the fence reads, where an absent row means deleted.
   const assigned = new Map<string, { hostPod: string | null; hostGeneration?: number }>();
   let fail: Error | undefined;
+  let racer: (() => void) | undefined;
   let replayPages = 0;
   const client = {
     async query(cfg: { text: string; values?: unknown[] } | string, params: unknown[] = []) {
@@ -50,6 +53,7 @@ function fakeDb(): {
       }
       const head = text.trim().toUpperCase();
       if (head.startsWith("INSERT")) {
+        racer?.();
         const [conversation_id, seq, event, checksum, prev_checksum] = values as [
           string, number, unknown, string, string,
         ];
@@ -157,6 +161,7 @@ function fakeDb(): {
     failNext: (e) => (fail = e),
     replayPages: () => replayPages,
     assign: (conv, a) => assigned.set(conv, a),
+    beforeInsert: (fn) => (racer = fn),
   };
 }
 
@@ -307,6 +312,49 @@ describe("eventStore — the append fence", () => {
     assign(CONV, { hostPod: "host-2", hostGeneration: 9 });
     await fencedStore(db, "host-1").appendEvent(CONV, run(2)[0]);
     expect(rows, "another host, epoch unknown -> still refused").toHaveLength(1);
+  });
+
+  it("a pod reassigned BACK continues at the tip, not at the head it cached before", async () => {
+    // A's head predates B's writes when the conversation returns.
+    const { db, rows, assign } = fakeDb();
+    let genA = 1;
+    const a = createPgEventStore({ db, fence: { pod: "host-a", generation: () => genA } });
+    const errors: unknown[] = [];
+    a.onAppendError((_id, e) => errors.push(e));
+
+    assign(CONV, { hostPod: "host-a", hostGeneration: 1 });
+    for (const e of run(1)) void a.appendEvent(CONV, e);
+    await a.flush(CONV);
+
+    assign(CONV, { hostPod: "host-b", hostGeneration: 2 });
+    const b = fencedStore(db, "host-b", 2);
+    for (const e of run(2)) void b.appendEvent(CONV, e);
+    await b.flush(CONV);
+
+    assign(CONV, { hostPod: "host-a", hostGeneration: 3 });
+    genA = 3;
+    await a.appendEvent(CONV, run(3)[0]);
+
+    expect(errors, "the turn must not be lost").toEqual([]);
+    expect(rows.map((r) => r.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    // The chain continues from B's last row.
+    expect(rows[8].prev_checksum).toBe(rows[7].checksum);
+  });
+
+  it("a writer that keeps colliding still SURFACES after the one re-seed", async () => {
+    const { db, rows, assign, beforeInsert } = fakeDb();
+    assign(CONV, { hostPod: "host-1", hostGeneration: 1 });
+    const s = fencedStore(db, "host-1", 1);
+    const errors: unknown[] = [];
+    s.onAppendError((_id, e) => errors.push(e));
+    // Another writer takes the next seq ahead of every insert.
+    beforeInsert(() => {
+      const seq = rows.length + 1;
+      rows.push({ conversation_id: CONV, seq, event: {}, checksum: `other-${seq}`, prev_checksum: "x" });
+    });
+
+    await expect(s.appendEvent(CONV, run(1)[0])).rejects.toThrow(/second writer/);
+    expect(errors).toHaveLength(1);
   });
 
   it("an UNFENCED store appends unconditionally — single-replica is untouched", async () => {
