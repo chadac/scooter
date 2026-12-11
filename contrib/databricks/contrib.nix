@@ -25,6 +25,18 @@ in
               workspace lists stays with that workspace.
             '';
           };
+          options.auth = mkOption {
+            type = types.enum [ "oauth" "pat" ];
+            default = "oauth";
+            description = ''
+              The token kind in key `<name>` of tokensSecret. `"oauth"`: a short-lived
+              token (`databricks auth token`); with scooter-local's
+              `contribs.databricks.local.refresh`, a missing, expiring or refused one
+              asks the host to sign in again. `"pat"`: a personal access token, where
+              the workspace allows them; the broker never asks for a new one, so a
+              revoked PAT returns the 401.
+            '';
+          };
           options.forge = mkOption {
             type = types.bool;
             default = true;
@@ -87,6 +99,7 @@ in
           env = {
             DATABRICKS_WORKSPACES = builtins.toJSON (lib.mapAttrs (_: w: w.host) config.workspaces);
             DATABRICKS_APPS = builtins.toJSON (lib.mapAttrs (_: w: w.apps) config.workspaces);
+            DATABRICKS_PAT = builtins.toJSON (lib.attrNames (lib.filterAttrs (_: w: w.auth == "pat") config.workspaces));
             # A throw, since kubenix has no `assertions` option.
             DATABRICKS_PATH_ONLY =
               if forgeHosts != lib.unique forgeHosts then
@@ -95,6 +108,7 @@ in
                 throw "contribs.databricks: a workspace with forge = false cannot list apps"
               else builtins.toJSON pathOnly;
             DATABRICKS_TOKENS_DIR = "/var/run/scooter/databricks";
+            DATABRICKS_TOKENS_SECRET = config.tokensSecret;
             DATABRICKS_GRANT_MINUTES = toString (builtins.floor (config.grantHours * 60));
           };
         };

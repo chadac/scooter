@@ -52,5 +52,7 @@ approved. Reads (GET) and read-write (anything else, including running SQL) are
 approved separately, so a first write may ask again. If they deny it, don't retry
 or work around it.
 
-A 401 means that workspace's token is missing or expired: tell the user, don't
-retry. A 403 means they lack the permission.
+A call can take a few minutes when the token has expired: the user may be asked to
+sign in again before it goes through. A 401 means that workspace's token is missing
+or expired and no new one came: tell the user, don't retry. A 403 means they lack
+the permission.

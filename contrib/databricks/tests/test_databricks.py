@@ -146,3 +146,27 @@ def test_no_discovery_without_wildcard_or_when_path_only(mod, monkeypatch, tmp_p
     monkeypatch.setenv("DATABRICKS_PATH_ONLY", '["uat"]')
     _wildcard(monkeypatch, tmp_path)
     assert registry._REGISTRY["databricks_uat"]().on_startup is None
+
+
+def test_local_refresh_asks_the_host_for_the_workspace_key(mod, monkeypatch):
+    from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
+
+    _, d = mod
+    monkeypatch.setenv("CREDENTIAL_REFRESH_URL", "http://host.example.com:47321")
+    monkeypatch.setenv("DATABRICKS_TOKENS_SECRET", "dbx-tokens")
+    assert type(registry._REGISTRY["databricks_dev"]().credential).__name__ == "FileTokenSource"
+    monkeypatch.setenv("CREDENTIAL_REFRESH_CONTRIBS", '["sso", "databricks"]')
+    uat = registry._REGISTRY["databricks_uat"]()
+    assert isinstance(uat.credential, RefreshingTokenSource) and uat.credential.path == d / "uat"
+    assert uat.credential.endpoint == "http://host.example.com:47321/dbx-tokens/uat"
+    # No refresh URL: it never asks, like a plain file.
+    monkeypatch.delenv("CREDENTIAL_REFRESH_URL")
+    assert registry._REGISTRY["databricks_dev"]().credential.endpoint == ""
+
+
+def test_a_pat_workspace_never_asks_the_host(mod, monkeypatch):
+    monkeypatch.setenv("CREDENTIAL_REFRESH_URL", "http://host.example.com:47321")
+    monkeypatch.setenv("CREDENTIAL_REFRESH_CONTRIBS", '["databricks"]')
+    monkeypatch.setenv("DATABRICKS_PAT", '["dev"]')
+    assert type(registry._REGISTRY["databricks_dev"]().credential).__name__ == "FileTokenSource"
+    assert registry._REGISTRY["databricks_uat"]().credential.endpoint.endswith("/databricks-tokens/uat")

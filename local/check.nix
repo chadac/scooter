@@ -107,7 +107,7 @@ let
     ++ lib.optional (builtins.tryEval (builtins.deepSeq dnsOverlap.config.kubernetes.objects null)).success
       "dns: a name in both dns.forward and dns.hosts rendered instead of failing";
 
-  # contribs.<name>.local.refresh names that tokenproxy's Secret to the broker.
+  # contribs.<name>.local.refresh names the contrib, and a tokenproxy's Secret, to the broker.
   refreshRender = renders.anthropic.extendModules {
     modules = [{
       contribs = {
@@ -126,7 +126,10 @@ let
   refresh =
     lib.optional (brokerEnv renders.anthropic "TOKENPROXY_REFRESH" != null) "refresh: TOKENPROXY_REFRESH set with no contrib opting in"
     ++ lib.optional ((let v = brokerEnv refreshRender "TOKENPROXY_REFRESH"; in if v == null then null else builtins.fromJSON v) != { sso = { name = "sso-tokens"; key = "session"; }; })
-      "refresh: TOKENPROXY_REFRESH is not just sso's Secret: ${toString (brokerEnv refreshRender "TOKENPROXY_REFRESH")}";
+      "refresh: TOKENPROXY_REFRESH is not just sso's Secret: ${toString (brokerEnv refreshRender "TOKENPROXY_REFRESH")}"
+    ++ lib.optional (brokerEnv renders.anthropic "CREDENTIAL_REFRESH_CONTRIBS" != null) "refresh: CREDENTIAL_REFRESH_CONTRIBS set with no contrib opting in"
+    ++ lib.optional (brokerEnv refreshRender "CREDENTIAL_REFRESH_CONTRIBS" != builtins.toJSON [ "sso" ])
+      "refresh: CREDENTIAL_REFRESH_CONTRIBS is not just sso: ${toString (brokerEnv refreshRender "CREDENTIAL_REFRESH_CONTRIBS")}";
 
   problems = structural ++ perProvider ++ providerWiring ++ dns ++ refresh;
 in

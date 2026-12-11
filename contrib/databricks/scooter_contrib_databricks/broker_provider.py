@@ -22,6 +22,7 @@ from scooter_broker_lib.forge import ForgeHost, ForgeHosts
 from scooter_broker_lib.grants import Grants
 from scooter_broker_lib.registry import register_provider
 from scooter_broker_lib.sources.file_token import FileTokenSource
+from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
 from scooter_broker_lib.transports.http_proxy import HttpProxy
 from scooter_broker_lib.types import Identity, Provider
 
@@ -111,12 +112,14 @@ def gate(ctx: BrokerContext | None, s: DatabricksSettings) -> Gate | None:
 
 def workspace_provider(
     name: str, host_url: str, tokens_dir: str, agent_host_url: str = "", gated: Gate | None = None,
-    apps: list[str] | None = None, forge: bool = True,
+    apps: list[str] | None = None, forge: bool = True, tokens_secret: str = "",
 ) -> Provider:
+    """`tokens_secret` set: a missing, expiring or refused token is asked for as key `name` of it."""
     host = _hostname(host_url)
     apps = apps or []
     app_hosts = list(dict.fromkeys(h for h in (_hostname(a) for a in apps if a != ALL_APPS) if h))
-    credential = FileTokenSource(Path(tokens_dir) / name)
+    path = Path(tokens_dir) / name
+    credential = RefreshingTokenSource.from_settings(path, tokens_secret, name) if tokens_secret else FileTokenSource(path)
     hosts = ForgeHosts(hosts=[ForgeHost(host, api_prefixes=API_PREFIXES)]
                        + [ForgeHost(h, api_prefixes=("/",)) for h in app_hosts])
     if host and forge:
@@ -128,7 +131,9 @@ def workspace_provider(
         transports=([hosts] if forge else []) + [HttpProxy(upstream=host_url, agent_host_url=agent_host_url)]
         if host else [],
         enabled=bool(host),
-        on_startup=_discover_into(name, host_url, credential, hosts) if host and forge and ALL_APPS in apps else None,
+        # The mounted token as is: a broker start should not open a sign-in.
+        on_startup=_discover_into(name, host_url, FileTokenSource(path), hosts) if host and forge and ALL_APPS in apps
+        else None,
     )
 
 
@@ -136,7 +141,8 @@ def _register(name: str) -> None:
     def factory(ctx: BrokerContext | None = None) -> Provider:
         s = DatabricksSettings()
         return workspace_provider(name, s.workspaces[name], s.databricks_tokens_dir, s.agent_host_url, gate(ctx, s),
-                                  s.apps.get(name), forge=name not in s.path_only)
+                                  s.apps.get(name), forge=name not in s.path_only,
+                                  tokens_secret=s.databricks_tokens_secret if s.refreshes(name) else "")
 
     factory.__name__ = f"databricks_{name.replace('-', '_')}"
     register_provider(factory)

@@ -1820,6 +1820,8 @@ let
   databricksProblems =
     (if contribEnvValue brokerEnv "DATABRICKS_PATH_ONLY" == builtins.toJSON [ "prod-sp" ] then [ ]
      else [ "broker.env.DATABRICKS_PATH_ONLY is not [\"prod-sp\"]" ])
+    ++ (if contribEnvValue brokerEnv "DATABRICKS_PAT" == builtins.toJSON [ "prod-sp" ] then [ ]
+        else [ "broker.env.DATABRICKS_PAT is not [\"prod-sp\"]" ])
     ++ (if (builtins.fromJSON (contribEnvValue brokerEnv "DATABRICKS_APPS")).dev or null == [ "*" ] then [ ]
         else [ "broker.env.DATABRICKS_APPS lacks dev's \"*\"" ])
     ++ (if !(databricksRenders {

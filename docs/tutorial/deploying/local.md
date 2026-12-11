@@ -264,8 +264,9 @@ scooter.local.credentials.databricks-tokens.dev = {
 };
 ```
 
-1. A credential that opts in (a [`tokenproxy`](../writing-a-contrib/index.md) contrib's
-   `contribs.<name>.local.refresh`, or a contrib built on `RefreshingTokenSource`) finds its token
+1. A credential that opts in with `contribs.<name>.local.refresh = true` (a
+   [`tokenproxy`](../writing-a-contrib/index.md) contrib, or one whose provider supports it, such as
+   Databricks: key `<workspace>` of `tokensSecret`, for workspaces with `auth = "oauth"`) finds its token
    missing, a JWT within a minute of expiring, or refused with a 401.
 2. The broker POSTs `http://host.k3d.internal:47321/<secret>/<key>`
    (`scooter.broker.credentialRefresh.url`, which the preset sets).
@@ -279,6 +280,10 @@ scooter.local.credentials.databricks-tokens.dev = {
 A key refreshes once at a time, and not again within 30 seconds of its last attempt, so
 a dismissed sign-in doesn't reopen for every queued request. The refresher accepts only
 the keys in `scooter.local.credentials` and returns nothing but a status code.
+
+A Databricks workspace that allows personal access tokens can use one instead, with
+`contribs.databricks.workspaces.<name>.auth = "pat"` and a `command` (or `file`) that
+reads it and no `login`. The broker never asks for a new PAT.
 
 Keep it running next to `up`. On macOS, Docker Desktop and colima forward
 `host.k3d.internal` to the Mac's loopback, where the refresher listens:

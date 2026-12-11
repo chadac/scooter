@@ -51,15 +51,18 @@ let
       type = types.bool;
       default = false;
       description = ''
-        For a `type = "tokenproxy"` contrib whose token a person must sign in again for,
-        such as an SSO session: when it is missing, a JWT about to expire, or refused with a
-        401, the broker asks `scooter-local refresher` for `tokenproxy.credential.secret`
-        and sends the request once more after the new value is mounted.
+        For a contrib whose token a person must sign in again for, such as an SSO session:
+        when it is missing, a JWT about to expire, or refused with a 401, the broker asks
+        `scooter-local refresher` for it and sends the request once more after the new
+        value is mounted. A `type = "tokenproxy"` contrib asks for
+        `tokenproxy.credential.secret`; another contrib asks only if it supports it
+        (Databricks: key `<workspace>` of `tokensSecret`), and otherwise ignores this.
       '';
     };
   };
 
-  refreshing = lib.filterAttrs (_: c: c.enable && c.type == "tokenproxy" && c.local.refresh) config.contribs;
+  optedIn = lib.filterAttrs (_: c: c.enable && c.local.refresh) config.contribs;
+  refreshing = lib.filterAttrs (_: c: c.type == "tokenproxy") optedIn;
 in
 {
   options.scooter.images = mkOption {
@@ -254,6 +257,10 @@ in
         broker.extraEnv = lib.optional (refreshing != { }) {
           name = "TOKENPROXY_REFRESH";
           value = builtins.toJSON (lib.mapAttrs (_: c: c.tokenproxy.credential.secret) refreshing);
+        } ++ lib.optional (optedIn != { }) {
+          # Every opted-in contrib, for ones whose own provider picks the Secret key.
+          name = "CREDENTIAL_REFRESH_CONTRIBS";
+          value = builtins.toJSON (lib.attrNames optedIn);
         };
 
         # SECURITY: one user on their own machine. The router trusts whatever identity

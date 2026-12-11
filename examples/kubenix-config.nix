@@ -381,6 +381,8 @@
       prod-sp = {
         host = "https://example-prod.cloud.databricks.com";
         forge = false;
+        # Its personal access token, never refreshed; the others are OAuth.
+        auth = "pat";
       };
     };
     # Each conversation's first call to a workspace asks its owner for 4h of access.
