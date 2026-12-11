@@ -781,8 +781,20 @@ async def test_the_unblock_message_reaches_the_agent_host():
 
     send = AgentHostMessages("http://agent-host/", transport=httpx.MockTransport(handle))
     await send("conv-1", "go")
-    assert str(seen[0].url) == "http://agent-host/conversations/conv-1/messages"
-    assert json.loads(seen[0].content) == {"text": "go", "source": "kanban"}
+    assert str(seen[0].url) == "http://agent-host/conversations/conv-1/notifications"
+    assert json.loads(seen[0].content) == {"topic": "kanban.unblocked", "title": "A kanban card is unblocked", "body": "go"}
+
+
+async def test_an_agent_host_without_notifications_gets_a_message():
+    seen: list[httpx.Request] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(404 if req.url.path.endswith("/notifications") else 202, json={})
+
+    await AgentHostMessages("http://agent-host/", transport=httpx.MockTransport(handle))("conv-1", "go")
+    assert [r.url.path for r in seen] == ["/conversations/conv-1/notifications", "/conversations/conv-1/messages"]
+    assert json.loads(seen[1].content) == {"text": "go", "source": "kanban"}
 
 
 # --- tags --------------------------------------------------------------------------

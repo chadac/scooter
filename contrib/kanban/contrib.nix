@@ -24,6 +24,8 @@
 
     config = {
       src = ./.;
+      # A card whose blockers are all done tells its conversation.
+      agent.topics."kanban.unblocked" = { description = "Every card blocking this conversation's card is done."; resources = [ "kanban:" ]; };
 
       db = {
         enable = true;

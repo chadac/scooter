@@ -692,8 +692,19 @@ def test_the_self_transport_posts_to_its_own_conversation_with_its_token(tmp_pat
         conv = "952b7375-aa3c-403b-b91f-81d1473e8b06"
         client = ann.SelfTransport(f"http://127.0.0.1:{httpd.server_address[1]}/", str(token), conv)
         assert client.configured
-        client.send("hello")
-        assert seen == [(f"/conversations/{conv}/messages", "Bearer pod-token", {"text": "hello", "source": "files"})]
+        client.send("hello\nthe remark")
+        assert seen == [(
+            f"/conversations/{conv}/notifications", "Bearer pod-token",
+            {"topic": "files.remark", "title": "hello", "body": "the remark"},
+        )]
+
+        # An older agent-host 404s, so the remark becomes a message.
+        seen.clear()
+        status["code"] = 404
+        with pytest.raises(ann.TransportError):
+            client.send("hello")
+        assert [path for path, _, _ in seen] == [f"/conversations/{conv}/notifications", f"/conversations/{conv}/messages"]
+        assert seen[1][2] == {"text": "hello", "source": "files"}
 
         status["code"] = 429
         with pytest.raises(ann.TransportError) as caught:

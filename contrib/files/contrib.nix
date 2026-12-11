@@ -28,6 +28,8 @@
 
     config = {
       src = ./.;
+      # Review remarks reach the agent as notifications.
+      agent.topics."files.remark" = { description = "Someone comments on a file or answers a question in the files viewer."; resources = [ "files:" ]; };
 
       # The brand row a review remark's system event wears in the thread.
       ui.source = { label = "Files"; icon = ./icon.svg; };
