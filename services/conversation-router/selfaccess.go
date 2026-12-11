@@ -31,6 +31,8 @@ var selfRoutes = []selfRouteDef{
 	{method: http.MethodGet, re: regexp.MustCompile(`^/conversations/([^/]+)/sessions$`)},
 	// Sessions only: a pod must not stop its own conversation.
 	{method: http.MethodPost, re: regexp.MustCompile(`^/conversations/([^/]+)/suspend$`), sessionOnly: true},
+	// The owner's Scooter theme, read-only, for services themed at start.
+	{method: http.MethodGet, re: regexp.MustCompile(`^/c/([^/]+)/_scooter/theme\.json$`)},
 }
 
 type selfLimit int

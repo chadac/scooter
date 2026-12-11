@@ -96,6 +96,12 @@ func TestSelfRouteAllowlist(t *testing.T) {
 		{"DELETE", "/conversations/c", false},
 		{"GET", "/conversations/c/suspend", false},
 		{"POST", "/conversations/c/subagents", false},
+		{"GET", "/c/c/_scooter/theme.json", true},
+		{"GET", "/c/c/_scooter/themeXjson", false},
+		{"GET", "/c/c/_scooter/theme.css", false},
+		{"GET", "/c/c/_scooter/acp", false},
+		{"GET", "/c/c/files/_scooter/theme.json", false},
+		{"POST", "/c/c/_scooter/theme.json", false},
 	}
 	for _, tc := range cases {
 		if _, _, ok := selfRoute(tc.method, tc.path); ok != tc.ok {
