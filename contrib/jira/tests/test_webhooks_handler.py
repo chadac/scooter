@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -89,25 +90,59 @@ def jira_settings():
 
 def test_signature_matches_atlassian_vector(jira_settings):
     """The worked example from Atlassian's webhook docs."""
-    assert jira_h._verify_signature(
+    assert jira_h._signature_problem(
         b"Hello World!",
         "sha256=a4771c39fbe90f317c7824e83ddef3caae9cb3d976c214ace1f2937e133263c9",
-    )
+    ) is None
 
 
-@pytest.mark.parametrize("header", [
-    "",
-    "sha256=",
-    "sha256=deadbeef",
-    "a4771c39fbe90f317c7824e83ddef3caae9cb3d976c214ace1f2937e133263c9",
-    "md5=a4771c39fbe90f317c7824e83ddef3caae9cb3d976c214ace1f2937e133263c9",
+@pytest.mark.parametrize("header, reason", [
+    ("", "missing header"),
+    ("a4771c39fbe90f317c7824e83ddef3caae9cb3d976c214ace1f2937e133263c9", "malformed header"),
+    ("md5=a4771c39fbe90f317c7824e83ddef3caae9cb3d976c214ace1f2937e133263c9", "unsupported method"),
+    ("sha256=", "signature mismatch"),
+    ("sha256=deadbeef", "signature mismatch"),
 ])
-def test_bad_signatures_rejected(jira_settings, header):
-    assert not jira_h._verify_signature(b"Hello World!", header)
+def test_bad_signatures_name_the_reason(jira_settings, header, reason):
+    assert jira_h._signature_problem(b"Hello World!", header) == reason
+
+
+def test_no_secret_is_its_own_reason(jira_settings):
+    jira_settings.jira_webhook_secret = ""
+    assert jira_h._signature_problem(b"x", _sign(b"x", secret="")) == "no secret configured"
 
 
 def test_other_websub_methods_accepted(jira_settings):
-    assert jira_h._verify_signature(b"x", _sign(b"x", method="sha512"))
+    assert jira_h._signature_problem(b"x", _sign(b"x", method="sha512")) is None
+
+
+def test_rejection_logs_the_reason_but_not_the_signature(client, jira_settings, caplog):
+    body = b'{"webhookEvent": "comment_created"}'
+    signature = _sign(body, secret="wrong")
+    with caplog.at_level(logging.WARNING, logger=jira_h.__name__):
+        resp = client.post(
+            "/webhooks/jira", content=body,
+            headers={"X-Hub-Signature": signature, "Content-Type": "application/json"},
+        )
+    assert resp.status_code == 401
+    [record] = [r for r in caplog.records if r.name == jira_h.__name__]
+    assert record.levelno == logging.WARNING
+    assert record.reason == "signature mismatch"
+    assert signature.split("=", 1)[1] not in caplog.text
+    assert SECRET not in caplog.text
+
+
+@pytest.mark.parametrize("enabled, secret, warns", [
+    (True, "", True),
+    (True, SECRET, False),
+    (False, "", False),
+])
+def test_startup_warns_when_enabled_without_a_secret(jira_settings, caplog, enabled, secret, warns):
+    jira_settings.jira_enabled = enabled
+    jira_settings.jira_webhook_secret = secret
+    with caplog.at_level(logging.WARNING, logger=jira_h.__name__):
+        jira_h.jira()
+    assert any("JIRA_WEBHOOK_SECRET" in r.getMessage() for r in caplog.records) == warns
 
 
 def test_unsigned_delivery_is_401(client, jira_settings):

@@ -38,16 +38,23 @@ router = APIRouter()
 _SIGNATURE_METHODS = {"sha256": hashlib.sha256, "sha384": hashlib.sha384, "sha512": hashlib.sha512}
 
 
-def _verify_signature(body: bytes, header: str) -> bool:
-    """Whether `X-Hub-Signature` is a valid HMAC of the body; fails closed when no secret is configured."""
-    if not settings.jira_webhook_secret:
-        return False
-    method, sep, signature = (header or "").partition("=")
+def _signature_problem(body: bytes, header: str) -> str | None:
+    """Why `X-Hub-Signature` fails to verify the body, or None; fails closed without a secret."""
+    secret = settings.jira_webhook_secret
+    if not secret:
+        return "no secret configured"
+    if not header:
+        return "missing header"
+    method, sep, signature = header.partition("=")
+    if not sep:
+        return "malformed header"
     digest = _SIGNATURE_METHODS.get(method.strip().lower())
-    if not sep or digest is None:
-        return False
-    expected = hmac.new(settings.jira_webhook_secret.encode(), body, digest).hexdigest()
-    return hmac.compare_digest(expected, signature.strip().lower())
+    if digest is None:
+        return "unsupported method"
+    expected = hmac.new(secret.encode(), body, digest).hexdigest()
+    if not hmac.compare_digest(expected, signature.strip().lower()):
+        return "signature mismatch"
+    return None
 
 
 def _added_labels(item: dict) -> set[str]:
@@ -106,7 +113,9 @@ async def handle_jira_webhook(
         return {"status": "disabled"}
 
     body = await request.body()
-    if not _verify_signature(body, x_hub_signature):
+    problem = _signature_problem(body, x_hub_signature)
+    if problem:
+        logger.warning("rejected delivery", extra={**_C, "source": "jira", "reason": problem})
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
 
     payload = json.loads(body)
@@ -391,4 +400,9 @@ from scooter_webhooks_lib.registry import WebhookHandler, register_webhook
 
 @register_webhook
 def jira() -> WebhookHandler:
+    if settings.jira_enabled and not settings.jira_webhook_secret:
+        logger.warning(
+            "JIRA_WEBHOOK_SECRET is not set; every Jira delivery will be rejected with 401",
+            extra={**_C, "source": "jira"},
+        )
     return WebhookHandler(name="jira", router=router)

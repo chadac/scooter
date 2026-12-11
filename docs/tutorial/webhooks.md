@@ -170,24 +170,19 @@ mention event is used, so `mentionPattern` doesn't apply.
 **Triggers:** a mention in an issue comment. Later comments on a linked issue are
 forwarded.
 
-!!! warning "Jira deliveries are not verified"
-    The Jira handler doesn't check signatures yet, so anyone who can reach the webhooks
-    host can post events to `/webhooks/jira`. Until it does, restrict that path at your
-    ingress (for example, to Atlassian's published IP ranges) or leave Jira webhooks off.
-    The fix is tracked in [#820](https://github.com/chadac-me/scooter/issues/820).
+Only admin webhooks with a **Secret** are supported. Jira signs their deliveries, and
+the receiver rejects any delivery it can't verify. Webhooks that an OAuth or Connect app
+registers authenticate with a JWT instead, so they are always rejected.
 
-<!-- TODO(#820): the jira handler declares JIRA_WEBHOOK_SECRET but never checks it, has no
-     jiraEnabled option (JIRA_ENABLED must come from the provider Secret), and its
-     label trigger is hardcoded to "openhands" rather than labelTrigger. Fix those,
-     then update this section. -->
-
-1. **Turn it on** with `contribs.atlassian.jira.webhooksEnabled = true`, and add
-   `JIRA_BOT_ACCOUNT_ID` to the Secret: the Atlassian account id the agent comments as,
-   so its own comments are ignored.
+1. **Turn it on** with `contribs.atlassian.jira.webhooksEnabled = true`, and add two keys
+   to the Secret: `JIRA_WEBHOOK_SECRET`, a long random string, and `JIRA_BOT_ACCOUNT_ID`,
+   the Atlassian account id the agent comments as, so its own comments are ignored.
 
 2. **Add the webhook** in Jira: Settings → System → WebHooks → Create.
 
     - **URL:** `https://scooter-webhooks.example.com/webhooks/jira`
+    - **Secret:** the same value as `JIRA_WEBHOOK_SECRET`. Jira then sends
+      `X-Hub-Signature: sha256=<hmac>` over the raw body.
     - **Events:** *Comment created* and *Comment updated*, optionally narrowed with a
       JQL filter such as `project = ENG`
 
@@ -205,6 +200,7 @@ kubectl -n scooter logs deploy/agent-webhooks -f
 | Symptom | Likely cause |
 |---|---|
 | Provider shows a 401 | The signing secret is missing from the Secret or doesn't match the provider's, or the pod hasn't restarted since you changed it |
+| Jira shows a 401 | The receiver logs `rejected delivery` with a `reason`. `no secret configured`: `JIRA_WEBHOOK_SECRET` is missing from the Secret. `missing header`: the Jira webhook has no Secret. `signature mismatch`: the two values differ |
 | Provider shows a 302 or a login page | An auth proxy is in front of the webhooks host |
 | `{"status": "disabled"}` | The contrib's `webhooksEnabled` option is off |
 | Delivered, but nothing happens | The comment doesn't contain `mentionPattern`, or its author is in `ignoreUsernames` |

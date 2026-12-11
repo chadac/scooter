@@ -363,7 +363,7 @@
       cloudId = "00000000-0000-0000-0000-000000000000";
       # Builds /browse/{KEY} links for issues the agent creates.
       siteUrl = "https://example.atlassian.net";
-      # Turns on /webhooks/jira; needs JIRA_WEBHOOK_SECRET in the webhooks Secret.
+      # /webhooks/jira; the webhooks Secret needs JIRA_WEBHOOK_SECRET, else every delivery 401s.
       jira.webhooksEnabled = true;
       # No OAuth app: auth = "token" with jira/confluence.{siteUrl, tokenSecret},
       # and `email` for Cloud API tokens (see docs/tutorial/contribs.md).

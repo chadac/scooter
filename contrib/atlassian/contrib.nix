@@ -154,7 +154,11 @@ in
       webhooksEnabled = mkOption {
         type = types.bool;
         default = false;
-        description = "Serve /webhooks/jira; needs JIRA_WEBHOOK_SECRET in the webhooks Secret.";
+        description = ''
+          Serve `/webhooks/jira` for a Jira admin webhook. Set `JIRA_WEBHOOK_SECRET`
+          in the webhooks Secret (`scooter.webhooks.secretName`) and the same value
+          as the webhook's Secret in Jira; without both, every delivery gets a 401.
+        '';
       };
     };
 
