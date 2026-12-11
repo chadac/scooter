@@ -141,6 +141,19 @@ async def test_a_private_conversation_with_another_author_cannot_spawn(router, l
     assert r.is_error and "didn't write" in r.text and router.spawns == []
 
 
+async def test_a_sealed_conversation_cannot_spawn(router, links):
+    router.add("src", visibility="private", sealed=True)
+    r = await handoff_spawn(brief="go", ctx=ctx("src"))
+    assert r.is_error and "sealed" in r.text and router.spawns == []
+
+
+async def test_a_sealed_conversation_is_never_searched_or_read(router, links):
+    router.add("here", visibility="private")
+    router.add("vault", visibility="private", sealed=True, messages=[("user", "router 503")])
+    assert (await handoff_search(query="router 503", ctx=ctx("here"))).text == "No conversation matches."
+    assert (await handoff_read(conversation_id="vault", ctx=ctx("here"))).is_error
+
+
 async def test_spawn_refuses_an_unknown_source(router, links):
     r = await handoff_spawn(brief="go", ctx=ctx("nowhere"))
     assert r.is_error and router.spawns == []

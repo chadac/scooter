@@ -45,6 +45,8 @@ export interface Session {
   starred?: boolean;
   /** "private" when only its owner may see and drive it, server-sourced; absent means shared. */
   visibility?: "shared" | "private";
+  /** What sealed it private for good, server-sourced; absent while it can still be shared. */
+  sealedBy?: string;
   /** Set while the agent is mid-turn (ms epoch), server-sourced; absent when idle. */
   runStartedAt?: number;
   /** When the agent's last turn ended (ms epoch), server-sourced. */
@@ -71,6 +73,7 @@ export type ServerConversation = {
   origin?: string;
   userTitled?: boolean;
   visibility?: "shared" | "private";
+  sealedBy?: string;
   runStartedAt?: number;
   lastReplyAt?: number;
   awaitingInputAt?: number;
@@ -167,6 +170,7 @@ const sameSession = (a: Session, b: Session): boolean => {
     a.userTitled !== b.userTitled ||
     a.starred !== b.starred ||
     a.visibility !== b.visibility ||
+    a.sealedBy !== b.sealedBy ||
     a.createdAt !== b.createdAt ||
     a.lastActivityAt !== b.lastActivityAt ||
     a.model !== b.model ||
@@ -532,6 +536,8 @@ export const sessionStore = {
         serverId: c.id,
         starred: starredKeys.has(c.id) || undefined,
         visibility: c.visibility ?? existing?.visibility,
+        // A seal is never lifted, so a frame without one keeps it.
+        sealedBy: c.sealedBy ?? existing?.sealedBy,
         createdAt: c.createdAt ?? existing?.createdAt ?? Date.now(),
         lastActivityAt: c.lastActivityAt ?? existing?.lastActivityAt ?? Date.now(),
         // Only an unsent pick outranks the server, which also records the agent's switches.

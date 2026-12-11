@@ -10,7 +10,7 @@ let
   seconds = { s = 1; m = 60; h = 3600; d = 86400; };
   vias = [ "forge-proxy" "http-proxy" "mcp" ];
   # Mirrors scooter_broker_lib.permissions.CONDITIONS.
-  conditions = types.listOf (types.enum [ "private" "untainted" ]);
+  conditions = types.listOf (types.enum [ "private" "untainted" "sealed" ]);
 
   rule = types.either effect (types.submodule {
     options = {
@@ -69,8 +69,10 @@ let
         description = ''
           What the asking conversation must be before the effect holds; otherwise the
           request is denied, telling the agent how to get there. `private`: only its owner
-          can see it. `untainted`: private, and nobody but its owner wrote in it. `null` is
-          the contrib's `defaultRequires`.
+          can see it. `untainted`: private, and nobody but its owner wrote in it. `sealed`:
+          untainted, and private for good, with its history never copied elsewhere; the
+          owner seals it on a card the agent raises. `null` is the contrib's
+          `defaultRequires`.
         '';
       };
     };

@@ -27,7 +27,7 @@ import { registerWebFetch } from "./agentTools.js";
 import { registerSchedulerTools, type SchedulerToolsWiring } from "./schedulerTools.js";
 import { handleListModels, handleSwitchModel, type ModelToolsWiring } from "./modelTools.js";
 import { handleExpandWorkspace } from "./workspaceTools.js";
-import { handleConversationStatus, handleMakeConversationPrivate, handleRequestUntaint, type ConversationToolsWiring } from "./conversationTools.js";
+import { handleConversationStatus, handleMakeConversationPrivate, handleRequestUntaint, handleSealConversation, type ConversationToolsWiring } from "./conversationTools.js";
 import {
   handleSetConversationTitle,
   MAX_TITLE_LENGTH,
@@ -219,6 +219,25 @@ export async function buildServer(
       async (args) =>
         handleMakeConversationPrivate(conversation, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
     );
+    if (conversation.requestSeal) {
+      server.registerTool(
+        "seal_conversation",
+        {
+          title: "Seal this conversation for good",
+          description:
+            "Ask the owner to seal THIS conversation: it becomes private and can never be shared " +
+            "again, and its history is never copied into another conversation (handoff, search, " +
+            "personalization). Puts an approval card in the conversation with your reason; you get a " +
+            "message with the answer. Call it when the broker says a capability needs a sealed " +
+            "conversation, never on your own initiative.",
+          inputSchema: {
+            reason: z.string().describe("What needs the seal, e.g. the capability the broker named; the owner reads this."),
+          },
+        },
+        async (args) =>
+          handleSealConversation(conversation, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+      );
+    }
     if (conversation.requestUntaint) {
       server.registerTool(
         "request_untaint",

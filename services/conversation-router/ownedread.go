@@ -86,7 +86,14 @@ func serveOwnedRead(w http.ResponseWriter, r *http.Request, rows ownedListing, s
 		}
 		list := []listRow{}
 		if owner != "" {
-			list = assembleList(metas, nil, time.Now().UnixMilli(), owner, "mine")
+			// A sealed tree's history never leaves it.
+			unsealed := metas[:0:0]
+			for _, m := range metas {
+				if m.SealedReason == nil {
+					unsealed = append(unsealed, m)
+				}
+			}
+			list = assembleList(unsealed, nil, time.Now().UnixMilli(), owner, "mine")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(list)
@@ -100,7 +107,7 @@ func serveOwnedRead(w http.ResponseWriter, r *http.Request, rows ownedListing, s
 		return
 	}
 	// One 404 for unknown and not-owned, so the route confirms nothing.
-	if target == nil || owner == "" || derefStr(target.Owner) != owner {
+	if target == nil || owner == "" || derefStr(target.Owner) != owner || target.SealedReason != nil {
 		writeJSONError(w, http.StatusNotFound, "no such conversation owned by the source's owner")
 		return
 	}

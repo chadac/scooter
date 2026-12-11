@@ -49,6 +49,8 @@ class ConversationAccess:
     visibility: str
     # The Scooter user each author is, None for one who is nobody known; None when unknown.
     author_users: tuple[str | None, ...] | None = None
+    # Whether the tree is forever-private; None when unknown, which each reader treats as its worst case.
+    sealed: bool | None = None
 
     @property
     def tainted(self) -> bool:
@@ -67,6 +69,12 @@ def _author_users(view: dict[str, Any]) -> tuple[str | None, ...] | None:
     if not isinstance(authors, list) or not all(isinstance(a, dict) for a in authors):
         return None
     return tuple(a.get("user") if isinstance(a.get("user"), str) else None for a in authors)
+
+
+def _sealed(view: dict[str, Any]) -> bool | None:
+    """A view's `sealed`: false, or the seal; None when absent."""
+    s = view.get("sealed")
+    return None if s is None else s is not False
 
 
 def agent_host_fetcher(agent_host_url: str, *, timeout: float = 10.0, transport: httpx.AsyncBaseTransport | None = None) -> ConversationFetcher:
@@ -129,6 +137,7 @@ class OwnerResolver:
                 owner=view.get("owner") or None,
                 visibility=view.get("visibility") or "shared",
                 author_users=_author_users(view),
+                sealed=_sealed(view),
             )
             if view
             else None

@@ -359,15 +359,17 @@ def test_a_capture_is_one_segment_and_braces_still_alternate():
     assert glob_match("{,/api/v3}/repos", "/api/v3/repos")
 
 
-def owners(visibility: str = "private", authors: list[str | None] | None = None, *, found: bool = True):
-    """An OwnerResolver over one conversation owned by alice."""
+def owners(visibility: str = "private", authors: list[str | None] | None = None, *, found: bool = True,
+           sealed: object = False):
+    """An OwnerResolver over one conversation owned by alice; `sealed` is the view's field, None to omit it."""
     from scooter_broker_lib.owner import OwnerResolver
 
     async def fetch(_cid: str):
         if not found:
             return None
         return {"owner": "alice", "visibility": visibility,
-                "authors": [{"user": u} for u in (["alice"] if authors is None else authors)]}
+                "authors": [{"user": u} for u in (["alice"] if authors is None else authors)],
+                **({} if sealed is None else {"sealed": sealed})}
     return OwnerResolver(fetch)
 
 
@@ -403,6 +405,28 @@ async def test_only_the_failing_condition_is_named():
     p = required({"post": {"effect": "allow", "requires": ["untainted"]}}, owners("private", ["bob"]))
     d = await p.check(req("POST", "/api/chat.postMessage"))
     assert "request_untaint" in d.reason and "make_conversation_private" not in d.reason
+
+
+SEAL = {"at": 1, "reason": "slack:post"}
+
+
+@pytest.mark.parametrize(("visibility", "authors", "sealed", "want"), [
+    ("private", ["alice"], SEAL, True),
+    ("private", ["alice"], False, False),
+    # An agent-host that doesn't say counts as unsealed.
+    ("private", ["alice"], None, False),
+    ("private", ["alice", "bob"], SEAL, False),
+])
+async def test_sealed_needs_an_untainted_sealed_conversation(visibility, authors, sealed, want):
+    p = required({"post": {"effect": "allow", "requires": ["sealed"]}}, owners(visibility, authors, sealed=sealed))
+    assert p.requires("post") == {"private", "untainted", "sealed"}
+    assert (await p.check(req("POST", "/api/chat.postMessage"))).allowed is want
+
+
+async def test_sealing_also_makes_private_so_only_its_remedy_is_named():
+    p = required({"post": {"effect": "allow", "requires": ["sealed"]}}, owners("shared"))
+    d = await p.check(req("POST", "/api/chat.postMessage"))
+    assert "seal_conversation" in d.reason and "make_conversation_private" not in d.reason
 
 
 @pytest.mark.parametrize("conv", [None, owners(found=False)])
@@ -443,4 +467,4 @@ async def test_check_capability_applies_the_rule():
 
 def test_an_unknown_condition_fails_to_load():
     with pytest.raises(ValueError, match="unknown conditions"):
-        Permissions.from_json("slack", {"capabilities": SLACK, "rules": {"post": {"effect": "allow", "requires": ["sealed"]}}})
+        Permissions.from_json("slack", {"capabilities": SLACK, "rules": {"post": {"effect": "allow", "requires": ["interactive"]}}})

@@ -52,7 +52,8 @@ async def refresh_owned(
 def _top_level(rows) -> dict[str, dict[str, Any]]:
     return {
         row["id"]: row for row in rows
-        if row.get("id") and not row.get("parentId") and isinstance(row.get("lastActivityAt"), (int, float))
+        if row.get("id") and not row.get("parentId") and not row.get("sealedBy")
+        and isinstance(row.get("lastActivityAt"), (int, float))
     }
 
 

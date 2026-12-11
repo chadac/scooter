@@ -39,8 +39,10 @@ export interface MetaStore {
   readLifetimes(ids: SessionId[]): Promise<Map<SessionId, number>>;
   /** Set the visibility of `rootId` and all its descendants in one statement; throws on failure. */
   setVisibility(rootId: SessionId, visibility: Visibility): Promise<void>;
+  /** Make the tree private and sealed, in one statement; throws on failure. */
+  seal(rootId: SessionId, reason: string, at: number): Promise<void>;
   setOneshot(id: SessionId): Promise<void>;
-  /** The row's owner and visibility, undefined when there is no row; throws on a failed read. */
+  /** The row's owner, visibility and seal; undefined without a row; throws on a failed read. */
   readAccess(id: SessionId): Promise<AccessFacts | undefined>;
   listConversations(): Promise<ConversationMeta[]>;
   /** One row by id; throws on a failed read. */
@@ -259,20 +261,40 @@ export function createPgMetaStore(config: PgMetaStoreConfig): MetaStore {
          WHERE id IN (SELECT id FROM tree)`);
     },
 
+    async seal(rootId, reason, at) {
+      await db.execute(sql`
+        WITH RECURSIVE tree(id) AS (
+          SELECT ${rootId}::text
+          UNION SELECT c.id FROM ${conversations} c JOIN tree t ON c.parent_id = t.id
+        )
+        UPDATE ${conversations}
+           SET visibility = 'private',
+               sealed_at = COALESCE(sealed_at, ${at}),
+               sealed_reason = COALESCE(sealed_reason, ${reason})
+         WHERE id IN (SELECT id FROM tree)`);
+    },
+
     async setOneshot(id) {
       await db.update(conversations).set({ oneshot: true }).where(eq(conversations.id, id));
     },
 
     async readAccess(id) {
       const rows = await db
-        .select({ owner: conversations.owner, visibility: conversations.visibility })
+        .select({
+          owner: conversations.owner,
+          visibility: conversations.visibility,
+          sealedAt: conversations.sealedAt,
+          sealedReason: conversations.sealedReason,
+        })
         .from(conversations)
         .where(eq(conversations.id, id))
         .limit(1);
-      if (!rows.length) return undefined;
+      const r = rows[0];
+      if (!r) return undefined;
       return {
-        ...(rows[0].owner == null ? {} : { owner: rows[0].owner }),
-        visibility: rows[0].visibility === "private" ? "private" : "shared",
+        ...(r.owner == null ? {} : { owner: r.owner }),
+        visibility: r.visibility === "private" ? "private" : "shared",
+        ...(r.sealedAt == null ? {} : { sealed: { at: Number(r.sealedAt), reason: r.sealedReason ?? "" } }),
       };
     },
 

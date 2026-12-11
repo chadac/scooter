@@ -38,9 +38,10 @@ class FakeRouter:
 
     def add(self, cid: str, *, title: str = "", owner: str = "alice", at: int = 1000,
             visibility: str = "shared", messages: list[tuple[str, str]] = (), parent: str | None = None,
-            authors: tuple[str | None, ...] | None = None) -> None:
+            authors: tuple[str | None, ...] | None = None, sealed: bool = False) -> None:
         self.rows[cid] = {"id": cid, "title": title, "owner": owner, "lastActivityAt": at,
-                          "visibility": visibility, "parentId": parent}
+                          "visibility": visibility, "parentId": parent,
+                          **({"sealedBy": "test:seal"} if sealed else {})}
         self.transcripts[cid] = [{"role": r, "content": t} for r, t in messages]
         self.authors[cid] = (owner,) if authors is None else authors
 
@@ -50,7 +51,8 @@ class FakeRouter:
         if row is None:
             return None
         return {"owner": row["owner"], "visibility": row["visibility"],
-                "authors": [{"user": u} for u in self.authors[cid]]}
+                "authors": [{"user": u} for u in self.authors[cid]],
+                "sealed": {"at": 1, "reason": row["sealedBy"]} if row.get("sealedBy") else False}
 
     def _visible(self, cid: str) -> dict | None:
         row = self.rows.get(cid)
@@ -62,7 +64,8 @@ class FakeRouter:
             return None
         if src["visibility"] != "private":
             return []
-        return [r for r in self.rows.values() if src["owner"] and r["owner"] == src["owner"]]
+        # The router leaves sealed conversations out.
+        return [r for r in self.rows.values() if src["owner"] and r["owner"] == src["owner"] and not r.get("sealedBy")]
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         parts = request.url.path.strip("/").split("/")

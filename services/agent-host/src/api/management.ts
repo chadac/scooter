@@ -117,6 +117,9 @@ export function isPostableSource(source: unknown): source is string {
 }
 
 /** Public JSON-safe view of a conversation (omits the in-memory bridge). */
+/** GET routes that carry a conversation's transcript or files. */
+const HISTORY_ROUTE = /^\/conversations\/[^/?]+\/(history|assets|tail|messages|events|events\.integrity|files)(\/|\?|$)/;
+
 function view(c: Conversation, now = Date.now()) {
   return {
     id: c.id,
@@ -510,12 +513,13 @@ export function createManagementApi(deps: ManagementDeps): Router {
     r.guard(async (ctx) => {
       const id = ctx.params.id;
       if (!id || !(ctx.req.url ?? "").startsWith("/conversations/")) return undefined;
+      const opts = { history: ctx.req.method === "GET" && HISTORY_ROUTE.test(ctx.req.url ?? "") };
       try {
-        let verdict = await check(id, ctx.req, ctx.user);
+        let verdict = await check(id, ctx.req, ctx.user, opts);
         // The broker addresses conversations by their sandbox key.
         if (verdict === "unknown") {
           const conv = await sessions.getBySandboxKey(id);
-          if (conv) verdict = await check(conv.id, ctx.req, ctx.user);
+          if (conv) verdict = await check(conv.id, ctx.req, ctx.user, opts);
         }
         return verdict === "deny" ? { status: 404, json: { error: "not found" } } : undefined;
       } catch (err) {
@@ -792,7 +796,23 @@ export function createManagementApi(deps: ManagementDeps): Router {
       log.warn("could not read conversation authors", { conversation_id: conv!.id, error: formatError(e) });
       return undefined;
     });
-    return { json: { ...view(sessions.get(conv.id) ?? conv), ...(authors ? { authors } : {}) } };
+    // `sealed` is false or the seal; a failed read omits it, and each reader fails closed.
+    const sealed = store.readAccess
+      ? await store.readAccess(conv.id).then(
+          (f) => f?.sealed ?? false,
+          (e: unknown) => {
+            log.warn("could not read conversation seal", { conversation_id: conv!.id, error: formatError(e) });
+            return undefined;
+          },
+        )
+      : false;
+    return {
+      json: {
+        ...view(sessions.get(conv.id) ?? conv),
+        ...(authors ? { authors } : {}),
+        ...(sealed === undefined ? {} : { sealed }),
+      },
+    };
   });
 
   r.del("/conversations/:id", async (ctx) => {
@@ -847,7 +867,11 @@ export function createManagementApi(deps: ManagementDeps): Router {
     }
     if (conv.parentId) return { status: 409, json: { error: "a subagent takes its parent's visibility" } };
     // Fresh, not memory: the router or another replica may have changed it.
-    const current = (await store.readAccess?.(conv.id))?.visibility ?? conv.visibility ?? "shared";
+    const fresh = await store.readAccess?.(conv.id);
+    const current = fresh?.visibility ?? conv.visibility ?? "shared";
+    if (body.visibility === "shared" && fresh?.sealed) {
+      return { status: 409, json: { error: "this conversation is sealed, so it can never be shared" } };
+    }
     if (body.visibility === "shared" && current === "private" && body.confirm !== true) {
       return { status: 409, json: { error: "making a private conversation shared needs confirm: true" } };
     }
