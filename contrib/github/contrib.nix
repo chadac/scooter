@@ -292,6 +292,23 @@ in
       # A PR or issue reads "#12 <title>" in the Linked panel and the sidebar.
       ui.linkView.entry = "ui/LinkView.tsx";
 
+      # Machine events; a linked PR gets them by default.
+      agent.topics = let
+        pr = [ "github:pull_request:" "github:repo:" "github:branch:" ];
+        scopes = [ "github:repo:" "github:branch:" ];
+      in {
+        "github.push" = { description = "A branch is pushed; the body lists the commits."; resources = [ "github:repo:" "github:branch:" ]; inherit scopes; filters = [ "ref" "pusher" ]; };
+        "github.ci.completed" = { description = "A workflow run finishes on any branch."; resources = [ "github:repo:" "github:branch:" ]; inherit scopes; filters = [ "workflow" "conclusion" "branch" "event" ]; };
+        "github.ci.failed" = { description = "CI fails on a PR, or on its merge group."; resources = pr; inherit scopes; filters = [ "workflow" "base" ]; };
+        "github.ci.passed" = { description = "CI goes green on a PR after failing."; resources = pr; inherit scopes; filters = [ "workflow" "base" ]; };
+        "github.ci.finished" = { description = "Every check on a PR's head has finished (notifications = \"all\")."; resources = pr; inherit scopes; filters = [ "base" ]; };
+        "github.pr.conflict" = { description = "A PR starts conflicting with its base."; resources = pr; inherit scopes; filters = [ "base" ]; };
+        "github.pr.merged" = { description = "A PR is merged."; resources = pr; inherit scopes; filters = [ "base" "author" ]; };
+        "github.pr.closed" = { description = "A PR is closed without merging."; resources = pr; inherit scopes; filters = [ "base" "author" ]; };
+        "github.pr.queued" = { description = "A PR is queued to merge (auto-merge or the merge queue)."; resources = pr; inherit scopes; filters = [ "base" ]; };
+        "github.pr.dequeued" = { description = "A PR leaves the merge queue without merging."; resources = pr; inherit scopes; filters = [ "base" "reason" ]; };
+      };
+
       # pyjwt+cryptography sign the RS256 App JWT that both halves mint.
       # Its own database (contrib_github) for linked user accounts.
       db = lib.mkIf (anyUserAuth config) {

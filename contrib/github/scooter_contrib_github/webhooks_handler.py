@@ -32,6 +32,7 @@ from scooter_webhooks_lib.agent_host_client import (
 from scooter_webhooks_lib import policy
 from scooter_webhooks_lib.identity import resolve_owner
 from scooter_webhooks_lib.reply_workflow import reply_workflow
+from scooter_webhooks_lib.events import Event, publish_event
 from scooter_webhooks_lib.sender import Sender
 from scooter_webhooks_lib.tasks import spawn
 from .pr_state_poll import poll_forever, pr_state
@@ -303,6 +304,27 @@ async def _handle_comment(payload: dict):
     )
 
 
+def _scopes(owner: str, repo: str, branch: str | None = None) -> list[str]:
+    """The repo and branch scopes of an event."""
+    return [f"github:repo:{owner}/{repo}"] + ([f"github:branch:{owner}/{repo}@{branch}"] if branch else [])
+
+
+async def _publish_pr(
+    owner: str, repo: str, number: int, topic: str, title: str, body: str,
+    *, base: str | None = None, data: dict | None = None, dedupe_key: str | None = None,
+) -> None:
+    """A PR event for its linked conversation and repo subscribers."""
+    res_id = _resource_id(owner, repo, number)
+    existing = await _resolve_conversation("pull_request", res_id)
+    await publish_event(Event(
+        source="github", topic=topic, resource=f"github:pull_request:{res_id}",
+        title=title, body=body, scopes=_scopes(owner, repo, base),
+        linked=[existing] if existing and not is_pending(existing) else [],
+        data={"repo": f"{owner}/{repo}", "number": number, **({"base": base} if base else {}), **(data or {})},
+        dedupe_key=dedupe_key,
+    ))
+
+
 async def _forward_or_ignore(res_id: str, message: str, sender: Sender | None) -> None:
     """Forward at interrupt priority to the conversation linked to this PR, or do nothing; a PR the agent does not own is not ours to act on."""
     existing = await _resolve_conversation("pull_request", res_id)
@@ -484,20 +506,20 @@ async def _failing_jobs_block(owner: str, repo: str, run: dict) -> str:
 
 
 async def _handle_workflow_run(payload: dict):
-    """workflow_run: forward failures, re-runs and red-to-green; under "all", a pass feeds the checks summary."""
+    """workflow_run: every finished run, plus a PR's failures and recoveries."""
     if payload.get("action") != "completed":
         return
 
     run = payload.get("workflow_run", {})
     conclusion = run.get("conclusion")
-    if conclusion not in ("failure", "success"):
-        return
-
     repo_data = payload.get("repository", {})
     owner = repo_data.get("owner", {}).get("login", "")
     repo = repo_data.get("name", "")
     name = run.get("name", "workflow")
     branch = run.get("head_branch", "")
+    await _publish_run(owner, repo, run)
+    if conclusion not in ("failure", "success"):
+        return
 
     queued = _merge_queue_pr(branch)
     if queued:
@@ -510,50 +532,76 @@ async def _handle_workflow_run(payload: dict):
     number = prs[0].get("number") if prs else await _fork_pr_number(owner, repo, run)
     if not number:
         return
+    base = (prs[0].get("base") or {}).get("ref") if prs else None
 
     if conclusion == "success" and _notify_all():
         await _summarize_checks(owner, repo, number, run.get("head_sha", ""))
         return
 
     rerun = (run.get("run_attempt") or 1) > 1
+    run_key = f"github:run:{owner}/{repo}/{run.get('id')}/{run.get('run_attempt') or 1}"
     if conclusion == "success":
         # A re-run keeps its run id, so the previous-run lookup can't judge it.
         if not rerun and not await _previous_run_failed(owner, repo, run.get("workflow_id"), branch, run.get("id")):
             return
         why = "The re-run passed" if rerun else "The previous run failed"
-        message = (
-            f"CI is GREEN: **{name}** passes on `{branch}` (PR #{number}).\n\n"
+        await _publish_pr(
+            owner, repo, number, "github.ci.passed",
+            f"CI is GREEN: {name} passes on `{branch}` (PR #{number})",
             f"{run.get('html_url', '')}\n\n---\n\n{why}, so this unblocks the PR. "
             f"No action needed unless you were waiting to do something after CI."
-            + await _merge_note(owner, repo, number)
+            + await _merge_note(owner, repo, number),
+            base=base, data={"workflow": name}, dedupe_key=f"{run_key}/passed",
         )
     else:
-        message = (
-            f"CI FAILED: **{name}** on `{branch}` (PR #{number}).\n\n"
+        await _publish_pr(
+            owner, repo, number, "github.ci.failed",
+            f"CI FAILED: {name} on `{branch}` (PR #{number})",
             f"{await _failing_jobs_block(owner, repo, run)}\n\n---\n\n"
             f"Investigate before pushing again — read the failing job's log rather than "
             f"guessing. If it is a known flake, say so explicitly rather than silently "
-            f"re-running."
+            f"re-running.",
+            base=base, data={"workflow": name}, dedupe_key=f"{run_key}/failed",
         )
-    await _forward_or_ignore(_resource_id(owner, repo, number), message, None)
     if _notify_all():
         await _summarize_checks(owner, repo, number, run.get("head_sha", ""))
 
 
+async def _publish_run(owner: str, repo: str, run: dict) -> None:
+    """Any finished run, for repo and branch subscribers."""
+    branch = run.get("head_branch", "")
+    name = run.get("name", "workflow")
+    conclusion = run.get("conclusion") or "unknown"
+    await publish_event(Event(
+        source="github", topic="github.ci.completed",
+        resource=f"github:run:{owner}/{repo}/{run.get('id')}",
+        title=f"{name} {conclusion} on `{branch}` in {owner}/{repo}",
+        body=f"Commit `{(run.get('head_sha') or '')[:12]}`, triggered by {run.get('event', 'unknown')}.\n\n{run.get('html_url', '')}",
+        scopes=_scopes(owner, repo, branch),
+        data={
+            "repo": f"{owner}/{repo}", "workflow": name, "conclusion": conclusion, "branch": branch,
+            "event": run.get("event", ""), "sha": run.get("head_sha", ""), "url": run.get("html_url", ""),
+        },
+        dedupe_key=f"github:run:{owner}/{repo}/{run.get('id')}/{run.get('run_attempt') or 1}/completed",
+    ))
+
+
 async def _forward_merge_group_failure(owner: str, repo: str, base: str, number: int, run: dict) -> None:
     """A merge-group run failed: tell the queued PR's conversation now, not at the dequeue."""
+    # Repo subscribers already get github.ci.completed.
     if not await _linked(owner, repo, number):
         return
-    message = (
-        f"MERGE QUEUE CI FAILED: **{run.get('name', 'workflow')}** on the merge group for "
-        f"PR #{number} in {owner}/{repo}.\n\n"
+    await _publish_pr(
+        owner, repo, number, "github.ci.failed",
+        f"MERGE QUEUE CI FAILED: {run.get('name', 'workflow')} on the merge group for PR #{number} in {owner}/{repo}",
         f"{await _failing_jobs_block(owner, repo, run)}\n\n---\n\n"
         f"The merge group is this PR on top of `{base}` and any PRs "
         f"queued ahead of it, so the failure can come from that combination, not only this "
         f"branch. GitHub drops the PR from the queue; read the failing log, fix or rebase, "
-        f"and queue it again."
+        f"and queue it again.",
+        base=base, data={"workflow": run.get("name", "workflow"), "merge_group": True},
+        dedupe_key=f"github:run:{owner}/{repo}/{run.get('id')}/{run.get('run_attempt') or 1}/merge-group-failed",
     )
-    await _forward_or_ignore(_resource_id(owner, repo, number), message, None)
 
 
 async def _handle_check_suite(payload: dict):
@@ -607,14 +655,17 @@ async def _summarize_checks(owner: str, repo: str, number: int, sha: str) -> Non
     found = merge_readiness.blockers(pr, split_threads=False)
     if checks.failed:
         listed = "\n".join(f"- {c}" for c in checks.failed)
-        head = (
-            f"CI FINISHED on PR #{number} (`{sha[:7]}`): {len(checks.failed)} of {checks.total} "
-            f"check(s) failed.\n\n{listed}"
-        )
+        title = f"CI FINISHED on PR #{number} (`{sha[:7]}`): {len(checks.failed)} of {checks.total} check(s) failed"
+        body = f"{listed}\n\n---\n\n{merge_readiness.note(found)}"
     else:
-        head = f"CI FINISHED on PR #{number} (`{sha[:7]}`): all {checks.total} check(s) passed."
-    message = f"{head}\n\n---\n\n{merge_readiness.note(found)}"
-    await _forward_or_ignore(_resource_id(owner, repo, number), message, None)
+        title = f"CI FINISHED on PR #{number} (`{sha[:7]}`): all {checks.total} check(s) passed"
+        body = merge_readiness.note(found)
+    failed = ",".join(sorted(checks.failed))
+    await _publish_pr(
+        owner, repo, number, "github.ci.finished", title, body,
+        base=pr.get("baseRefName"), data={"sha": sha, "failed": len(checks.failed)},
+        dedupe_key=f"github:checks:{owner}/{repo}#{number}@{sha}:{hashlib.sha256(failed.encode()).hexdigest()[:16]}",
+    )
 
 
 async def _failed_jobs(owner: str, repo: str, run_id) -> list[str]:
@@ -728,23 +779,28 @@ async def _handle_pr_closed(payload: dict):
     repo = repo_data.get("name", "")
     sender = payload.get("sender", {}).get("login", "unknown")
 
+    base = pr.get("base", {}).get("ref", "")
+    author = (pr.get("user") or {}).get("login", "")
     if pr.get("merged"):
         by = (pr.get("merged_by") or {}).get("login") or sender
-        base = pr.get("base", {}).get("ref", "")
         sha = pr.get("merge_commit_sha") or ""
-        message = (
+        await _publish_pr(
+            owner, repo, number, "github.pr.merged",
             f"PR #{number} in {owner}/{repo} was MERGED by @{by}"
             + (f" into `{base}`" if base else "")
-            + (f" ({sha[:12]})" if sha else "")
-            + ".\n\n---\n\nThe branch is done: do not push more commits to it. "
-            f"Follow-up work needs a new branch off the updated `{base or 'base'}`."
+            + (f" ({sha[:12]})" if sha else ""),
+            f"The branch is done: do not push more commits to it. "
+            f"Follow-up work needs a new branch off the updated `{base or 'base'}`.",
+            base=base or None, data={"author": author, "merged_by": by, "sha": sha},
+            dedupe_key=f"github:merged:{owner}/{repo}#{number}",
         )
     else:
-        message = (
-            f"PR #{number} in {owner}/{repo} was CLOSED WITHOUT MERGING by @{sender}.\n\n---\n\n"
-            f"Stop work on this PR unless asked otherwise. Check the thread for why it was closed."
+        await _publish_pr(
+            owner, repo, number, "github.pr.closed",
+            f"PR #{number} in {owner}/{repo} was CLOSED WITHOUT MERGING by @{sender}",
+            "Stop work on this PR unless asked otherwise. Check the thread for why it was closed.",
+            base=base or None, data={"author": author, "closed_by": sender},
         )
-    await _forward_or_ignore(_resource_id(owner, repo, number), message, actor_on(payload, pr))
 
 
 _DEQUEUE_HINTS = {
@@ -766,13 +822,12 @@ async def _handle_pr_dequeued(payload: dict):
     repo = repo_data.get("name", "")
     sender = payload.get("sender", {}).get("login", "unknown")
     hint = _DEQUEUE_HINTS.get(reason, "Find out why from the PR and its merge-group checks.")
-    message = (
-        f"PR #{number} in {owner}/{repo} was REMOVED FROM THE MERGE QUEUE "
-        f"(reason: {reason}, by @{sender}).\n\n---\n\n"
-        f"{hint} It must be queued again to merge."
-        + await _merge_note(owner, repo, number)
+    await _publish_pr(
+        owner, repo, number, "github.pr.dequeued",
+        f"PR #{number} in {owner}/{repo} was REMOVED FROM THE MERGE QUEUE (reason: {reason}, by @{sender})",
+        f"{hint} It must be queued again to merge." + await _merge_note(owner, repo, number),
+        base=pr.get("base", {}).get("ref") or None, data={"reason": reason},
     )
-    await _forward_or_ignore(_resource_id(owner, repo, number), message, actor_on(payload, pr))
 
 
 _QUEUED = {
@@ -795,10 +850,13 @@ async def _handle_pr_queued(payload: dict):
     sender = payload.get("sender", {}).get("login", "unknown")
     what = f"PR #{number} in {owner}/{repo}: {_QUEUED[payload['action']]} by @{sender}"
     if held:
-        message = f"{what}, but it can't merge yet.\n\n---\n\n{merge_readiness.note(found)}"
+        title, body = f"{what}, but it can't merge yet", merge_readiness.note(found)
     else:
-        message = f"{what}.\n\n---\n\nNo action needed." + ("" if found is None else f" {merge_readiness.note(found)}")
-    await _forward_or_ignore(_resource_id(owner, repo, number), message, actor_on(payload, pr))
+        title, body = what, "No action needed." + ("" if found is None else f" {merge_readiness.note(found)}")
+    await _publish_pr(
+        owner, repo, number, "github.pr.queued", title, body,
+        base=pr.get("base", {}).get("ref") or None, data={"held": held},
+    )
 
 
 # Seconds to wait before each mergeability read, while GitHub recomputes it.
@@ -843,12 +901,13 @@ async def _notify_if_conflicting(owner: str, repo: str, number: int) -> None:
     if not await ConversationVars(conversation, "github").claim(f"conflict_head:{res_id}", head):
         return
     base = pr.get("base", {}).get("ref", "base")
-    message = (
-        f"PR #{number} in {owner}/{repo} now has MERGE CONFLICTS with `{base}`.\n\n---\n\n"
+    await _publish_pr(
+        owner, repo, number, "github.pr.conflict",
+        f"PR #{number} in {owner}/{repo} now has MERGE CONFLICTS with `{base}`",
         f"Rebase the branch on the latest `{base}`, resolve the conflicts, and push "
-        f"(`git push --force-with-lease`)."
+        f"(`git push --force-with-lease`).",
+        base=base, data={"head": head}, dedupe_key=f"github:conflict:{res_id}@{head}",
     )
-    await send_message(conversation, message, source="github")
 
 
 async def _check_pulls_into(owner: str, repo: str, base: str) -> None:
@@ -881,8 +940,55 @@ async def _handle_push(payload: dict):
     repo_data = payload.get("repository", {})
     owner = repo_data.get("owner", {}).get("login", "")
     repo = repo_data.get("name", "")
+    branch = ref.removeprefix("refs/heads/")
+    await _publish_push(owner, repo, branch, payload)
     # Mergeability takes seconds to settle, longer than GitHub waits for a reply.
-    spawn(_check_pulls_into(owner, repo, ref.removeprefix("refs/heads/")))
+    spawn(_check_pulls_into(owner, repo, branch))
+
+
+# Commits listed in one push notification; the rest are counted.
+_PUSH_COMMITS_SHOWN = 10
+
+
+def _commit_authors(payload: dict, commits: list[dict]) -> list[Sender | None]:
+    """Commit authors: the pusher where it matches, else unidentified."""
+    pusher = sender_from(payload.get("sender"))
+    login = (payload.get("sender") or {}).get("login")
+    authors: list[Sender | None] = []
+    for c in commits:
+        own = pusher is not None and (c.get("author") or {}).get("username") == login
+        author = pusher if own else None
+        if author not in authors:
+            authors.append(author)
+    return authors
+
+
+async def _publish_push(owner: str, repo: str, branch: str, payload: dict) -> None:
+    """A push, with its commit messages quoted and attributed."""
+    commits = payload.get("commits") or []
+    pusher = (payload.get("pusher") or {}).get("name") or (payload.get("sender") or {}).get("login", "")
+    after = payload.get("after", "")
+    lines = []
+    for c in commits[:_PUSH_COMMITS_SHOWN]:
+        who = (c.get("author") or {}).get("username") or (c.get("author") or {}).get("name", "unknown")
+        msg = (c.get("message") or "").strip().replace("```", "'''")
+        lines.append(f"- `{c.get('id', '')[:12]}` by @{who}:\n  ```\n  {msg.replace(chr(10), chr(10) + '  ')}\n  ```")
+    more = len(commits) - _PUSH_COMMITS_SHOWN
+    if more > 0:
+        lines.append(f"- …and {more} more")
+    await publish_event(Event(
+        source="github", topic="github.push",
+        resource=f"github:commit:{owner}/{repo}@{after}",
+        title=f"@{pusher} pushed {len(commits)} commit(s) to `{branch}` in {owner}/{repo}",
+        body="\n".join(lines) + f"\n\n{payload.get('compare', '')}".rstrip(),
+        scopes=_scopes(owner, repo, branch),
+        data={
+            "repo": f"{owner}/{repo}", "ref": branch, "pusher": pusher,
+            "before": payload.get("before", ""), "after": after, "forced": bool(payload.get("forced")),
+        },
+        authored_by=_commit_authors(payload, commits[:_PUSH_COMMITS_SHOWN]),
+        dedupe_key=f"github:push:{owner}/{repo}@{branch}:{after}",
+    ))
 
 
 async def _record_pr_state(payload: dict) -> None:

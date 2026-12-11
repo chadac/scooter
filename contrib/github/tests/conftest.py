@@ -50,3 +50,20 @@ def recorded_states():
 
     with patch.object(gh.db, "set_resource_state", new=AsyncMock(return_value=True)) as record:
         yield record
+
+
+@pytest.fixture(autouse=True)
+def published(monkeypatch):
+    """Published events, replayed to linked conversations like the fallback."""
+    from scooter_contrib_github import webhooks_handler as gh
+
+    events = []
+
+    async def publish(event):
+        events.append(event)
+        for conv in event.linked:
+            await gh.send_message(conv, f"{event.title}\n\n{event.body}", priority=True, source=event.source)
+        return True
+
+    monkeypatch.setattr(gh, "publish_event", publish)
+    return events
