@@ -207,6 +207,8 @@ CAT = Permissions.from_json("k8s", CATALOG)
     ("GET", "/api/v1/namespaces/web/secrets/db", "", ("ask", ["home.read", "home.secrets.read"])),
     ("GET", "/api/v1/namespaces/web/secrets/sh.helm.release.v1.api.v3", "", ("allow", ["home.read", "home.secrets.helm"])),
     ("GET", "/api/v1/namespaces/web/secrets", "labelSelector=owner%3Dhelm", ("allow", ["home.read", "home.secrets.helm"])),
+    ("GET", "/api/v1/secrets", "labelSelector=owner%3Dhelm", ("allow", ["home.read", "home.secrets.helm.all"])),
+    ("GET", "/api/v1/secrets", "", ("allow", ["home.read", "home.secrets.helm.all"])),
     ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api", "", ("ask", ["home.deployments.restart", "home.write"])),
     ("POST", "/api/v1/namespaces/web/configmaps", "", ("ask", ["home.configmaps.write", "home.write"])),
     ("PATCH", "/apis/apps/v1/namespaces/web/deployments/api/scale", "", ("ask", ["home.scale", "home.write"])),

@@ -257,7 +257,7 @@ in
           description = ''
             The capabilities each cluster gets, named `<cluster>.<name>`, so rules can target
             them (`"*.payments.write" = { effect = "allow"; priority = 10; }`). Entries add to
-            the shipped `read`, `secrets.helm`, `secrets.read`, `write`, `write.cluster`, `exec`,
+            the shipped `read`, `secrets.helm`, `secrets.helm.all`, `secrets.read`, `write`, `write.cluster`, `exec`,
             `deployments.restart`, `scale`, `configmaps.write` and `pods.delete`, and lists
             merge into theirs. An entry with no rule falls to `unclassified`, which the shipped
             profiles deny. A narrow entry decides over a broad one only with a higher rule

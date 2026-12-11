@@ -36,7 +36,8 @@ The deployment's rules decide, per cluster. The capabilities are:
 | Capability | Covers | Usually |
 |---|---|---|
 | `<cluster>.read` | every read but Secret values, and any `--dry-run=server` write | allow |
-| `<cluster>.secrets.helm` | Helm's own release Secrets | allow |
+| `<cluster>.secrets.helm` | Helm's own release Secrets in a namespace | allow |
+| `<cluster>.secrets.helm.all` | listing Helm's release Secrets across namespaces | allow |
 | `<cluster>.secrets.read` | reading one Secret's values | ask |
 | `<cluster>.write` | creating, changing or deleting objects in a namespace | ask |
 | `<cluster>.write.cluster` | cluster-scoped objects: Namespaces, CRDs, ClusterRoles | ask |

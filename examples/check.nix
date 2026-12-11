@@ -1874,12 +1874,12 @@ let
     ++ (let d = k8sDoc; in
         if d != null
           && builtins.all (id: d.capabilities ? ${id}) (builtins.concatMap
-               (c: map (k: "${c}.${k}") [ "exec" "read" "secrets.helm" "secrets.read" "write" "write.cluster"
+               (c: map (k: "${c}.${k}") [ "exec" "read" "secrets.helm" "secrets.helm.all" "secrets.read" "write" "write.cluster"
                  "deployments.restart" "scale" "configmaps.write" "pods.delete" ])
                [ "eks-prod" "home" "prod-eu" ])
           && d.capabilities."home.exec".scope == [ "labels" "container" "argv" ]
           && (builtins.head d.capabilities."home.write".match).exceptParams == { dryRun = "All"; }
-          && d.rules."home.read" == "allow" && d.rules."home.secrets.helm" == "allow"
+          && d.rules."home.read" == "allow" && d.rules."home.secrets.helm" == "allow" && d.rules."home.secrets.helm.all" == "allow"
           && d.rules."home.exec" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
           && d.rules."home.write.cluster" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
           && d.rules."prod-eu.write" == { effect = "ask"; ttl = 1800; via = [ "mcp" ]; approvers = [ "admin@example.com" ]; }

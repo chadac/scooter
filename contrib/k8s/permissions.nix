@@ -33,6 +33,11 @@ let
         { method = "GET"; path = "/api/v1/namespaces/{namespace}/secrets"; }
       ];
     };
+    "secrets.helm.all" = {
+      description = "List Helm's release Secrets across namespaces";
+      # helm list -A; the proxy keeps it to Helm releases.
+      match = [ { method = "GET"; path = "/api/v1/secrets"; } ];
+    };
     "secrets.read" = {
       description = "Read a Secret's values";
       match = [ { method = "GET"; path = "/api/v1/namespaces/{namespace}/secrets/{name}"; exceptPath = helmRelease; } ];
@@ -182,6 +187,7 @@ in
       rules = {
         "*.read" = "allow";
         "*.secrets.helm" = "allow";
+        "*.secrets.helm.all" = "allow";
         "*.secrets.read" = { effect = "ask"; ttl = "1h"; };
         "*.write" = { effect = "ask"; ttl = "1h"; };
         "*.write.cluster" = { effect = "ask"; ttl = "1h"; };

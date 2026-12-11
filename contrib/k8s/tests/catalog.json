@@ -112,6 +112,15 @@
         }
       ]
     },
+    "home.secrets.helm.all": {
+      "match": [
+        {
+          "host": "home.k8s.scooter",
+          "method": "GET",
+          "path": "/api/v1/secrets"
+        }
+      ]
+    },
     "home.secrets.read": {
       "description": "Read a Secret's values on home.",
       "match": [
@@ -193,6 +202,7 @@
       "ttl": 3600
     },
     "home.secrets.helm": "allow",
+    "home.secrets.helm.all": "allow",
     "home.secrets.read": {
       "effect": "ask",
       "ttl": 3600
