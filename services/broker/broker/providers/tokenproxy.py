@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from scooter_broker_lib.forge import ForgeHost, ForgeHosts, MethodAllowList
 from scooter_broker_lib.registry import register_provider
+from scooter_broker_lib.sources.custom import credential_source
 from scooter_broker_lib.sources.file_token import FileTokenSource
 from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
 from scooter_broker_lib.sources.static_token import StaticTokenSource
@@ -36,6 +37,8 @@ def tokenproxy_provider(
             path, secret=refresh.get("name", ""), key=refresh.get("key", ""), kind=kind, header_name=cred.get("headerName"))
     else:
         credential = FileTokenSource(path, kind=kind, header_name=cred.get("headerName"))
+    if cred.get("source"):
+        credential = credential_source(cred["source"])(credential)
     transports: list[Transport] = [HttpProxy(upstream=url, agent_host_url=agent_host_url)]
     # The forge proxy intercepts TLS only, so a plain-http API is reached through agent-broker alone.
     parts = urlsplit(url)

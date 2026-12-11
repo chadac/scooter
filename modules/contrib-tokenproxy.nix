@@ -22,7 +22,8 @@ in
       { name = "TOKENPROXY_PROVIDERS"; value = builtins.toJSON (lib.mapAttrs (name: c: {
           inherit (c.tokenproxy) url apiPrefixes;
           methods = methodsOf name c.tokenproxy;
-          credential = { inherit (c.tokenproxy.credential) kind headerName; };
+          credential = { inherit (c.tokenproxy.credential) kind headerName; }
+            // lib.optionalAttrs (c.tokenproxy.credential.source != null) { inherit (c.tokenproxy.credential) source; };
         }) proxies); }
       { name = "TOKENPROXY_DIR"; value = dir; }
     ];

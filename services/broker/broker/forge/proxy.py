@@ -36,7 +36,7 @@ from scooter_broker_lib.forge import (
     parse_graphql_body,
     signature,
 )
-from scooter_broker_lib.types import Identity, Provider, RefreshableSource
+from scooter_broker_lib.types import Identity, Provider, RefreshableSource, refused as is_refusal
 from scooter_lib.logging_config import format_error
 
 from .ca import LeafIssuer
@@ -344,7 +344,7 @@ class ForgeProxy:
         try:
             outbound, sent = await build()
             upstream = await client.send(outbound, stream=True)
-            if (upstream.status_code == 401 and replayable and sent is not None
+            if (is_refusal(source, upstream) and replayable and sent is not None
                     and isinstance(source, RefreshableSource)):
                 try:
                     refused = b"".join([chunk async for chunk in upstream.aiter_raw()])

@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from ..autolink import Link, LinkRule, post_link
 from ..forge.hosts import api_forge_request
 from ..forge.policy import DENY_HEADER, denial_message, enforce
-from ..types import AuthDependency, Identity, Provider, RefreshableSource, Transport
+from ..types import AuthDependency, Identity, Provider, RefreshableSource, Transport, refused
 from scooter_lib.logging_config import format_error
 
 logger = logging.getLogger(__name__)
@@ -102,7 +102,7 @@ class HttpProxy(Transport):
                 try:
                     upstream_resp = await client.send(outbound)
                     # The body is buffered, so a refused token can be replaced and the request sent once more.
-                    if (upstream_resp.status_code == 401 and cred is not None
+                    if (refused(credential_source, upstream_resp) and cred is not None
                             and isinstance(credential_source, RefreshableSource)
                             and await credential_source.refresh(cred.value)):
                         outbound = build()

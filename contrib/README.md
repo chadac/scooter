@@ -42,10 +42,27 @@ contribs.billing = {
 The broker serves it as provider `billing`, built from `ForgeHosts`, `HttpProxy` and
 `FileTokenSource` (`services/broker/broker/providers/tokenproxy.py`), so it needs no
 image rebuild. The token is re-read from the mounted Secret on every request.
-`credential.kind` is `bearer` (the default), `header` with `headerName`, `basic`, or
-`none`. A plain `http://` URL, such as a Service in the cluster, works too: it is
-reached only as `agent-broker billing/…`, since the forge proxy intercepts TLS alone. An empty `url`
+`credential.kind` is `bearer` (the default), `header` with `headerName`, `basic`,
+`multi-header` (the token is a JSON object of headers, all sent), or `none`. A plain
+`http://` URL, such as a Service in the cluster, works too: it is reached only as
+`agent-broker billing/…`, since the forge proxy intercepts TLS alone. An empty `url`
 leaves the provider off.
+
+For auth no `kind` covers, another contrib can register a credential source by name
+and `credential.source` picks it. The source wraps the one reading the Secret, so it
+keeps refresh, and it may change what is sent or what counts as refused (an SSO
+gateway's redirect to sign in rather than a 401, say):
+
+```python
+from scooter_broker_lib.sources.custom import DelegatingSource, register_credential_source
+
+@register_credential_source("my-sso")
+class MySso(DelegatingSource):
+    def refused(self, response):
+        return response.status_code == 302 or super().refused(response)
+```
+
+Register it in a module the contrib's `agent_broker.providers` entry point imports.
 
 `tokenproxy.readOnly = true` allows only `GET`, `HEAD` and `OPTIONS`;
 `tokenproxy.methods = [ "GET" "PROPFIND" ]` names the methods instead (set one, not both).

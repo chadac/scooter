@@ -100,6 +100,12 @@ class RefreshableSource(Protocol):
         ...
 
 
+def refused(source: object, response: httpx.Response) -> bool:
+    """Whether the upstream turned the credential down: a 401, or whatever the source's own `refused` counts."""
+    check = getattr(source, "refused", None)
+    return check(response) if check is not None else response.status_code == 401
+
+
 # ---------------------------------------------------------------------------
 # Transport (the injection method)
 # ---------------------------------------------------------------------------

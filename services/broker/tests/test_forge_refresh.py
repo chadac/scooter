@@ -126,3 +126,39 @@ async def test_a_signed_comment_is_retried_signed(make, ca, monkeypatch):
     assert (r.status_code, r.content) == (200, b"ok")
     assert seen == ["Bearer old", "Bearer new"]
     assert len(bodies) == 2 and bodies[0] == bodies[1] and b"-- bot" in bodies[1]
+
+
+class SignInSource(Source):
+    """A source whose upstream redirects a refused credential to sign in rather than answering 401."""
+
+    def refused(self, response: httpx.Response) -> bool:
+        return response.status_code in (401, 302)
+
+
+async def test_a_redirect_the_source_counts_as_refused_is_retried(ca):
+    seen: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("authorization", ""))
+        if request.headers.get("authorization") != "Bearer new":
+            return httpx.Response(302, headers={"location": "https://sso.example.com/authorize", "content-length": "0"},
+                                  stream=_Unread(b""))
+        return httpx.Response(200, headers={"content-length": "2"}, stream=_Unread(b"ok"))
+
+    src = SignInSource("new")
+    provider = Provider(name="api", credential=src,
+                        transports=[ForgeHosts(hosts=[ForgeHost(HOST, api_prefixes=("/",))])])
+
+    async def authenticate(token: str) -> Identity:
+        return IDENT
+
+    proxy = ForgeProxy(build_routes([provider]), LeafIssuer(ca), authenticate,
+                       upstream=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    await proxy.start("127.0.0.1", 0)
+    try:
+        async with _client(proxy, ca) as c:
+            r = await c.get(f"https://{HOST}/api/v1/dags")
+        assert (r.status_code, r.content) == (200, b"ok")
+        assert seen == ["Bearer old", "Bearer new"] and src.refreshes == ["old"]
+    finally:
+        await proxy.close()

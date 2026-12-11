@@ -997,12 +997,26 @@ in
           };
           credential = {
             kind = mkOption {
-              type = types.enum [ "bearer" "header" "basic" "none" ];
+              type = types.enum [ "bearer" "header" "basic" "multi-header" "none" ];
               default = "bearer";
               description = ''
                 How the token is sent: `Authorization: Bearer <token>`, the raw token in
                 `headerName`, `Authorization: Basic <token>` (the token already base64
-                `user:password`), or `none`: nothing, for an API that trusts the network.
+                `user:password`), `multi-header`: the token is a JSON object of header names
+                and values, all sent (`X-Api-Key` and `X-Tenant`, say),
+                or `none`: nothing, for an API that trusts the network.
+              '';
+            };
+            source = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "my-sso";
+              description = ''
+                A credential source another enabled contrib registers under this name
+                (`scooter_broker_lib.sources.custom.register_credential_source`), for auth no
+                `kind` covers. It wraps the source reading `secret` (refreshing it, with
+                scooter-local's `local.refresh`) and may change how the credential is sent
+                and what counts as refused, which then triggers that refresh.
               '';
             };
             headerName = mkOption {

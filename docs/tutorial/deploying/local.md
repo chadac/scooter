@@ -268,7 +268,8 @@ scooter.local.credentials.databricks-tokens.dev = {
    [`tokenproxy`](../writing-a-contrib/index.md) contrib, or one whose provider supports it, such as
    Databricks: key `<workspace>` of `tokensSecret`, for workspaces with `auth = "oauth"`; Snowflake: key
    `token` of `tokensSecret`) finds its token
-   missing, a JWT within a minute of expiring, or refused with a 401.
+   missing, a JWT within a minute of expiring, or refused with a 401 (or whatever a
+   tokenproxy's custom `credential.source` counts as refused).
 2. The broker POSTs `http://host.k3d.internal:47321/<secret>/<key>`
    (`scooter.broker.credentialRefresh.url`, which the preset sets).
 3. The refresher runs `scooter-local refresh <secret> <key>`: the key's `command`; if

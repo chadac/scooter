@@ -50,7 +50,8 @@ in
         description = ''
           Base URL the broker POSTs `<url>/<secret>/<key>` to when a credential that opts in
           (a `tokenproxy` contrib with scooter-local's `local.refresh`, or a contrib using
-          `RefreshingTokenSource`) is missing, about to expire, or refused with a 401. Whatever
+          `RefreshingTokenSource`) is missing, about to expire, or refused (a 401, or what a
+          custom credential source counts as refused). Whatever
           answers should write a new value to that Secret key, signing the user in if it must;
           the broker waits for the mounted file to change, then retries the request once.
           `scooter-local refresher` is one such host. Empty turns refreshing off.

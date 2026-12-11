@@ -52,7 +52,8 @@ let
       default = false;
       description = ''
         For a contrib whose token a person must sign in again for, such as an SSO session:
-        when it is missing, a JWT about to expire, or refused with a 401, the broker asks
+        when it is missing, a JWT about to expire, or refused with a 401 (or whatever a
+        custom `tokenproxy.credential.source` counts as refused), the broker asks
         `scooter-local refresher` for it and sends the request once more after the new
         value is mounted. A `type = "tokenproxy"` contrib asks for
         `tokenproxy.credential.secret`; another contrib asks only if it supports it

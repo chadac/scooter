@@ -257,3 +257,63 @@ def test_a_plain_http_read_only_api_refuses_writes_end_to_end(tmp_path):
     out = subprocess.run([sys.executable, "-c", READ_ONLY_E2E], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "POST not allowed: inventory is limited to GET, HEAD, OPTIONS | GET"
+
+
+E2E_SESSION = """
+import json
+import os
+import httpx
+from fastapi.testclient import TestClient
+
+from broker.core.app import create_app
+from broker.core.auth import authenticate
+from scooter_broker_lib.sources.custom import DelegatingSource, register_credential_source
+from scooter_broker_lib.types import Identity
+
+# What a contrib's entry-point module would register: an SSO gateway sends an expired
+# session to sign in rather than answering 401.
+@register_credential_source("sign-in-redirect")
+class SignInRedirect(DelegatingSource):
+    def refused(self, response):
+        return response.status_code == 302 or super().refused(response)
+
+token = os.environ["TOKEN_FILE"]
+seen = []
+real = httpx.AsyncClient
+
+def handler(req):
+    if req.url.host == "host.example.com":
+        seen.append("POST " + req.url.path)
+        open(token, "w").write(json.dumps({"Cookie": "session=new", "User-Agent": "Browser/2"}))
+        return httpx.Response(202)
+    seen.append(req.headers.get("cookie") + " " + req.headers.get("user-agent"))
+    if req.headers.get("cookie") != "session=new":
+        return httpx.Response(302, headers={"location": "https://sso.example.com/authorize"})
+    return httpx.Response(200, json={"dags": []})
+
+httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+app = create_app()
+app.dependency_overrides[authenticate] = lambda: Identity(conversation_id="c", namespace="ns", service_account="sa")
+resp = TestClient(app).get("/pipelines/api/v1/dags")
+assert resp.status_code == 200, (resp.status_code, resp.text)
+print(seen)
+"""
+
+
+def test_a_contrib_credential_source_decides_when_to_refresh_end_to_end(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "pipelines").mkdir()
+    (tmp_path / "pipelines" / "token").write_text(json.dumps({"Cookie": "session=old", "User-Agent": "Browser/1"}))
+    spec = {"url": "https://pipelines.example.com", "apiPrefixes": ["/api/"], "methods": ["GET", "HEAD", "OPTIONS"],
+            "credential": {"kind": "multi-header", "source": "sign-in-redirect"}}
+    env = {**os.environ, "TOKENPROXY_PROVIDERS": json.dumps({"pipelines": spec}), "TOKENPROXY_DIR": str(tmp_path),
+           "TOKENPROXY_REFRESH": json.dumps({"pipelines": {"name": "pipelines-session", "key": "token"}}),
+           "CREDENTIAL_REFRESH_URL": "http://host.example.com:47321", "CREDENTIAL_REFRESH_TIMEOUT": "10",
+           "TOKEN_FILE": str(tmp_path / "pipelines" / "token")}
+    out = subprocess.run([sys.executable, "-c", E2E_SESSION], env=env, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == (
+        "['session=old Browser/1', 'POST /pipelines-session/token', 'session=new Browser/2']")

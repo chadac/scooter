@@ -1634,11 +1634,23 @@ let
     ++ (let d = builtins.fromJSON (res.configMaps.scooter-permissions-airflow.data."airflow.json" or "null"); in
         if d != null && d.capabilities.write.match == [ { method = "POST|PUT|PATCH|DELETE"; path = "/team/api/v1/**"; } ]
           && d.rules.write.effect or null == "ask" && d.rules.read == "allow" then [ ]
-        else [ "contribs.airflow's writes do not ask under /team: ${builtins.toJSON d}" ]);
+        else [ "contribs.airflow's writes do not ask under /team: ${builtins.toJSON d}" ])
+    # credential.source reaches the broker only when set.
+    ++ (if (tokenproxyCredOf { kind = "multi-header"; source = "my-sso"; secret.name = "repo-session"; })
+          == { kind = "multi-header"; headerName = null; source = "my-sso"; }
+          && (tokenproxyCredOf { secret.name = "repo-token"; }) == { kind = "bearer"; headerName = null; } then [ ]
+        else [ "tokenproxy credential.source did not reach TOKENPROXY_PROVIDERS, or appeared unset" ]);
   tokenproxyEnvOf = tp: builtins.listToAttrs (map (e: { inherit (e) name value; })
     (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // tp; }; })
       .config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers.agent-broker.env);
+  tokenproxyCredOf = cred:
+    let
+      env = (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
+        tokenproxy = { url = "https://repo.example.com"; credential = cred; }; }; })
+        .config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers.agent-broker.env;
+      providers = builtins.head (builtins.filter (e: e.name == "TOKENPROXY_PROVIDERS") env);
+    in (builtins.fromJSON providers.value).repo.credential;
   tokenproxyRenders = policy: (builtins.tryEval (builtins.deepSeq (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // policy; }; })
       .config.kubernetes.resources.deployments.agent-broker.spec true)).success;
