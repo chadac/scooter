@@ -73,6 +73,12 @@ class Spawner:
         access = await self.owners.access(source_id) if self.owners else None
         if access is None:
             raise SpawnFailed("handoff failed: could not look up this conversation")
+        # The brief could carry a sealed history out; unknown counts as sealed.
+        if access.sealed is not False:
+            raise SpawnFailed(
+                "handoff refused: this conversation is sealed, so nothing may carry its history into another one"
+                if access.sealed else "handoff failed: could not tell whether this conversation is sealed"
+            )
         if access.visibility == "private" and access.acting_user is None:
             raise SpawnFailed(
                 "handoff refused: this private conversation holds text its owner didn't write. "

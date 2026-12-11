@@ -114,6 +114,13 @@ func TestMetadataPatchVisibility(t *testing.T) {
 			t.Fatalf("with confirm: got %d %s", w.Code, w.Body.String())
 		}
 	})
+	t.Run("a sealed conversation never goes shared", func(t *testing.T) {
+		f := fresh(VisibilityPrivate, nil)
+		f.rows["c1"].SealedReason = strptr("gmail:read-medical")
+		if w := patch(t, f, "visibility", "c1", `{"visibility":"shared","confirm":true}`, "alice"); w.Code != 409 || f.writeCalled {
+			t.Fatalf("got %d, writeCalled=%v", w.Code, f.writeCalled)
+		}
+	})
 	t.Run("a subagent follows its parent", func(t *testing.T) {
 		f := fresh(VisibilityShared, strptr("root"))
 		if w := patch(t, f, "visibility", "c1", `{"visibility":"private"}`, "alice"); w.Code != 409 || f.writeCalled {

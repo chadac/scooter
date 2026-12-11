@@ -110,6 +110,7 @@ import {
   type UntaintAnswerDeps,
   type UntaintRequest,
 } from "./session/taint.js";
+import { SEAL_CONTRIB, answerSeal, sealMessage, sealReasonOf, type SealAnswerDeps } from "./session/seal.js";
 import { MAKE_PRIVATE_CONTRIB, answerMakePrivate, makePrivateMessage, type MakePrivateAnswerDeps } from "./session/makePrivate.js";
 import {
   answerWorkspaceExpand,
@@ -779,6 +780,7 @@ export async function main(
           readRouterMeta: (id: SessionId) => metaStore.readRouterMeta(id),
           readLifetimes: (ids: SessionId[]) => metaStore.readLifetimes(ids),
           setVisibility: (id: SessionId, v: Visibility) => metaStore.setVisibility(id, v),
+          seal: (id: SessionId, reason: string, at: number) => metaStore.seal(id, reason, at),
           setOneshot: (id: SessionId) => metaStore.setOneshot(id),
           readAccess: (id: SessionId) => metaStore.readAccess(id),
           listConversations: () => metaStore.listConversations(),
@@ -1466,6 +1468,30 @@ export async function main(
     get: (id) => sessions.get(id as SessionId),
     currentVisibility: async (id) =>
       (await store.readAccess?.(id as SessionId))?.visibility ?? sessions.get(id as SessionId)?.visibility ?? "shared",
+    sealed: async (id) => (await store.readAccess?.(id as SessionId))?.sealed,
+    requestSeal: store.seal
+      ? async (id, reason) => {
+          const bridge = sessions.get(id as SessionId)?.bridge;
+          if (!bridge) throw new Error("this conversation has no live run to show the card in");
+          const requestId = `seal-${randomUUID()}`;
+          bridge.raiseInterrupt({
+            id: requestId,
+            message: sealMessage(reason),
+            options: [
+              { optionId: "approve", name: "Seal for good", kind: "allow_once" },
+              { optionId: "deny", name: "Don't seal", kind: "reject_once" },
+            ],
+            metadata: { contrib: SEAL_CONTRIB, requestId, reason },
+            onAnswer: (optionId, approver) => {
+              if (optionId === null) return;
+              void answerSealCard(id, optionId, approver ?? { id }, reason).catch((e) => {
+                hostLog.errorWith("seal answer NOT applied", e, { conversation_id: id, request_id: requestId });
+                untaintDeps.tell(id, `The owner's answer to your seal request could not be applied: ${e instanceof Error ? e.message : String(e)}`);
+              });
+            },
+          });
+        }
+      : undefined,
     requestPrivate: async (id, reason) => {
       const bridge = sessions.get(id as SessionId)?.bridge;
       if (!bridge) throw new Error("this conversation has no live run to show the card in");
@@ -1522,7 +1548,8 @@ export async function main(
     let root = sessions.get(id as SessionId);
     while (root?.parentId) root = sessions.get(root.parentId as SessionId);
     if (!root) return undefined;
-    return { owner: root.owner, visibility: (await store.readAccess?.(root.id as SessionId))?.visibility ?? root.visibility };
+    const fresh = await store.readAccess?.(root.id as SessionId);
+    return { owner: root.owner, visibility: fresh?.visibility ?? root.visibility, sealed: fresh?.sealed };
   };
   const untaintDeps: UntaintAnswerDeps = {
     access: rootAccess,
@@ -1546,6 +1573,27 @@ export async function main(
   };
   const answerPrivate = (id: string, optionId: string, approver: ApproverIdentity) =>
     answerMakePrivate(privateDeps, id, optionId, approver);
+  const sealDeps: SealAnswerDeps = {
+    access: rootAccess,
+    seal: async (id, reason) => {
+      let root = sessions.get(id as SessionId);
+      while (root?.parentId) root = sessions.get(root.parentId as SessionId);
+      const rootId = (root?.id ?? id) as SessionId;
+      if (!store.seal) throw new Error("sealing needs the Postgres store");
+      // Durable first: the store is what every check reads. Then memory follows.
+      await store.seal(rootId, reason, Date.now());
+      await sessions.setVisibility(rootId, "private");
+    },
+    tell: untaintDeps.tell,
+  };
+  const answerSealCard = (id: string, optionId: string, approver: ApproverIdentity, reason: string) =>
+    answerSeal(sealDeps, id, optionId, approver, reason);
+  /** A seal card answered after a restart: its reason comes back from the log. */
+  const answerSealFromLog = async (id: string, requestId: string, optionId: string, approver: ApproverIdentity) => {
+    const reason = sealReasonOf(await untaintDeps.events(id), requestId);
+    if (reason === undefined) throw new Error(`seal request ${requestId} is not in the conversation's log`);
+    return answerSealCard(id, optionId, approver, reason);
+  };
   const answerWorkspace = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) => {
     if (!workspaceLimits || !workspaceVolume) return Promise.reject(new Error("growing /workspace is not enabled here"));
     return answerWorkspaceExpand(
@@ -1560,15 +1608,17 @@ export async function main(
     );
   };
 
-  /** Untaint, make-private and workspace cards are answered here. */
+  /** Untaint, make-private, seal and workspace cards are answered here. */
   const resolveApproval = (sessionId: string, contrib: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
     contrib === UNTAINT_CONTRIB
       ? answerUntaint(sessionId, requestId, optionId, approver)
       : contrib === MAKE_PRIVATE_CONTRIB
         ? answerPrivate(sessionId, optionId, approver)
-        : contrib === WORKSPACE_EXPAND_CONTRIB
-          ? answerWorkspace(sessionId, requestId, optionId, approver)
-          : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver);
+        : contrib === SEAL_CONTRIB
+          ? answerSealFromLog(sessionId, requestId, optionId, approver)
+          : contrib === WORKSPACE_EXPAND_CONTRIB
+            ? answerWorkspace(sessionId, requestId, optionId, approver)
+            : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver);
 
   // One HTTP client to the scheduler service, shared by the agent MCP tools and the UI
   // settings proxy, with every call scoped to an owner.
@@ -2104,7 +2154,7 @@ export async function main(
       resolveApproval,
       grants,
       canApproveRequest: async (sessionId, contrib, requestId, approver) => {
-        if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
+        if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === SEAL_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
           const owner = (await rootAccess(sessionId))?.owner;
           return { canApprove: !!owner && approver.id === owner };
         }

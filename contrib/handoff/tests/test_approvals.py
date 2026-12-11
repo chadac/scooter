@@ -20,7 +20,7 @@ from scooter_contrib_handoff.mcp_tools import handoff_spawn
 from scooter_contrib_handoff.spawn import Spawner
 from scooter_schema.broker import Base
 
-VIEWS = {"src": {"owner": "alice", "visibility": "shared"}, "ownerless": {"owner": "", "visibility": "shared"}}
+VIEWS = {"src": {"owner": "alice", "visibility": "shared", "sealed": False}, "ownerless": {"owner": "", "visibility": "shared", "sealed": False}}
 
 
 async def fetch(conv: str):
@@ -202,9 +202,9 @@ def test_card_names_the_default_model_when_none_is_set():
 
 async def test_approve_refuses_once_another_author_writes_in_the_source(app, router, monkeypatch):
     router.add("src")
-    monkeypatch.setitem(VIEWS, "src", {"owner": "alice", "visibility": "private", "authors": [{"user": "alice"}]})
+    monkeypatch.setitem(VIEWS, "src", {"owner": "alice", "visibility": "private", "authors": [{"user": "alice"}], "sealed": False})
     rid = await request()
-    VIEWS["src"] = {"owner": "alice", "visibility": "private", "authors": [{"user": "alice"}, {"user": None}]}
+    VIEWS["src"] = {"owner": "alice", "visibility": "private", "authors": [{"user": "alice"}, {"user": None}], "sealed": False}
     async with as_approver(app) as c:
         r = (await c.post(f"/handoff/approvals/{rid}/approve", json=answer("alice"))).json()
     assert r["status"] == "failed" and "didn't write" in r["agent_message"] and router.spawns == []

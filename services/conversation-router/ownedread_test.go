@@ -44,6 +44,9 @@ func ownedRows() *fakeOwned {
 		"shared-src":  row("shared-src", "alice", VisibilityShared),
 		"unowned":     {ID: "unowned", ThreadID: "unowned", Title: "unowned"},
 	}
+	sealed := row("alice-sealed", "alice", VisibilityPrivate)
+	sealed.SealedReason = str("gmail:read-medical")
+	rows["alice-sealed"] = sealed
 	return &fakeOwned{fakeParents: fakeParents{rows: rows}}
 }
 
@@ -127,7 +130,7 @@ func TestOwnedMessagesStampTheOwnerAndKeepOnlyPaging(t *testing.T) {
 }
 
 func TestOwnedMessagesRefuseOtherOwners(t *testing.T) {
-	for _, target := range []string{"bob-priv", "bob-share", "unowned", "missing"} {
+	for _, target := range []string{"bob-priv", "bob-share", "unowned", "missing", "alice-sealed"} {
 		w, calls := ownedGet(t, ownedRows(), allowAll, "/conversations/src/owned/"+target+"/messages")
 		if w.Code != http.StatusNotFound || len(calls) != 0 {
 			t.Errorf("%s: want 404 and no read, got %d %v", target, w.Code, calls)

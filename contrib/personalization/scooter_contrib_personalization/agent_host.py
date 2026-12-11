@@ -72,7 +72,8 @@ class AgentHost:
         """The owner's top-level conversations active after `since`, newest first, each condensed."""
         convs = [
             c for c in await self.conversations()
-            if c.get("owner") == owner and not is_refresh_run(c) and not c.get("parentId")
+            # A sealed conversation's history never leaves it.
+            if c.get("owner") == owner and not is_refresh_run(c) and not c.get("parentId") and not c.get("sealedBy")
             and isinstance(c.get("lastActivityAt"), (int, float))
             and (since is None or ms_to_iso(c["lastActivityAt"]) > since)
         ]

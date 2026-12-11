@@ -8,12 +8,14 @@ package main
 const insertConversationSQL = `
 	INSERT INTO conversations
 	  (id, thread_id, title, created_at, last_activity_at, model, owner, parent_id, sandbox_ref,
-	   host_pod, host_generation, visibility, kind, origin, oneshot)
+	   host_pod, host_generation, visibility, kind, origin, oneshot, sealed_at, sealed_reason)
 	SELECT $1, $1, $2, $3, $3, $4, $5, $6, $7,
 	       p.host_pod, CASE WHEN p.host_pod IS NULL THEN 0 ELSE 1 END,
 	       -- A subagent shares its parent's pod, so it is never less private than the parent.
 	       CASE WHEN p.visibility = 'private' THEN 'private' ELSE COALESCE($8, 'shared') END,
-	       $9::text, $10::text, $11::boolean
+	       $9::text, $10::text, $11::boolean,
+	       -- Nor less sealed: a seal covers the whole tree.
+	       p.sealed_at, p.sealed_reason
 	  FROM (SELECT 1) one
 	  LEFT JOIN conversations p ON p.id = $6
 	ON CONFLICT (id) DO NOTHING`

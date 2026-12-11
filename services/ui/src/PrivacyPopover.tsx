@@ -1,6 +1,6 @@
 /**
  * A private conversation's visibility menu: whether it acts as its owner, who keeps it from
- * doing so, and the owner's "Clear taint" and "Make shared" actions.
+ * doing so, and the owner's "Clear taint" and "Make shared" actions. A sealed one can't be shared.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -121,23 +121,33 @@ export function PrivacyPopover({
         >
           <p className="flex items-center gap-2 font-medium">
             <Lock className="size-4 text-muted-foreground" />
-            Private: only you can see it
+            {s.sealedBy ? "Sealed: private for good" : "Private: only you can see it"}
           </p>
+          {s.sealedBy && (
+            <p data-testid="privacy-sealed" className="text-muted-foreground">
+              Sealed by {s.sealedBy}. It can never be shared, and its history is never copied into
+              another conversation.
+            </p>
+          )}
           <TaintStatus load={load} busy={busy} onClear={() => void clear()} />
-          <div className="h-px bg-border" />
-          <Button
-            data-testid="privacy-make-shared"
-            variant="ghost"
-            size="sm"
-            className="self-start"
-            onClick={() => {
-              setOpen(false);
-              void toggleVisibility(s);
-            }}
-          >
-            <LockOpen />
-            Make shared
-          </Button>
+          {!s.sealedBy && (
+            <>
+              <div className="h-px bg-border" />
+              <Button
+                data-testid="privacy-make-shared"
+                variant="ghost"
+                size="sm"
+                className="self-start"
+                onClick={() => {
+                  setOpen(false);
+                  void toggleVisibility(s);
+                }}
+              >
+                <LockOpen />
+                Make shared
+              </Button>
+            </>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

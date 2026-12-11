@@ -44,6 +44,8 @@ class Condition:
     # What the deny reason tells the agent to do.
     need: str
     remedy: str
+    # Conditions the remedy also brings about, so their own remedies go unsaid.
+    covers: tuple[str, ...] = ()
 
 
 CONDITIONS: Mapping[str, Condition] = {
@@ -51,6 +53,8 @@ CONDITIONS: Mapping[str, Condition] = {
                          "a private conversation", "call make_conversation_private"),
     "untainted": Condition(("private",), lambda a: not a.tainted,
                            "a conversation only its owner wrote in", "call request_untaint"),
+    "sealed": Condition(("untainted",), lambda a: a.sealed is True,
+                        "a sealed conversation", "call seal_conversation", covers=("private",)),
 }
 
 
@@ -286,6 +290,8 @@ class Permissions:
         failing = [n for n in sorted(needed) if access is None or not CONDITIONS[n].holds(access)]
         if not failing:
             return None
+        covered = {c for n in failing for c in CONDITIONS[n].covers}
+        failing = [n for n in failing if n not in covered]
         parts = " and ".join(f"{CONDITIONS[n].need} ({CONDITIONS[n].remedy})" for n in failing)
         return f"{self.provider}: allowed only from {parts} ({self._where})"
 

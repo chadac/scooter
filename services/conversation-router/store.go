@@ -35,6 +35,8 @@ type ConversationRow struct {
 	AwaitingInputAt *int64
 	// "shared" or "private"; NOT NULL in the schema, and "" (a test row) reads as shared.
 	Visibility string
+	// What sealed this tree for good; nil when it can still be shared.
+	SealedReason *string
 	// "session" for a child a person drives; nil otherwise.
 	Kind *string
 	// Where a session was started from, e.g. "vscode"; nil otherwise.
@@ -44,7 +46,8 @@ type ConversationRow struct {
 // conversationColumns is the one projection list, shared by the SELECTs and the write path's RETURNING so they cannot drift.
 const conversationColumns = `id, thread_id, title, created_at, last_activity_at,
                              model, owner, parent_id, user_titled, phase, sandbox_ref,
-                             run_started_at, last_reply_at, visibility, kind, origin`
+                             run_started_at, last_reply_at, visibility, kind, origin,
+                             CASE WHEN sealed_at IS NULL THEN NULL ELSE COALESCE(sealed_reason, '') END`
 
 // scannable is satisfied by both pgx.Row and pgx.Rows, so one scan helper serves every read.
 type scannable interface {
@@ -54,7 +57,7 @@ type scannable interface {
 func scanConversation(s scannable, c *ConversationRow) error {
 	return s.Scan(&c.ID, &c.ThreadID, &c.Title, &c.CreatedAt, &c.LastActivityAt,
 		&c.Model, &c.Owner, &c.ParentID, &c.UserTitled, &c.Phase, &c.SandboxRef,
-		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.Kind, &c.Origin)
+		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.Kind, &c.Origin, &c.SealedReason)
 }
 
 // Store is a read-only handle on the agent_host database, nil when no DSN is configured.
@@ -244,7 +247,7 @@ func (s *WriteStore) SetVisibility(ctx context.Context, id, visibility string) (
 		  UPDATE conversations SET visibility = $2 WHERE id IN (SELECT id FROM tree)
 		  RETURNING `+writeColumns+`
 		)
-		SELECT `+writeColumns+` FROM upd WHERE id = $1`, id, visibility)))
+		SELECT * FROM upd WHERE id = $1`, id, visibility)))
 }
 
 // CreateConversation inserts the create-time row, which is the conversation: it lists before its first prompt and the controller assigns it from there.

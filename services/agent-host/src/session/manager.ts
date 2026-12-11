@@ -275,6 +275,8 @@ export interface ConversationStore {
   readLifetimes?(ids: SessionId[]): Promise<Map<SessionId, number>>;
   /** Set the visibility of `rootId` and every descendant in one write; optional. */
   setVisibility?(rootId: SessionId, visibility: Visibility): Promise<void>;
+  /** Make `rootId`'s tree private and sealed for good; only the Postgres store can. */
+  seal?(rootId: SessionId, reason: string, at: number): Promise<void>;
   /** Mark a conversation one-shot; the router writes it in multi-replica. Optional. */
   setOneshot?(id: SessionId): Promise<void>;
   /** Read a conversation's owner and visibility fresh from the shared store, since another

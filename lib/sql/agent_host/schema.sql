@@ -71,6 +71,10 @@ CREATE TABLE "conversations" (
   "last_reply_at"    bigint NULL,
   -- shared (anyone signed in) | private (the owner only). A private row always has an owner.
   "visibility"       text NOT NULL DEFAULT 'shared' CHECK ("visibility" IN ('shared', 'private')),
+  -- Forever-private, never cleared; set on the whole tree, and a new subagent copies its parent.
+  "sealed_at"        bigint NULL,
+  -- What asked for the seal, e.g. "gmail:read-medical".
+  "sealed_reason"    text NULL,
   -- ASSIGNMENT / FENCING. host_*, not owner_*: "owner" above is the end user.
   --
   -- host_pod is a pod NAME, never an IP: a name is stable identity, an IP is a mutable
@@ -87,6 +91,8 @@ CREATE TABLE "conversations" (
   "creator_pod"      text NULL,
   -- Private for nobody is meaningless: canAccess would let no one in.
   CONSTRAINT "conversations_private_has_owner" CHECK ("visibility" = 'shared' OR "owner" IS NOT NULL),
+  -- A sealed tree can never be shared again.
+  CONSTRAINT "conversations_sealed_is_private" CHECK ("sealed_at" IS NULL OR "visibility" = 'private'),
   PRIMARY KEY ("id")
 );
 

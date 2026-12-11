@@ -14,10 +14,18 @@ export function isVisibility(v: unknown): v is Visibility {
   return v === "shared" || v === "private";
 }
 
+/** A tree that can never be shared again, and what asked for it. */
+export interface Sealed {
+  at: number;
+  reason: string;
+}
+
 /** The access facts for one conversation. */
 export interface AccessFacts {
   owner?: string;
   visibility?: Visibility;
+  /** Its tree's seal; only the Postgres store records one. */
+  sealed?: Sealed;
 }
 
 /**

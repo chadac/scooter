@@ -28,13 +28,17 @@ export type AccessCheck = (
   id: string,
   req: IncomingMessage,
   user: UserContext | undefined,
+  /** The request reads the transcript, which a sealed tree shows its owner alone. */
+  opts?: { history?: boolean },
 ) => Promise<"allow" | "deny" | "unknown">;
 
 export function createAccessCheck(deps: AccessCheckDeps): AccessCheck {
-  return async (id, req, user) => {
+  return async (id, req, user, opts) => {
     const facts = (deps.readAccess ? await deps.readAccess(id) : undefined) ?? deps.memory(id);
     if (!facts) return "unknown";
     if (canAccess(facts, user)) return "allow";
+    // Fleet-wide services (handoff, personalization) never read a sealed tree's history.
+    if (facts.sealed && opts?.history) return "deny";
     // Checked last: it costs a TokenReview, and only a denied request needs it.
     if (deps.trustedService && (await deps.trustedService(req).catch(() => false))) return "allow";
     return "deny";

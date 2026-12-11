@@ -92,6 +92,10 @@ func serveConversationMetadataPatch(w http.ResponseWriter, r *http.Request, fiel
 			writeJSONError(w, http.StatusConflict, "a subagent takes its parent's visibility")
 			return
 		}
+		if body.Visibility == VisibilityShared && row.SealedReason != nil {
+			writeJSONError(w, http.StatusConflict, "this conversation is sealed, so it can never be shared")
+			return
+		}
 		if body.Visibility == VisibilityShared && visibilityOf(row.Visibility) == VisibilityPrivate && !body.Confirm {
 			writeJSONError(w, http.StatusConflict, "making a private conversation shared needs confirm: true")
 			return

@@ -51,6 +51,7 @@ export async function toggleVisibility(s: Session, confirmShared: (msg: string) 
   if (id === undefined) return;
   const current = s.visibility ?? "shared";
   const next = current === "private" ? "shared" : "private";
+  if (next === "shared" && s.sealedBy) return;
   if (next === "shared" && !confirmShared(MAKE_SHARED_WARNING)) return;
   sessionStore.setVisibility(s.id, next); // optimistic, by local key
   const updated = await setConversationVisibility(agentHostConfig, id, next, next === "shared");

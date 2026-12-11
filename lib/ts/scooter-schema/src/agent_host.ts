@@ -59,6 +59,9 @@ export const conversations = pgTable("conversations", {
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	lastReplyAt: bigint("last_reply_at", { mode: "number" }),
 	visibility: text().default('shared').notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	sealedAt: bigint("sealed_at", { mode: "number" }),
+	sealedReason: text("sealed_reason"),
 	hostPod: text("host_pod"),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	hostGeneration: bigint("host_generation", { mode: "number" }).default(0).notNull(),
@@ -75,6 +78,7 @@ export const conversations = pgTable("conversations", {
 	check("conversations_origin_check", sql`origin ~ '^[a-z][a-z0-9_-]{0,31}$'::text`),
 	check("conversations_visibility_check", sql`visibility = ANY (ARRAY['shared'::text, 'private'::text])`),
 	check("conversations_private_has_owner", sql`(visibility = 'shared'::text) OR (owner IS NOT NULL)`),
+	check("conversations_sealed_is_private", sql`(sealed_at IS NULL) OR (visibility = 'private'::text)`),
 ]);
 
 export const userSkills = pgTable("user_skills", {

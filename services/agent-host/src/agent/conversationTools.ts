@@ -1,5 +1,5 @@
 /**
- * The conversation_status, make_conversation_private and request_untaint MCP tools. Going
+ * The conversation_status, make_conversation_private, seal_conversation and request_untaint MCP tools. Going
  * private is the owner's call: the agent asks with a card, and the owner's answer narrows
  * access so the broker vends their personal credentials. Going back to shared stays an
  * owner-only action in the UI (PATCH /visibility). Clearing a taint is the owner's too.
@@ -8,7 +8,7 @@
 import type { ToolResult } from "./mcpServer.js";
 import type { Conversation } from "../session/manager.js";
 import type { SandboxResources } from "../session/resources.js";
-import type { Visibility } from "../session/visibility.js";
+import type { Sealed, Visibility } from "../session/visibility.js";
 import type { SandboxRef } from "../types.js";
 import { formatPodWait, podWaitStatus } from "../exec/podReadiness.js";
 import type { ResolvedAuthor } from "../session/authorStore.js";
@@ -28,6 +28,10 @@ export interface ConversationToolsWiring {
   currentVisibility(rootId: string): Promise<Visibility>;
   /** Card asking the owner to make the tree private. */
   requestPrivate(conversationId: string, reason: string): Promise<void>;
+  /** The root's seal, undefined when it has none. */
+  sealed?(rootId: string): Promise<Sealed | undefined>;
+  /** Card asking the owner to seal the tree; absent where sealing isn't stored. */
+  requestSeal?(conversationId: string, reason: string): Promise<void>;
   /** The sandbox's recorded size; absent for a fake sandbox. */
   resources?(rootId: string): Promise<SandboxResources>;
   /** Authors other than the owner across the tree. */
@@ -78,6 +82,7 @@ export async function handleConversationStatus(
       (visibility === "private"
         ? "only the owner can see or prompt it"
         : "anyone who can see it may prompt it; no personal credentials (see make_conversation_private)"),
+    ...(visibility === "private" ? [await sealedLine(deps, root.id)] : []),
     ...(visibility === "private" ? [await credentialsLine(deps, self.id, root.owner)] : []),
     `model: ${self.model ?? "(host default)"}`,
     `sandbox: ${root.status}` + podWaitNote(root.sandbox, now),
@@ -90,6 +95,15 @@ export async function handleConversationStatus(
     lines.push(r ? `size: requests ${side(r.requests)}; limits ${side(r.limits)}` : "size: (unavailable)");
   }
   return text(lines.join("\n"));
+}
+
+/** Whether the tree is forever-private, and why. */
+async function sealedLine(deps: ConversationToolsWiring, rootId: string): Promise<string> {
+  if (!deps.sealed) return "sealed: no (not available here)";
+  const s = await deps.sealed(rootId).catch(() => undefined);
+  return s
+    ? `sealed: yes, by ${s.reason} — private for good; its history never leaves this conversation`
+    : "sealed: no (see seal_conversation)";
 }
 
 /** Whether a private conversation acts as its owner, and if not, who taints it. */
@@ -126,6 +140,25 @@ export async function handleMakeConversationPrivate(
     "Asked the owner to make this conversation private. A card in the conversation shows your " +
       "reason, and you get a message with their answer; until then it stays shared. Don't ask in " +
       "chat as well.",
+  );
+}
+
+/** seal_conversation: asks the owner; only their answer seals. */
+export async function handleSealConversation(
+  deps: ConversationToolsWiring,
+  conversationId: string,
+  args: { reason?: string } = {},
+): Promise<ToolResult> {
+  const root = rootOf(deps, conversationId);
+  if (!root || !deps.sealed || !deps.requestSeal) return text("Sealing is not available here.", true);
+  if (!root.owner) return text("This conversation has no owner, so it cannot be sealed. Tell the user.", true);
+  if (await deps.sealed(root.id)) return text("This conversation is already sealed; no change.");
+  const reason = args.reason?.trim();
+  if (!reason) return text("Give a reason, such as the capability that needs a seal; the owner reads it.", true);
+  await deps.requestSeal(conversationId, reason);
+  return text(
+    "Asked the owner to seal this conversation. A card in the conversation shows your reason, and " +
+      "you get a message with their answer. Don't ask in chat as well.",
   );
 }
 

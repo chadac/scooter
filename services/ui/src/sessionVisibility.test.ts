@@ -72,6 +72,19 @@ describe("toggleVisibility", () => {
     expect(current(s.id).visibility).toBe("shared");
   });
 
+  it("never makes a sealed conversation shared, and keeps the seal across merges", async () => {
+    const s = await created("conv-v9", { visibility: "private" });
+    sessionStore.mergeFromServer([{ id: "conv-v9", owner: "alice", visibility: "private", sealedBy: "gmail:read-medical" }]);
+    sessionStore.mergeFromServer([{ id: "conv-v9", owner: "alice", visibility: "private" }]);
+    expect(current(s.id).sealedBy).toBe("gmail:read-medical");
+    const calls = stubFetch();
+    const confirm = vi.fn(() => true);
+    await toggleVisibility(current(s.id), confirm);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    expect(current(s.id).visibility).toBe("private");
+  });
+
   it("does nothing when the user declines the warning", async () => {
     const s = await created("conv-v3", { visibility: "private" });
     const calls = stubFetch();
