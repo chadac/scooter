@@ -1621,7 +1621,24 @@ let
         else [ "broker.volumeMounts tokenproxy-billing not at /var/run/scooter/tokenproxy/billing" ])
     # The same contrib renders with `methods` alone, so the failure is the readOnly + methods throw.
     ++ (if (tokenproxyRenders { methods = [ "GET" "PROPFIND" ]; }) && !(tokenproxyRenders { readOnly = true; methods = [ "GET" ]; }) then [ ]
-        else [ "tokenproxy did not render with methods alone, or rendered with both readOnly and methods" ]);
+        else [ "tokenproxy did not render with methods alone, or rendered with both readOnly and methods" ])
+    ++ (if tokenproxyRenders { url = ""; } && !(builtins.fromJSON (tokenproxyEnvOf { url = ""; }).TOKENPROXY_PROVIDERS ? repo) then [ ]
+        else [ "tokenproxy with an empty url still reached TOKENPROXY_PROVIDERS" ])
+    # Airflow's context path reaches its API prefix and permissions.
+    ++ (if (tokenproxyCfg.airflow or null) == {
+          url = "https://airflow.example.com/team"; apiPrefixes = [ "/team/api/v1/" ];
+          methods = null;
+          credential = { kind = "bearer"; headerName = null; };
+        } then [ ]
+        else [ "broker.env.TOKENPROXY_PROVIDERS lacks the airflow preset: ${builtins.toJSON (tokenproxyCfg.airflow or null)}" ])
+    ++ (let d = builtins.fromJSON (res.configMaps.scooter-permissions-airflow.data."airflow.json" or "null"); in
+        if d != null && d.capabilities.write.match == [ { method = "POST|PUT|PATCH|DELETE"; path = "/team/api/v1/**"; } ]
+          && d.rules.write.effect or null == "ask" && d.rules.read == "allow" then [ ]
+        else [ "contribs.airflow's writes do not ask under /team: ${builtins.toJSON d}" ]);
+  tokenproxyEnvOf = tp: builtins.listToAttrs (map (e: { inherit (e) name value; })
+    (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
+      tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // tp; }; })
+      .config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers.agent-broker.env);
   tokenproxyRenders = policy: (builtins.tryEval (builtins.deepSeq (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // policy; }; })
       .config.kubernetes.resources.deployments.agent-broker.spec true)).success;
@@ -1683,11 +1700,11 @@ let
           unclassified = "deny";
         } then [ ] else [ "scooter-permissions-billing is not the folded billing permissions: ${builtins.toJSON permDoc}" ])
     ++ (if builtins.any (v: v.name == "scooter-permissions" && v.projected.sources == [
-              { configMap.name = "scooter-permissions-billing"; } { configMap.name = "scooter-permissions-k8s"; }
-              { configMap.name = "scooter-permissions-snowflake"; } ])
+              { configMap.name = "scooter-permissions-airflow"; } { configMap.name = "scooter-permissions-billing"; }
+              { configMap.name = "scooter-permissions-k8s"; } { configMap.name = "scooter-permissions-snowflake"; } ])
           (res.deployments.agent-broker.spec.template.spec.volumes or [ ])
           && builtins.any (m: m.name == "scooter-permissions" && m.mountPath == "/etc/scooter/permissions") (brokerCtr.volumeMounts or [ ])
-        then [ ] else [ "broker does not mount scooter-permissions-billing, -k8s and -snowflake at /etc/scooter/permissions" ])
+        then [ ] else [ "broker does not mount scooter-permissions-airflow, -billing, -k8s and -snowflake at /etc/scooter/permissions" ])
     # Exact beats glob within a layer; a later layer beats both; `via` survives.
     ++ (let d = permDocOf (permWith { capabilities = permCaps; profile = [
             { rules = { "read.*" = "deny"; "read.a" = "allow"; "*" = "allow"; }; }
@@ -1722,12 +1739,12 @@ let
           && e.config.scooter.approvals.permissions.grantsPrefix == "/permissions/grants"
           && (!e.config.scooter.broker.fga.enable || fga ? permission)
         then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
-    # The example's k8s clusters and Snowflake's role switch ask; without them nothing does.
+    # The example's k8s clusters, Snowflake's role switch and Airflow ask; without them nothing does.
     ++ (if (sysEval { contribs.k8s = { clusters = nixpkgsLib.mkForce { }; permissions.rules = nixpkgsLib.mkForce { }; };
-                      contribs.snowflake.enable = nixpkgsLib.mkForce false; })
+                      contribs.snowflake.enable = nixpkgsLib.mkForce false; contribs.airflow.enable = nixpkgsLib.mkForce false; })
           .config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
-    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" "k8s" "snowflake" ]; } ] then [ ]
-        else [ "broker.env.PERMISSIONS does not list billing, k8s and snowflake" ])
+    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "airflow" "billing" "k8s" "snowflake" ]; } ] then [ ]
+        else [ "broker.env.PERMISSIONS does not list airflow, billing, k8s and snowflake" ])
     # Scope keys and exceptParams reach the broker.
     ++ (let d = permDocOf (permWith { rules.w = "ask"; capabilities.w = { scope = [ "labels" ];
             match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }; }); in

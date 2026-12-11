@@ -771,6 +771,9 @@
             # Every contrib variant
             contribs-all = contribsAll;
             contrib-aws-permissions = import ./contrib/aws/tests/permissions-eval.nix { inherit pkgs lib; };
+            contrib-airflow = import ./contrib/tokenproxy-tests.nix {
+              inherit lib; inherit (pkgs) runCommand; scooterBrokerLib = p.scooter-broker-lib;
+            } "airflow" contribs.eval.config.contribs.airflow;
             contrib-echo = contribsWithExamples.packages.echo.broker;
             contrib-echo-webhooks = contribsWithExamples.packages.echo.webhooks;
             contrib-airtable = contribs.packages.airtable.broker;

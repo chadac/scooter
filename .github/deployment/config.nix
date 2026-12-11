@@ -5,6 +5,7 @@
 # image, the UI manifest) read this.
 {
   contribs = {
+    airflow.enable = true;
     airtable.enable = true;
     ask-user.enable = true;
     # Ships Jira (contribs.jira) too; a deployment adds the OAuth app.

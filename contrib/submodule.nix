@@ -968,7 +968,7 @@ in
             description = ''
               The API's base URL. An `https://` host is also intercepted by the forge proxy, so
               its own URL works in the sandbox; a plain `http://` one (a Service in the cluster,
-              say) is reached only as `agent-broker <name>/…`.
+              say) is reached only as `agent-broker <name>/…`. Empty leaves the provider off.
             '';
           };
           apiPrefixes = mkOption {

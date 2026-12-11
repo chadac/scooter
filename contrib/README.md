@@ -44,7 +44,8 @@ The broker serves it as provider `billing`, built from `ForgeHosts`, `HttpProxy`
 image rebuild. The token is re-read from the mounted Secret on every request.
 `credential.kind` is `bearer` (the default), `header` with `headerName`, `basic`, or
 `none`. A plain `http://` URL, such as a Service in the cluster, works too: it is
-reached only as `agent-broker billing/…`, since the forge proxy intercepts TLS alone.
+reached only as `agent-broker billing/…`, since the forge proxy intercepts TLS alone. An empty `url`
+leaves the provider off.
 
 `tokenproxy.readOnly = true` allows only `GET`, `HEAD` and `OPTIONS`;
 `tokenproxy.methods = [ "GET" "PROPFIND" ]` names the methods instead (set one, not both).
