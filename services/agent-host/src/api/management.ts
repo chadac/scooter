@@ -1479,6 +1479,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
       url?: string;
       title?: string;
       ref?: ConversationLink["ref"];
+      state?: string;
     }>();
     if (!body.source || !body.resourceType) {
       return { status: 400, json: { error: "source and resourceType required" } };
@@ -1493,6 +1494,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
       url: body.url,
       title: body.title,
       ref: body.ref,
+      state: body.state,
     });
     if (clash) {
       return {

@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import AsyncGenerator, Protocol, runtime_checkable
 
-from sqlalchemy import select, delete, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from . import resources
@@ -276,6 +276,20 @@ async def get_conversation_for_resource(
             if row:
                 return row.conversation_id
         return None
+
+async def unsettled_resource_ids(source: str, resource_type: str) -> list[str]:
+    """Ids of this kind's links whose state may still change: unknown, open or draft."""
+    rtypes = resources.type_variants(source, resource_type)
+    async with get_session() as session:
+        rows = await session.execute(
+            select(ResourceLink.resource_id).where(
+                ResourceLink.source == source,
+                ResourceLink.resource_type.in_(rtypes),
+                or_(ResourceLink.state.is_(None), ResourceLink.state.in_(("open", "draft"))),
+            )
+        )
+        return list(rows.scalars())
+
 
 async def set_resource_state(source: str, resource_type: str, resource_id: str, state: str) -> bool:
     """Record a PR/MR's open/draft/merged/closed on its link in whichever shape it was stored; True if a row changed."""

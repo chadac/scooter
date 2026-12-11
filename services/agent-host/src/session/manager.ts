@@ -226,6 +226,8 @@ export interface ConversationLink {
     number?: number;
     issueKey?: string;
   };
+  /** A PR/MR's open, draft, merged or closed, when the forge told us; drives the UI's git icon. */
+  state?: string;
 }
 
 /** A link not stored because another conversation already owns its resource. */

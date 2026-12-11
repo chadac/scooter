@@ -103,6 +103,7 @@ export function createPgLinkStore(config: PgLinkStoreConfig): LinkStore {
       url: link.url ?? null,
       title: link.title ?? null,
       ref: link.ref ?? null,
+      state: link.state ?? null,
     };
     // The conflict target is the global unique webhooks declares, not the conversation, so one
     // resource is one row.
@@ -116,6 +117,8 @@ export function createPgLinkStore(config: PgLinkStoreConfig): LinkStore {
             url: sql`coalesce(excluded.url, ${resourceLinks.url})`,
             title: sql`coalesce(excluded.title, ${resourceLinks.title})`,
             ref: sql`coalesce(excluded.ref, ${resourceLinks.ref})`,
+            // The stored state wins: a forge event that set it is newer than the poster's view.
+            state: sql`coalesce(${resourceLinks.state}, excluded.state)`,
           },
           // Never touch another conversation's row; zero rows tells addLink it clashed.
           setWhere: sql`${resourceLinks.conversationId} = excluded.conversation_id`,

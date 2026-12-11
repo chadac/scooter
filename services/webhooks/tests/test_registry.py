@@ -58,3 +58,32 @@ def test_failing_factory_is_skipped_not_fatal():
     names = {h.name for h in discover_webhooks([handlers])}
     assert BUILTIN_HANDLERS <= names
     assert "_boom" not in names
+
+
+async def test_lifespan_runs_each_background_task_until_shutdown(monkeypatch):
+    """A handler's `background` starts with the service and is cancelled when it stops."""
+    import asyncio
+
+    from webhooks import app as app_module
+
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def poll() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async def _noop(*_a) -> None:
+        return None
+
+    monkeypatch.setattr(app_module.db, "init_db", _noop)
+    monkeypatch.setattr(app_module.db, "close_db", _noop)
+    monkeypatch.setattr(app_module, "_handlers", [WebhookHandler(name="poller", router=APIRouter(), background=poll)])
+
+    async with app_module.lifespan(app_module.app):
+        await asyncio.wait_for(started.wait(), 1)
+        assert not cancelled.is_set()
+    assert cancelled.is_set()

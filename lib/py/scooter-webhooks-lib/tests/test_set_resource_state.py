@@ -93,3 +93,16 @@ async def test_the_same_state_again_writes_nothing():
 
 async def test_an_unlinked_resource_is_left_alone():
     assert await store.set_resource_state("forge", "pull_request", "o/r#99", "merged") is False
+
+
+async def test_unsettled_ids_are_the_links_whose_state_can_still_change():
+    """A poller asks for these; merged and closed PRs are done, other kinds aren't PRs."""
+    for n, state in [(1, None), (2, "open"), (3, "draft"), (4, "merged"), (5, "closed")]:
+        await store.link_resource("conv-1", "forge", "pr", f"https://forge.test/o/r/pull/{n}")
+        if state:
+            await store.set_resource_state("forge", "pr", f"o/r#{n}", state)
+    await store.link_resource("conv-1", "forge", "issue", "https://forge.test/o/r/issues/6")
+
+    assert sorted(await store.unsettled_resource_ids("forge", "pr")) == [
+        f"https://forge.test/o/r/pull/{n}" for n in (1, 2, 3)
+    ]

@@ -42,6 +42,7 @@ class Link:
     resource_type: str   # "pr" | "mr" | "issue"
     url: str             # the human-visitable URL
     title: str | None = None
+    state: str | None = None  # a PR/MR's "open" | "draft" | "merged" | "closed"
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ async def post_link(agent_host_url: str, conversation_id: str, link: Link) -> No
         "resourceType": link.resource_type,
         "url": link.url,
         "title": link.title,
+        "state": link.state,
     }
     try:
         async with httpx.AsyncClient(timeout=10) as client:
@@ -123,6 +125,7 @@ async def create_link(agent_host_url: str, conversation_id: str, link: Link) -> 
         "resourceType": link.resource_type,
         "url": link.url,
         "title": link.title,
+        "state": link.state,
     }
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.post(_links_url(agent_host_url, conversation_id), json=payload, headers=router_headers())

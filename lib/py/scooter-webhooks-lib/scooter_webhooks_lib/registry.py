@@ -14,6 +14,7 @@ import logging
 import pkgutil
 from dataclasses import dataclass
 from types import ModuleType
+from collections.abc import Awaitable
 from typing import Callable, Iterable, Sequence
 
 from fastapi import APIRouter
@@ -31,6 +32,8 @@ class WebhookHandler:
     name: str
     router: APIRouter
     enabled: bool = True
+    # Runs for the service's lifetime, for work no event triggers (polling); cancelled at shutdown.
+    background: Callable[[], Awaitable[None]] | None = None
 
 
 # A handler factory, which reads its own config.

@@ -1,5 +1,6 @@
 """Webhooks service: receives events from external sources and spawns agent conversations in the agent-host."""
 
+import asyncio
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -24,7 +25,14 @@ configure_logging("webhooks", settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db(db_settings)
+    loops = [
+        asyncio.create_task(h.background(), name=f"{h.name}.background")
+        for h in _handlers if h.background is not None
+    ]
     yield
+    for loop in loops:
+        loop.cancel()
+    await asyncio.gather(*loops, return_exceptions=True)
     # Let in-flight deliveries finish before the pool closes.
     await tasks.drain(timeout=10)
     await db.close_db()
@@ -36,7 +44,8 @@ app = FastAPI(title="agent-manager webhooks", version="0.1.0", lifespan=lifespan
 # in so the registry carries no import of this app.
 from . import handlers as _builtin_handlers  # noqa: E402
 
-for _handler in discover_webhooks([_builtin_handlers]):
+_handlers = discover_webhooks([_builtin_handlers])
+for _handler in _handlers:
     app.include_router(_handler.router)
 
 

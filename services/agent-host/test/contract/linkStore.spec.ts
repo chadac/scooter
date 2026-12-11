@@ -46,8 +46,8 @@ function fakeDb(): { db: NodePgDatabase; rows: Array<Record<string, unknown>> } 
               `not the conversation. Got: ${text.split(/ON CONFLICT/i)[1].split(/DO /i)[0].trim()}`,
           );
         }
-        const [conv, source, type, resourceId, url, title, ref] = values as [
-          string, string, string, string, string | null, string | null, string | null,
+        const [conv, source, type, resourceId, url, title, ref, state] = values as [
+          string, string, string, string, string | null, string | null, string | null, string | null,
         ];
         // conversation_id is not part of the global key.
         const existing = rows.find(
@@ -62,6 +62,8 @@ function fakeDb(): { db: NodePgDatabase; rows: Array<Record<string, unknown>> } 
           existing.url = url ?? existing.url;
           existing.title = title ?? existing.title;
           existing.ref = ref ?? existing.ref;
+          // coalesce(existing.state, excluded.state): a state a forge event set wins.
+          existing.state = existing.state ?? state;
           return { rows: [], rowCount: 1 };
         }
         rows.push({
@@ -73,6 +75,7 @@ function fakeDb(): { db: NodePgDatabase; rows: Array<Record<string, unknown>> } 
           url,
           title,
           ref,
+          state,
         });
         return { rows: [], rowCount: 1 };
       }
@@ -130,6 +133,19 @@ describe("linked resources in Postgres", () => {
 
     await store.addLink(CONV, pr());
     expect(await store.listLinks(CONV)).toEqual([pr()]);
+  });
+
+  it("stores a posted PR state, and keeps a state already recorded", async () => {
+    // A link posted at creation seeds the icon; a later re-post must not undo a webhook's "merged".
+    const { db, rows } = fakeDb();
+    const store = createPgLinkStore({ db });
+
+    await store.addLink(CONV, pr({ state: "open" }));
+    expect(rows[0].state).toBe("open");
+
+    rows[0].state = "merged";
+    await store.addLink(CONV, pr({ state: "open" }));
+    expect(rows[0].state).toBe("merged");
   });
 
   it("round-trips the full ConversationLink shape, ref included", async () => {

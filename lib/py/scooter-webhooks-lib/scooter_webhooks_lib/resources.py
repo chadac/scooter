@@ -51,7 +51,7 @@ def canonical_resource_type(source: str, resource_type: str) -> str:
     return shapes.type_aliases.get(resource_type.lower(), resource_type)
 
 
-def _type_variants(source: str, resource_type: str) -> list[str]:
+def type_variants(source: str, resource_type: str) -> list[str]:
     """Every spelling of this type, the caller's own first."""
     shapes = _shapes.get(source)
     if shapes is None:
@@ -77,7 +77,7 @@ def link_variants(source: str, resource_type: str, resource_id: str) -> list[tup
     """(resource_type, resource_id) pairs to try, the caller's own shape first."""
     out: list[tuple[str, str]] = []
     for rid in resource_id_variants(source, resource_type, resource_id):
-        for rtype in _type_variants(source, resource_type):
+        for rtype in type_variants(source, resource_type):
             pair = (rtype, rid)
             if pair not in out:
                 out.append(pair)
