@@ -31,7 +31,7 @@
 # is a browser against fakes, while a full one boots a real sandbox pod on the
 # shared fleet, so one number must not silently apply to both.
 #
-# Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=` and `repeat=`
+# Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=`, `repeat=` and `repro=`
 # to $GITHUB_OUTPUT, and fails when the label is set but no `flake-test:` line
 # exists, or when a tuning key is malformed.
 set -euo pipefail
@@ -214,3 +214,8 @@ if [[ -n "$repeat_raw" ]]; then
 fi
 echo "Focused flake repetitions: $repeat (per test, mode=$mode)"
 echo "repeat=$repeat" >>"$GITHUB_OUTPUT"
+
+# Repro comment URL; flake-repro.mjs checks it and its author.
+repro="$(pr_key 'flake-repro')"
+[[ -n "$repro" ]] && echo "Focused flake repro script: '$repro'"
+echo "repro=$repro" >>"$GITHUB_OUTPUT"

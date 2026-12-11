@@ -18,6 +18,9 @@
 //     --baseline <f>     the control run's report (same test, same budget, on the base)
 //     --baseline-ref <r> how to name that base in the comment, e.g. `main@abc1234`
 //     --history <f>      a nightly e2e-full report (repeatable); --history-label <l> names it
+//     --repro-url <u> --repro-sha <s> --repro-hooks "<h …>"  the repro script both sides ran
+//     --reproduction     the flake-repro workflow's verdict: one side, no control
+//     --ref <r>          with --reproduction, the ref it ran on, e.g. `main@abc1234`
 //
 // With $GITHUB_OUTPUT set it also writes `verdict`/`runs`/`failed`/`matched` and
 // `control`/`base_runs`/`base_failed` there.
@@ -97,7 +100,8 @@ function errorText(result) {
 export function summarize(report, pattern) {
   const re = patternToRegExp(pattern);
   const specs = collectSpecs(report);
-  const matched = specs.filter((s) => re.test(s.fullTitle) || re.test(s.title));
+  // A repro script's test hook stands in for the flaky test.
+  const matched = specs.filter((s) => s.kind === "script" || re.test(s.fullTitle) || re.test(s.title));
   const executed = matched.filter((s) => s.runs > 0);
   const runs = executed.reduce((n, s) => n + s.runs, 0);
   const failed = executed.reduce((n, s) => n + s.failed, 0);
@@ -224,6 +228,52 @@ export function compareToBaseline(summary, baseline) {
 const pct = (x) =>
   x >= 0.01 ? `${(x * 100).toFixed(0)}%` : x >= 0.0001 ? `${(x * 100).toFixed(2)}%` : "<0.01%";
 
+/** Footer naming the repro script both sides ran. */
+function reproLine(url, sha, hooks) {
+  if (!url) return "";
+  const names = hooks ? ` (${hooks.split(" ").join(", ")})` : "";
+  return ` · repro script [\`${sha}\`](${url})${names}`;
+}
+
+/** Whether this experiment fires often enough to prove a fix. */
+export function renderReproduction(summary, opts = {}) {
+  const { target = "fast", ref = "main", runUrl = "", reproUrl = "", reproSha = "", reproHooks = "" } = opts;
+  if (summary.verdict === "not-run") return renderMarkdown(summary, opts);
+  const { key, cap } = budgetKnob(target);
+  const L = [];
+  if (summary.verdict === "reproduced") {
+    const rate = summary.failed / summary.runs;
+    const need = repetitionsFor(rate);
+    let advice;
+    if (need === null)
+      advice = "It failed every repetition, so a fix PR running this same experiment has power at any budget.";
+    else if (need <= cap)
+      advice = `A fix PR running this same experiment has power from about **${need} repetitions**: below that, a clean run is more than 5% likely by luck. Put \`${key}: ${Math.max(need, summary.runs)}\` in its description, with the same mode, specs and repro script.`;
+    else
+      advice = `At this rate a clean run only means something after about **${need} repetitions**, past the cap of ${cap}. Widen the window first (a repro \`patch\` that holds the race open, or \`stress\`) until the rate is higher.`;
+    L.push(
+      `### 🔁 flake repro (${target}) — reproduced on \`${ref}\`: ${summary.failed}/${summary.runs} (${pct(rate)})`,
+      "",
+      advice,
+      "",
+    );
+  } else {
+    L.push(
+      `### ⚠️ flake repro (${target}) — did not reproduce on \`${ref}\` in ${plural(summary.runs, "repetition")}`,
+      "",
+      "**Don't open a fix PR on this experiment**: its control would come back `⚠️ no power`. Change the experiment until it fires: a bigger budget, contention (`flake-specs:`), the full target, or a repro script whose `patch` widens the suspected race. If nothing fires, record the flake in the Unreproduced flakes ledger.",
+      "",
+    );
+  }
+  L.push("| test | runs | passed | failed |", "|---|---:|---:|---:|");
+  for (const s of summary.matched) L.push(`| \`${s.fullTitle}\` | ${s.runs} | ${s.passed} | ${s.failed} |`);
+  const errors = [...new Set(summary.matched.flatMap((s) => s.errors))].slice(0, 3);
+  if (errors.length) L.push("", "<details><summary>Failure output</summary>", "", "```", ...errors, "```", "</details>");
+  const link = runUrl ? ` · [run log & traces](${runUrl})` : "";
+  L.push("", `<sub>${target} target${link}${reproLine(reproUrl, reproSha, reproHooks)}</sub>`, "");
+  return L.join("\n");
+}
+
 export function renderMarkdown(summary, opts = {}) {
   const {
     target = "fast",
@@ -236,6 +286,9 @@ export function renderMarkdown(summary, opts = {}) {
     baselineRef = "",
     history = null,
     historyRef = "main",
+    reproUrl = "",
+    reproSha = "",
+    reproHooks = "",
   } = opts;
   const targetLabel =
     runner === "vitest"
@@ -439,7 +492,7 @@ export function renderMarkdown(summary, opts = {}) {
 
   L.push("", "<sub>");
   L.push(
-    `Mode: **${mode === "contention" ? `contention (\`${specs}\`)` : runner === "vitest" ? `targeted (\`-t\` in \`${specs}\`)` : "targeted (`-g`)"}** · ${targetLabel}${runUrl ? ` · [run log & traces](${runUrl})` : ""}`,
+    `Mode: **${mode === "contention" ? `contention (\`${specs}\`)` : runner === "vitest" ? `targeted (\`-t\` in \`${specs}\`)` : "targeted (`-g`)"}** · ${targetLabel}${runUrl ? ` · [run log & traces](${runUrl})` : ""}${reproLine(reproUrl, reproSha, reproHooks)}`,
   );
   if (summary.verdict === "fixed") {
     L.push(
@@ -459,6 +512,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--suggest-full") out.suggestFull = true;
+    else if (a === "--reproduction") out.reproduction = true;
     // Repeatable: the nightly window is several runs, so these accumulate.
     else if (a === "--history" || a === "--history-label") {
       const k = a === "--history" ? "history" : "historyLabel";
@@ -523,7 +577,8 @@ function main(argv) {
   }
 
   const control = compareToBaseline(summary, baseline);
-  process.stdout.write(renderMarkdown(summary, { ...args, baseline, history }));
+  const render = args.reproduction ? renderReproduction : renderMarkdown;
+  process.stdout.write(render(summary, { ...args, baseline, history }));
   writeOutputs({
     verdict: summary.verdict,
     runs: summary.runs,
