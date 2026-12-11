@@ -1880,42 +1880,36 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: .github/scripts/flake-focus-pattern.sh
 
-      # Contention path: run the `flake-specs:` files together, each test N×, so
-      # cross-spec load recreates the flake. N is the budget the script resolved —
-      # the mode's default unless the PR body raised it with `flake-repeat:`.
-      - name: e2e ×N (contention — flake-specs)
-        if: steps.pat.outputs.runner == 'playwright' && steps.pat.outputs.mode == 'contention'
+      # Only the PR author or a maintainer may supply hooks.
+      - name: fetch the repro script
+        id: repro
+        if: steps.pat.outputs.repro != ''
         env:
-          CI: "1"
-          FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
-          FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
-        # `json` alongside `list`: the exit status cannot say whether the targeted
-        # test passed, failed or ever ran, so the report below answers that.
-        run: nix develop --command bash -c 'npm install && npm run test:e2e -- --repeat-each="$FLAKE_REPEAT" --reporter=list,json $FLAKE_SPECS'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          REPRO: ${{ steps.pat.outputs.repro }}
+        run: node scripts/flake-repro.mjs fetch "$REPRO" "$RUNNER_TEMP/flake-repro"
 
-      # Targeted path: hammer just the matching test N×.
-      - name: e2e ×N (targeted)
-        if: steps.pat.outputs.runner == 'playwright' && steps.pat.outputs.mode == 'targeted'
+      - name: apply the repro patch
+        if: steps.repro.outputs.dir != ''
         env:
-          CI: "1"
-          FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
-          FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
-        # --trace on overrides playwright.config's `trace: on-first-retry`, which
-        # never fires under retries=0, so every repetition gets a full trace.zip
-        # under test-results/.
-        run: nix develop --command bash -c 'npm install && npm run test:e2e -- -g "$FLAKE_PATTERN" --repeat-each="$FLAKE_REPEAT" --trace on --reporter=list,json'
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
+        run: .github/scripts/flake-focus-run.sh patch
 
-      # Vitest has no --repeat-each, so the script loops and merges the runs into
-      # the Playwright JSON shape the verdict below reads.
-      - name: vitest ×N
-        if: steps.pat.outputs.runner == 'vitest'
+      # The JSON report, not the exit status, decides the verdict.
+      - name: run the experiment ×N
         env:
           CI: "1"
+          FLAKE_TARGET: fast
+          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
-        run: nix develop --command bash -c 'npm install && scripts/flake-focus-vitest.sh "$PLAYWRIGHT_JSON_OUTPUT_NAME"'
+          # `trace: on-first-retry` never fires under retries=0.
+          FLAKE_TRACE: ${{ steps.pat.outputs.mode == 'targeted' && 'on' || '' }}
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
+        run: nix develop --command .github/scripts/flake-focus-run.sh run
 
       # Resolves `flake-test:` against the report, since a green job under
       # `flake-specs:` can pass having never executed the flaky test; plain `node`
@@ -1940,49 +1934,65 @@ jobs:
       # (only when the PR's own run came back clean) because "0 failures in 20 runs"
       # is unfalsifiable alone; continue-on-error and `|| true` because a red
       # baseline is the expected outcome.
-      - name: control — does it still reproduce on the base?
-        id: control
+      # A patch missing the base must fail, not skip.
+      - name: control — check out the base
+        id: control_prep
         # !cancelled(), not always(): a superseded run must not spend ten minutes on
         # a control nobody will read.
         if: "!cancelled() && steps.summary.outputs.verdict == 'fixed'"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
+          git worktree add --detach ../baseline "$BASE_SHA"
+          cd ../baseline
+          "$GITHUB_WORKSPACE/.github/scripts/flake-focus-run.sh" patch
+
+      - name: control — does it still reproduce on the base?
+        id: control
+        if: "!cancelled() && steps.control_prep.outcome == 'success'"
         continue-on-error: true
+        working-directory: ../baseline
         env:
           CI: "1"
+          # Same experiment and budget, or rates are incomparable.
+          FLAKE_TARGET: fast
+          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
           FLAKE_MODE: ${{ steps.pat.outputs.mode }}
-          FLAKE_RUNNER: ${{ steps.pat.outputs.runner }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/flake-baseline.json
           # A different Postgres port: `pg_ctl` daemonizes, so the first run's database
           # can outlive playwright's webServer teardown and still hold 55432.
           E2E_PG_PORT: "55433"
+        # PR's run script: the base may predate it.
         run: |
-          set -euo pipefail
           # Reap any database the run above left behind.
           pkill -f 'scooter-e2e-pg' 2>/dev/null || true
-          git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
-          git worktree add --detach ../baseline "$BASE_SHA"
-          cd ../baseline
-          # Same commands and repetition counts, or the two rates are incomparable —
-          # including a budget the PR raised, which is the whole point of raising it.
-          # The PR's copy of the vitest script, since the base may predate it.
-          if [ "$FLAKE_RUNNER" = vitest ]; then
-            nix develop --command bash -c 'npm install && "$GITHUB_WORKSPACE/scripts/flake-focus-vitest.sh" "$PLAYWRIGHT_JSON_OUTPUT_NAME"' || true
-          elif [ -n "$FLAKE_SPECS" ]; then
-            nix develop --command bash -c 'npm install && npm run test:e2e -- --repeat-each="$FLAKE_REPEAT" --reporter=list,json $FLAKE_SPECS' || true
-          else
-            nix develop --command bash -c 'npm install && npm run test:e2e -- -g "$FLAKE_PATTERN" --repeat-each="$FLAKE_REPEAT" --reporter=list,json' || true
-          fi
+          nix develop --command "$GITHUB_WORKSPACE/.github/scripts/flake-focus-run.sh" run || true
+
+      # An edited comment means the sides ran different scripts.
+      - name: the repro script was not edited during the run
+        id: repro_verify
+        if: "!cancelled() && steps.repro.outputs.dir != ''"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/flake-repro.mjs verify "$RUNNER_TEMP/flake-repro"
 
       - name: flake verdict comment
         # !cancelled(): a cancelled run has no report, and its comment would
         # overwrite a good verdict in the shared comment.
-        if: "!cancelled() && github.event_name == 'pull_request'"
+        if: "!cancelled() && github.event_name == 'pull_request' && steps.repro_verify.outcome != 'failure'"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
+          REPRO: ${{ steps.pat.outputs.repro }}
+          REPRO_SHA: ${{ steps.repro.outputs.sha }}
+          REPRO_HOOKS: ${{ steps.repro.outputs.hooks }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
@@ -2001,10 +2011,12 @@ jobs:
           # Absent when the control was skipped; the comment then has no control section.
           base=()
           [ -f flake-baseline.json ] && base=(--baseline flake-baseline.json --baseline-ref "$BASE_REF@${BASE_SHA:0:7}")
+          repro=()
+          [ -n "$REPRO_SHA" ] && repro=(--repro-url "$REPRO" --repro-sha "$REPRO_SHA" --repro-hooks "$REPRO_HOOKS")
           node scripts/flake-focus-report.mjs "$PLAYWRIGHT_JSON_OUTPUT_NAME" \
             --pattern "$FLAKE_PATTERN" --target fast --mode "$FLAKE_MODE" \
             --runner "$FLAKE_RUNNER" --specs "$FLAKE_SPECS" --run-url "$RUN_URL" \
-            "${suggest[@]}" "${base[@]}" > flake-comment.md
+            "${suggest[@]}" "${base[@]}" "${repro[@]}" > flake-comment.md
           cat flake-comment.md >> "$GITHUB_STEP_SUMMARY"
           # One section of the shared CI comment; advisory per .github/ci-gates.yml,
           # but the gate blocks while it is pending.
@@ -2101,42 +2113,45 @@ jobs:
       - name: pin nixpkgs# to the flake lock
         run: .github/scripts/pin-nixpkgs.sh
 
+      # Node fetches: gh is not installed on the fleet.
+      - name: fetch the repro script
+        id: repro
+        if: steps.pat.outputs.repro != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          REPRO: ${{ steps.pat.outputs.repro }}
+        run: nix develop --command node scripts/flake-repro.mjs fetch "$REPRO" "$RUNNER_TEMP/flake-repro"
+
+      # Before bring-up: images build from this tree.
+      - name: apply the repro patch
+        if: steps.repro.outputs.dir != ''
+        env:
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
+        run: .github/scripts/flake-focus-run.sh patch
+
       - name: bring up k3d + the platform
         run: .github/scripts/k3d-platform-up.sh
 
-      # Contention path: run the full-allowlisted `flake-specs:` files together so
-      # competing for sandbox provisioning recreates the flake.
-      - name: e2e full ×N (contention — flake-specs)
-        if: steps.pat.outputs.mode == 'contention'
+      - name: e2e full ×N
         env:
           E2E_TARGET: full
           E2E_CLUSTER_URL: http://127.0.0.1:8899
           E2E_ROLLOUT_HOOK: http://127.0.0.1:8898
           CI: "1"
-          FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
-          # The budget the pattern script resolved: this target's default unless the
-          # PR body raised it with `flake-full-repeat:`.
-          FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
-        run: |
-          set -euo pipefail
-          . .github/scripts/e2e-full-serve.sh
-          nix develop --command bash -c 'npm install && just e2e-full-run --repeat-each="$FLAKE_REPEAT" --reporter=list,json $FLAKE_SPECS'
-
-      # Targeted path: --trace on overrides `trace: on-first-retry`, which never
-      # fires under retries=0.
-      - name: e2e full ×N (targeted)
-        if: steps.pat.outputs.mode == 'targeted'
-        env:
-          E2E_TARGET: full
-          E2E_CLUSTER_URL: http://127.0.0.1:8899
-          E2E_ROLLOUT_HOOK: http://127.0.0.1:8898
-          CI: "1"
+          FLAKE_TARGET: full
+          FLAKE_RUNNER: playwright
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
+          FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
+          FLAKE_MODE: ${{ steps.pat.outputs.mode }}
+          # `trace: on-first-retry` never fires under retries=0.
+          FLAKE_TRACE: ${{ steps.pat.outputs.mode == 'targeted' && 'on' || '' }}
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
         run: |
           set -euo pipefail
           . .github/scripts/e2e-full-serve.sh
-          nix develop --command bash -c 'npm install && just e2e-full-run -g "$FLAKE_PATTERN" --repeat-each="$FLAKE_REPEAT" --trace on --reporter=list,json'
+          nix develop --command .github/scripts/flake-focus-run.sh run
 
       # Before the control, which replaces this cluster with the base's; always(),
       # since a sandbox can crash, be retried by the kubelet, and the spec still pass.
@@ -2167,23 +2182,40 @@ jobs:
       # platform (only when the PR's run came back clean) because "0 failures in 5
       # runs" is unfalsifiable alone; continue-on-error and `|| true` because a red
       # baseline is the expected outcome.
-      - name: control — does it still reproduce on the base?
-        id: control
+      # A patch missing the base must fail, not skip.
+      - name: control — check out the base
+        id: control_prep
         # !cancelled(), not always(): a superseded run must not spend ten minutes on
         # a control nobody will read.
         if: "!cancelled() && steps.summary.outputs.verdict == 'fixed'"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
+          git worktree add --detach ../baseline "$BASE_SHA"
+          cd ../baseline
+          "$GITHUB_WORKSPACE/.github/scripts/flake-focus-run.sh" patch
+
+      - name: control — does it still reproduce on the base?
+        id: control
+        if: "!cancelled() && steps.control_prep.outcome == 'success'"
         continue-on-error: true
+        working-directory: ../baseline
         env:
           E2E_TARGET: full
           E2E_CLUSTER_URL: http://127.0.0.1:8899
           E2E_ROLLOUT_HOOK: http://127.0.0.1:8898
           CI: "1"
+          # Same experiment and budget, or rates are incomparable.
+          FLAKE_TARGET: full
+          FLAKE_RUNNER: playwright
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
           FLAKE_SPECS: ${{ steps.pat.outputs.specs_run }}
-          # Same budget as the run above, raised or not: two different budgets make
-          # the two rates incomparable.
           FLAKE_REPEAT: ${{ steps.pat.outputs.repeat }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FLAKE_MODE: ${{ steps.pat.outputs.mode }}
+          FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
           # Absolute and under the PR's workspace so it outlives the baseline worktree.
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/flake-baseline.json
           # No E2E_PG_PORT override: the `full` project sets `webServer: undefined`,
@@ -2193,19 +2225,18 @@ jobs:
           # One cluster at a time; the registry survives this and its content-addressed
           # tags skip every image push the base shares with the PR.
           nix shell nixpkgs#k3d -c k3d cluster delete scooter-ci || true
-          git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
-          git worktree add --detach ../baseline "$BASE_SHA"
-          cd ../baseline
           # The base's own bring-up script and manifests, not the PR's.
           .github/scripts/k3d-platform-up.sh
           . .github/scripts/e2e-full-serve.sh
-          # Same project and repetition counts as the run above; open-coded
-          # `npx playwright` because `just` here resolves the base's justfile.
-          if [ -n "$FLAKE_SPECS" ]; then
-            nix develop --command bash -c 'npm install && npx playwright test --project=full --repeat-each="$FLAKE_REPEAT" --reporter=list,json $FLAKE_SPECS' || true
-          else
-            nix develop --command bash -c 'npm install && npx playwright test --project=full -g "$FLAKE_PATTERN" --repeat-each="$FLAKE_REPEAT" --reporter=list,json' || true
-          fi
+          # PR's run script: the base may predate it.
+          nix develop --command "$GITHUB_WORKSPACE/.github/scripts/flake-focus-run.sh" run || true
+
+      - name: the repro script was not edited during the run
+        id: repro_verify
+        if: "!cancelled() && steps.repro.outputs.dir != ''"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: nix develop --command node scripts/flake-repro.mjs verify "$RUNNER_TEMP/flake-repro"
 
       # Prior evidence: the nightly `e2e-full-report` artifacts say whether this spec
       # is failing on main now, which catches a control that reproduced nothing while
@@ -2225,10 +2256,13 @@ jobs:
       - name: flake verdict comment
         # !cancelled(): a cancelled run has no report, and its comment would
         # overwrite a good verdict in the shared comment.
-        if: "!cancelled() && github.event_name == 'pull_request'"
+        if: "!cancelled() && github.event_name == 'pull_request' && steps.repro_verify.outcome != 'failure'"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
+          REPRO: ${{ steps.pat.outputs.repro }}
+          REPRO_SHA: ${{ steps.repro.outputs.sha }}
+          REPRO_HOOKS: ${{ steps.repro.outputs.hooks }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           # Env, not inline `${{ }}`: these come from the PR description.
           FLAKE_PATTERN: ${{ steps.pat.outputs.pattern }}
@@ -2243,6 +2277,8 @@ jobs:
           # Absent when the control was skipped; the comment then has no control section.
           base=()
           [ -f flake-baseline.json ] && base=(--baseline flake-baseline.json --baseline-ref "$BASE_REF@${BASE_SHA:0:7}")
+          repro=()
+          [ -n "$REPRO_SHA" ] && repro=(--repro-url "$REPRO" --repro-sha "$REPRO_SHA" --repro-hooks "$REPRO_HOOKS")
           # `sort` on the run-id directory names is chronological (ids increase),
           # so the window reads oldest → newest, matching its label row.
           hist=()
@@ -2259,7 +2295,7 @@ jobs:
             "$PLAYWRIGHT_JSON_OUTPUT_NAME" \
             --pattern "$FLAKE_PATTERN" --target full --mode "$FLAKE_MODE" \
             --specs "$FLAKE_SPECS" --run-url "$RUN_URL" --history-ref "$DEFAULT_BRANCH" \
-            "${base[@]}" "${hist[@]}"
+            "${base[@]}" "${hist[@]}" "${repro[@]}"
           cat flake-comment.md >> "$GITHUB_STEP_SUMMARY"
           # One section of the shared CI comment; advisory per .github/ci-gates.yml,
           # but the gate blocks while it is pending.

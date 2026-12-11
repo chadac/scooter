@@ -209,3 +209,16 @@ describe("flake-runner: vitest", () => {
     expect(run("flake-test: a test\nflake-runner: jest").ok).toBe(false);
   });
 });
+
+describe("the repro script line", () => {
+  it("passes `flake-repro:` through for flake-repro.mjs to validate", () => {
+    const url = "https://github.com/chadac-me/scooter/pull/1#issuecomment-2";
+    const { ok, outputs } = run(`flake-test: a test\r\nflake-repro: ${url}\r\n`);
+    expect(ok).toBe(true);
+    expect(outputs.repro).toBe(url);
+  });
+
+  it("emits an empty value when there is none", () => {
+    expect(run("flake-test: a test").outputs.repro).toBe("");
+  });
+});

@@ -7,6 +7,7 @@ import {
   compareToBaseline,
   patternToRegExp,
   renderMarkdown,
+  renderReproduction,
   repetitionsFor,
   summarize,
   summarizeHistory,
@@ -468,5 +469,37 @@ describe("the nightly window", () => {
   it("stays silent when no window was downloaded", () => {
     const body = renderMarkdown(summarize(targeted(Array(5).fill("passed")), P), { pattern: P });
     expect(body).not.toContain("nightly run");
+  });
+});
+
+// The flake-repro workflow: is this experiment strong enough to build a fix PR on?
+describe("renderReproduction", () => {
+  const pattern = "THREE messages sent mid-run";
+  const run = (failures, total = 20) =>
+    summarize(targeted([...Array(total - failures).fill("passed"), ...Array(failures).fill("failed")]), pattern);
+
+  it("sizes the fix PR's budget from the rate it reproduced at", () => {
+    const body = renderReproduction(run(4), { ref: "main@abc1234" });
+    expect(body).toContain("reproduced on `main@abc1234`: 4/20 (20%)");
+    expect(body).toContain("about **14 repetitions**");
+    expect(body).toContain("`flake-repeat: 20`");
+  });
+
+  it("names the full target's key and admits a rate past the cap", () => {
+    const body = renderReproduction(run(1, 100), { target: "full" });
+    expect(body).toContain("past the cap of 100");
+    expect(body).toContain("Widen the window");
+  });
+
+  it("tells a clean run not to open a fix PR", () => {
+    const body = renderReproduction(run(0), { ref: "main@abc1234" });
+    expect(body).toContain("did not reproduce on `main@abc1234` in 20 repetitions");
+    expect(body).toContain("Don't open a fix PR");
+  });
+
+  it("credits the repro script in both renderers", () => {
+    const repro = { reproUrl: "https://github.com/o/r/pull/1#issuecomment-2", reproSha: "abc123", reproHooks: "patch stress" };
+    expect(renderReproduction(run(4), repro)).toContain("repro script [`abc123`](https://github.com/o/r/pull/1#issuecomment-2) (patch, stress)");
+    expect(renderMarkdown(run(0), repro)).toContain("repro script [`abc123`]");
   });
 });

@@ -150,6 +150,7 @@ flake-specs: test/e2e/queue-durability.spec.ts test/e2e/ui-state-consistency.spe
 flake-repeat: 40                              # repetitions on the FAST job (cap 100)
 flake-full-repeat: 14                         # repetitions on the FULL job (cap 100)
 flake-mode: targeted                          # force the path: targeted | contention
+flake-repro: https://github.com/…#issuecomment-…  # optional repro script, see below
 ```
 
 `flake-specs:` is optional — give it when the flake only reproduces under
@@ -268,6 +269,56 @@ To run one test against the full target — locally or in CI — use
 calls it). Do not open-code `npx playwright test --project=full`: the recipe
 holds the `--workers` guard and the `E2E_TARGET`/`E2E_CLUSTER_URL` contract, and
 a run with workers measures nothing.
+
+### Repro scripts and the `flake-repro` workflow
+
+Repetitions alone rarely corner a 1-in-30 flake. A **repro script** changes the
+conditions instead. It lives in a **PR comment**, so it stays out of git
+history, and the PR body points at it:
+
+```
+flake-repro: https://github.com/chadac-me/scooter/pull/1498#issuecomment-123456789
+```
+
+The comment holds fenced blocks tagged `flake-repro <hook>`, any subset of:
+
+| Hook | Runs | For |
+|---|---|---|
+| `patch` | `git apply --index`, on **every** side (PR and control) before the build | A sleep that holds the suspected race open, extra logging. The control then fires nearly every time, and the fix must hold with the window open |
+| `setup` | Sourced once per side, after bring-up, so its `export`s reach the tests | Env vars, `kubectl set env`, seeding data |
+| `stress` | In the background during the repetitions, then killed | CPU or I/O load (`nix shell nixpkgs#stress-ng -c stress-ng --cpu 0`) |
+| `test` | Instead of Playwright/vitest, once per repetition; exit 0 is a pass | A sequence no spec covers, or a curl loop against the API. `$FLAKE_REPETITION` is the repetition number |
+
+The rules:
+
+- **Who may write it:** the PR author, a maintainer (OWNER, MEMBER,
+  COLLABORATOR) or the scooter app. Anyone else's comment fails the job. That's
+  no more power than a commit, since the labelled jobs already run PR code.
+- **It's part of the experiment.** A patch that doesn't apply to the base fails
+  the job, rather than leaving the control without it. The comment's verdict
+  names the script's hash, and editing the comment during the run fails the job
+  instead of posting a verdict.
+- **Run all four sides the same way.** `.github/scripts/flake-focus-run.sh` is
+  the single runner for the PR side, the control, both targets and the
+  workflow below. Change it there, not in `ci.yml`.
+
+**Reproduce before you fix: the `flake-repro` workflow.** It runs one side of
+the same experiment on a ref (default `main`) with no PR, no fix and no
+control. Its step summary says whether the flake fired, and at that rate how
+many repetitions a fix PR needs for a clean run to mean something:
+
+```
+gh workflow run flake-repro.yml -R chadac-me/scooter -f target=full \
+  -f test='starring files a conversation in Starred' \
+  -f specs='test/e2e/pgbouncer-pooler.spec.ts test/e2e/sessions.spec.ts' \
+  -f repeat=30 -f repro='https://github.com/chadac-me/scooter/issues/1551#issuecomment-…'
+```
+
+The inputs mirror the PR keys (`test`, `specs`, `mode`, `runner`, `repeat`,
+`repro`) and go through the same parser. With no PR there's no PR author, so
+the repro comment must come from a maintainer or the scooter app. A comment on
+the flake's ledger issue is a good home for it. Every repetition keeps a trace,
+uploaded as `flake-repro-results`.
 
 ### When is a flake fix DONE?
 
