@@ -78,15 +78,20 @@ test.describe("agent asks the user a question", () => {
     });
 
     test("scrolled away from an open question, a chip brings it back", async ({ chat, page }) => {
+      // A short window, so the thread overflows whatever the runner's default size.
+      await page.setViewportSize({ width: 1280, height: 480 });
       await chat.open();
-      for (let i = 0; i < 3; i++) await chat.sendTurn("filler ".repeat(120));
+      for (let i = 0; i < 4; i++) await chat.sendTurn("filler ".repeat(160));
       await chat.send("??Which database should we use?");
       const card = page.locator(sel.thread).locator(sel.card);
       await expect(card).toBeVisible({ timeout: 30_000 });
       await expect(page.locator(sel.chip)).toHaveCount(0);
 
-      await page.locator('[data-slot="aui_thread-viewport"]').evaluate((el) => (el.scrollTop = 0));
-      await expect(page.locator(sel.chip)).toContainText(/Open question:\s*Which database should we use\?/);
+      // Scroll up again until it sticks: the thread may still be settling at the bottom.
+      await expect(async () => {
+        await page.locator('[data-slot="aui_thread-viewport"]').evaluate((el) => (el.scrollTop = 0));
+        await expect(page.locator(sel.chip)).toContainText(/Open question:\s*Which database should we use\?/, { timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
       await page.locator(sel.chip).click();
       await expect(card).toBeInViewport();
       await expect(page.locator(sel.chip)).toHaveCount(0);
