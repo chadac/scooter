@@ -533,6 +533,7 @@
             contrib-personalization = contribs.packages.personalization.broker;
             contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
+            contrib-tour = contribs.packages.tour.broker;
             contrib-apikeys = contribs.packages.apikeys.broker;
             contrib-apikeys-webhooks = contribs.packages.apikeys.webhooks;
             contrib-ssh = contribs.packages.ssh.broker;
@@ -809,6 +810,7 @@
             contrib-personalization = contribs.packages.personalization.broker;
             contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
+            contrib-tour = contribs.packages.tour.broker;
             contrib-apikeys = contribs.packages.apikeys.broker;
             contrib-apikeys-webhooks = contribs.packages.apikeys.webhooks;
             contrib-ssh = contribs.packages.ssh.broker;

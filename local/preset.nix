@@ -417,6 +417,7 @@ in
       kanban.enable = mkDefault true;
       personalization.enable = mkDefault true;
       settings.enable = mkDefault true;
+      tour.enable = mkDefault true;
       shares.enable = mkDefault true;
       skills.enable = mkDefault true;
     };

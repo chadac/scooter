@@ -46,6 +46,7 @@
     spinnaker.enable = true;
     settings.enable = true;
     ssh.enable = true;
+    tour.enable = true;
     apikeys.enable = true;
     web-review.enable = true;
     # echo ships nowhere; CI builds it via withModules.

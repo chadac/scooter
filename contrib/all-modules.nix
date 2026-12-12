@@ -45,6 +45,7 @@
     ./snowflake/contrib.nix
     ./spinnaker/contrib.nix
     ./ssh/contrib.nix
+    ./tour/contrib.nix
     ./web-review/contrib.nix
   ];
 }
