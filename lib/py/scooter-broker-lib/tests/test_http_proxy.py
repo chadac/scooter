@@ -1,4 +1,4 @@
-"""The http-proxy maps upstream transport failures to 504/502 and forwards the query intact."""
+"""The http-proxy: upstream failure mapping, query forwarding, and refusing requests an upstream would reroute."""
 
 from __future__ import annotations
 
@@ -73,3 +73,54 @@ def test_repeated_query_params_are_all_forwarded(monkeypatch):
     assert resp.status_code == 200
     [outbound] = sent
     assert outbound.url.params.multi_items() == [("fields[]", "Name"), ("fields[]", "Status"), ("pageSize", "5")]
+
+
+def _capturing(monkeypatch) -> tuple[TestClient, list[httpx.Request]]:
+    sent: list[httpx.Request] = []
+
+    async def capturing_send(self, request, **kw):
+        sent.append(request)
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", capturing_send)
+    provider = Provider(name="gitlab", transports=[HttpProxy(upstream="https://gitlab.com")])
+
+    async def authed() -> Identity:
+        return IDENT
+
+    app = FastAPI()
+    app.include_router(provider.transports[0].routes(provider, authed=authed), prefix="/gitlab")
+    return TestClient(app), sent
+
+
+@pytest.mark.parametrize(("query", "kw"), [
+    ("", {"headers": {"X-HTTP-Method-Override": "DELETE"}}),
+    ("", {"headers": {"x-http-method": "DELETE"}}),
+    ("", {"headers": {"X-Method-Override": "PUT"}}),
+    ("", {"headers": {"X_HTTP_Method_Override": "DELETE"}}),
+    ("?_method=DELETE", {}),
+    ("?a=1;_METHOD=delete", {}),
+    ("", {"data": {"_method": "DELETE"}}),
+    ("", {"content": b"%5Fmethod=DELETE", "headers": {"Content-Type": "application/x-www-form-urlencoded"}}),
+    ("", {"files": {"_method": (None, "DELETE")}}),
+])
+def test_method_overrides_are_denied(monkeypatch, query, kw):
+    client, sent = _capturing(monkeypatch)
+    resp = client.post(f"/gitlab/api/v4/projects/1{query}", **kw)
+    assert resp.status_code == 403 and "send the real method" in resp.json()["message"]
+    assert sent == []
+
+
+def test_a_method_named_in_a_value_or_filename_is_not_an_override(monkeypatch):
+    client, sent = _capturing(monkeypatch)
+    assert client.post("/gitlab/api/v4/projects/1", data={"note": "_method=DELETE"}).status_code == 200
+    resp = client.post("/gitlab/api/v4/projects/1/uploads", files={"file": ("_method.py", b"name=_method")})
+    assert resp.status_code == 200 and len(sent) == 2
+
+
+def test_url_rewrite_headers_are_not_forwarded(monkeypatch):
+    client, sent = _capturing(monkeypatch)
+    client.get("/gitlab/api/v4/projects", headers={"X-Original-URL": "/admin", "X-Forwarded-Host": "evil", "X-Keep": "1"})
+    [out] = sent
+    assert "x-original-url" not in out.headers and "x-forwarded-host" not in out.headers
+    assert out.headers["x-keep"] == "1"

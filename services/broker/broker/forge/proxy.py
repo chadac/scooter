@@ -15,6 +15,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import ssl
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -25,14 +26,21 @@ import httpx
 from scooter_broker_lib.autolink import Link, post_link
 from scooter_broker_lib.forge import (
     DENY_HEADER,
+    REWRITE_HEADERS,
+    Decision,
     ForgeHost,
     ForgeHosts,
     ForgeRequest,
+    OverrideScanner,
     PushHeadReader,
     body_params,
     classify,
+    content_kind,
     denial_message,
     enforce,
+    header_key,
+    is_graphql_path,
+    method_override,
     parse_graphql_body,
     signature,
 )
@@ -42,6 +50,8 @@ from scooter_lib.logging_config import format_error
 from .ca import LeafIssuer
 
 logger = logging.getLogger(__name__)
+
+_METHOD = re.compile(r"[A-Z]+")
 
 _HEAD_LIMIT = 16 * 1024
 _READ_SIZE = 64 * 1024
@@ -56,7 +66,7 @@ _DROP_REQUEST = frozenset({
     "host", "connection", "keep-alive", "proxy-connection", "transfer-encoding", "te",
     "trailer", "upgrade", "expect", "proxy-authorization", "proxy-authenticate",
     "authorization", "private-token", "job-token", "cookie",
-})
+}) | REWRITE_HEADERS
 _DROP_RESPONSE = frozenset({
     "connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer",
     "upgrade", "proxy-authenticate", "set-cookie",
@@ -216,15 +226,23 @@ class ForgeProxy:
     async def _one_request(
         self, io: "_H11IO", event: h11.Request, route: Route, host: str, identity: Identity,
     ) -> bool:
-        method = event.method.decode("ascii")
+        method = event.method.decode("ascii", "replace")
         target = event.target.decode("ascii", "replace")
         if not target.startswith("/"):
             await io.send_simple(400, "origin-form request target required")
+            return False
+        # Body-reading checks below compare the method exactly.
+        if not _METHOD.fullmatch(method):
+            await io.send_simple(400, "the request method must be an upper-case token")
             return False
         path, _, query = target.partition("?")
         headers = [(k.decode("latin-1").lower(), v.decode("latin-1")) for k, v in event.headers]
         hmap = dict(headers)
         forge = route.forge
+        ctype = content_kind(hmap.get("content-type", ""))
+        override = method_override(hmap, query, ctype, None)
+        if override is not None:
+            return await self._deny(io, forge, override)
         c = classify(
             dialect=forge.dialect, git=route.host.git, api_prefixes=route.host.api_prefixes,
             path=path, query=query,
@@ -248,16 +266,17 @@ class ForgeProxy:
                 if head.feed(chunk) is not None or head.failed or size > _PUSH_HEAD_LIMIT:
                     break
             ref_updates = head.updates
-        elif has_body and method == "POST" and c.kind == "api" and forge.dialect.is_graphql(path):
+        elif c.kind == "api" and is_graphql_path(forge.dialect, path):
             size = 0
-            async for chunk in io.body():
+            async for chunk in io.body() if has_body else _once(b""):
                 prefix.append(chunk)
                 size += len(chunk)
                 if size > _GRAPHQL_LIMIT:
                     await io.send_simple(413, "GraphQL request too large for the forge proxy")
                     return False
             graphql_body = b"".join(prefix)
-            graphql = parse_graphql_body(graphql_body)
+            # Unparsed (None) is ambiguous to permissions, never unclassified.
+            graphql = parse_graphql_body(graphql_body) if method == "POST" else None
             body_read = True
         elif has_body and c.kind == "api" and signature.wants_rest(method, path):
             # A comment body, read whole so it can be signed below; comments are small.
@@ -269,6 +288,16 @@ class ForgeProxy:
                     await io.send_simple(413, "comment request too large for the forge proxy")
                     return False
             body_read = True
+        elif has_body and ctype == "application/x-www-form-urlencoded":
+            # Read whole so a `_method` field can't slip past.
+            size = 0
+            async for chunk in io.body():
+                prefix.append(chunk)
+                size += len(chunk)
+                if size > _PARAMS_LIMIT:
+                    await io.send_simple(413, "form request too large for the forge proxy")
+                    return False
+            body_read = True
         elif has_body and route.provider.permissions is not None:
             # For params matchers and the allow-once digest; larger bodies stream.
             size = 0
@@ -278,6 +307,9 @@ class ForgeProxy:
                 if size > _PARAMS_LIMIT:
                     break
             body_read = size <= _PARAMS_LIMIT
+
+        if body_read and (override := method_override((), "", ctype, b"".join(prefix))) is not None:
+            return await self._deny(io, forge, override)
 
         forge_req = ForgeRequest(
             identity=identity, provider=route.provider.name, via="forge-proxy",
@@ -291,15 +323,11 @@ class ForgeProxy:
         )
         decision = await enforce(route.provider.forge_policy, forge_req)
         if not decision.allowed:
-            await io.send_simple(
-                403, denial_message(decision),
-                extra=[(DENY_HEADER, decision.reason or "denied")], json_body=forge.error_body,
-            )
-            return False
+            return await self._deny(io, forge, decision)
 
         autolink = self._wants_autolink(forge, method, path, graphql)
         drop = tuple(p.lower() for p in forge.drop_header_prefixes)
-        out_headers = [(k, v) for k, v in headers if k not in _DROP_REQUEST and not k.startswith(drop)]
+        out_headers = [(k, v) for k, v in headers if header_key(k) not in _DROP_REQUEST and not k.startswith(drop)]
         signed = _signed_body(method, path, graphql, prefix) if has_body else None
         if signed is not None:
             # The whole body is in hand, so send it as bytes and let httpx set its length.
@@ -313,9 +341,11 @@ class ForgeProxy:
             out_headers.append(("accept-encoding", "identity"))
 
         async def content() -> AsyncIterator[bytes]:
-            for chunk in prefix:
-                yield chunk
-            async for chunk in io.body():
+            # Scan streamed multipart bodies; a hit aborts the upload.
+            scanner = OverrideScanner() if ctype == "multipart/form-data" and not body_read else None
+            async for chunk in _chain(prefix, io.body()):
+                if scanner is not None and scanner.feed(chunk):
+                    raise _OverrideInBody
                 yield chunk
 
         base = route.host.upstream.rstrip("/") or f"{self.upstream_scheme}://{host}"
@@ -354,6 +384,9 @@ class ForgeProxy:
                     outbound, _ = await build()
                     upstream = await client.send(outbound, stream=True)
                     refused = None
+        except _OverrideInBody:
+            logger.warning("method override refused", extra={"reason": _OverrideInBody.decision.reason})
+            return await self._deny(io, forge, _OverrideInBody.decision)
         except httpx.HTTPError as e:
             logger.warning("forge upstream failed", extra={"host": host, "path": path, "error": format_error(e)})
             await io.send_simple(502, f"forge upstream {host} failed: {type(e).__name__}")
@@ -378,6 +411,14 @@ class ForgeProxy:
                 forge, method, path, graphql, _graphql_variables(graphql_body), bytes(body), identity.conversation_id,
             )
         return True
+
+    @staticmethod
+    async def _deny(io: "_H11IO", forge: ForgeHosts, decision: Decision) -> bool:
+        await io.send_simple(
+            403, denial_message(decision),
+            extra=[(DENY_HEADER, decision.reason or "denied")], json_body=forge.error_body,
+        )
+        return False
 
     # -- auto-linking ----------------------------------------------------------
 
@@ -429,6 +470,19 @@ def _signed_body(method: str, path: str, graphql, prefix: list[bytes]) -> bytes 
 
 async def _once(data: bytes) -> AsyncIterator[bytes]:
     yield data
+
+
+async def _chain(first: list[bytes], rest: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    for chunk in first:
+        yield chunk
+    async for chunk in rest:
+        yield chunk
+
+
+class _OverrideInBody(Exception):
+    """A streamed multipart body turned out to carry a `_method` part."""
+
+    decision = Decision.deny("a _method form field is not allowed; send the real method")
 
 
 def _graphql_variables(body: bytes | None) -> dict:

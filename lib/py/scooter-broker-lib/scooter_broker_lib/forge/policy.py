@@ -10,10 +10,11 @@ from __future__ import annotations
 import importlib
 import json
 import logging
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, runtime_checkable
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, parse_qsl
 
 from ..types import Identity
 
@@ -231,3 +232,73 @@ def body_params(content_type: str, body: bytes | None) -> dict[str, tuple[str, .
 def _strings(value: object) -> tuple[str, ...]:
     values = value if isinstance(value, list) else [value]
     return tuple(v if isinstance(v, str) else json.dumps(v) for v in values)
+
+
+# Headers making upstreams run a method other than the checked one.
+METHOD_OVERRIDE_HEADERS = frozenset({"x-http-method-override", "x-http-method", "x-method-override"})
+# Some upstreams route on these instead of the path.
+REWRITE_HEADERS = frozenset({
+    "x-original-url", "x-rewrite-url", "x-forwarded-prefix", "x-forwarded-path", "x-forwarded-uri",
+    "x-forwarded-host",
+})
+FORM_TYPES = frozenset({"application/x-www-form-urlencoded", "multipart/form-data"})
+_OVERRIDE_PARAM = "_method"
+# A part header naming `_method`, plainly or percent-encoded.
+_MULTIPART_OVERRIDE = re.compile(
+    rb"content-disposition\s*:[^\r\n]*;\s*name\*?\s*=\s*[\"']?(?:utf-8'[^']*')?(?:_|%5f)method\b", re.IGNORECASE,
+)
+
+
+def header_key(name: str) -> str:
+    """A header name as upstreams read it: case-folded, `_` read as `-`."""
+    return name.lower().replace("_", "-")
+
+
+def content_kind(content_type: str) -> str:
+    """The media type alone, lower-cased."""
+    return content_type.split(";", 1)[0].strip().lower()
+
+
+class OverrideScanner:
+    """Finds a `_method` part in a multipart body fed in chunks."""
+
+    _TAIL = 4096
+
+    def __init__(self) -> None:
+        self._tail = b""
+        self.found = False
+
+    def feed(self, chunk: bytes) -> bool:
+        window = self._tail + chunk
+        self.found = self.found or _MULTIPART_OVERRIDE.search(window) is not None
+        self._tail = window[-self._TAIL:]
+        return self.found
+
+
+def method_override(headers: Iterable[str], query: str, content_type: str, body: bytes | None) -> Decision | None:
+    """A denial when the request asks the upstream to run another method; body None skips it."""
+    decision = _override(headers, query, content_type, body)
+    if decision is not None:
+        logger.warning("method override refused", extra={"reason": decision.reason})
+    return decision
+
+
+def _override(headers: Iterable[str], query: str, content_type: str, body: bytes | None) -> Decision | None:
+    named = sorted({header_key(h) for h in headers} & METHOD_OVERRIDE_HEADERS)
+    if named:
+        return Decision.deny(f"method override header {named[0]} is not allowed; send the real method")
+    if _override_param(query):
+        return Decision.deny(f"a {_OVERRIDE_PARAM} query parameter is not allowed; send the real method")
+    kind = content_kind(content_type)
+    if body is None or kind not in FORM_TYPES:
+        return None
+    found = OverrideScanner().feed(body) if kind == "multipart/form-data" else _override_param(body.decode("latin-1"))
+    if found:
+        return Decision.deny(f"a {_OVERRIDE_PARAM} form field is not allowed; send the real method")
+    return None
+
+
+def _override_param(query: str) -> bool:
+    # `;` splits too: some upstreams read it as `&`.
+    pairs = parse_qsl(query.replace(";", "&"), keep_blank_values=True)
+    return any(k.strip().lower() == _OVERRIDE_PARAM for k, _ in pairs)

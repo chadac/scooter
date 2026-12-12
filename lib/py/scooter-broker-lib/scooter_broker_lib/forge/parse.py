@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import zlib
 from dataclasses import dataclass
@@ -284,6 +285,17 @@ def parse_graphql(document: str) -> tuple[GraphQLOperation, ...]:
         GraphQLOperation(type=t, name=n, fields=tuple(dict.fromkeys(expand(items, frozenset()))))  # type: ignore[arg-type]
         for t, n, items in raw_ops
     )
+
+
+def is_graphql_path(dialect: ForgeDialect, path: str) -> bool:
+    """Whether any upstream reading of `path` could be the dialect's GraphQL endpoint."""
+    for _ in range(5):
+        path, before = unquote(path), path
+        if path == before:
+            break
+    segments = [s.split(";", 1)[0] for s in path.replace("\\", "/").split("/")]
+    canonical = posixpath.normpath("/" + "/".join(s for s in segments if s)).lower()
+    return dialect.is_graphql(canonical)
 
 
 def parse_graphql_body(body: bytes) -> tuple[GraphQLOperation, ...] | None:

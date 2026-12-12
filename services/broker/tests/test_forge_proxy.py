@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import asyncio
 import ssl
 
 import httpx
@@ -581,3 +582,80 @@ async def test_a_provider_with_permissions_gets_small_bodies_read_and_still_sent
     assert no.status_code == 403
     assert [fr.body_params for fr in policy.seen] == [None, {"title": ("fine",)}, {"title": ("nope",)}]
     assert [b for _, b in seen] == [b'{"title": "fine"}'] * 2
+
+
+# -- requests an upstream would read differently ---------------------------------
+
+@pytest.mark.parametrize("kw", [
+    {"headers": {"X-HTTP-Method-Override": "DELETE"}},
+    {"headers": {"X_Method_Override": "DELETE"}},
+    {"params": {"_method": "DELETE"}},
+    {"data": {"title": "x", "_method": "DELETE"}},
+])
+async def test_method_overrides_never_reach_upstream_or_the_policy(running, ca, kw):
+    proxy, seen, _, policy, _ = running
+    async with _client(proxy, ca) as c:
+        r = await c.post("https://api.github.com/repos/o/r/labels", **kw)
+    assert r.status_code == 403 and "send the real method" in r.headers["x-scooter-policy"]
+    assert seen == [] and policy.seen == []
+
+
+async def test_a_streamed_multipart_override_aborts_the_upload(running, ca):
+    proxy, seen, _, policy, _ = running
+    filler = b"x" * (2 * 1024 * 1024)
+    async with _client(proxy, ca) as c:
+        r = await c.post("https://api.github.com/repos/o/r/uploads",
+                         files={"file": ("a.bin", filler), "_method": (None, "DELETE")})
+    assert r.status_code == 403 and seen == []
+    # The policy runs before the body streams.
+    assert len(policy.seen) == 1
+
+
+async def test_url_rewrite_headers_are_dropped(running, ca):
+    proxy, seen, *_ = running
+    async with _client(proxy, ca) as c:
+        r = await c.get("https://api.github.com/repos/o/r",
+                        headers={"X-Original-URL": "/admin", "X-Rewrite-URL": "/admin", "X-Up-Keep": "1"})
+    assert r.status_code == 200
+    ((req, _),) = seen
+    assert "x-original-url" not in req.headers and "x-rewrite-url" not in req.headers
+    assert req.headers["x-up-keep"] == "1"
+
+
+@pytest.mark.parametrize(("method", "path", "body"), [
+    ("POST", "/GraphQL/", b'{"query": "mutation { mergePullRequest(input: {}) { x } }"}'),
+    ("POST", "//graphql", b"\x1f\x8b not json"),
+    ("GET", "/graphql", b""),
+])
+async def test_every_graphql_request_reaches_the_policy_with_its_body(running, ca, method, path, body):
+    proxy, _, _, policy, _ = running
+    async with _client(proxy, ca) as c:
+        await c.request(method, f"https://api.github.com{path}", content=body or None)
+    (fr,) = policy.seen
+    assert fr.graphql_body == body
+    if body.startswith(b"{"):
+        assert fr.graphql[0].fields == ("mergePullRequest",)
+    else:
+        assert fr.graphql is None
+
+
+async def _raw(proxy: ForgeProxy, ca, request: bytes) -> bytes:
+    """Send one raw HTTP/1.1 request through the tunnel and read the response head."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+    writer.write(b"CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n"
+                 b"Proxy-Authorization: Bearer good-sa-token\r\n\r\n")
+    await writer.drain()
+    await reader.readuntil(b"\r\n\r\n")
+    await writer.start_tls(ssl.create_default_context(cadata=ca.cert_pem.decode()), server_hostname="api.github.com")
+    writer.write(request)
+    await writer.drain()
+    head = await reader.readuntil(b"\r\n\r\n")
+    writer.close()
+    return head
+
+
+async def test_a_lower_case_method_is_refused(running, ca):
+    proxy, seen, _, policy, _ = running
+    head = await _raw(proxy, ca, b"post /graphql HTTP/1.1\r\nHost: api.github.com\r\nContent-Length: 2\r\n\r\n{}")
+    assert head.startswith(b"HTTP/1.1 400")
+    assert seen == [] and policy.seen == []

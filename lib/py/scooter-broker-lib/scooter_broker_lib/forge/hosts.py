@@ -98,7 +98,7 @@ def api_forge_request(
     None when the provider is neither a forge nor has a policy; a policy-only provider
     (a plain-http tokenproxy, say) gets a generic API request so its policy still runs.
     """
-    from .parse import classify, parse_graphql_body
+    from .parse import classify, is_graphql_path, parse_graphql_body
     from .policy import ForgeRequest, body_params
 
     forge = find_forge_hosts(provider)
@@ -117,9 +117,10 @@ def api_forge_request(
         query=query,
     )
     graphql = graphql_body = None
-    if method.upper() == "POST" and forge.dialect.is_graphql(path):
+    if is_graphql_path(forge.dialect, path):
         graphql_body = body or b""
-        graphql = parse_graphql_body(graphql_body)
+        # Only POST bodies are parsed; others stay unread.
+        graphql = parse_graphql_body(graphql_body) if method.upper() == "POST" else None
     return ForgeRequest(
         identity=identity,
         provider=provider.name,

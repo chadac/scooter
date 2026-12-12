@@ -17,17 +17,17 @@ from fastapi.responses import JSONResponse
 
 from ..autolink import Link, LinkRule, post_link
 from ..forge.hosts import api_forge_request
-from ..forge.policy import DENY_HEADER, denial_message, enforce
+from ..forge.policy import DENY_HEADER, REWRITE_HEADERS, Decision, denial_message, enforce, header_key, method_override
 from ..types import AuthDependency, Identity, Provider, RefreshableSource, Transport, refused
 from scooter_lib.logging_config import format_error
 
 logger = logging.getLogger(__name__)
 
 # Headers never forwarded upstream.
-_HOP_BY_HOP = frozenset({
+_DROP = frozenset({
     "host", "connection", "keep-alive", "transfer-encoding", "te", "trailer",
     "upgrade", "proxy-authorization", "proxy-authenticate", "authorization",
-})
+}) | REWRITE_HEADERS
 
 
 def _upstream_failure(provider: str, outbound: httpx.Request, e: httpx.TransportError) -> JSONResponse:
@@ -42,6 +42,12 @@ def _upstream_failure(provider: str, outbound: httpx.Request, e: httpx.Transport
         {"message": f"{provider} upstream failed: {type(e).__name__}", "provider": provider, "error": type(e).__name__},
         status_code=status,
         headers={"X-Broker-Upstream-Url": url},
+    )
+
+
+def _denied(decision: Decision) -> JSONResponse:
+    return JSONResponse(
+        {"message": denial_message(decision)}, status_code=403, headers={DENY_HEADER: decision.reason or "denied"},
     )
 
 
@@ -66,9 +72,14 @@ class HttpProxy(Transport):
         ) -> Response:
             headers = {
                 k: v for k, v in request.headers.items()
-                if k.lower() not in _HOP_BY_HOP
+                if header_key(k) not in _DROP
             }
             body = await request.body()
+            override = method_override(
+                request.headers.keys(), request.url.query, request.headers.get("content-type", ""), body,
+            )
+            if override is not None:
+                return _denied(override)
             async with httpx.AsyncClient(timeout=30) as client:
                 def build() -> httpx.Request:
                     return client.build_request(
@@ -89,11 +100,7 @@ class HttpProxy(Transport):
                 if forge_req is not None:
                     decision = await enforce(provider.forge_policy, forge_req)
                     if not decision.allowed:
-                        return JSONResponse(
-                            {"message": denial_message(decision)},
-                            status_code=403,
-                            headers={DENY_HEADER: decision.reason or "denied"},
-                        )
+                        return _denied(decision)
                 cred = None
                 if credential_source is not None:
                     # The credential mutates the built request in place, so a provider can set several auth headers.

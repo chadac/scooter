@@ -24,6 +24,7 @@ from scooter_broker_lib.forge import (
     api_forge_request,
     classify,
     enforce,
+    is_graphql_path,
     load_policy,
     parse_graphql,
     parse_graphql_body,
@@ -265,6 +266,31 @@ def test_graphql_body_rides_along():
     assert fr.graphql_body == body
     rest = api_forge_request(p, IDENT, via="mcp", method="GET", url=httpx.URL("https://api.github.com/repos/o/r"))
     assert rest.graphql_body is None
+
+
+@pytest.mark.parametrize(("path", "want"), [
+    ("/graphql", True),
+    ("/graphql/", True),
+    ("//graphql", True),
+    ("/GraphQL", True),
+    ("/%67raphql", True),
+    ("/%2567raphql", True),
+    ("/x/../graphql", True),
+    ("/graphql;v=1", True),
+    ("/graphqlx", False),
+    ("/repos/o/r", False),
+])
+def test_every_reading_of_the_graphql_path_counts(path, want):
+    assert is_graphql_path(_Dialect(), path) is want
+
+
+def test_a_graphql_body_it_cannot_parse_stays_unread():
+    p = _github_provider(None)
+    url = httpx.URL("https://api.github.com/GraphQL/")
+    bad = api_forge_request(p, IDENT, via="mcp", method="POST", url=url, body=b"\x1f\x8b gzip")
+    assert bad.graphql is None and bad.graphql_body == b"\x1f\x8b gzip" and bad.is_mutation
+    get = api_forge_request(p, IDENT, via="mcp", method="GET", url=url)
+    assert get.graphql is None and get.graphql_body == b""
 
 
 def test_http_proxy_denial_never_reaches_upstream(monkeypatch):

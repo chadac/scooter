@@ -227,8 +227,8 @@ class Permissions:
         found = self._match(req)
         if found is None:
             return Outcome("deny", (), (
-                f"{self.provider}: {req.method} {req.path} is ambiguous: an encoded path, "
-                f"or parameters repeated or in a body that is not form or JSON ({self._where})"
+                f"{self.provider}: {req.method} {req.path} is ambiguous: an encoded path, a GraphQL body "
+                f"it can't read, or parameters repeated or in a body that is not form or JSON ({self._where})"
             ))
         scopes, covering = found
         if not scopes:
@@ -513,7 +513,10 @@ class Match:
             return None
         if self.git_ref is not None and not any(glob_match(self.git_ref, u.ref) for u in req.ref_updates or ()):
             return None
-        if self.graphql_types is not None or self.graphql_field is not None:
+        on_graphql = self.graphql_types is not None or self.graphql_field is not None
+        # An unread GraphQL body may hold any operation.
+        unread_graphql = on_graphql and req.graphql is None and req.graphql_body is not None
+        if on_graphql and not unread_graphql:
             if not any(self._op_matches(op.type, op.fields) for op in req.graphql or ()):
                 return None
         # Last, so only a request that otherwise matches can be ambiguous.
@@ -535,6 +538,8 @@ class Match:
             values = params.get(name, set()) if params is not None else None
             if values is not None and len(values) == 1 and any(glob_match(g, v, sep=None) for v in values for g in globs):
                 return None
+        if unread_graphql:
+            raise _Ambiguous
         return got
 
     def _op_matches(self, op_type: str, fields: tuple[str, ...]) -> bool:

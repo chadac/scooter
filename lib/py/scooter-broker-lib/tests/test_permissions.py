@@ -468,3 +468,15 @@ async def test_check_capability_applies_the_rule():
 def test_an_unknown_condition_fails_to_load():
     with pytest.raises(ValueError, match="unknown conditions"):
         Permissions.from_json("slack", {"capabilities": SLACK, "rules": {"post": {"effect": "allow", "requires": ["interactive"]}}})
+
+
+async def test_an_unread_graphql_body_is_ambiguous_not_unclassified():
+    p = perms({"pr.create": "deny"}, "allow", FORGE)
+    unread = req("POST", "/graphql", graphql=None, graphql_body=b"{not json")
+    assert p.classify(unread) is None
+    d = await p.check(unread)
+    assert not d.allowed and "GraphQL body" in d.reason
+    # A GET's body is never parsed, so it's unread too.
+    assert not (await p.check(req("GET", "/graphql", graphql=None, graphql_body=b""))).allowed
+    # REST requests carry no GraphQL body and classify as before.
+    assert (await p.check(req("GET", "/repos/acme/x", repo="acme/x"))).allowed
