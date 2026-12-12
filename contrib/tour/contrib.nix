@@ -55,7 +55,10 @@ in
           description = "Make the current conversation the user's Getting started one and run the tour there.";
           tools = [ "tour_start" ];
         };
-        rules.start = lib.mkDefault { effect = "ask"; approvers = [ "role:admin" ]; };
+        # With no admins at all (the local preset), the owner approves instead.
+        rules.start = lib.mkDefault (if builtins.elem "admin" top.scooter.unfillableRoles
+          then { effect = "ask"; }
+          else { effect = "ask"; approvers = [ "role:admin" ]; });
       };
 
       skills."scooter-tour.md" = ./skills/scooter-tour.md;
