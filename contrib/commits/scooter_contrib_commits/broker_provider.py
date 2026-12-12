@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from scooter_broker_lib import commit_identity
+from scooter_broker_lib import commit_identity, onboarding
 from scooter_broker_lib.approvals import HostCards
 from scooter_broker_lib.commit_identity import Person
 from scooter_broker_lib.context import BrokerContext
@@ -36,4 +36,9 @@ def commits(ctx: BrokerContext) -> Provider:
         return found.person if found else None
 
     commit_identity.provide_chosen(chosen)
+    onboarding.register_check("commit-identity", lambda grant: _has(store, grant.user))
     return Provider(name="commits", transports=[transport, proposals, tools], enabled=True)
+
+
+async def _has(store: CommitIdentityStore, user: str) -> bool:
+    return await store.get(user) is not None

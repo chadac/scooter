@@ -1,4 +1,4 @@
-"""The tour provider: the highlight card's approvals, their routes and the agent tools."""
+"""The tour provider: highlight cards, the onboarding tour's progress, their routes and the agent tools."""
 
 from __future__ import annotations
 
@@ -13,15 +13,24 @@ from scooter_broker_lib.types import Provider
 from . import mcp_tools
 from .cards import tour_cards
 from .config import settings
+from .steps import Step
+from .store import TourStore
+from .transport import Onboarding
 
 
 @register_provider(name="tour")
 def tour(ctx: BrokerContext) -> Provider:
     highlights = tour_cards()
+    onboarding = Onboarding()
     tools = McpTools(server=mcp_tools.mcp)
+    transports = [highlights, onboarding, tools]
     if not settings.tour_enabled:
-        return Provider(name="tour", transports=[highlights, tools], enabled=False)
+        return Provider(name="tour", transports=transports, enabled=False)
 
     highlights.configure(ctx.store_config, HostCards(settings.agent_host_url) if settings.agent_host_url else None)
     mcp_tools.configure(json.loads(settings.tour_anchors), ctx.owners, highlights)
-    return Provider(name="tour", transports=[highlights, tools], enabled=True)
+    onboarding.store = TourStore(ctx.contrib_store_config("tour"))
+    onboarding.steps = [Step.parse(s) for s in json.loads(settings.tour_steps)]
+    onboarding.intro = settings.tour_intro
+    mcp_tools.configure_onboarding(onboarding.store, onboarding.steps, onboarding.intro, settings.agent_host_url)
+    return Provider(name="tour", transports=transports, enabled=True)

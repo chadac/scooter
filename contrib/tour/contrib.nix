@@ -1,32 +1,106 @@
-# tour's declaration: the agent points the user at a part of the app with a coachmark.
+# tour's declaration: the agent points the user at a part of the app with a coachmark,
+# and runs the onboarding tour built from every enabled contrib's `onboarding.steps`.
 { config, lib, ... }:
 
 let
-  enabled = lib.filterAttrs (_: c: c.enable) config.contribs;
+  top = config;
+  enabled = lib.filterAttrs (_: c: c.enable) top.contribs;
   anchors = import ../ui-anchors.nix { inherit lib; } enabled;
+  steps = import ../onboarding.nix { inherit lib; } enabled;
 in
 {
-  contribs.tour = {
-    src = ./.;
-
-    services.broker = {
-      enable = true;
-      env.TOUR_ENABLED = "true";
-      env.TOUR_ANCHORS = builtins.toJSON (lib.mapAttrs (_: a: { inherit (a) label description; }) anchors);
+  contribs.tour = { config, ... }: {
+    options.intro = lib.mkOption {
+      type = lib.types.str;
+      default = ''
+        Welcome to Scooter. Each conversation is an agent with its own sandbox: a Linux
+        machine where it runs commands, edits code and opens pull requests. This tour
+        walks you through what it can do and sets up what it needs, one step at a time.
+      '';
+      description = ''
+        What the user's "Getting started" conversation opens with, in plain words.
+        Add the deployment's own steps under `contribs.tour.onboarding.steps`.
+      '';
     };
 
-    # Only the owner sees and answers a highlight.
-    approvals = {
-      gatedOption = "ack";
-      blockedTitle = "Only the conversation's owner sees this.";
-      blockedHint = "Only the conversation's owner sees this.";
-    };
+    config = {
+      src = ./.;
 
-    skills."scooter-tour.md" = ./skills/scooter-tour.md;
+      # Its own database, contrib_tour, with its own Atlas history.
+      db = {
+        enable = true;
+        tables.tour_progress = { };
+        tables.tour_users = { };
+      };
 
-    ui.interruptRenderers."tour.highlight" = {
-      entry = "ui/Coachmark.tsx";
-      placement = "overlay";
+      services.broker = {
+        enable = true;
+        pythonDeps = ps: [ ps.aiosqlite ];
+        env.TOUR_ENABLED = "true";
+        env.TOUR_ANCHORS = builtins.toJSON (lib.mapAttrs (_: a: { inherit (a) label description; }) anchors);
+        env.TOUR_STEPS = builtins.toJSON (map (s: removeAttrs s [ "contrib" "order" ]) steps);
+        env.TOUR_INTRO = config.intro;
+      };
+
+      # Only the owner sees and answers a highlight.
+      approvals = {
+        gatedOption = "ack";
+        blockedTitle = "Only the conversation's owner sees this.";
+        blockedHint = "Only the conversation's owner sees this.";
+      };
+
+      skills."scooter-tour.md" = ./skills/scooter-tour.md;
+
+      # The core's own steps; other contribs add theirs.
+      onboarding.steps = {
+        models = {
+          title = "Pick a model";
+          why = "Each conversation runs on one model; a faster one suits quick jobs, a stronger one hard problems.";
+          order = 10;
+          anchor = "composer.model-picker";
+          optional = true;
+        };
+        privacy = {
+          title = "Private or shared";
+          why = "A shared conversation is visible to your team; a private one is yours alone, and only a private one can act as you.";
+          order = 20;
+          anchor = "header.privacy";
+        };
+        services = {
+          title = "Open the sandbox's tools";
+          why = "A terminal, notebooks and VS Code run in the sandbox, and open in your browser.";
+          order = 80;
+          anchor = "panel.services";
+          optional = true;
+        };
+        scheduled-tasks = {
+          title = "Run something on a schedule";
+          why = "The agent can do a job every morning, or once at a set time, without you asking each time.";
+          order = 90;
+          settingsTab = "tasks";
+          optional = true;
+        };
+      };
+
+      ui.interruptRenderers."tour.highlight" = {
+        entry = "ui/Coachmark.tsx";
+        placement = "overlay";
+      };
+
+      ui.sidebar = {
+        label = "Getting started";
+        order = 10;
+        entry = "ui/SidebarItem.tsx";
+        api = true;
+      };
+
+      # A link anyone can be sent: it opens their own "Getting started" conversation.
+      ui.views.getting-started = {
+        label = "Getting started";
+        entry = "ui/GettingStarted.tsx";
+        api = true;
+        switcher = false;
+      };
     };
   };
 }

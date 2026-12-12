@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from scooter_broker_lib import ssh_keys
+from scooter_broker_lib import onboarding, ssh_keys
 from scooter_broker_lib.autolink import Link, rule
 from scooter_broker_lib.commit_identity import Person, register_commit_identity
 from scooter_broker_lib.context import BrokerContext
@@ -84,6 +84,7 @@ def github(ctx: BrokerContext | None = None) -> Provider:
             auths.append(auth)
         routes.append(Route(c, source))
     if auths:
+        onboarding.register_check("link-github", lambda grant: _linked(auths, grant.user))
         transports += [*auths, user_auth.LinkableConnections([
             {"name": a.connection, "label": a.forge.label, "oauth": a.forge.oauth_enabled} for a in auths
         ])]
@@ -167,3 +168,11 @@ def _register_commit_identity(
             if profile := await auth.profile(user):
                 return Person(profile.name, profile.email)
         return None
+
+
+async def _linked(auths: list[user_auth.UserAuth], user: str) -> bool:
+    """The user linked an account on any of the connections."""
+    for auth in auths:
+        if await auth.account(user) is not None:
+            return True
+    return False

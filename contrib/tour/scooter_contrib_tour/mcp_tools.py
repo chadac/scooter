@@ -1,4 +1,4 @@
-"""tour's agent tools: list the anchors, highlight one, clear it."""
+"""tour's agent tools: list the anchors, highlight one, clear it, and run the onboarding tour."""
 
 from __future__ import annotations
 
@@ -9,8 +9,11 @@ from fastmcp import FastMCP
 from scooter_broker_lib.approvals import Approvals, ConditionsUnmet, TooManyPending
 from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult
 from scooter_broker_lib.owner import OwnerResolver
+from scooter_broker_lib.state import publish_state
 
 from .cards import MAX_LABEL, MAX_TEXT, Highlight
+from .steps import Step, finished, statuses
+from .store import STATUSES, TourStore
 
 mcp = FastMCP(name="tour")
 
@@ -18,11 +21,20 @@ mcp = FastMCP(name="tour")
 _anchors: dict[str, dict[str, str]] = {}
 _owners: OwnerResolver | None = None
 _highlights: Approvals[Highlight] | None = None
+_store: TourStore | None = None
+_steps: list[Step] = []
+_intro = ""
+_agent_host_url = ""
 
 
 def configure(anchors: dict[str, dict[str, str]], owners: OwnerResolver | None, highlights: Approvals[Highlight] | None) -> None:
     global _anchors, _owners, _highlights
     _anchors, _owners, _highlights = anchors, owners, highlights
+
+
+def configure_onboarding(store: TourStore | None, steps: list[Step], intro: str, agent_host_url: str = "") -> None:
+    global _store, _steps, _intro, _agent_host_url
+    _store, _steps, _intro, _agent_host_url = store, steps, intro, agent_host_url
 
 
 @mcp.tool
@@ -97,3 +109,57 @@ async def ui_clear(ctx: ToolContext = ToolContextDep) -> ToolResult:
         return ToolResult.error("no conversation for this caller")
     n = await _clear(conversation)
     return ToolResult.ok("Cleared the highlight." if n else "No highlight was showing.")
+
+
+_PRIVATE_ONLY = (
+    "The tour runs only in the user's own private conversation, with no one else's messages in it. "
+    "Ask them to open /getting-started instead."
+)
+
+
+@mcp.tool
+async def tour_steps(ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """The onboarding tour for this conversation's owner: the deployment's intro, then each
+    step in order with its status (todo, done or skipped), why it matters, and the settings
+    tab or UI anchor that shows it. Only in the owner's own private conversation."""
+    if _store is None:
+        return ToolResult.error("the onboarding tour is not configured here")
+    grant = await _owners.grant(ctx.identity) if _owners else None
+    if grant is None:
+        return ToolResult.error(_PRIVATE_ONLY)
+    if not _steps:
+        return ToolResult.ok("This deployment's tour has no steps.")
+    status = await statuses(_steps, _store, grant)
+    return ToolResult.ok(json.dumps({
+        "intro": _intro,
+        "finished": finished(_steps, status),
+        "steps": [
+            {"id": s.id, "status": status[s.id], "title": s.title, "why": s.why, "optional": s.optional,
+             **({"settings_tab": s.settings_tab} if s.settings_tab else {}),
+             **({"anchor": s.anchor} if s.anchor else {})}
+            for s in _steps
+        ],
+    }))
+
+
+@mcp.tool
+async def tour_mark(step: str, status: str, ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """Record a tour step for this conversation's owner: "done" once they've set it up or
+    seen it, "skipped" when they'd rather not, "todo" to undo either. The checklist in their
+    sidebar updates. Only in the owner's own private conversation."""
+    if _store is None:
+        return ToolResult.error("the onboarding tour is not configured here")
+    grant = await _owners.grant(ctx.identity) if _owners else None
+    if grant is None:
+        return ToolResult.error(_PRIVATE_ONLY)
+    step = step.strip()
+    if step not in {s.id for s in _steps}:
+        return ToolResult.error(f'"{step}" is not a tour step; tour_steps lists them')
+    status = status.strip().lower()
+    if status not in (*STATUSES, "todo"):
+        return ToolResult.error('status must be "done", "skipped" or "todo"')
+    await _store.mark(grant.user, step, None if status == "todo" else status)
+    await publish_state(_agent_host_url, ctx.identity.conversation_id or "", "tour")
+    now = await statuses(_steps, _store, grant)
+    left = [s.id for s in _steps if now[s.id] == "todo"]
+    return ToolResult.ok(f"Marked {step} {status}. " + (f"Still to do: {', '.join(left)}." if left else "Every step is done or skipped."))
