@@ -1,6 +1,6 @@
 /**
  * Tier 3 E2E: the agent asks the user a question and blocks until it is answered, drawn by the
- * ask-user contrib's card through the Approvals-tab renderer slot.
+ * ask-user contrib's card, drawn under the chat rather than in the Approvals tab.
  *
  * Drives the fake agent's "??<question>" directive, which raises one `ask-user.questions` request
  * over the permission round-trip and reports the answer it got back. The manifest is served by a
@@ -12,7 +12,7 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "./fixtures.js";
 
-const CARD = { contrib: "ask-user", entry: "ask-user/ui/QuestionCard.tsx" };
+const CARD = { contrib: "ask-user", entry: "ask-user/ui/QuestionCard.tsx", placement: "thread" };
 
 async function serveRenderers(page: Page, interruptRenderers: Record<string, unknown>) {
   await page.route("**/contrib/manifest.json", (route) =>
@@ -26,7 +26,7 @@ async function serveRenderers(page: Page, interruptRenderers: Record<string, unk
 
 const sel = {
   approvalsTab: '[data-testid="right-panel-tab-approvals"]',
-  panel: '[data-testid="interrupt-panel"]',
+  thread: '[data-testid="thread-interrupts"]',
   card: '[data-testid="question-request"]',
   text: '[data-testid="question-text"]',
   option: '[data-testid="question-option"]',
@@ -51,7 +51,9 @@ test.describe("agent asks the user a question", () => {
       await chat.send("??Which database should we use?");
 
       await expect(page.locator(sel.card)).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator(sel.approvalsTab)).toHaveAttribute("aria-selected", "true");
+      // It sits under the chat, so the Approvals tab isn't opened for it.
+      await expect(page.locator(sel.thread).locator(sel.card)).toBeVisible();
+      await expect(page.locator(sel.approvalsTab)).not.toHaveAttribute("aria-selected", "true");
       await expect(page.locator(sel.text)).toHaveText("Which database should we use?");
       await expect(page.locator(sel.option)).toHaveCount(2);
       // Nothing is chosen yet, so there is nothing to send.
@@ -70,7 +72,7 @@ test.describe("agent asks the user a question", () => {
         }
         await expect(page.getByText(/you answered: SQLite/).first()).toBeVisible({ timeout: 15_000 });
       }).toPass({ timeout: 90_000 });
-      await expect(page.locator(sel.panel)).toHaveCount(0, { timeout: 10_000 });
+      await expect(page.locator(sel.thread)).toHaveCount(0, { timeout: 10_000 });
       await expect(page.locator(sel.waitingDot)).toHaveCount(0, { timeout: 30_000 });
     });
 
@@ -104,7 +106,7 @@ test.describe("agent asks the user a question", () => {
         }
         await expect(page.getByText(/question dismissed/).first()).toBeVisible({ timeout: 10_000 });
       }).toPass({ timeout: 60_000 });
-      await expect(page.locator(sel.panel)).toHaveCount(0, { timeout: 10_000 });
+      await expect(page.locator(sel.thread)).toHaveCount(0, { timeout: 10_000 });
     });
   });
 

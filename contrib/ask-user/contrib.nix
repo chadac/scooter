@@ -1,7 +1,7 @@
 # ask-user's declaration: the agent asks the user multiple-choice questions and waits
 # for the answers. Claude's AskUserQuestion is made a blocking tool whose input is
 # sent as an `ask-user.questions` request, and ui/QuestionCard.tsx draws that request
-# in the Approvals tab. No service half: its database is owned by agent-host.
+# under the chat, where the user is already looking. No service half: its database is owned by agent-host.
 {
   contribs.ask-user = {
     src = ./.;
@@ -12,7 +12,10 @@
         "The user dismissed these questions without answering. Do not ask them again: "
         + "proceed with your best judgement and say which option you assumed.";
     };
-    ui.interruptRenderers."ask-user.questions".entry = "ui/QuestionCard.tsx";
+    ui.interruptRenderers."ask-user.questions" = {
+      entry = "ui/QuestionCard.tsx";
+      placement = "thread";
+    };
     # When to ask with the tool rather than in the reply.
     skills."ask-user.md" = ./skills/ask-user.md;
 
