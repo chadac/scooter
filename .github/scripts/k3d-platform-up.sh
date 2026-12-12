@@ -52,6 +52,11 @@ phase "cluster+registry"
 # A `.localhost` name resolves to 127.0.0.1 on the host (skopeo pushes to it) and
 # to the registry container inside the cluster (containerd pulls from it), so one
 # image ref works on both sides; see k3dImages in flake.nix.
+# shellcheck source=test/support/k3d-crun.sh
+. "$(dirname "$0")/../../test/support/k3d-crun.sh"
+mapfile -t crun_args < <(k3d_crun_args .)
+[ ${#crun_args[@]} -gt 0 ] || { echo "ERROR: building crun failed"; exit 1; }
+
 nix shell nixpkgs#k3d nixpkgs#kubectl -c bash -c '
   # Persist the registry blob store when the runner provides one (self-hosted
   # bind-mounts /var/lib/k3d-registry), so pushes can skip layers already present.
@@ -75,9 +80,10 @@ nix shell nixpkgs#k3d nixpkgs#kubectl -c bash -c '
     k3d registry create scooter-reg.localhost --port 5800 $reg_vol
   fi
   # shellcheck disable=SC2086  # intentional word-split: empty means "no flag"
-  k3d cluster create scooter-ci --no-lb --wait --registry-use k3d-scooter-reg.localhost:5800 $ctd_vol
+  k3d cluster create scooter-ci --no-lb --wait --registry-use k3d-scooter-reg.localhost:5800 $ctd_vol "$@"
   k3d kubeconfig merge scooter-ci --kubeconfig-merge-default
-'
+' _ "${crun_args[@]}"
+nix shell nixpkgs#kubectl -c bash -c ". test/support/k3d-crun.sh && wait_for_crun_runtimeclass"
 
 echo "Waiting for registry to be ready..."
 max_attempts=30

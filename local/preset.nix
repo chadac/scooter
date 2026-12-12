@@ -280,9 +280,8 @@ in
             mkDefault "${config.scooter.namespace}-local-identity@kubernetescrd";
         };
 
-        # Plain-runc k3d cannot confine; the one trusted user accepts that.
-        sandboxUserNamespace = mkDefault false;
-        allowUnconfinedSandbox = mkDefault true;
+        # scooter-local gives the k3d node crun.
+        sandboxRuntimeClass = mkDefault "crun";
 
         # One of everything.
         replicas = mkDefault 1;

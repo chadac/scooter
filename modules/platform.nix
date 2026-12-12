@@ -544,8 +544,8 @@ in
         which then applies to the HOST user namespace: any code in any conversation
         effectively has root on the node. Evaluation and agent-host startup both
         fail on an unconfined sandbox unless this is set. Only for a single-user
-        machine whose cluster cannot run user namespaces, such as the k3d node of
-        `nix run .#local`.
+        machine whose cluster cannot run user namespaces, such as k3d on a Docker
+        that itself runs in a user namespace.
       '';
     };
     sandboxGpuResource = mkOption {

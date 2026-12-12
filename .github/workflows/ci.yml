@@ -670,6 +670,7 @@ jobs:
               # the converge spec.
               - 'services/agent-host/src/session/k8sProvisioner.ts'
               - 'test/support/cluster.ts'
+              - 'test/support/k3d-crun.sh'
             # `example` and `platform` are separate outputs so the platform smoke and
             # the sandbox-image specs can run independently.
             example:
@@ -843,23 +844,15 @@ jobs:
           skipAddingSubstituter: ${{ startsWith(runner.name, 'onprem') }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-      # The rancher/k3s image ships only runc, which gives non-privileged systemd no writable cgroup,
-      # and a user-namespaced pod cannot fall back to `privileged`. So hand the node a crun (plus the
-      # store it links against). k3s detects it on PATH and registers the `crun` RuntimeClass.
+      # k3s 1.35 plus nix crun, like every test cluster.
       - name: create k3d cluster (k3s 1.35, with crun)
         run: |
           set -euo pipefail
-          crun=$(readlink -f "$(nix build --no-link --print-out-paths nixpkgs#crun)/bin/crun")
-          nix shell nixpkgs#k3d nixpkgs#kubectl -c k3d cluster create scooter-userns --no-lb --wait \
-            --image rancher/k3s:v1.35.4-k3s1 \
-            -v /nix/store:/nix/store:ro@server:0 \
-            -v "$crun:/usr/local/bin/crun:ro@server:0"
+          . test/support/k3d-crun.sh
+          mapfile -t crun_args < <(k3d_crun_args .)
+          nix shell nixpkgs#k3d -c k3d cluster create scooter-userns --no-lb --wait "${crun_args[@]}"
           nix shell nixpkgs#k3d -c k3d kubeconfig merge scooter-userns --kubeconfig-merge-default
-          for _ in $(seq 60); do
-            nix shell nixpkgs#kubectl -c kubectl get runtimeclass crun >/dev/null 2>&1 && break
-            sleep 2
-          done
-          nix shell nixpkgs#kubectl -c kubectl get runtimeclass crun
+          nix shell nixpkgs#kubectl -c bash -c ". test/support/k3d-crun.sh && wait_for_crun_runtimeclass"
 
       - name: build + import sandbox image
         run: |
