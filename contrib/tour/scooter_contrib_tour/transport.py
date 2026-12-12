@@ -1,6 +1,7 @@
 """tour's onboarding routes, mounted under /tour/*.
 
     GET /user/tour           {intro, steps (each with its status), finished, conversation_id, dismissed, started}
+                             conversation_id is null once that conversation is shared or has others' messages
     PUT /user/steps/{id}     {status: "done" | "skipped" | null}: mark a step, or clear the mark
     PUT /user/conversation   {conversation_id}: remember the user's "Getting started" conversation
     PUT /user/dismissed      {dismissed}: hide or show the checklist
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
+from scooter_broker_lib.owner import OwnerResolver
 from scooter_broker_lib.types import AuthDependency, Provider
 from scooter_broker_lib.user import user_grant
 from scooter_broker_lib.user_secrets import UserGrant
@@ -27,12 +29,23 @@ class Onboarding:
     store: TourStore | None = None
     steps: list[Step] = field(default_factory=list)
     intro: str = ""
+    owners: OwnerResolver | None = None
     name: str = "tour"
 
     def _ready(self) -> TourStore:
         if self.store is None:
             raise HTTPException(status_code=503, detail="the tour is not configured")
         return self.store
+
+    async def _usable(self, conversation_id: str | None, user: str) -> str | None:
+        """The saved conversation, None once the tour can't run there."""
+        if not conversation_id or self.owners is None:
+            return conversation_id
+        access = await self.owners.access(conversation_id)
+        # Unknown access keeps it: the page drops deleted ones itself.
+        if access is not None and access.acting_user != user:
+            return None
+        return conversation_id
 
     def routes(self, provider: Provider, authed: AuthDependency) -> APIRouter:
         router = APIRouter()
@@ -47,7 +60,7 @@ class Onboarding:
                 "intro": self.intro,
                 "steps": payload(self.steps, status),
                 "finished": finished(self.steps, status),
-                "conversation_id": user.conversation_id if user else None,
+                "conversation_id": await self._usable(user.conversation_id, grant.user) if user else None,
                 "dismissed": bool(user and user.dismissed),
                 "started": user is not None,
             }
