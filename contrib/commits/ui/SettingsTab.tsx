@@ -2,7 +2,7 @@
 //
 // Calls go through contribFetch, relayed to /commits/user/<path> as the signed-in user.
 import { useCallback, useEffect, useState } from "react";
-import { Button, contribFetch, ErrorState, Spinner, monoInputClass } from "@/src/contrib/sdk";
+import { Button, contribFetch, ErrorState, Spinner, monoInputClass, useSettingsReport } from "@/src/contrib/sdk";
 
 interface Identity {
   name: string;
@@ -25,6 +25,7 @@ export default function CommitIdentitySettingsTab() {
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const report = useSettingsReport();
 
   const show = (got: Identity | null) => {
     setIdentity(got);
@@ -48,11 +49,12 @@ export default function CommitIdentitySettingsTab() {
   if (error) return <ErrorState title="Couldn't load your commit identity" error={error} />;
   if (!loaded) return <Spinner />;
 
-  const run = async (init: RequestInit) => {
+  const run = async (init: RequestInit, done: string) => {
     setSaving(true);
     setSaveError(null);
     try {
       show(await api(init));
+      report(done);
     } catch (e) {
       setSaveError(String(e));
     } finally {
@@ -60,8 +62,8 @@ export default function CommitIdentitySettingsTab() {
     }
   };
   const save = () =>
-    run({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, email }) });
-  const clear = () => run({ method: "DELETE" });
+    run({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, email }) }, "set the commit identity");
+  const clear = () => run({ method: "DELETE" }, "cleared the commit identity");
   const dirty = name !== (identity?.name ?? "") || email !== (identity?.email ?? "");
 
   return (

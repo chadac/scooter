@@ -412,6 +412,7 @@ in
       handoff.enable = mkDefault true;
       kanban.enable = mkDefault true;
       personalization.enable = mkDefault true;
+      settings.enable = mkDefault true;
       shares.enable = mkDefault true;
       skills.enable = mkDefault true;
     };

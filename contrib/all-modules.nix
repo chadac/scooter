@@ -38,6 +38,7 @@
     ./math/contrib.nix
     ./mcpservers/contrib.nix
     ./personalization/contrib.nix
+    ./settings/contrib.nix
     ./shares/contrib.nix
     ./skills/contrib.nix
     ./slack/contrib.nix

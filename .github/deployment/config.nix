@@ -44,6 +44,7 @@
     slack.enable = true;
     snowflake.enable = true;
     spinnaker.enable = true;
+    settings.enable = true;
     ssh.enable = true;
     apikeys.enable = true;
     web-review.enable = true;

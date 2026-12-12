@@ -2,7 +2,7 @@
 //
 // Calls go through contribFetch, relayed to /ssh/user/<path> as the signed-in user.
 import { useCallback, useEffect, useState } from "react";
-import { Button, contribFetch, ErrorState, Spinner, monoInputClass } from "@/src/contrib/sdk";
+import { Button, contribFetch, ErrorState, Spinner, monoInputClass, useSettingsReport } from "@/src/contrib/sdk";
 
 interface Key {
   public_key: string;
@@ -21,6 +21,7 @@ export default function SshKeySettingsTab() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [rotating, setRotating] = useState(false);
+  const report = useSettingsReport();
 
   const load = useCallback(async () => {
     try {
@@ -41,6 +42,7 @@ export default function SshKeySettingsTab() {
   const copy = async () => {
     await navigator.clipboard.writeText(key.public_key);
     setCopied(true);
+    report("copied the SSH public key");
     setTimeout(() => setCopied(false), 1500);
   };
   const rotate = async () => {
@@ -48,6 +50,7 @@ export default function SshKeySettingsTab() {
     setRotating(true);
     try {
       setKey(await api("rotate", { method: "POST" }));
+      report("replaced the SSH key");
     } catch (e) {
       setError(String(e));
     } finally {

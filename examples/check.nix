@@ -2145,14 +2145,14 @@ let
     ++ (let r = renderersWith { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; placement = "thread"; }; }; in
         if r."ask-user.more".placement or null == "thread" && r."ask-user.questions".placement or null == "approvals" then [ ]
         else [ "an interrupt renderer's placement is not in the manifest" ])
-    ++ (if cardRequiresOf { } == null then [ ]
+    ++ (if cardRequiresOf { contribs.settings.enable = nixpkgsLib.mkForce false; } == null then [ ]
         else [ "broker.env.CARD_REQUIRES is set though no card kind requires anything" ])
-    ++ (if cardRequiresOf { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; requires = [ "sealed" ]; }; }
-          == { "ask-user.more" = [ "sealed" ]; } then [ ]
+    ++ (if (cardRequiresOf { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; requires = [ "sealed" ]; }; })."ask-user.more" or null
+          == [ "sealed" ] then [ ]
         else [ "a card kind's requires does not reach broker.env.CARD_REQUIRES" ])
     ++ (let env = hostEnvOf { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; requires = [ "sealed" ]; }; };
             m = builtins.filter (x: x.name == "GATED_CARD_KINDS_JSON") env; in
-        if m != [ ] && builtins.fromJSON (builtins.head m).value == [ "ask-user.more" ] then [ ]
+        if m != [ ] && builtins.elem "ask-user.more" (builtins.fromJSON (builtins.head m).value) then [ ]
         else [ "a card kind with requires is not in host.env.GATED_CARD_KINDS_JSON, so an agent could raise it unchecked" ])
     ++ (if !(builtins.tryEval (builtins.deepSeq (hostEnvOf { contribs.ask-user.agent.blockingTools.Other.kind = "aws.x"; }) true)).success then [ ]
         else [ "a blocking tool kind outside `<contrib>.` rendered" ])

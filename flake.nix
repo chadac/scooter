@@ -529,6 +529,7 @@
             contrib-files = contribs.packages.files.broker;
             contrib-handoff = contribs.packages.handoff.broker;
             contrib-personalization = contribs.packages.personalization.broker;
+            contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
             contrib-apikeys = contribs.packages.apikeys.broker;
             contrib-apikeys-webhooks = contribs.packages.apikeys.webhooks;
@@ -804,6 +805,7 @@
             contrib-files = contribs.packages.files.broker;
             contrib-handoff = contribs.packages.handoff.broker;
             contrib-personalization = contribs.packages.personalization.broker;
+            contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
             contrib-apikeys = contribs.packages.apikeys.broker;
             contrib-apikeys-webhooks = contribs.packages.apikeys.webhooks;
