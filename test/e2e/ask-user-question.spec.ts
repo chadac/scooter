@@ -27,6 +27,7 @@ async function serveRenderers(page: Page, interruptRenderers: Record<string, unk
 const sel = {
   approvalsTab: '[data-testid="right-panel-tab-approvals"]',
   thread: '[data-testid="thread-interrupts"]',
+  chip: '[data-testid="open-question-chip"]',
   card: '[data-testid="question-request"]',
   text: '[data-testid="question-text"]',
   option: '[data-testid="question-option"]',
@@ -74,6 +75,21 @@ test.describe("agent asks the user a question", () => {
       }).toPass({ timeout: 90_000 });
       await expect(page.locator(sel.thread)).toHaveCount(0, { timeout: 10_000 });
       await expect(page.locator(sel.waitingDot)).toHaveCount(0, { timeout: 30_000 });
+    });
+
+    test("scrolled away from an open question, a chip brings it back", async ({ chat, page }) => {
+      await chat.open();
+      for (let i = 0; i < 3; i++) await chat.sendTurn("filler ".repeat(120));
+      await chat.send("??Which database should we use?");
+      const card = page.locator(sel.thread).locator(sel.card);
+      await expect(card).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator(sel.chip)).toHaveCount(0);
+
+      await page.locator('[data-slot="aui_thread-viewport"]').evaluate((el) => (el.scrollTop = 0));
+      await expect(page.locator(sel.chip)).toContainText(/Open question:\s*Which database should we use\?/);
+      await page.locator(sel.chip).click();
+      await expect(card).toBeInViewport();
+      await expect(page.locator(sel.chip)).toHaveCount(0);
     });
 
     test("a typed answer replaces the options", async ({ chat, page }) => {
