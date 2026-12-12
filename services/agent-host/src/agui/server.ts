@@ -19,6 +19,7 @@ import type { createAcpSocket } from "../acp/conversationSocket.js";
 type AcpSocketHandler = ReturnType<typeof createAcpSocket>;
 import { logger, withConversation } from "../log.js";
 import { isDbUnavailable } from "../db/pgPool.js";
+import { callerAuthExempt, type CallerAuth } from "../auth/callerAuth.js";
 import type { AccessCheck } from "../session/access.js";
 
 const log = logger("agui");
@@ -233,6 +234,8 @@ export interface AguiServer {
   useAcpSocket(acp: AcpSocketHandler): void;
   /** Register a raw WebSocket upgrade handler for an exact pathname, consulted before the proxy; the handler owns the socket. */
   onUpgrade(pathname: string, handler: (req: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => void): void;
+  /** Require the router/controller caller token before any route runs. */
+  useCallerAuth(auth: CallerAuth): void;
   /** Set the verifier that decides whether a /agui request is the trusted webhooks caller, gating the privileged `owner` field. */
   useOwnerVerifier(verify: (req: import("node:http").IncomingMessage) => Promise<boolean>): void;
   /** Set the visibility check run before /agui and /sessions/:id/* touch a conversation. */
@@ -274,6 +277,7 @@ export function createAguiServer(): AguiServer {
   let mountedAcp: AcpSocketHandler | undefined;
   // Exact-pathname WS upgrade handlers, consulted before the proxy on `upgrade`.
   const upgradeHandlers = new Map<string, (req: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => void>();
+  let callerAuth: CallerAuth | undefined;
   let ownerVerifier: ((req: IncomingMessage) => Promise<boolean>) | undefined;
   let accessCheck: AccessCheck | undefined;
   let identityResolver: ((req: IncomingMessage) => ResolvedUser | Promise<ResolvedUser>) | undefined;
@@ -360,9 +364,24 @@ export function createAguiServer(): AguiServer {
     return true;
   };
 
+  const admitUpgrade = async (req: IncomingMessage): Promise<boolean> => {
+    if (!callerAuth) return true;
+    const verdict = await callerAuth.check(req);
+    return verdict === "ok" || callerAuth.mode !== "enforce";
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const parts = url.pathname.split("/").filter(Boolean);
+
+    if (callerAuth && !callerAuthExempt(req.method, url.pathname)) {
+      const verdict = await callerAuth.check(req);
+      if (verdict !== "ok" && callerAuth.mode === "enforce") {
+        const status = verdict === "unavailable" ? 503 : 401;
+        res.writeHead(status, { "Content-Type": "application/json" }).end('{"error":"caller not authenticated"}');
+        return;
+      }
+    }
 
     // A request routed from a sandbox host reaches web services and nothing else, even if the
     // router let something else through.
@@ -649,7 +668,7 @@ export function createAguiServer(): AguiServer {
         server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
         server.headersTimeout = KEEP_ALIVE_TIMEOUT_MS + 1_000;
         // WebSocket upgrades for registered handlers and proxied services.
-        server.on("upgrade", (req, socket, head) => {
+        const dispatchUpgrade = (req: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => {
           const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
           const registered = upgradeHandlers.get(pathname);
           if (registered && sandboxLabelOf(req) === undefined) {
@@ -661,6 +680,15 @@ export function createAguiServer(): AguiServer {
           } else {
             socket.destroy();
           }
+        };
+        server.on("upgrade", (req, socket, head) => {
+          if (!callerAuth) return dispatchUpgrade(req, socket, head);
+          admitUpgrade(req)
+            .then((ok) => {
+              if (ok) dispatchUpgrade(req, socket, head);
+              else socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+            })
+            .catch(() => socket.destroy());
         });
         server.listen(port, () => resolve());
       });
@@ -701,6 +729,9 @@ export function createAguiServer(): AguiServer {
     },
     useAccessCheck(check) {
       accessCheck = check;
+    },
+    useCallerAuth(auth) {
+      callerAuth = auth;
     },
     useOwnerVerifier(verify) {
       ownerVerifier = verify;

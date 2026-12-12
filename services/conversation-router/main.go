@@ -421,7 +421,7 @@ func serveVia(shutdownCtx context.Context, w http.ResponseWriter, r *http.Reques
 	log := logger("proxy")
 	tw := &trackingWriter{ResponseWriter: w}
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = upstreamTransport
+	proxy.Transport = agentHostTransport
 	proxy.FlushInterval = -1 // flush immediately for SSE
 	proxy.ErrorHandler = func(ww http.ResponseWriter, rr *http.Request, e error) {
 		kind := classifyProxyError(e, shutdownCtx, rr.Context())

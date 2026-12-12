@@ -81,6 +81,12 @@ let
   # origin), else the agent-host directly.
   ingressBackend = if cfg.ui.enable then "ui" else "agent-host";
 
+  # A sandbox holding this audience could pass as agent-host's caller.
+  callerTokenAudience =
+    if builtins.elem "scooter-agent-host-caller" cfg.deployTools.tokenAudiences then
+      throw "scooter.deployTools.tokenAudiences must not contain scooter-agent-host-caller: every sandbox would get a token for agent-host's caller check."
+    else "scooter-agent-host-caller";
+
   # The /agui request body limit scooter.uploads implies ("144m" for the defaults).
   uploadMaxBody = import ./upload-max-body.nix { inherit (cfg.uploads) maxFileBytes maxFilesPerMessage; };
 
@@ -1316,6 +1322,30 @@ in
           `enforce` is on, a mismatch or rejection is only logged ("auth would reject").
         '';
       };
+      callerAuth = mkOption {
+        type = types.enum [ "off" "log" "enforce" ];
+        default = "log";
+        description = ''
+          How agent-host checks that a request came from the conversation router or
+          conversation-controller, which present a projected ServiceAccount token
+          (audience `scooter-agent-host-caller`), before it trusts the request's
+          identity headers. Without it, anything that reaches an agent-host pod past
+          the NetworkPolicy can claim to be any user. `log` counts unauthenticated
+          requests in `scooter_agent_host_caller_auth_total` and warns, but serves
+          them. `enforce` refuses them with 401 (503 while TokenReview is down for a
+          token it has not seen). Roll out `log` first, so the router and controller
+          send tokens before agent-host requires them. Callers admitted through
+          `networkPolicy.agentHostExtraIngress` must be in `callerServiceAccounts`.
+        '';
+      };
+      callerServiceAccounts = mkOption {
+        type = types.listOf types.str;
+        default = [ "conversation-router" "conversation-controller" ];
+        description = ''
+          ServiceAccounts in the platform namespace that may call agent-host
+          directly, checked under `callerAuth`.
+        '';
+      };
       enforce = mkOption {
         type = types.bool;
         default = true;
@@ -1885,6 +1915,11 @@ in
                   # Subagent creation goes through the router.
                   { name = "CONVERSATION_ROUTER_URL"; value = "http://agent-host.${cfg.namespace}.svc.cluster.local:8080"; }
                   { name = "CONVERSATION_ROUTER_TOKEN_PATH"; value = "/var/run/secrets/conversation-router/token"; }
+                  # Only these callers' identity headers are trusted; see scooter.auth.callerAuth.
+                  { name = "CALLER_AUTH_MODE"; value = cfg.auth.callerAuth; }
+                  { name = "CALLER_TOKEN_AUDIENCE"; value = callerTokenAudience; }
+                  { name = "CALLER_SERVICE_ACCOUNTS";
+                    value = lib.concatMapStringsSep "," (sa: "system:serviceaccount:${cfg.namespace}:${sa}") cfg.auth.callerServiceAccounts; }
                   # emptyDir hot cache of the AG-UI event log; the durable record is the
                   # history mirror.
                   { name = "LOCAL_STATE_PATH"; value = "/var/lib/agent-host/conversations"; }

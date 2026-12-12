@@ -139,6 +139,7 @@ export function inboundIdentityHeaders(): string[] {
     "x-auth-request-access-token",
     HANDOFF_USER_HEADER,
     HANDOFF_EMAIL_HEADER,
+    "x-scooter-caller-token",
   ];
 }
 

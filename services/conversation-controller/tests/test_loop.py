@@ -961,3 +961,36 @@ def test_reap_sandboxes_one_failure_does_not_abort_the_pass():
     k = FakeK8s([], [], sandboxes=[_suspended("conv-boom", 30), _suspended("conv-ok", 30)])
     k.pvcs = {"scooter-rw-conv-boom", "scooter-rw-conv-ok"}
     assert reap_sandboxes(k, ReapableRows({"conv-boom", "conv-ok"}), 7 * 86400.0, now_ms=0) == ["conv-ok"]
+
+
+def test_notify_revive_presents_the_caller_token(tmp_path, monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from conversation_controller import k8s as k8smod
+
+    seen: list[str | None] = []
+    done = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(self.headers.get(k8smod.CALLER_TOKEN_HEADER))
+            self.send_response(202)
+            self.end_headers()
+            done.set()
+
+        def log_message(self, *args):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    token = tmp_path / "token"
+    token.write_text("controller-token\n")
+    monkeypatch.setenv("CALLER_TOKEN_PATH", str(token))
+    monkeypatch.setattr(k8smod, "AGENT_HOST_PORT", srv.server_address[1])
+    try:
+        k8smod.ControllerK8s(namespace="x").notify_revive("127.0.0.1", "c1", 1)
+        assert done.wait(5), "revive push never arrived"
+    finally:
+        srv.shutdown()
+    assert seen == ["controller-token"]

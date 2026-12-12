@@ -47,6 +47,9 @@ export interface MetricsSink {
   /** A conversation hook ran. */
   hookRun?(attrs: { event: string; hook: string; decision: string }): void;
 
+  /** A request was checked for a caller token, by verdict. */
+  callerAuth?(attrs: { result: string }): void;
+
   /** Flush + shut down the exporter (called on graceful shutdown). */
   shutdown(): Promise<void>;
 }
@@ -102,6 +105,9 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
   });
   const persistenceErrors: Counter = meter.createCounter("agent_persistence_errors_total", {
     description: "Durable conversation-log append failures (a turn was lost).",
+  });
+  const callerAuths: Counter = meter.createCounter("scooter_agent_host_caller_auth_total", {
+    description: "Requests checked for a router/controller caller token, by result.",
   });
   const hookRuns: Counter = meter.createCounter("scooter_hook_runs_total", {
     description: "Conversation hook runs, by event, hook and decision.",
@@ -210,6 +216,10 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
       hookRuns.add(1, attrs);
     },
 
+    callerAuth(attrs) {
+      callerAuths.add(1, attrs);
+    },
+
     async shutdown() {
       try {
         await provider.shutdown(); // flushes the exporter
@@ -230,6 +240,7 @@ export function noopMetrics(): MetricsSink {
     brokerRequest() {},
     persistenceError() {},
     hookRun() {},
+    callerAuth() {},
     async shutdown() {},
   };
 }

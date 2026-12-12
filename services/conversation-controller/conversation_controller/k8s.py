@@ -52,6 +52,21 @@ def _module_cm_name(sandbox_name: str) -> str:
 # The env is not named AGENT_HOST_PORT because Kubernetes injects a service-link env of that name.
 AGENT_HOST_PORT = int(os.environ.get("REVIVE_TARGET_PORT", "8080"))
 REVIVE_TIMEOUT_SECONDS = float(os.environ.get("REVIVE_PUSH_TIMEOUT_SECONDS", "3"))
+CALLER_TOKEN_HEADER = "X-Scooter-Caller-Token"
+
+
+def caller_token_headers() -> dict[str, str]:
+    """The agent-host caller-token header from CALLER_TOKEN_PATH, or none when unmounted."""
+    path = os.environ.get("CALLER_TOKEN_PATH", "")
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            token = f.read().strip()
+    except OSError:
+        return {}
+    return {CALLER_TOKEN_HEADER: token} if token else {}
+
 
 _core: client.CoreV1Api | None = None
 _custom: client.CustomObjectsApi | None = None
@@ -123,7 +138,7 @@ class ControllerK8s:
         url = f"http://{host_ip}:{AGENT_HOST_PORT}/internal/revive/{conv_name}?gen={generation}"
 
         def _push() -> None:
-            req = urllib.request.Request(url, method="POST", data=b"")
+            req = urllib.request.Request(url, method="POST", data=b"", headers=caller_token_headers())
             try:
                 with urllib.request.urlopen(req, timeout=REVIVE_TIMEOUT_SECONDS) as resp:
                     if resp.status // 100 != 2:

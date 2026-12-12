@@ -671,6 +671,28 @@ let
     in builtins.concatMap (c: c.env or [ ]) ctrs;
   routerEnvVal = name: let m = builtins.filter (e: e.name == name) routerEnv; in if m == [ ] then "" else (builtins.head m).value;
   # The broker is a folder service by default, so kanban can make boards.
+  # agent-host trusts identity headers only from callers presenting this token.
+  callerAuthProblems =
+    let
+      ns = platform.config.scooter.namespace;
+      hostEnv = builtins.concatMap (c: c.env or [ ])
+        (builtins.attrValues (res.deployments.agent-host.spec.template.spec.containers or { }));
+      hostVal = name: let m = builtins.filter (e: e.name == name) hostEnv; in if m == [ ] then "" else (builtins.head m).value;
+      allowed = nixpkgsLib.splitString "," (hostVal "CALLER_SERVICE_ACCOUNTS");
+      presents = dep:
+        let
+          spec = res.deployments.${dep}.spec.template.spec;
+          auds = builtins.concatMap (v: map (s: s.serviceAccountToken.audience or "") (v.projected.sources or [ ])) (spec.volumes or [ ]);
+          env = builtins.concatMap (c: c.env or [ ]) (builtins.attrValues (spec.containers or { }));
+        in builtins.elem (hostVal "CALLER_TOKEN_AUDIENCE") auds && builtins.any (e: e.name == "CALLER_TOKEN_PATH") env;
+    in
+    nixpkgsLib.optional (hostVal "CALLER_AUTH_MODE" != "log") "agent-host.env.CALLER_AUTH_MODE is not log by default"
+    ++ builtins.concatMap (dep:
+        nixpkgsLib.optional (!(presents dep)) "${dep}: no caller token for agent-host CALLER_TOKEN_AUDIENCE"
+        ++ nixpkgsLib.optional (!(builtins.elem "system:serviceaccount:${ns}:${dep}" allowed)) "agent-host.env.CALLER_SERVICE_ACCOUNTS omits ${dep}")
+      [ "conversation-router" "conversation-controller" ]
+    ++ nixpkgsLib.optional (renders { scooter.deployTools.tokenAudiences = [ "scooter-agent-host-caller" ]; })
+      "deployTools.tokenAudiences with scooter-agent-host-caller rendered, handing every sandbox a caller token";
   folderServiceProblems = if routerEnvVal "FOLDER_SERVICE_ACCOUNTS" == "system:serviceaccount:${platform.config.scooter.namespace}:agent-broker" then [ ]
     else [ "router.env.FOLDER_SERVICE_ACCOUNTS lacks agent-broker, so kanban can't make boards" ];
   albPlatform = evalPlatform {
@@ -2372,7 +2394,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

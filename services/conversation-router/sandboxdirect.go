@@ -101,7 +101,7 @@ type directProxy struct {
 
 func newDirectProxy() *directProxy {
 	return &directProxy{
-		client:          &http.Client{Timeout: directLookupTimeout},
+		client:          &http.Client{Timeout: directLookupTimeout, Transport: agentHostTransport},
 		now:             time.Now,
 		identityHeaders: identityHeadersFromEnv(),
 		cache:           map[string]directEntry{},
@@ -412,6 +412,7 @@ func (d *directProxy) serve(shutdownCtx context.Context, w http.ResponseWriter, 
 			for _, name := range t.DropHeaders {
 				out.Header.Del(name)
 			}
+			out.Header.Del(callerTokenHeader)
 			out.Header.Del(handoffUserHeader)
 			out.Header.Del(handoffEmailHeader)
 			if cookie := stripCookies(out.Header.Values("Cookie"), t.SessionCookies); cookie != "" {
