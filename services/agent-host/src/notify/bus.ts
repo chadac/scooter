@@ -105,7 +105,7 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
   const fireDeadlines = async (owned: Set<string>): Promise<void> => {
     for (const sub of await store.dueDeadlines(now())) {
       if (!owned.has(sub.conversationId)) continue;
-      await store.clearDeadline(sub.conversationId, sub.id);
+      if (!(await store.claimDeadline(sub.conversationId, sub.id, now()))) continue;
       const what = sub.topic === "timer.fired" ? "Timer" : `${sub.id} (${sub.topic}${sub.resource ? ` ${sub.resource}` : ""})`;
       await store.addNotification({
         conversationId: sub.conversationId,

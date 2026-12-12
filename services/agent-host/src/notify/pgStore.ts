@@ -133,6 +133,8 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
             );
           for (const sub of candidates.map(toSub)) {
             if (!subscriptionMatches(sub, ev, now)) continue;
+            // A replica matching another event may have used this one-shot.
+            if (sub.once && !(await tx.delete(subsT).where(eq(subsT.id, sub.id)).returning({ id: subsT.id })).length) continue;
             const inserted = await tx
               .insert(notesT)
               .values({
@@ -153,8 +155,7 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
               .onConflictDoNothing()
               .returning();
             out.push(...inserted.map(toNote));
-            if (sub.once) await tx.delete(subsT).where(eq(subsT.id, sub.id));
-            else if (sub.deadlineAt !== undefined) await tx.update(subsT).set({ deadlineAt: null }).where(eq(subsT.id, sub.id));
+            if (!sub.once && sub.deadlineAt !== undefined) await tx.update(subsT).set({ deadlineAt: null }).where(eq(subsT.id, sub.id));
           }
         }
         if (claimed.length) {
@@ -226,8 +227,13 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
       });
     },
 
-    async clearDeadline(conversationId, id) {
-      await db.update(subsT).set({ deadlineAt: null }).where(and(eq(subsT.conversationId, conversationId), eq(subsT.id, id)));
+    async claimDeadline(conversationId, id, now) {
+      const rows = await db
+        .update(subsT)
+        .set({ deadlineAt: null })
+        .where(and(eq(subsT.conversationId, conversationId), eq(subsT.id, id), lte(subsT.deadlineAt, now)))
+        .returning({ id: subsT.id });
+      return rows.length > 0;
     },
 
     async dueDeadlines(now) {

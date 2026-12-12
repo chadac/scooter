@@ -89,7 +89,8 @@ export interface NotificationStore {
   listSubscriptions(conversationId: string, now: number): Promise<Subscription[]>;
   /** Set this deadline, clearing the conversation's others. */
   setDeadline(conversationId: string, id: string, deadlineAt: number): Promise<void>;
-  clearDeadline(conversationId: string, id: string): Promise<void>;
+  /** Clear a due deadline; false when another replica already did. */
+  claimDeadline(conversationId: string, id: string, now: number): Promise<boolean>;
   /** Subscriptions whose deadline has passed. */
   dueDeadlines(now: number): Promise<Subscription[]>;
 

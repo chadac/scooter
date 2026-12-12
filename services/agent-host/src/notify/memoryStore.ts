@@ -128,9 +128,11 @@ export function createMemoryNotificationStore(): NotificationStore {
       }
     },
 
-    async clearDeadline(conversationId, id) {
+    async claimDeadline(conversationId, id, now) {
       const s = subs.get(id);
-      if (s?.conversationId === conversationId) subs.set(id, { ...s, deadlineAt: undefined });
+      if (s?.conversationId !== conversationId || s.deadlineAt === undefined || s.deadlineAt > now) return false;
+      subs.set(id, { ...s, deadlineAt: undefined });
+      return true;
     },
 
     async dueDeadlines(now) {

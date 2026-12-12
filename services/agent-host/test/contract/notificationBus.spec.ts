@@ -140,6 +140,18 @@ describe("notification bus", () => {
     expect((await store.listSubscriptions("c1", 0))[0].deadlineAt).toBeUndefined();
   });
 
+  it("fires a deadline once when two replicas pump together", async () => {
+    const { store, bus, turns, subscribe, advance } = setup();
+    const other = createNotificationBus({ store, now: () => 6_000, deliverTurn: async () => {}, ownedConversations: () => ["c1"] });
+    const s = await subscribe({ delivery: "inbox" });
+    await store.setDeadline("c1", s.id, 2_000);
+    advance(5_000);
+    await Promise.all([bus.pump(), other.pump()]);
+    const timeouts = (await store.listNotifications("c1", 0, { unreadOnly: false, limit: 10 })).filter((n) => n.topic === "timer.fired");
+    expect(timeouts).toHaveLength(1);
+    expect(turns.length).toBeLessThanOrEqual(1);
+  });
+
   it("delivers an inbox subscription's match as a turn while it has a deadline", async () => {
     const { store, bus, turns, subscribe } = setup();
     const s = await subscribe({ delivery: "inbox" });
