@@ -18,9 +18,12 @@ export interface Tour {
   dismissed: boolean;
   /** False until the user's first "Getting started" conversation. */
   started: boolean;
+  /** Whether the user is an admin. */
+  admin: boolean;
 }
 
 export const TITLE = "Getting started";
+const START = "Start the tour.";
 
 /** The signed-in user's tour; null when it can't be read. */
 export async function loadTour(): Promise<Tour | null> {
@@ -46,8 +49,8 @@ export async function openGettingStarted(tour: Tour, existing: ReadonlySet<strin
     openInChat(tour.conversation_id);
     return tour.conversation_id;
   }
-  const text = `${tour.intro.trim()}\n\nStart the tour.`.trim();
-  const id = await startConversation(TITLE, text, { visibility: "private" });
+  // The intro is drawn above the thread (Welcome.tsx), so the agent gets only the cue.
+  const id = await startConversation(TITLE, START, { visibility: "private" });
   if (id === null) return null;
   await contribFetch("tour", "conversation", { method: "PUT", json: { conversation_id: id } });
   openInChat(id);

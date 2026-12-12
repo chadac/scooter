@@ -300,6 +300,7 @@ let
   contribUserApi = lib.mapAttrs (name: _: { brokerPrefix = "/${name}"; })
     (lib.filterAttrs (_: c: c.enable && c.ui.enable
       && (lib.any (t: t.api) c.ui.settingsTabs || (c.ui.panel != null && c.ui.panel.api) || (c.ui.sidebar != null && c.ui.sidebar.api)
+        || (c.ui.threadHeader != null && c.ui.threadHeader.api)
         || lib.any (v: v.api) (lib.attrValues c.ui.views))) config.contribs);
   # The contribs whose broker half hears when a conversation waits on the user, and
   # the route the agent-host posts each pending interrupt to.

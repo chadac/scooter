@@ -14,11 +14,13 @@ CREATE TABLE "tour_progress" (
   PRIMARY KEY ("user_id", "step_id")
 );
 
--- Each user's "Getting started" conversation and whether they dismissed the checklist.
+-- Each user's "Getting started" conversation, whether they dismissed the checklist, and
+-- whether they were an admin when their browser last read the tour (the agent's tools can't tell).
 CREATE TABLE "tour_users" (
   "user_id"         character varying NOT NULL,
   "conversation_id" character varying NULL,
   "dismissed_at"    character varying NULL,
   "created_at"      character varying NOT NULL,
+  "admin"           boolean NOT NULL DEFAULT false,
   PRIMARY KEY ("user_id")
 );

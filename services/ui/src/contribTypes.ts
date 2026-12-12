@@ -163,6 +163,8 @@ export interface ContribManifest {
   panels: Record<string, ContribPanel>;
   /** Contrib sidebar items, keyed by contrib name. */
   sidebar: Record<string, ContribSidebarItem>;
+  /** Headers drawn atop every thread, by contrib name. */
+  threadHeaders: Record<string, ContribSidebarItem>;
   /** Contrib fenced-block renderers, keyed by fence language. */
   markdownFences: Record<string, ContribMarkdownFence>;
   /** Markdown syntax rows, by contrib name. */

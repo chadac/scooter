@@ -45,6 +45,7 @@ const EMPTY: ContribManifest = {
   anchors: {},
   panels: {},
   sidebar: {},
+  threadHeaders: {},
   markdownFences: {},
   markdownSyntax: {},
   linkViews: {},
@@ -197,6 +198,7 @@ function parse(doc: unknown): ContribManifest {
     anchors: rows(d.anchors, (v, id) => asAnchor(id, v)),
     panels: rows(d.panels, (v, contrib) => asPanel(contrib, v)),
     sidebar: rows(d.sidebar, (v, contrib) => asPanel(contrib, v)),
+    threadHeaders: rows(d.threadHeaders, (v, contrib) => asPanel(contrib, v)),
     markdownFences: rows(d.markdownFences, (v, lang) => asMarkdownFence(lang, v)),
     markdownSyntax: rows(d.markdownSyntax, (v, contrib) => asMarkdownSyntax(contrib, v)),
     linkViews: rows(d.linkViews, (v, contrib) => asLinkView(contrib, v)),
@@ -275,6 +277,11 @@ export function contribPanels(): Record<string, ContribPanel> {
 /** Contrib sidebar items, by contrib name. */
 export function contribSidebar(): Record<string, ContribSidebarItem> {
   return manifest.sidebar;
+}
+
+/** Contrib headers drawn atop every thread, by contrib name. */
+export function contribThreadHeaders(): Record<string, ContribSidebarItem> {
+  return manifest.threadHeaders;
 }
 
 /** Contrib fenced-block renderers, by fence language. */

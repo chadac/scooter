@@ -123,5 +123,12 @@
       "drawer": "panel",
       "panelTab": "session"
     }
+  },
+  "settings.admin": {
+    "label": "Admin Area settings",
+    "description": "Admins only: who holds which role, and the deployment's users.",
+    "reveal": {
+      "route": "settings/admin"
+    }
   }
 }

@@ -27,6 +27,7 @@ import { ModelPicker } from "@/src/ModelPicker";
 import { useConversationInterrupts, parseSystemMessage } from "@/src/RuntimeProvider";
 import { InlineRunStatus, ContextFillBar } from "@/src/RunStatusBar";
 import { QueuedMessages } from "@/src/QueuedMessages";
+import { ContribThreadHeaders } from "@/src/contribPanels";
 import { OpenQuestionChip, ThreadInterrupts } from "@/src/InterruptPanel";
 import { attachStickToBottom } from "@/src/stickToBottom";
 import { useRenaming } from "@/src/sessions";
@@ -217,6 +218,10 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
         >
           <AuiIf condition={isNewChatView}>
             <Welcome />
+          </AuiIf>
+
+          <AuiIf condition={(s) => !isNewChatView(s)}>
+            <ContribThreadHeaders />
           </AuiIf>
 
           <div
