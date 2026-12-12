@@ -6,7 +6,7 @@ from .config import GitlabSettings
 from .forge import GitLabDialect, forge_hosts
 from .mcp_tools import gitlab_mcp_server
 from . import user_auth
-from scooter_broker_lib import ssh_keys
+from scooter_broker_lib import onboarding, ssh_keys
 from scooter_broker_lib.autolink import Link, rule
 from scooter_broker_lib.commit_identity import Person, register_commit_identity
 from scooter_broker_lib.context import BrokerContext
@@ -48,6 +48,7 @@ def gitlab(ctx: BrokerContext | None = None) -> Provider:
     transports: list = []
     auth = _user_auth(settings, ctx, users) if enabled else None
     if auth is not None:
+        onboarding.register_check("link-gitlab", lambda grant: _linked(auth, grant.user))
         credential = UserFirstSource(resolver=ctx.owners, user_credential=auth.credential, fallback=credential)
         transports.append(auth)
     if enabled:
@@ -103,3 +104,7 @@ def _register_commit_identity(bot: user_auth.GitLabBot, auth: user_auth.UserAuth
             return await bot.person()
         profile = await auth.profile(user) if auth is not None else None
         return Person(profile.name, profile.email) if profile else None
+
+
+async def _linked(auth: user_auth.UserAuth, user: str) -> bool:
+    return await auth.account(user) is not None
