@@ -1756,10 +1756,16 @@ let
         } then [ ] else [ "scooter-permissions-billing is not the folded billing permissions: ${builtins.toJSON permDoc}" ])
     ++ (if builtins.any (v: v.name == "scooter-permissions" && v.projected.sources == [
               { configMap.name = "scooter-permissions-airflow"; } { configMap.name = "scooter-permissions-billing"; }
-              { configMap.name = "scooter-permissions-k8s"; } { configMap.name = "scooter-permissions-snowflake"; } ])
+              { configMap.name = "scooter-permissions-k8s"; } { configMap.name = "scooter-permissions-snowflake"; }
+              { configMap.name = "scooter-permissions-tour"; } ])
           (res.deployments.agent-broker.spec.template.spec.volumes or [ ])
           && builtins.any (m: m.name == "scooter-permissions" && m.mountPath == "/etc/scooter/permissions") (brokerCtr.volumeMounts or [ ])
-        then [ ] else [ "broker does not mount scooter-permissions-airflow, -billing, -k8s and -snowflake at /etc/scooter/permissions" ])
+        then [ ] else [ "broker does not mount scooter-permissions-airflow, -billing, -k8s, -snowflake and -tour at /etc/scooter/permissions" ])
+    # tour_start asks an admin by default.
+    ++ (let d = builtins.fromJSON (res.configMaps.scooter-permissions-tour.data."tour.json" or "null"); in
+        if (d.capabilities.start.tools or null) == [ "tour_start" ]
+          && (d.rules.start or null) == { effect = "ask"; approvers = [ "role:admin" ]; } then [ ]
+        else [ "tour_start is not an ask approved by role:admin by default: ${builtins.toJSON d}" ])
     # Exact beats glob within a layer; a later layer beats both; `via` survives.
     ++ (let d = permDocOf (permWith { capabilities = permCaps; profile = [
             { rules = { "read.*" = "deny"; "read.a" = "allow"; "*" = "allow"; }; }
@@ -1798,12 +1804,13 @@ let
           && e.config.scooter.approvals.permissions.grantsPrefix == "/permissions/grants"
           && (!e.config.scooter.broker.fga.enable || fga ? permission)
         then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
-    # The example's k8s clusters, Snowflake's role switch and Airflow ask; without them nothing does.
+    # The example's k8s clusters, Snowflake's role switch, Airflow and tour_start ask; without them nothing does.
     ++ (if (sysEval { contribs.k8s = { clusters = nixpkgsLib.mkForce { }; permissions.rules = nixpkgsLib.mkForce { }; };
-                      contribs.snowflake.enable = nixpkgsLib.mkForce false; contribs.airflow.enable = nixpkgsLib.mkForce false; })
+                      contribs.snowflake.enable = nixpkgsLib.mkForce false; contribs.airflow.enable = nixpkgsLib.mkForce false;
+                      contribs.tour.permissions.rules.start = nixpkgsLib.mkForce "deny"; })
           .config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
-    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "airflow" "billing" "k8s" "snowflake" ]; } ] then [ ]
-        else [ "broker.env.PERMISSIONS does not list airflow, billing, k8s and snowflake" ])
+    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "airflow" "billing" "k8s" "snowflake" "tour" ]; } ] then [ ]
+        else [ "broker.env.PERMISSIONS does not list airflow, billing, k8s, snowflake and tour" ])
     # Scope keys and exceptParams reach the broker.
     ++ (let d = permDocOf (permWith { rules.w = "ask"; capabilities.w = { scope = [ "labels" ];
             match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }; }); in

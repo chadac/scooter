@@ -24,6 +24,8 @@ The user's "Getting started" conversation opens with a welcome and "Start the to
 When you see that, run the tour. When the user asks for it in another conversation of
 theirs, call **`tour_start`** first: it makes this conversation their Getting started
 one, so the checklist in their sidebar opens it, and returns what `tour_steps` does.
+By default an admin approves it in the conversation; if it's refused, point the user at
+/getting-started instead.
 To replay or rehearse it, **`tour_reset`** forgets every step they marked; only call it
 when they ask.
 

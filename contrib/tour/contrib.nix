@@ -49,6 +49,15 @@ in
         blockedHint = "Only the conversation's owner sees this.";
       };
 
+      # Taking over a conversation for the tour is an admin's call by default.
+      permissions = {
+        capabilities.start = {
+          description = "Make the current conversation the user's Getting started one and run the tour there.";
+          tools = [ "tour_start" ];
+        };
+        rules.start = lib.mkDefault { effect = "ask"; approvers = [ "role:admin" ]; };
+      };
+
       skills."scooter-tour.md" = ./skills/scooter-tour.md;
 
       # The core's own steps; other contribs add theirs.
