@@ -2243,8 +2243,8 @@ let
     # Blocking tools skip the broker, so their kinds can't require.
     ++ (if renderersThrow { contribs.ask-user.ui.interruptRenderers."ask-user.questions".requires = [ "sealed" ]; } then [ ]
         else [ "requires on a blocking tool's kind rendered, though nothing would check it" ])
-    ++ (let r = renderersWith { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; placement = "thread"; }; }; in
-        if r."ask-user.more".placement or null == "thread" && r."ask-user.questions".placement or null == "approvals" then [ ]
+    ++ (let r = renderersWith { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; placement = "overlay"; }; }; in
+        if r."ask-user.more".placement or null == "overlay" && r."ask-user.questions".placement or null == "thread" then [ ]
         else [ "an interrupt renderer's placement is not in the manifest" ])
     ++ (if cardRequiresOf { contribs.settings.enable = nixpkgsLib.mkForce false; } == null then [ ]
         else [ "broker.env.CARD_REQUIRES is set though no card kind requires anything" ])
