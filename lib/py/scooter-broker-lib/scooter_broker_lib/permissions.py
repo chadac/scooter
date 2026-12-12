@@ -204,6 +204,10 @@ class Permissions:
             if below is None:
                 return None
             path = _with_encoded_repo(req.path, req.repo_path or "", below)
+        # Routers disagree on `//`, so an empty segment is ambiguous.
+        if any(p is not None and "//" in p for p in (path, below)):
+            return None
+        path, below = path if path == "/" else _untrailed(path), _untrailed(below)
         params = _params(req)
         out: dict[str, Scope] = {}
         covering: list[str] = []
@@ -465,8 +469,8 @@ class Match:
             path=_opt_str(raw, "path"),
             except_path=except_path,
             repo_path=_opt_str(raw, "repoPath"),
-            params=tuple(sorted((k, _strings(v, f"params.{k}")) for k, v in params.items())),
-            except_params=tuple(sorted((k, _strings(v, f"exceptParams.{k}")) for k, v in excepts.items())),
+            params=tuple(sorted((k.lower(), _strings(v, f"params.{k}")) for k, v in params.items())),
+            except_params=tuple(sorted((k.lower(), _strings(v, f"exceptParams.{k}")) for k, v in excepts.items())),
             kind=_opt_str(raw, "kind"),
             repo=_opt_str(raw, "repo"),
             git_service=service,
@@ -607,7 +611,7 @@ def _glob(pattern: str, sep: str | None) -> re.Pattern[str]:
     if depth:
         raise ValueError(f"unbalanced '{{' in glob {pattern!r}")
     try:
-        return re.compile("".join(out), re.DOTALL)
+        return re.compile("".join(out), re.DOTALL | re.IGNORECASE)
     except re.error as e:
         raise ValueError(f"glob {pattern!r}: {e}") from None
 
@@ -681,13 +685,19 @@ class _Ambiguous(Exception):
 
 
 def _params(req: ForgeRequest) -> dict[str, set[str]] | None:
-    """Query and body parameters together; None when the body's are unknown."""
-    if req.body_params is None:
+    """Query and body parameters together, names case-folded; None when either is unknown."""
+    # Some upstreams split queries on `;` as well as `&`.
+    if req.body_params is None or ";" in req.query:
         return None
     params: dict[str, set[str]] = {}
     for name, values in (*parse_qs(req.query, keep_blank_values=True).items(), *req.body_params.items()):
-        params.setdefault(name, set()).update(values)
+        params.setdefault(name.lower(), set()).update(values)
     return params
+
+
+def _untrailed(path: str | None) -> str | None:
+    """`path` without a trailing `/`, which most upstreams ignore."""
+    return path[:-1] if path and path.endswith("/") else path
 
 
 def _with_encoded_repo(path: str, repo_path: str, below: str) -> str | None:

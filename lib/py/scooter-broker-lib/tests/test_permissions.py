@@ -480,3 +480,40 @@ async def test_an_unread_graphql_body_is_ambiguous_not_unclassified():
     assert not (await p.check(req("GET", "/graphql", graphql=None, graphql_body=b""))).allowed
     # REST requests carry no GraphQL body and classify as before.
     assert (await p.check(req("GET", "/repos/acme/x", repo="acme/x"))).allowed
+
+
+async def test_matching_ignores_case():
+    p = perms(STANDARD)
+    assert p.classify(req("post", "/API/Chat.PostMessage")) == ["post"]
+    assert p.classify(req("GET", "/api/conversations.history", "Channel=d123")) == ["read.channels", "read.dms"]
+    f = perms({"repo.read": "allow", "repo.push": "allow"}, "deny", FORGE)
+    assert not (await f.check(req("PATCH", "/repos/ACME/Terraform-aws", repo="ACME/Terraform-aws"))).allowed
+    release = RefUpdate("b" * 40, "a" * 40, "refs/heads/RELEASE/1.2")
+    push = req("POST", "/acme/x.git/git-receive-pack", kind="git", git_service="git-receive-pack", ref_updates=(release,))
+    assert "repo.push.release" in f.classify(push)
+    gql = req("POST", "/graphql", graphql=(GraphQLOperation("mutation", None, ("CreatePullRequest",)),))
+    assert f.classify(gql) == ["pr.create"]
+
+
+async def test_parameters_an_upstream_could_read_differently_are_ambiguous():
+    p = perms(STANDARD)
+    for query in ("channel=C1&Channel=D1", "channel=C1;channel=D1", "a=1;channel=C1"):
+        d = await p.check(req("GET", "/api/conversations.history", query))
+        assert not d.allowed and "is ambiguous" in d.reason, query
+    # A `;` only matters where a params matcher applies.
+    assert (await p.check(req("POST", "/api/chat.update", "a=1;b=2"))).allowed
+    assert body_params("application/json", b'{"channel": "D1", "channel": "C1"}') is None
+    assert body_params("application/json", b'{"a": {"b": 1, "b": 2}}') is None
+    assert body_params("application/x-www-form-urlencoded", b"a=1;channel=C1") is None
+    assert body_params("application/json", b'{"channel": "C1"}') == {"channel": ("C1",)}
+
+
+async def test_empty_segments_are_ambiguous_and_a_trailing_slash_is_ignored():
+    p = perms(STANDARD, "deny")
+    d = await p.check(req("GET", "//api/conversations.history", "channel=C1"))
+    assert not d.allowed and "is ambiguous" in d.reason
+    assert p.classify(req("POST", "/api/chat.update/")) == ["post"]
+    f = perms({}, "deny", {"merge": {"match": [{"repoPath": "/merges"}]}, "repo": {"match": [{"repoPath": ""}]}})
+    assert f.classify(req("POST", "/repos/o/r/merges/", repo="o/r", repo_path="/merges/")) == ["merge"]
+    assert f.classify(req("GET", "/repos/o/r/", repo="o/r", repo_path="/")) == ["repo"]
+    assert f.classify(req("POST", "/repos/o/r//merges", repo="o/r", repo_path="//merges")) is None

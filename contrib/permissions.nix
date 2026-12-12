@@ -193,7 +193,7 @@ let
       match = mkOption {
         type = types.listOf match;
         default = [ ];
-        description = "Request shapes that exercise it; any one matching classifies the request.";
+        description = "Request shapes that exercise it; any one matching classifies the request. Globs and parameter names match case-insensitively.";
       };
       tools = mkOption {
         type = types.listOf types.str;

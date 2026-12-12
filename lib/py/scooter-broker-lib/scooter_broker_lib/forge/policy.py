@@ -212,21 +212,32 @@ def denial_message(decision: Decision) -> str:
 
 
 def body_params(content_type: str, body: bytes | None) -> dict[str, tuple[str, ...]] | None:
-    """A form or JSON-object body's fields as strings; None for any other body."""
+    """A form or JSON-object body's fields as strings; None for any other or ambiguous body."""
     if not body:
         return {}
     ctype = content_type.split(";", 1)[0].strip().lower()
     try:
         if ctype == "application/x-www-form-urlencoded":
-            form = parse_qs(body.decode(), keep_blank_values=True, strict_parsing=True)
+            text = body.decode()
+            # Some upstreams split forms on `;` as well as `&`.
+            if ";" in text:
+                return None
+            form = parse_qs(text, keep_blank_values=True, strict_parsing=True)
             return {k: tuple(v) for k, v in form.items()}
         if ctype == "application/json":
-            doc = json.loads(body)
+            doc = json.loads(body, object_pairs_hook=_unique_keys)
             if isinstance(doc, dict):
                 return {k: _strings(v) for k, v in doc.items()}
     except ValueError:  # bad UTF-8, form or JSON
         pass
     return None
+
+
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    # Upstreams disagree on which duplicate wins.
+    if len({k for k, _ in pairs}) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return dict(pairs)
 
 
 def _strings(value: object) -> tuple[str, ...]:
