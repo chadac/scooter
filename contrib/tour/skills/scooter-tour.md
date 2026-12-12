@@ -52,11 +52,11 @@ Answer questions along the way; the tour can wait.
 # Keep the tour in the chat
 
 Every choice in the tour (which path, which team, what to turn on, go on or stop) is an
-**`AskUserQuestion`**: its card sits under the chat, so the user never leaves it. Don't
+**`AskUserQuestion`** (or `ask_checklist`): its card sits under the chat, so the user never leaves it. Don't
 send them to a page, a file or a form to answer; leave the chat only to show something
 running that they asked to see.
 
-- **A long list** (every feature they could turn on, say) goes into one call of up to four
-  questions, one per category, each `multiSelect` with up to four options.
+- **A long list** (every feature they could turn on, say) is one `ask_checklist`, grouped
+  by category, with what you'd suggest pre-ticked.
 - **Every question offers a way out**, such as "Skip this part" or "Not now"; in a
   `multiSelect`, choosing nothing is the way out.

@@ -55,7 +55,7 @@ let
   '' + lib.concatStrings (lib.mapAttrsToList (svc: _: ''
 
     [project.entry-points."${surfaces.${svc}.group}"]
-    ${name} = "${c.pyModule}.${surfaces.${svc}.entryModule}:${name}"
+    ${name} = "${c.pyModule}.${surfaces.${svc}.entryModule}:${lib.replaceStrings [ "-" ] [ "_" ] name}"
   '') (enabledServices c)));
 
   buildFor = name: c: svc:

@@ -16,6 +16,9 @@ text gets none of that, so the user often misses that you are waiting.
 - **Give 2–4 real options**, the one you'd pick first with "(Recommended)" and a
   one-line description of what each means. The user can always type their own answer.
 - **Batch related questions** into one call (up to four) rather than asking one per turn.
+- **A long list to tick from** (every feature they could turn on, say) is one
+  `ask_checklist` instead: headed groups, any number of items, your suggestions pre-ticked.
+  It doesn't block; a message brings what they ticked, so end your turn after it.
 - **After asking, wait.** The answer comes back as the tool's result. If the user
   dismisses the questions, carry on with your best judgement and say what you assumed.
 
