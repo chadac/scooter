@@ -68,7 +68,26 @@ export interface ContribInterruptRenderer {
   /** `<contrib>/ui/<file>.tsx`, a key of contribTabs.tsx's module table. */
   entry: string;
   /** Where the card is drawn. */
-  placement: "approvals" | "thread";
+  placement: "approvals" | "thread" | "overlay";
+}
+
+/** What to open before an anchor is on screen. */
+export interface AnchorReveal {
+  /** `chat`, `settings`, `settings/<tab>` or `view/<id>`; null stays put. */
+  route: string | null;
+  /** The drawer to open on a narrow screen. */
+  drawer: "sessions" | "panel" | null;
+  /** The right panel tab to select. */
+  panelTab: "session" | "approvals" | null;
+}
+
+/** A named element an agent may point at (contrib/ui-anchors.nix). */
+export interface ContribAnchor {
+  /** The contrib it belongs to; null for the core's own. */
+  contrib: string | null;
+  label: string;
+  description: string;
+  reveal: AnchorReveal;
 }
 
 /** A contrib's section in the Session tab, keyed by contrib name. */
@@ -133,6 +152,8 @@ export interface ContribManifest {
   settingsTabs: Record<string, ContribSettingsTab>;
   /** Contrib interrupt renderers, keyed by request kind. */
   interruptRenderers: Record<string, ContribInterruptRenderer>;
+  /** Elements an agent may point at, keyed by anchor id. */
+  anchors: Record<string, ContribAnchor>;
   /** Contrib Session-tab sections, keyed by contrib name. */
   panels: Record<string, ContribPanel>;
   /** Contrib fenced-block renderers, keyed by fence language. */

@@ -1327,6 +1327,7 @@ export function SettingsPage() {
         role="tab"
         aria-selected={active}
         data-testid={`settings-tab-${t.id}`}
+        data-tour={`settings.${t.id}`}
         onClick={() => viewStore.setTab(t.id)}
         className={cn("justify-start", active ? "bg-accent font-medium" : "text-muted-foreground")}
       >
@@ -1352,7 +1353,7 @@ export function SettingsPage() {
       <div className="flex min-h-0 flex-1 flex-col gap-4 sm:flex-row sm:gap-6">
         {/* Accordion tab menu, collapsed below the desk (1200px) breakpoint; at desk and
             above the list is always shown and the trigger hidden. */}
-        <div data-testid="settings-tabs" className="shrink-0 sm:w-56">
+        <div data-testid="settings-tabs" data-tour="settings.nav" className="shrink-0 sm:w-56">
           <Button
             variant="outline"
             size="sm"
@@ -1384,6 +1385,7 @@ export function SettingsPage() {
         <div
           role="tabpanel"
           data-testid={`settings-panel-${tab}`}
+          data-tour={`settings.${tab}`}
           className="min-h-0 flex-1 overflow-y-auto pr-1"
         >
           {contribTab ? <ContribTabBody key={tab} tab={contribTab} /> : Body && <Body />}

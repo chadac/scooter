@@ -101,6 +101,7 @@ export function PrivacyPopover({
             variant="ghost"
             size="icon-sm"
             data-testid="session-visibility"
+            data-tour="header.privacy"
             aria-label={`Privacy of ${s.title}`}
             aria-pressed
             title="Private: only you can see it"

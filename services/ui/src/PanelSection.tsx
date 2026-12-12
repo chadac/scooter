@@ -15,12 +15,15 @@ export function PanelSection({
   id,
   label,
   count = 0,
+  anchor,
   children,
 }: {
   /** Stable key for the test ids and the persisted open state. */
   id: string;
   label: string;
   count?: number;
+  /** Its UI anchor id. */
+  anchor?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(() => readOpen(id));
@@ -30,7 +33,7 @@ export function PanelSection({
   };
   const bodyId = `right-panel-section-body-${id}`;
   return (
-    <section data-testid={`right-panel-section-${id}`} data-open={open ? "true" : "false"}>
+    <section data-testid={`right-panel-section-${id}`} data-open={open ? "true" : "false"} data-tour={anchor}>
       <button
         type="button"
         data-testid={`right-panel-section-toggle-${id}`}

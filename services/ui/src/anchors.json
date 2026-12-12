@@ -1,0 +1,127 @@
+{
+  "sidebar": {
+    "label": "Conversation list",
+    "description": "Every conversation you can see, newest first, grouped into folders.",
+    "reveal": {
+      "route": "chat",
+      "drawer": "sessions"
+    }
+  },
+  "sidebar.new-conversation": {
+    "label": "New conversation button",
+    "description": "Starts a fresh conversation with its own sandbox.",
+    "reveal": {
+      "route": "chat",
+      "drawer": "sessions"
+    }
+  },
+  "sidebar.search": {
+    "label": "Conversation search",
+    "description": "Filters the list by title and by the names of linked PRs, issues and tickets.",
+    "reveal": {
+      "route": "chat",
+      "drawer": "sessions"
+    }
+  },
+  "composer": {
+    "label": "Message box",
+    "description": "Where you write to the agent. Enter sends; messages sent while it works are queued.",
+    "reveal": {
+      "route": "chat"
+    }
+  },
+  "composer.model-picker": {
+    "label": "Model picker",
+    "description": "The model this conversation runs on. A new conversation starts on the deployment's default.",
+    "reveal": {
+      "route": "chat"
+    }
+  },
+  "header.privacy": {
+    "label": "Privacy control",
+    "description": "Whether others can see this conversation: private, shared, or sealed (private for good).",
+    "reveal": {
+      "route": "chat"
+    }
+  },
+  "header.view-switcher": {
+    "label": "View switcher",
+    "description": "Switches between the chat and the other views this deployment offers, such as boards.",
+    "reveal": {
+      "route": "chat"
+    }
+  },
+  "header.settings": {
+    "label": "Settings button",
+    "description": "Opens Settings: scheduled tasks, skills, appearance and each integration's own tab.",
+    "reveal": {}
+  },
+  "settings.nav": {
+    "label": "Settings tabs",
+    "description": "The list of settings tabs.",
+    "reveal": {
+      "route": "settings"
+    }
+  },
+  "settings.tasks": {
+    "label": "Scheduled Tasks settings",
+    "description": "Recurring prompts the agent runs on a schedule, in a new conversation or an existing one.",
+    "reveal": {
+      "route": "settings/tasks"
+    }
+  },
+  "settings.skills": {
+    "label": "Skills settings",
+    "description": "Your own skills, offered to the agent in every sandbox.",
+    "reveal": {
+      "route": "settings/skills"
+    }
+  },
+  "settings.hooks": {
+    "label": "Hooks settings",
+    "description": "Checks the deployment runs in the sandbox while the agent works, each of which you can turn on or off.",
+    "reveal": {
+      "route": "settings/hooks"
+    }
+  },
+  "settings.claude": {
+    "label": "Bring Your Own Claude settings",
+    "description": "Runs your conversations on your own Claude account or API key.",
+    "reveal": {
+      "route": "settings/claude"
+    }
+  },
+  "settings.appearance": {
+    "label": "Appearance settings",
+    "description": "Theme, and light or dark mode.",
+    "reveal": {
+      "route": "settings/appearance"
+    }
+  },
+  "panel.session": {
+    "label": "Session tab",
+    "description": "The sandbox's status, its web services, other chats in this conversation and each integration's section.",
+    "reveal": {
+      "route": "chat",
+      "drawer": "panel",
+      "panelTab": "session"
+    }
+  },
+  "panel.approvals": {
+    "label": "Approvals tab",
+    "description": "Requests waiting on you, such as access the agent asked for, and the grants earlier answers left standing.",
+    "reveal": {
+      "route": "chat",
+      "drawer": "panel"
+    }
+  },
+  "panel.services": {
+    "label": "Services",
+    "description": "Web services running in the sandbox (a terminal, notebooks, VS Code), each opened in a browser tab.",
+    "reveal": {
+      "route": "chat",
+      "drawer": "panel",
+      "panelTab": "session"
+    }
+  }
+}

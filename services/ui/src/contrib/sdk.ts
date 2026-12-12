@@ -189,6 +189,9 @@ export { SettingsTab, useSettingsFocus, useSettingsReport } from "./SettingsTab.
 /** What a contrib view (`ui.views`) builds on; see ./views.tsx. */
 export * from "./views.js";
 
+/** UI anchors: the registry, and revealing one (contrib/README.md). */
+export { anchors, findAnchor, revealAnchor, type AnchorReveal, type ContribAnchor } from "../anchors.js";
+
 export { Markdown } from "./Markdown.js";
 export { LinkedResourcesPanel } from "../LinkedResources.js";
 export { SourceBadge } from "../sourceIcon.js";

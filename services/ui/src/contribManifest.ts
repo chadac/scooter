@@ -1,6 +1,6 @@
 /**
  * The deployment's contrib UI metadata (brand rows, tool cards, filter chips,
- * settings tabs, Approvals-tab cards, right-panel tabs, fenced-block renderers,
+ * settings tabs, Approvals-tab cards, UI anchors, right-panel tabs, fenced-block renderers,
  * markdown syntax, views),
  * fetched at runtime from `/contrib/manifest.json`, which the UI's nginx serves from
  * the contrib set that deployment enabled. Loading never throws: a 404, a network
@@ -10,6 +10,8 @@
  */
 
 import type {
+  AnchorReveal,
+  ContribAnchor,
   ContribApproval,
   ContribIcon,
   ContribInterruptRenderer,
@@ -39,6 +41,7 @@ const EMPTY: ContribManifest = {
   approvals: {},
   settingsTabs: {},
   interruptRenderers: {},
+  anchors: {},
   panels: {},
   markdownFences: {},
   markdownSyntax: {},
@@ -98,7 +101,32 @@ function asInterruptRenderer(kind: string, v: unknown): ContribInterruptRenderer
   const r = asRecord(v);
   if (!KIND.test(kind) || !isStr(r.contrib) || !isStr(r.entry)) return undefined;
   if (!kind.startsWith(`${r.contrib}.`) || !r.entry.startsWith(`${r.contrib}/ui/`)) return undefined;
-  return { contrib: r.contrib, entry: r.entry, placement: r.placement === "thread" ? "thread" : "approvals" };
+  const placement = r.placement === "thread" || r.placement === "overlay" ? r.placement : "approvals";
+  return { contrib: r.contrib, entry: r.entry, placement };
+}
+
+const ANCHOR_ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/;
+const ROUTE = /^(chat|settings|settings\/[a-z][a-z0-9-]*|view\/[a-z][a-z0-9-]*)$/;
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): T | null =>
+  allowed.includes(v as T) ? (v as T) : null;
+
+/** An anchor row; an unknown reveal step is dropped alone. */
+function asAnchor(id: string, v: unknown): ContribAnchor | undefined {
+  const r = asRecord(v);
+  if (!ANCHOR_ID.test(id) || !isStr(r.label)) return undefined;
+  if (r.contrib != null && !isStr(r.contrib)) return undefined;
+  const rv = asRecord(r.reveal);
+  const reveal: AnchorReveal = {
+    route: typeof rv.route === "string" && ROUTE.test(rv.route) ? rv.route : null,
+    drawer: oneOf(rv.drawer, ["sessions", "panel"] as const),
+    panelTab: oneOf(rv.panelTab, ["session", "approvals"] as const),
+  };
+  return {
+    contrib: isStr(r.contrib) ? r.contrib : null,
+    label: r.label,
+    description: typeof r.description === "string" ? r.description : "",
+    reveal,
+  };
 }
 
 /** A panel row, keyed by its own contrib, so a bad row cannot load another contrib's module. */
@@ -164,6 +192,7 @@ function parse(doc: unknown): ContribManifest {
     approvals: rows(d.approvals, asApproval),
     settingsTabs: rows(d.settingsTabs, (v, id) => asSettingsTab(id, v)),
     interruptRenderers: rows(d.interruptRenderers, (v, kind) => asInterruptRenderer(kind, v)),
+    anchors: rows(d.anchors, (v, id) => asAnchor(id, v)),
     panels: rows(d.panels, (v, contrib) => asPanel(contrib, v)),
     markdownFences: rows(d.markdownFences, (v, lang) => asMarkdownFence(lang, v)),
     markdownSyntax: rows(d.markdownSyntax, (v, contrib) => asMarkdownSyntax(contrib, v)),
@@ -228,6 +257,11 @@ export function contribSettingsTabs(): Record<string, ContribSettingsTab> {
 /** Contrib Approvals-tab cards, keyed by request kind (InterruptPanel.tsx). */
 export function contribInterruptRenderers(): Record<string, ContribInterruptRenderer> {
   return manifest.interruptRenderers;
+}
+
+/** Elements an agent may point at, by anchor id (anchors.ts). */
+export function contribAnchors(): Record<string, ContribAnchor> {
+  return manifest.anchors;
 }
 
 /** Contrib right-panel tabs, by contrib name. */

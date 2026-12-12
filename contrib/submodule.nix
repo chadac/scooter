@@ -258,11 +258,13 @@ let
       '';
     };
     options.placement = mkOption {
-      type = types.enum [ "approvals" "thread" ];
+      type = types.enum [ "approvals" "thread" "overlay" ];
       default = "approvals";
       description = ''
-        Where the card is drawn: in the Approvals tab, or at the end of the chat
-        thread. Thread cards don't count toward the Approvals badge.
+        Where the card is drawn: in the Approvals tab, at the end of the chat thread,
+        or over the whole app (for a coachmark, say), only for the conversation's
+        owner while it is open. Thread and overlay cards don't count toward the
+        Approvals badge.
       '';
     };
     options.requires = mkOption {
@@ -276,6 +278,49 @@ let
         already open stays open. Only for kinds raised through the broker's approvals,
         so a kind an `agent.blockingTools` entry sends can't set it.
       '';
+    };
+  };
+
+  # One named element the agent can point the user at.
+  anchorModule = {
+    options = {
+      label = mkOption {
+        type = types.str;
+        example = "Board columns";
+        description = "What the element is, in a few words.";
+      };
+      description = mkOption {
+        type = types.str;
+        default = "";
+        description = "What it does, in a sentence the agent can read to the user.";
+      };
+      reveal = mkOption {
+        default = { };
+        description = "What to open before the element is on screen.";
+        type = types.submodule {
+          options = {
+            route = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "settings/ssh";
+              description = ''
+                Where to go first: `chat`, `settings`, `settings/<tab>` or `view/<id>`.
+                Null stays where the user is.
+              '';
+            };
+            drawer = mkOption {
+              type = types.nullOr (types.enum [ "sessions" "panel" ]);
+              default = null;
+              description = "The drawer to open on a narrow screen: the conversation list or the right panel.";
+            };
+            panelTab = mkOption {
+              type = types.nullOr (types.enum [ "session" "approvals" ]);
+              default = null;
+              description = "The right panel's tab to select.";
+            };
+          };
+        };
+      };
     };
   };
 
@@ -378,6 +423,20 @@ let
         '';
       };
 
+      anchors = mkOption {
+        type = types.attrsOf (types.submodule anchorModule);
+        default = { };
+        example = literalExpression ''
+          { "${name}.columns" = { label = "Board columns"; description = "One per stage."; reveal.route = "view/${name}"; }; }
+        '';
+        description = ''
+          Elements of this contrib's UI the agent may point at, keyed by id. Each
+          element carries `data-tour="<id>"`. Every id must start with `${name}.`.
+          Settings tabs, the panel section and views get anchors without one. Checked
+          by contrib/ui-anchors.nix.
+        '';
+      };
+
       panel = mkOption {
         type = types.nullOr (types.submodule panelModule);
         default = null;
@@ -444,7 +503,7 @@ let
     };
 
     config.enable = lib.mkDefault
-      (config.source != null || config.sources != { } || config.tools != { } || config.settingsTabs != [ ] || config.interruptRenderers != { }
+      (config.source != null || config.sources != { } || config.tools != { } || config.settingsTabs != [ ] || config.interruptRenderers != { } || config.anchors != { }
         || config.panel != null || config.linkView != null || config.markdownFences != { } || config.markdownSyntax != null || config.views != { });
   };
 

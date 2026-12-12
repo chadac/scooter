@@ -68,7 +68,7 @@ export function ModelPicker() {
 
   return (
     // Lives inside the composer's action row, so it is a compact borderless inline pill.
-    <div className="aui-model-picker flex items-center gap-1 text-xs text-muted-foreground">
+    <div data-tour="composer.model-picker" className="aui-model-picker flex items-center gap-1 text-xs text-muted-foreground">
       <label htmlFor="aui-model-select" className="sr-only">Model</label>
       <select
         id="aui-model-select"

@@ -20,6 +20,7 @@ import {
   contribLinkProviders,
   contribSettingsTabs,
   contribInterruptRenderers,
+  contribAnchors,
   contribPanels,
   contribMarkdownFences,
   contribViews,
@@ -270,16 +271,18 @@ describe("interrupt renderers", () => {
     expect(contribInterruptRenderers()).toEqual({ "ask-user.questions": { ...CARD, placement: "approvals" } });
   });
 
-  it("keeps a thread placement and reads anything else as the Approvals tab", async () => {
+  it("keeps a thread or overlay placement and reads anything else as the Approvals tab", async () => {
     serve({
       interruptRenderers: {
         "ask-user.inline": { ...CARD, placement: "thread" },
+        "ask-user.over": { ...CARD, placement: "overlay" },
         "ask-user.odd": { ...CARD, placement: "sidebar" },
       },
     });
     await loadContribManifest();
     const r = contribInterruptRenderers();
-    expect([r["ask-user.inline"]?.placement, r["ask-user.odd"]?.placement]).toEqual(["thread", "approvals"]);
+    expect([r["ask-user.inline"]?.placement, r["ask-user.over"]?.placement, r["ask-user.odd"]?.placement])
+      .toEqual(["thread", "overlay", "approvals"]);
   });
 
   it("drops a row outside its contrib's namespace or ui/, without costing its neighbours", async () => {
@@ -363,5 +366,37 @@ describe("views", () => {
     serve({});
     await loadContribManifest();
     expect(contribViews()).toEqual({});
+  });
+});
+
+describe("anchors", () => {
+  const REVEAL = { route: "settings/ssh", drawer: null, panelTab: null };
+
+  it("keeps a core and a contrib row", async () => {
+    serve({
+      anchors: {
+        composer: { contrib: null, label: "Message box", description: "Write here.", reveal: { route: "chat", drawer: null, panelTab: null } },
+        "settings.ssh": { contrib: "ssh", label: "SSH key settings", description: "", reveal: REVEAL },
+      },
+    });
+    await loadContribManifest();
+    expect(contribAnchors()).toEqual({
+      composer: { contrib: null, label: "Message box", description: "Write here.", reveal: { route: "chat", drawer: null, panelTab: null } },
+      "settings.ssh": { contrib: "ssh", label: "SSH key settings", description: "", reveal: REVEAL },
+    });
+  });
+
+  it("drops a row with a bad id or no label, and a reveal step it does not know", async () => {
+    serve({
+      anchors: {
+        "Bad Id": { contrib: null, label: "x", reveal: {} },
+        "ssh.nolabel": { contrib: "ssh", reveal: {} },
+        "ssh.key": { contrib: "ssh", label: "Key", reveal: { route: "https://evil.example", drawer: "top", panelTab: "session" } },
+      },
+    });
+    await loadContribManifest();
+    expect(contribAnchors()).toEqual({
+      "ssh.key": { contrib: "ssh", label: "Key", description: "", reveal: { route: null, drawer: null, panelTab: "session" } },
+    });
   });
 });

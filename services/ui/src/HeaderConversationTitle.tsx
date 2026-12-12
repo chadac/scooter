@@ -176,6 +176,7 @@ function Actions({ session: s }: { session: Session }) {
             variant="ghost"
             size="icon-sm"
             data-testid="session-visibility"
+            data-tour="header.privacy"
             aria-label={`Make ${s.title} private`}
             aria-pressed={false}
             title="Shared: anyone signed in can see it. Click to make private"
@@ -209,7 +210,7 @@ function Actions({ session: s }: { session: Session }) {
         </Button>
       </div>
       {/* A phone header has no room for five buttons, so they fold into one menu. */}
-      <div className="flex shrink-0 desk:hidden">
+      <div className="flex shrink-0 desk:hidden" data-tour={canShare ? "header.privacy" : undefined}>
         {canShare && isPrivate ? (
           <PrivacyPopover session={s} open={privacy} onOpenChange={setPrivacy} anchor={phoneMenu} />
         ) : (

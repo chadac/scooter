@@ -9,7 +9,7 @@
 
 import { afterEach, describe, it, expect, vi } from "vitest";
 
-import { approvalOf, blockedFor, inThread, isGone } from "./InterruptPanel.js";
+import { approvalOf, blockedFor, isGone, placementOf } from "./InterruptPanel.js";
 import { loadContribManifest } from "./contribManifest.js";
 import type { PendingInterrupt } from "./integrityAgent.js";
 
@@ -86,5 +86,22 @@ describe("blockedFor", () => {
 
   it("greys the contrib's gated option", () => {
     expect(blockedFor(gating, { canApprove: false, pending: true, reason: "error" })?.optionId).toBe("approve");
+  });
+});
+
+describe("placementOf", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads the kind's placement from the manifest, and Approvals for anything else", async () => {
+    const row = (placement: string) => ({ contrib: "tour", entry: "tour/ui/Coachmark.tsx", placement });
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ interruptRenderers: { "tour.highlight": row("overlay"), "tour.card": row("thread") } }),
+    })));
+    await loadContribManifest();
+    expect(placementOf(intr({ kind: "tour.highlight" }))).toBe("overlay");
+    expect(placementOf(intr({ kind: "tour.card" }))).toBe("thread");
+    expect(placementOf(intr({ kind: "tour.unknown" }))).toBe("approvals");
+    expect(placementOf(intr())).toBe("approvals");
   });
 });

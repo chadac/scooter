@@ -814,6 +814,7 @@ export const Sidebar = memo(function Sidebar() {
   return (
     <aside
       data-testid="sidebar"
+      data-tour="sidebar"
       className={cn(
         "flex flex-col border-r border-sidebar-border bg-sidebar",
         // Mobile: off-canvas left drawer over the thread, below the h-11 header.
@@ -828,6 +829,7 @@ export const Sidebar = memo(function Sidebar() {
           variant="default"
           size="sm"
           data-testid="new-session"
+          data-tour="sidebar.new-conversation"
           onClick={() => folderStore.newIn(null)}
           className="w-full justify-center gap-1.5"
         >
@@ -838,6 +840,7 @@ export const Sidebar = memo(function Sidebar() {
       <div className="px-3 pb-2">
         <input
           data-testid="session-search"
+          data-tour="sidebar.search"
           type="search"
           value={query}
           onChange={(e) => sessionStore.setQuery(e.target.value)}

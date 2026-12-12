@@ -10,7 +10,7 @@ import { Menu, PanelRight, PictureInPicture2, Settings } from "lucide-react";
 import { RuntimeProvider, useConversationInterrupts } from "./RuntimeProvider.js";
 import { Sidebar } from "./Sidebar.js";
 import { RightPanel } from "./RightPanel.js";
-import { ApprovalDetail } from "./InterruptPanel.js";
+import { ApprovalDetail, OverlayInterrupts } from "./InterruptPanel.js";
 import { SyncingIndicator } from "./RunStatusBar.js";
 import { ThreadErrorBoundary } from "./ThreadErrorBoundary.js";
 import { UserBadge } from "./UserBadge.js";
@@ -104,6 +104,7 @@ function ViewSwitcher({ current }: { current?: string }) {
       key={id}
       type="button"
       data-testid={`view-switch-${id}`}
+      data-tour={id === "chat" ? undefined : `view.${id}`}
       aria-pressed={current === id}
       onClick={() => {
         mobileNav.close();
@@ -118,7 +119,7 @@ function ViewSwitcher({ current }: { current?: string }) {
     </button>
   );
   return (
-    <nav aria-label="Views" data-testid="view-switcher" className="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5">
+    <nav aria-label="Views" data-testid="view-switcher" data-tour="header.view-switcher" className="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5">
       {item("chat", "Chat", () => viewStore.set("chat"))}
       {views.map(([id, v]) => item(id, v.label, () => viewStore.openView(id)))}
     </nav>
@@ -136,6 +137,8 @@ export function App() {
   const drawer = useDrawer(); // for the header toggles' pressed state
   return (
     <Shell>
+      {/* Above every view, so a coachmark survives entering Settings. */}
+      {Shell === RuntimeProvider && <OverlayInterrupts />}
       <div className="flex h-dvh flex-col">
         <header className="flex h-11 items-center justify-between gap-3 border-b bg-header px-3 pl-4 text-sm">
           {/* Compact wordmark: mark + name. */}
@@ -181,6 +184,7 @@ export function App() {
             {/* Settings toggles the main pane. */}
             <Button
               data-testid="settings-toggle"
+              data-tour="header.settings"
               variant="ghost"
               size="icon-sm"
               aria-label="Settings"

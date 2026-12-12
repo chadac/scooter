@@ -2170,6 +2170,27 @@ let
       valueIn = d: map (x: x.value) (builtins.filter (x: x.name == "AWAITING_INPUT_DB_NAME") (envOf d));
     in { host = valueIn "agent-host"; router = valueIn "conversation-router"; };
   awaitingOn = awaitingOf { };
+  # UI anchors reach the manifest; bad or duplicate ids fail.
+  resolveAnchors = import ../contrib/ui-anchors.nix { lib = nixpkgsLib; };
+  anchorsWith = extra:
+    let e = evalPlatform { module = { ... }: { imports = [ ./kubenix-config.nix ]; config = extra; }; };
+    in resolveAnchors (nixpkgsLib.filterAttrs (_: c: c.enable) e.config.contribs);
+  anchorsThrow = extra: !(builtins.tryEval (builtins.deepSeq (anchorsWith extra) true)).success;
+  anchorProblems =
+    let a = anchorsWith { contribs.ask-user.ui.anchors."ask-user.card" = { label = "Question card"; reveal.panelTab = "approvals"; }; }; in
+    (if a ? composer && a.composer.contrib == null then [ ] else [ "the core anchors (services/ui/src/anchors.json) do not reach the manifest" ])
+    ++ (if (a."settings.ssh".reveal.route or null) == "settings/ssh" && (a."panel.shares".contrib or null) == "shares"
+          && (a."view.boards".contrib or null) == "kanban" then [ ]
+        else [ "a settings tab, Session-tab section or view gets no anchor of its own" ])
+    ++ (if (a."ask-user.card".reveal.panelTab or null) == "approvals" && a."ask-user.card".contrib == "ask-user" then [ ]
+        else [ "a contrib's ui.anchors row does not reach the manifest" ])
+    ++ (if anchorsThrow { contribs.ask-user.ui.anchors."other.card".label = "x"; } then [ ]
+        else [ "a ui.anchors id outside the contrib's namespace does not fail the eval" ])
+    ++ (if anchorsThrow { contribs.ask-user.ui.anchors."ask-user.card" = { label = "x"; reveal.route = "https://example.com"; }; } then [ ]
+        else [ "a ui.anchors reveal.route that is not an app route does not fail the eval" ])
+    ++ (if anchorsThrow { contribs.settings.ui.anchors."settings.ssh".label = "x"; } then [ ]
+        else [ "two sources claiming one anchor id does not fail the eval" ]);
+
   askUserProblems =
     (if ((blockingOf hostEnv).AskUserQuestion.kind or null) == "ask-user.questions" then [ ]
      else [ "host.env.BLOCKING_TOOLS_JSON has no AskUserQuestion -> ask-user.questions row while ask-user is enabled" ])
@@ -2416,7 +2437,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

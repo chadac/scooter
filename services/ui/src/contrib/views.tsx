@@ -15,6 +15,7 @@ import { useRoute, viewStore } from "../view.js";
 
 import { ChatPanel as Panel } from "../ChatPage.js";
 import { RuntimeProvider, useConversationInterrupts } from "../RuntimeProvider.js";
+import { OverlayInterrupts } from "../InterruptPanel.js";
 
 const InRuntime = createContext(false);
 
@@ -23,7 +24,10 @@ const InRuntime = createContext(false);
 export function ConversationRuntime({ children }: { children: ReactNode }) {
   return (
     <RuntimeProvider>
-      <InRuntime.Provider value={true}>{children}</InRuntime.Provider>
+      <InRuntime.Provider value={true}>
+        <OverlayInterrupts />
+        {children}
+      </InRuntime.Provider>
     </RuntimeProvider>
   );
 }

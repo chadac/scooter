@@ -41,16 +41,22 @@ export function requestOf(intr: PendingInterrupt): { kind: string; data: unknown
   return typeof kind === "string" && kind ? { kind, data: intr.metadata?.data } : undefined;
 }
 
-/** Whether the request's card is drawn in the thread. */
-export function inThread(intr: PendingInterrupt): boolean {
+/** Where the request's card is drawn. */
+export function placementOf(intr: PendingInterrupt): "approvals" | "thread" | "overlay" {
   const kind = requestOf(intr)?.kind;
-  return !!kind && contribInterruptRenderers()[kind]?.placement === "thread";
+  return (kind && contribInterruptRenderers()[kind]?.placement) || "approvals";
 }
 
-/** The interrupts Approvals shows: all but thread cards. */
+/** Whether the request's card is drawn in the thread. */
+export const inThread = (intr: PendingInterrupt): boolean => placementOf(intr) === "thread";
+
+/** Whether the request's card is drawn over the app. */
+export const inOverlay = (intr: PendingInterrupt): boolean => placementOf(intr) === "overlay";
+
+/** The interrupts Approvals shows: neither thread nor overlay cards. */
 export function useApprovalInterrupts(): ReturnType<typeof useConversationInterrupts> {
   const all = useConversationInterrupts();
-  return { ...all, interrupts: all.interrupts.filter((i) => !inThread(i)) };
+  return { ...all, interrupts: all.interrupts.filter((i) => placementOf(i) === "approvals") };
 }
 
 /** The contrib name and requestId an approval interrupt carries in its metadata, or
@@ -283,6 +289,7 @@ function InterruptView({
   answer,
   conversationId,
   baseUrl,
+  onlyIfAllowed = false,
 }: {
   intr: PendingInterrupt;
   view: ApprovalView;
@@ -291,6 +298,8 @@ function InterruptView({
   /** Undefined before the server creates the conversation. */
   conversationId: MaybeConversationId;
   baseUrl: string;
+  /** Draw nothing until the host says this viewer may answer. */
+  onlyIfAllowed?: boolean;
 }) {
   const options = optionsOf(intr);
   const approval = approvalOf(intr);
@@ -301,6 +310,7 @@ function InterruptView({
   const blocked = blockedFor(gating, canApprove);
   // The host withdraws it too and tells the agent.
   if (isGone(canApprove)) return null;
+  if (onlyIfAllowed && approval && canApprove?.canApprove !== true) return null;
 
   const choose = (optionId: string, result?: Record<string, unknown>) => {
     if (blocked?.optionId === optionId) return;
@@ -417,6 +427,31 @@ export function ThreadInterrupts() {
         />
       ))}
     </div>
+  );
+}
+
+/** Overlay cards, for a viewer who may answer them. */
+export function OverlayInterrupts() {
+  const { interrupts, conversationId, baseUrl, syncing } = useConversationInterrupts();
+  const { submitting, answer } = useAnswer();
+  const cards = interrupts.filter(inOverlay);
+  if (cards.length === 0) return null;
+  return createPortal(
+    <div data-testid="overlay-interrupts" className="fixed right-4 bottom-4 z-50 flex max-w-sm flex-col gap-3">
+      {cards.map((intr) => (
+        <InterruptView
+          key={intr.id}
+          intr={intr}
+          view="detail"
+          busy={submitting === intr.id || syncing}
+          answer={answer}
+          conversationId={conversationId}
+          baseUrl={baseUrl}
+          onlyIfAllowed
+        />
+      ))}
+    </div>,
+    document.body,
   );
 }
 

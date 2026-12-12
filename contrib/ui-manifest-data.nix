@@ -10,6 +10,7 @@ let
   resolveSettingsTabs = import ./settings-tabs.nix { inherit lib; };
   resolveInterruptRenderers = import ./interrupt-renderers.nix { inherit lib; };
   resolveConversationUi = import ./conversation-ui.nix { inherit lib; };
+  resolveAnchors = import ./ui-anchors.nix { inherit lib; };
 
   # A malformed SVG is an author error, so it throws at eval rather than rendering a broken glyph.
   iconData = name: file:
@@ -75,6 +76,9 @@ let
   # Keyed by request kind; validated (and thrown on) in interrupt-renderers.nix.
   interruptRenderers = resolveInterruptRenderers contribs;
 
+  # Keyed by anchor id; validated (and thrown on) in ui-anchors.nix.
+  anchors = resolveAnchors contribs;
+
   # Public path prefix -> the contribs claiming it. nginx reads this list off the
   # manifest it serves, so the deployment's mounted copy decides what it proxies.
   publicPathOwners = lib.foldl' (acc: { name, path }: acc // { ${path} = (acc.${path} or [ ]) ++ [ name ]; }) { }
@@ -97,4 +101,4 @@ let
     (_: c: { inherit (c.approvals) gatedOption blockedTitle blockedHint; })
     (lib.filterAttrs (_: c: c.approvals != null) contribs);
 in
-{ inherit sources toolCards toolTitles linkProviders approvals settingsTabs interruptRenderers panels linkViews markdownFences markdownSyntax views brokerPublicPaths; }
+{ inherit sources toolCards toolTitles linkProviders approvals settingsTabs interruptRenderers anchors panels linkViews markdownFences markdownSyntax views brokerPublicPaths; }

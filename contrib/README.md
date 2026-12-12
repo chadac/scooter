@@ -950,6 +950,11 @@ ui.interruptRenderers."ask-user.questions".entry = "ui/QuestionCard.tsx";
   through the broker's approvals gets the `result` as `req.result` in its verb handler.
 - **Where it's drawn.** `placement = "thread"` draws the card at the end of the chat
   thread instead of in the Approvals tab, and leaves it out of the Approvals count.
+  `placement = "overlay"` mounts it above the whole app, Settings included, for as
+  long as the conversation is open. It is drawn only once the host says the viewer
+  may answer it, so gate every verb to the owner to make it theirs alone. The
+  renderer positions itself (`position: fixed`); its fallback card sits in the
+  bottom-right corner.
 - **What the conversation must be.** `requires = [ "sealed" ]` (or `private`,
   `untainted`, as in a permission rule's `requires`) lets the kind be raised only from
   a conversation that meets it. The broker checks it in `Approvals.request`, which
@@ -957,6 +962,38 @@ ui.interruptRenderers."ask-user.questions".entry = "ui/QuestionCard.tsx";
   serves the card after a restart. A card already open stays open. Only the broker
   may raise such a kind: the agent-host refuses it from an agent's `_meta`, and the
   eval fails if an `agent.blockingTools` entry sends it.
+
+#### Pointing at the UI (`ui.anchors`)
+
+An **anchor** is a named element an agent may point the user at, such as the
+model picker or a settings tab. The manifest's `anchors` lists them, so the UI and a
+contrib's broker half read the same list (`import ../ui-anchors.nix { inherit lib; }`
+on `config.contribs`). It holds:
+
+- **The core's own,** from `services/ui/src/anchors.json`: the sidebar, the composer,
+  the header's controls, the right panel's tabs and the built-in settings tabs.
+- **One per contrib surface, without declaring anything:** `settings.<tab>`,
+  `panel.<contrib>` for a Session-tab section, and `view.<id>` for a view's switcher
+  button.
+- **A contrib's own,** for elements inside its UI:
+
+  ```nix
+  ui.anchors."kanban.columns" = {
+    label = "Board columns";
+    description = "One per stage; drag a card to move it.";
+    reveal.route = "view/boards";   # chat, settings, settings/<tab> or view/<id>
+  };
+  ```
+
+  The element carries `data-tour="kanban.columns"`. `reveal` may also open a phone's
+  `drawer` (`sessions` or `panel`) and pick the right panel's `panelTab`. Every id
+  must start with `<name>.`, and `contrib/ui-anchors.nix` throws on a bad id or route
+  and on two sources claiming one id.
+
+In the UI, `revealAnchor(id)` from `@/src/contrib/sdk` goes where the anchor's
+`reveal` says and resolves the element once it is on screen and still, or `null`.
+`findAnchor(id)` looks without moving anything. Where one id marks several elements
+(a settings tab's nav button and its body), the first one drawn wins.
 
 #### Session-tab sections (`ui.panel`)
 

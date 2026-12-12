@@ -349,7 +349,7 @@ const Composer: FC = () => {
   // Framed, skip mount focus until the user focuses the composer.
   const [autoFocus, setAutoFocus] = useState(() => !embedded || document.hasFocus());
   return (
-    <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
+    <ComposerPrimitive.Root data-tour="composer" className="aui-composer-root relative flex w-full flex-col">
       <ComposerPrimitive.AttachmentDropzone asChild>
         <div
           data-slot="aui_composer-shell"

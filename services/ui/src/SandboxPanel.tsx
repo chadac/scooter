@@ -511,7 +511,7 @@ export function SandboxPanelView({
       ) : null}
 
       {/* Services when running, a hint otherwise. */}
-      <PanelSection id="services" label="Services" count={state === "running" ? services.length : 0}>
+      <PanelSection id="services" anchor="panel.services" label="Services" count={state === "running" ? services.length : 0}>
         {state === "running" ? (
           <div className="flex flex-col gap-2">
             {services.length === 0 ? (
