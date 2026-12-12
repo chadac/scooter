@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 import { mobileNav, useDrawer } from "./mobileNav.js";
-import { InterruptList } from "./InterruptPanel.js";
+import { InterruptList, useApprovalInterrupts } from "./InterruptPanel.js";
 import { GrantsPanel } from "./GrantsPanel.js";
 import { SandboxPanel, useSandboxStatus } from "./SandboxPanel.js";
 import { ChatsPanel } from "./ChatsPanel.js";
@@ -21,7 +21,6 @@ import { PanelSection } from "./PanelSection.js";
 import { contribPanels } from "./contribManifest.js";
 import { ContribPanelBody } from "./contribPanels.js";
 import { useCurrentUser, useSessions } from "./sessions.js";
-import { useConversationInterrupts } from "./RuntimeProvider.js";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -122,7 +121,7 @@ export function SessionPanel() {
 
 /** The Approvals tab's body: pending approvals, then the grants left standing. */
 export function ApprovalsPanel() {
-  const { interrupts, conversationId, baseUrl } = useConversationInterrupts();
+  const { interrupts, conversationId, baseUrl } = useApprovalInterrupts();
   const nInterrupts = interrupts.length;
   return (
     <>
@@ -140,7 +139,7 @@ export function ApprovalsPanel() {
 }
 
 export function RightPanel() {
-  const { interrupts } = useConversationInterrupts();
+  const { interrupts } = useApprovalInterrupts();
   const { currentId } = useSessions();
   const nInterrupts = interrupts.length;
 

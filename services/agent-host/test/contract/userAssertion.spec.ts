@@ -21,6 +21,11 @@ describe("user assertion relay", () => {
     expect(relay.headers).toEqual({ [USER_ASSERTION_HEADER]: "tok" });
   });
 
+  it("carries a card's result in the body", () => {
+    const relay = approverForBroker({ id: "alice" }, { changed: ["key"] });
+    expect(JSON.parse(relay.body)).toEqual({ approver: { id: "alice" }, result: { changed: ["key"] } });
+  });
+
   it("sends no header without an assertion", () => {
     expect(approverForBroker({ id: "alice" }).headers).toEqual({});
   });

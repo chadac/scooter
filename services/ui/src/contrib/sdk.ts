@@ -183,6 +183,9 @@ export { LinkStateIcon, linkStateLabel, type LinkState } from "../linkState.js";
 
 export { LinkedAccountTab, type LinkedAccountTabProps } from "./LinkedAccountTab.js";
 
+/** Any settings tab by id, and the hooks a tab reports through. */
+export { SettingsTab, useSettingsFocus, useSettingsReport } from "./SettingsTab.js";
+
 /** What a contrib view (`ui.views`) builds on; see ./views.tsx. */
 export * from "./views.js";
 

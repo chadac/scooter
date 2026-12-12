@@ -10,7 +10,8 @@ let
   seconds = { s = 1; m = 60; h = 3600; d = 86400; };
   vias = [ "forge-proxy" "http-proxy" "mcp" ];
   # Mirrors scooter_broker_lib.permissions.CONDITIONS.
-  conditions = types.listOf (types.enum [ "private" "untainted" "sealed" ]);
+  conditionNames = [ "private" "untainted" "sealed" ];
+  conditions = types.listOf (types.enum conditionNames);
 
   rule = types.either effect (types.submodule {
     options = {
@@ -234,6 +235,8 @@ let
     else v;
 in
 rec {
+  inherit conditionNames;
+
   options = {
     capabilities = mkOption {
       type = types.attrsOf capability;

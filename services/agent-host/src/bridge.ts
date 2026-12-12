@@ -352,10 +352,13 @@ export function userAssertionOf(req: { headers: Record<string, string | string[]
 }
 
 /** Split an approver into the JSON body the broker reads and the headers proving it. */
-export function approverForBroker(approver: ApproverIdentity): { body: string; headers: Record<string, string> } {
+export function approverForBroker(
+  approver: ApproverIdentity,
+  result?: Record<string, unknown>,
+): { body: string; headers: Record<string, string> } {
   const { assertion, ...who } = approver;
   return {
-    body: JSON.stringify({ approver: who }),
+    body: JSON.stringify({ approver: who, ...(result ? { result } : {}) }),
     headers: assertion ? { [USER_ASSERTION_HEADER]: assertion } : {},
   };
 }
@@ -417,12 +420,12 @@ export interface SessionBridge {
   ): boolean;
 
   /** Raise an AG-UI interrupt not tied to an agent run; `onAnswer` fires with the chosen
-   *  optionId (or null) and the answering user's identity. */
+   *  Gets the pick, the answerer, and the card's result. */
   raiseInterrupt(args: {
     id: string;
     message: string;
     options: Array<{ optionId: string; name: string; kind: string }>;
-    onAnswer: (optionId: string | null, approver?: ApproverIdentity) => void;
+    onAnswer: (optionId: string | null, approver?: ApproverIdentity, result?: Record<string, unknown>) => void;
     /** Extra metadata merged into the emitted interrupt alongside `options`. */
     metadata?: Record<string, unknown>;
   }): void;
@@ -690,7 +693,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   interface Pending {
     resolve: (optionId: string | null, result?: Record<string, unknown>) => void;
     validOptions: Set<string>;
-    onExternal?: (optionId: string | null, approver?: ApproverIdentity) => void;
+    onExternal?: (optionId: string | null, approver?: ApproverIdentity, result?: Record<string, unknown>) => void;
     /** Set when the asking session is gone, so the answer is not treated as the user's. */
     abandoned?: boolean;
   }
@@ -1898,6 +1901,11 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           closeOpenText(run);
           closeOpenReasoning(run);
         }
+        // Only the broker may raise kinds with `requires`.
+        if (req.request && deps.config.gatedCardKinds?.has(req.request.kind)) {
+          log.warn("refusing a gated card kind the agent raised directly", { kind: req.request.kind });
+          return { cancelled: true as const };
+        }
         const request = boundedRequest(req.request);
         const { optionId, result } = await new Promise<{ optionId: string | null; result?: Record<string, unknown> }>((resolve) => {
           pendingPermissions.set(req.toolCallId, {
@@ -2235,7 +2243,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         // record the resolution for replay.
         pendingPermissions.delete(toolCallId);
         persist({ type: "PERMISSION_RESOLVED", toolCallId, optionId: chosen });
-        pending.onExternal(chosen, approver);
+        pending.onExternal(chosen, approver, chosen ? result : undefined);
       } else {
         pending.resolve(chosen, chosen ? result : undefined); // unblocks the agent's permission request
       }

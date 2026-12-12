@@ -70,6 +70,24 @@ def _closure(names: Iterable[str]) -> frozenset[str]:
     return frozenset(out)
 
 
+def closure(names: Iterable[str]) -> frozenset[str]:
+    """`names` with every condition they imply; ValueError on an unknown one."""
+    if unknown := set(names) - set(CONDITIONS):
+        raise ValueError(f"unknown conditions {sorted(unknown)}; known are {sorted(CONDITIONS)}")
+    return _closure(names)
+
+
+def unmet_conditions(needed: frozenset[str], access: ConversationAccess | None) -> str | None:
+    """What the conversation lacks of `needed` and how to get it, None when it lacks nothing."""
+    # An unknown or unreadable conversation meets no condition.
+    failing = [n for n in sorted(needed) if access is None or not CONDITIONS[n].holds(access)]
+    if not failing:
+        return None
+    covered = {c for n in failing for c in CONDITIONS[n].covers}
+    failing = [n for n in failing if n not in covered]
+    return " and ".join(f"{CONDITIONS[n].need} ({CONDITIONS[n].remedy})" for n in failing)
+
+
 # Scope keys and values; hooks may add lists.
 Scope = Mapping[str, "str | list[str]"]
 
@@ -285,15 +303,9 @@ class Permissions:
         """Why the asking conversation falls short of `needed`, None when it doesn't."""
         if not needed:
             return None
-        # An unknown or unreadable conversation meets no condition.
         access = await self.owners.access(identity.conversation_id) if self.owners else None
-        failing = [n for n in sorted(needed) if access is None or not CONDITIONS[n].holds(access)]
-        if not failing:
-            return None
-        covered = {c for n in failing for c in CONDITIONS[n].covers}
-        failing = [n for n in failing if n not in covered]
-        parts = " and ".join(f"{CONDITIONS[n].need} ({CONDITIONS[n].remedy})" for n in failing)
-        return f"{self.provider}: allowed only from {parts} ({self._where})"
+        parts = unmet_conditions(needed, access)
+        return None if parts is None else f"{self.provider}: allowed only from {parts} ({self._where})"
 
     @property
     def _where(self) -> str:

@@ -98,7 +98,7 @@ function asInterruptRenderer(kind: string, v: unknown): ContribInterruptRenderer
   const r = asRecord(v);
   if (!KIND.test(kind) || !isStr(r.contrib) || !isStr(r.entry)) return undefined;
   if (!kind.startsWith(`${r.contrib}.`) || !r.entry.startsWith(`${r.contrib}/ui/`)) return undefined;
-  return { contrib: r.contrib, entry: r.entry };
+  return { contrib: r.contrib, entry: r.entry, placement: r.placement === "thread" ? "thread" : "approvals" };
 }
 
 /** A panel row, keyed by its own contrib, so a bad row cannot load another contrib's module. */

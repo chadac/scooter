@@ -53,9 +53,9 @@ function askingClient(req: Omit<PermissionRequest, "sessionId">) {
   return { client, answers };
 }
 
-const bridgeFor = (client: AcpClient) =>
+const bridgeFor = (client: AcpClient, gatedCardKinds?: ReadonlySet<string>) =>
   createSessionBridge({
-    config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
+    config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" }, gatedCardKinds },
     exec: createSandboxExecBackend(createFakeSandboxApi()),
     acpClient: client,
   });
@@ -101,6 +101,17 @@ describe("a contrib request over the bridge", () => {
     });
     await bridge.prompt({ threadId: "t1", text: "go" });
     expect(answers).toEqual([{ cancelled: true }]);
+  });
+
+  it("refuses a gated kind without showing it, since only the broker may raise one", async () => {
+    const { client, answers } = askingClient({ ...ASK, request: { kind: "settings.show", data: {} } });
+    const bridge = bridgeFor(client, new Set(["settings.show"]));
+    let raised = 0;
+    bridge.onEvent((e) => {
+      if (e.type === "RUN_FINISHED" && e.outcome?.type === "interrupt") raised++;
+    });
+    await bridge.prompt({ threadId: "t1", text: "go" });
+    expect([raised, answers]).toEqual([0, [{ cancelled: true }]]);
   });
 
   it("oversized data falls back to a plain choice with no kind", async () => {

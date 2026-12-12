@@ -215,6 +215,9 @@ let
   blockingTools = import ../contrib/blocking-tools.nix { inherit lib; }
     (lib.filterAttrs (_: c: c.enable) config.contribs);
 
+  # Kinds only the broker may raise: it checks `requires`.
+  gatedCardKinds = builtins.attrNames (import ../contrib/card-requires.nix { inherit lib; } config.contribs);
+
   # Deployment hooks plus enabled contribs' (`<contrib>.<id>`), for AGENT_HOOKS_JSON.
   agentHooks =
     let
@@ -2074,6 +2077,9 @@ in
                 ++ lib.optional (blockingTools != { })
                   # Agent tools that block on the user's answer, tool -> { kind, title, dismissed }.
                   { name = "BLOCKING_TOOLS_JSON"; value = builtins.toJSON blockingTools; }
+                ++ lib.optional (gatedCardKinds != [ ])
+                  # Kinds an agent may not raise itself.
+                  { name = "GATED_CARD_KINDS_JSON"; value = builtins.toJSON gatedCardKinds; }
                 ++ lib.optional (linkTypeAliases != { })
                   # Canonical resourceType per source, so links upsert onto one row.
                   { name = "LINK_TYPE_ALIASES_JSON"; value = builtins.toJSON linkTypeAliases; }

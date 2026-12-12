@@ -17,7 +17,9 @@ let
       "entry \"${r.entry}\" must be a .tsx file directly in the contrib's ui/ directory";
     assert check (builtins.pathExists (c.src + "/${r.entry}"))
       "entry \"${r.entry}\" does not exist in contrib/${name}/";
-    lib.nameValuePair kind { contrib = name; entry = "${name}/${r.entry}"; };
+    assert check (r.requires == [ ] || !(lib.any (t: t.kind == kind) (lib.attrValues c.agent.blockingTools)))
+      "requires is checked by the broker, but agent.blockingTools raises this kind without it";
+    lib.nameValuePair kind { contrib = name; entry = "${name}/${r.entry}"; inherit (r) placement; };
 in
 
 # contribs: the enabled contribs, name -> config. The prefix rule makes kinds unique

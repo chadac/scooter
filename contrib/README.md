@@ -921,7 +921,7 @@ ui.settingsTabs = [{
 `contrib/echo/ui/SettingsTab.tsx` is the minimal example. To see a tab under
 `npm run dev`, enable its contrib and copy the manifest as shown below.
 
-#### Approvals-tab cards (`ui.interruptRenderers`)
+#### Request cards (`ui.interruptRenderers`)
 
 When the agent needs something from the user, the run pauses on a request that
 shows in the Approvals tab. By default the core draws it as a message plus option
@@ -946,7 +946,17 @@ ui.interruptRenderers."ask-user.questions".entry = "ui/QuestionCard.tsx";
   the resume payload carries `{ optionId, result }`. The agent-host does not look
   inside either; it caps `data` at 64 KiB and `result` at 16 KiB. An ACP agent raises
   one with `_meta["scooter.dev/interrupt"] = { kind, data }` on `requestPermission`,
-  and reads the answer from `_meta["scooter.dev/interrupt-result"]`.
+  and reads the answer from `_meta["scooter.dev/interrupt-result"]`. A request raised
+  through the broker's approvals gets the `result` as `req.result` in its verb handler.
+- **Where it's drawn.** `placement = "thread"` draws the card at the end of the chat
+  thread instead of in the Approvals tab, and leaves it out of the Approvals count.
+- **What the conversation must be.** `requires = [ "sealed" ]` (or `private`,
+  `untainted`, as in a permission rule's `requires`) lets the kind be raised only from
+  a conversation that meets it. The broker checks it in `Approvals.request`, which
+  raises `ConditionsUnmet` with what the agent should do instead, and again when it
+  serves the card after a restart. A card already open stays open. Only the broker
+  may raise such a kind: the agent-host refuses it from an agent's `_meta`, and the
+  eval fails if an `agent.blockingTools` entry sends it.
 
 #### Session-tab sections (`ui.panel`)
 

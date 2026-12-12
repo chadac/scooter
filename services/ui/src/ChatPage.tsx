@@ -13,9 +13,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ExternalLink, Rows4 } from "lucide-react";
 
-import { RuntimeProvider, useConversationInterrupts } from "./RuntimeProvider.js";
+import { RuntimeProvider } from "./RuntimeProvider.js";
 import { ConversationArea } from "./App.js";
-import { InterruptList } from "./InterruptPanel.js";
+import { InterruptList, useApprovalInterrupts } from "./InterruptPanel.js";
 import { ThemePicker } from "./ThemePicker.js";
 import { serverKeyOf, sessionStore, useCurrentUser, useSessions } from "./sessions.js";
 import { canStartSession, familyOf } from "./family.js";
@@ -44,7 +44,7 @@ export const chatListStatus = {
 
 /** Pending approvals, pinned above the thread: the subpage has no Approvals tab to badge. */
 function PendingApprovals() {
-  const { interrupts } = useConversationInterrupts();
+  const { interrupts } = useApprovalInterrupts();
   if (interrupts.length === 0) return null;
   return (
     <section

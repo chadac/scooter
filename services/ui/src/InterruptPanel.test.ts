@@ -7,9 +7,10 @@
  * environment this test runner does not provide.
  */
 
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
-import { approvalOf, blockedFor, isGone } from "./InterruptPanel.js";
+import { approvalOf, blockedFor, inThread, isGone } from "./InterruptPanel.js";
+import { loadContribManifest } from "./contribManifest.js";
 import type { PendingInterrupt } from "./integrityAgent.js";
 
 const intr = (metadata?: Record<string, unknown>): PendingInterrupt => ({

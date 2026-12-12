@@ -19,7 +19,7 @@ from scooter_broker_lib.commit_identity import resolve as resolve_commit_identit
 from scooter_broker_lib.context import BrokerContext
 from scooter_broker_lib.owner import OwnerResolver, agent_host_fetcher
 from scooter_broker_lib.user_secrets import KeyRing, SecretBox
-from scooter_broker_lib.approvals import HostCards
+from scooter_broker_lib.approvals import CardGate, HostCards, set_card_gate
 from scooter_broker_lib.permission_asks import PermissionAsks
 from scooter_broker_lib.permissions import attach_permissions
 from scooter_broker_lib.registry import discover_providers
@@ -66,6 +66,7 @@ def create_app() -> FastAPI:
         user_secrets=SecretBox(_load_keyring),
         roles=roles,
     )
+    set_card_gate(CardGate.build(json.loads(settings.card_requires), context.owners))
     permitted = json.loads(settings.permissions)
     # Only a deployment with permissions can raise an `ask`, so only it gets the approval routes.
     asks = PermissionAsks.build(

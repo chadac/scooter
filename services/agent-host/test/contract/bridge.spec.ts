@@ -249,6 +249,25 @@ describe("ACP -> AG-UI bridge", () => {
     expect(bridge.answerPermission("aws-req-1", "approve")).toBe(false); // already settled
   });
 
+  it("an external interrupt's onAnswer gets the card's result, but not on a cancel", async () => {
+    const agent = createFakeAcpAgent();
+    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const bridge = createSessionBridge({
+      config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
+      exec,
+      acpClient: acpClientFromTransport(agent.transport, exec),
+    });
+    const onAnswer = vi.fn();
+    const raise = (id: string) =>
+      bridge.raiseInterrupt({ id, message: "SSH key", options: [{ optionId: "done", name: "Done", kind: "allow_once" }], onAnswer });
+    raise("settings-1");
+    bridge.answerPermission("settings-1", "done", undefined, { changed: ["replaced the SSH key"] });
+    expect(onAnswer).toHaveBeenLastCalledWith("done", undefined, { changed: ["replaced the SSH key"] });
+    raise("settings-2");
+    bridge.answerPermission("settings-2", "", undefined, { changed: ["forged"] });
+    expect(onAnswer).toHaveBeenLastCalledWith(null, undefined, undefined);
+  });
+
   it("withdrawInterrupt settles an external interrupt without firing onAnswer", async () => {
     const agent = createFakeAcpAgent();
     agent.setScript([{ finish: { stopReason: "end_turn" } }]);

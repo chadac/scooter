@@ -45,6 +45,7 @@ import { useSessions } from "./sessions.js";
 import { ContribTabBody } from "./contribTabs.js";
 import { AppearanceSection } from "./AppearanceSection.js";
 import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
 import { cn } from "@/lib/utils";
 
 const BLANK: ScheduledTaskInput = { title: "", prompt: "", cron: "", timezone: "UTC", enabled: true };
@@ -1277,6 +1278,26 @@ const TAB_BODIES: Record<BuiltinTab, FC> = {
   admin: AdminAreaSection,
 };
 
+/** The settings tabs this user may see. */
+function useSettingsTabList() {
+  const contribTabs = contribSettingsTabs();
+  const isAdmin = useSessions().currentUserRoles.includes(ADMIN_ROLE);
+  return { contribTabs, tabs: useMemo(() => settingsTabList(contribTabs, isAdmin), [contribTabs, isAdmin]) };
+}
+
+/** One tab's body by id, for contrib/SettingsTab.tsx. */
+export function SettingsTabBody({ id }: { id: string }) {
+  const { contribTabs, tabs } = useSettingsTabList();
+  if (!tabs.some((t) => t.id === id)) {
+    return <ErrorState variant="boxed" title={`There's no "${id}" settings tab here.`} />;
+  }
+  if (isBuiltinTab(id)) {
+    const Body = TAB_BODIES[id];
+    return <Body />;
+  }
+  return <ContribTabBody tab={contribTabs[id]} />;
+}
+
 /**
  * The settings page: a collapsible tab menu plus the selected tab's body.
  *
@@ -1288,9 +1309,7 @@ export function SettingsPage() {
   // The manifest is loaded before first paint (main.tsx), so contrib tabs are known here
   // and a deep link to one survives a refresh. An id that is neither built-in nor in the
   // manifest lands on the default tab.
-  const contribTabs = contribSettingsTabs();
-  const isAdmin = useSessions().currentUserRoles.includes(ADMIN_ROLE);
-  const tabs = useMemo(() => settingsTabList(contribTabs, isAdmin), [contribTabs, isAdmin]);
+  const { contribTabs, tabs } = useSettingsTabList();
   const tab = resolveTab(useSettingsTab(), tabs);
   // A built-in always wins, matching settingsTabList.
   const contribTab = isBuiltinTab(tab) ? undefined : contribTabs[tab];

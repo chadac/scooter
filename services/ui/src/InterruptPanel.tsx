@@ -41,6 +41,18 @@ export function requestOf(intr: PendingInterrupt): { kind: string; data: unknown
   return typeof kind === "string" && kind ? { kind, data: intr.metadata?.data } : undefined;
 }
 
+/** Whether the request's card is drawn in the thread. */
+export function inThread(intr: PendingInterrupt): boolean {
+  const kind = requestOf(intr)?.kind;
+  return !!kind && contribInterruptRenderers()[kind]?.placement === "thread";
+}
+
+/** The interrupts Approvals shows: all but thread cards. */
+export function useApprovalInterrupts(): ReturnType<typeof useConversationInterrupts> {
+  const all = useConversationInterrupts();
+  return { ...all, interrupts: all.interrupts.filter((i) => !inThread(i)) };
+}
+
 /** The contrib name and requestId an approval interrupt carries in its metadata, or
  *  undefined for a non-approval interrupt (exported for unit testing). */
 export function approvalOf(intr: PendingInterrupt): { contrib: string; requestId: string } | undefined {
@@ -340,7 +352,7 @@ function InterruptView({
  * e2e specs select by, and renders nothing when no interrupt is pending.
  */
 export function InterruptList() {
-  const { interrupts: pending, conversationId, baseUrl, syncing } = useConversationInterrupts();
+  const { interrupts: pending, conversationId, baseUrl, syncing } = useApprovalInterrupts();
   const { submitting, answer } = useAnswer();
   const focused = useFocusedApproval();
 
@@ -385,13 +397,36 @@ export function InterruptList() {
   );
 }
 
+/** Thread-placed cards, drawn below the messages. */
+export function ThreadInterrupts() {
+  const { interrupts, conversationId, baseUrl, syncing } = useConversationInterrupts();
+  const { submitting, answer } = useAnswer();
+  const cards = interrupts.filter(inThread);
+  if (cards.length === 0) return null;
+  return (
+    <div data-testid="thread-interrupts" className="flex flex-col gap-3">
+      {cards.map((intr) => (
+        <InterruptView
+          key={intr.id}
+          intr={intr}
+          view="detail"
+          busy={submitting === intr.id || syncing}
+          answer={answer}
+          conversationId={conversationId}
+          baseUrl={baseUrl}
+        />
+      ))}
+    </div>
+  );
+}
+
 /**
  * The detail view of the request the user opened, drawn over the whole page so a large
  * request has room. Keeps the app mounted underneath, so closing it loses no scroll or
  * draft. Mounted wherever the conversation area is, so it also prunes stale focus and drafts.
  */
 export function ApprovalDetail() {
-  const { interrupts: pending, conversationId, baseUrl, syncing } = useConversationInterrupts();
+  const { interrupts: pending, conversationId, baseUrl, syncing } = useApprovalInterrupts();
   const { submitting, answer } = useAnswer();
   const focused = useFocusedApproval();
   const ids = pending.map((p) => p.id).join("\n");

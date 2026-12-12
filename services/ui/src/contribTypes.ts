@@ -67,6 +67,8 @@ export interface ContribInterruptRenderer {
   contrib: string;
   /** `<contrib>/ui/<file>.tsx`, a key of contribTabs.tsx's module table. */
   entry: string;
+  /** Where the card is drawn. */
+  placement: "approvals" | "thread";
 }
 
 /** A contrib's section in the Session tab, keyed by contrib name. */

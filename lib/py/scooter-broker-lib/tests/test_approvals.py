@@ -13,10 +13,14 @@ from scooter_broker_lib.approvals import (
     Approvals,
     Approver,
     Card,
+    CardGate,
+    ConditionsUnmet,
     Decision,
     HostCards,
     TooManyPending,
+    set_card_gate,
 )
+from scooter_broker_lib.owner import OwnerResolver
 from scooter_broker_lib.store import StoreConfig
 from scooter_broker_lib.testing import create_schema, sqlite_config
 from scooter_schema.broker import Base
@@ -208,3 +212,69 @@ async def test_contribs_sharing_the_table_see_only_their_own_requests(tmp_path):
 
 async def _decided() -> Decision:
     return Decision("approved")
+
+
+def _sealed_gate(sealed: bool) -> CardGate:
+    async def fetch(_cid: str):
+        return {"owner": "alice", "visibility": "private", "authors": [{"user": "alice"}], "sealed": sealed}
+    return CardGate.build({"echo.thing": ["sealed"]}, OwnerResolver(fetch))
+
+
+@pytest.fixture
+def gate():
+    yield set_card_gate
+    set_card_gate(CardGate())
+
+
+async def test_a_kind_that_requires_sealed_is_refused_in_an_unsealed_conversation(gate):
+    gate(_sealed_gate(False))
+    a, cards = await _approvals()
+    with pytest.raises(ConditionsUnmet, match="seal_conversation"):
+        await a.request(CONV, Thing("x"), owner="alice")
+    assert cards.raised == [] and await a.pending(conversation_id=CONV) == []
+
+
+async def test_a_kind_that_requires_sealed_is_raised_in_a_sealed_conversation(gate):
+    gate(_sealed_gate(True))
+    a, cards = await _approvals()
+    await a.request(CONV, Thing("x"), owner="alice")
+    assert len(cards.raised) == 1
+
+
+async def test_pending_drops_cards_whose_conditions_no_longer_hold(gate):
+    gate(_sealed_gate(True))
+    a, _ = await _approvals()
+    await a.request(CONV, Thing("x"), owner="alice")
+    gate(_sealed_gate(False))
+    async with _client(a) as c:
+        r = await c.get("/echo/approvals/pending", params={"conversation_id": CONV})
+    assert r.json()["requests"] == []
+
+
+def test_an_unknown_condition_fails_at_startup():
+    with pytest.raises(ValueError, match="owner-only"):
+        CardGate.build({"echo.thing": ["owner-only"]}, None)
+
+
+async def test_a_card_result_reaches_the_verb_handler():
+    a, _ = await _approvals()
+    seen = []
+
+    @a.on("done")
+    async def _(req, who):
+        seen.append(req.result)
+        return Decision("ok")
+
+    req = await a.request(CONV, Thing("x"), owner="alice")
+    async with _client(a) as c:
+        r = await c.post(f"/echo/approvals/{req.id}/done", json={**_as("alice"), "result": {"changed": ["key"]}})
+    assert r.status_code == 200 and seen == [{"changed": ["key"]}]
+
+
+async def test_a_result_must_be_a_small_object():
+    a, _ = await _approvals()
+    req = await a.request(CONV, Thing("x"), owner="alice")
+    async with _client(a) as c:
+        bad = await c.post(f"/echo/approvals/{req.id}/approve", json={**_as("alice"), "result": ["x"]})
+        big = await c.post(f"/echo/approvals/{req.id}/approve", json={**_as("alice"), "result": {"x": "y" * 20000}})
+    assert (bad.status_code, big.status_code) == (400, 413)

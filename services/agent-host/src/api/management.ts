@@ -186,6 +186,8 @@ export interface ManagementDeps {
     requestId: string,
     optionId: string,
     approver: ApproverIdentity,
+    /** The card's answer data, relayed to the verb. */
+    result?: Record<string, unknown>,
   ) => Promise<void>;
   /** Whether `approver` (the viewing user) may act on this request, and whether it is still pending; fails closed broker-side and defaults to allowed when unwired. */
   canApproveRequest?: (
@@ -433,7 +435,7 @@ export function raiseApprovalInterrupt(
       requestId: req.request_id,
       ...(req.kind ? { kind: req.kind, data: req.data } : {}),
     },
-    onAnswer: (optionId, approver) => {
+    onAnswer: (optionId, approver, result) => {
       // The approver is the human who answered; the conversation-id fallback exists only
       // for anonymous deployments where there is no human to name.
       const approverIdentity = approver ?? { id: conversationId };
@@ -449,7 +451,7 @@ export function raiseApprovalInterrupt(
       }
       // resolveApproval throws on a dropped answer, and a swallowed rejection would silently
       // lose the user's security decision.
-      void resolveApproval?.(conversationId, contrib, req.request_id, optionId, approverIdentity).catch(
+      void resolveApproval?.(conversationId, contrib, req.request_id, optionId, approverIdentity, result).catch(
         (err) => {
           log.errorWith("approval NOT recorded", err, {
             conversation_id: conversationId,

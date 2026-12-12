@@ -11,6 +11,7 @@
 let
   cfg = config.scooter;
   bcfg = cfg.broker;
+  cardRequires = import ../contrib/card-requires.nix { inherit lib; } config.contribs;
 in
 {
   options.scooter.broker = with lib; {
@@ -331,7 +332,10 @@ in
                   { name = "FGA_TYPES"; value = builtins.toJSON (lib.foldl lib.recursiveUpdate { }
                       (lib.mapAttrsToList (_: c: c.fga.types) (lib.filterAttrs (_: c: c.enable) config.contribs)
                        ++ [ config.scooter.permissions.fgaTypes ])); }
-                ]
+                ] ++ lib.optional (cardRequires != { }) {
+                  # Card kind -> conditions needed to raise it.
+                  name = "CARD_REQUIRES"; value = builtins.toJSON cardRequires;
+                }
                 # k8s silently keeps the last of a duplicated env name, so
                 # examples/check.nix asserts this container has none.
                 ++ cfg.contribDbEnv.broker ++ bcfg.extraEnv;

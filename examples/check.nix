@@ -2095,6 +2095,19 @@ let
       };
     in resolveInterruptRenderers (nixpkgsLib.filterAttrs (_: c: c.enable) e.config.contribs);
   renderersThrow = extra: !(builtins.tryEval (builtins.deepSeq (renderersWith extra) true)).success;
+  # broker.env.CARD_REQUIRES as JSON, null when unset.
+  cardRequiresOf = extra:
+    let
+      e = evalPlatform {
+        module = { ... }: {
+          imports = [ ./kubenix-config.nix ];
+          config = extra;
+        };
+      };
+      env = builtins.concatMap (c: c.env or [ ])
+        (builtins.attrValues (e.config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers or { }));
+      m = builtins.filter (x: x.name == "CARD_REQUIRES") env;
+    in if m == [ ] then null else builtins.fromJSON (builtins.head m).value;
   blockingOf = env:
     let m = builtins.filter (e: e.name == "BLOCKING_TOOLS_JSON") env;
     in if m == [ ] then { } else builtins.fromJSON (builtins.head m).value;
@@ -2126,6 +2139,21 @@ let
         else [ "an interrupt renderer kind outside `<contrib>.` rendered — request kinds are no longer scoped by contrib" ])
     ++ (if renderersThrow { contribs.ask-user.ui.interruptRenderers."ask-user.more".entry = "ui/Missing.tsx"; } then [ ]
         else [ "an interrupt renderer whose entry does not exist rendered" ])
+    # Blocking tools skip the broker, so their kinds can't require.
+    ++ (if renderersThrow { contribs.ask-user.ui.interruptRenderers."ask-user.questions".requires = [ "sealed" ]; } then [ ]
+        else [ "requires on a blocking tool's kind rendered, though nothing would check it" ])
+    ++ (let r = renderersWith { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; placement = "thread"; }; }; in
+        if r."ask-user.more".placement or null == "thread" && r."ask-user.questions".placement or null == "approvals" then [ ]
+        else [ "an interrupt renderer's placement is not in the manifest" ])
+    ++ (if cardRequiresOf { } == null then [ ]
+        else [ "broker.env.CARD_REQUIRES is set though no card kind requires anything" ])
+    ++ (if cardRequiresOf { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; requires = [ "sealed" ]; }; }
+          == { "ask-user.more" = [ "sealed" ]; } then [ ]
+        else [ "a card kind's requires does not reach broker.env.CARD_REQUIRES" ])
+    ++ (let env = hostEnvOf { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; requires = [ "sealed" ]; }; };
+            m = builtins.filter (x: x.name == "GATED_CARD_KINDS_JSON") env; in
+        if m != [ ] && builtins.fromJSON (builtins.head m).value == [ "ask-user.more" ] then [ ]
+        else [ "a card kind with requires is not in host.env.GATED_CARD_KINDS_JSON, so an agent could raise it unchecked" ])
     ++ (if !(builtins.tryEval (builtins.deepSeq (hostEnvOf { contribs.ask-user.agent.blockingTools.Other.kind = "aws.x"; }) true)).success then [ ]
         else [ "a blocking tool kind outside `<contrib>.` rendered" ])
     ++ (if awaitingOn == { host = [ "contrib_ask_user" ]; router = [ "contrib_ask_user" ]; } then [ ]

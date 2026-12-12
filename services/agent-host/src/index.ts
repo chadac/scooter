@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 
 import { createAguiServer, interruptResult } from "./agui/server.js";
 import { parseBlockingTools } from "./agent/blockingTools.js";
+import { parseGatedCardKinds } from "./agent/gatedCards.js";
 import { createGrantsRelay } from "./grants.js";
 import {
   createManagementApi,
@@ -202,6 +203,8 @@ export interface AgentHostConfig {
   themesDir: string;
   /** Agent tools contribs make wait on the user, from BLOCKING_TOOLS_JSON. */
   blockingTools?: Record<string, BlockingTool>;
+  /** Card kinds only the broker may raise, from GATED_CARD_KINDS_JSON. */
+  gatedCardKinds?: ReadonlySet<string>;
   /** Deployment hooks, from AGENT_HOOKS_JSON. */
   hooks?: HookDef[];
   /** Skill providers, from SKILL_PROVIDERS_JSON. */
@@ -287,6 +290,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     skillsDir: process.env.SKILLS_DIR ?? "/etc/agent-sandbox/skills",
     themesDir: process.env.THEMES_DIR ?? "/etc/scooter/themes",
     blockingTools: parseBlockingTools(process.env.BLOCKING_TOOLS_JSON, (m) => hostLog.warn(m)),
+    gatedCardKinds: parseGatedCardKinds(process.env.GATED_CARD_KINDS_JSON),
     hooks: parseHooks(process.env.AGENT_HOOKS_JSON, (m) => hostLog.warn(m)),
     skillProviders: parseSkillProviders(process.env.SKILL_PROVIDERS_JSON, (m) => hostLog.warn(m)),
     maxStopBlocks: Number(process.env.AGENT_HOOKS_MAX_STOP_BLOCKS ?? "") || 3,
@@ -1110,6 +1114,7 @@ export async function main(
     requestId: string,
     optionId: string,
     approver: ApproverIdentity,
+    result?: Record<string, unknown>,
   ): Promise<void> => {
     const brokerUrl = (process.env.BROKER_URL ?? "").replace(/\/$/, "");
     if (!brokerUrl) {
@@ -1124,7 +1129,7 @@ export async function main(
     }
     // The optionId is the verb; the platform does not interpret the choice.
     const prefix = cfg.brokerPrefix.replace(/\/$/, "");
-    const relay = approverForBroker(approver);
+    const relay = approverForBroker(approver, result);
     const res = await fetch(
       `${brokerUrl}${prefix}/${encodeURIComponent(requestId)}/${encodeURIComponent(optionId)}`,
       { method: "POST", headers: { ...(await brokerAuthHeaders()), ...relay.headers }, body: relay.body },
@@ -1610,7 +1615,14 @@ export async function main(
   };
 
   /** Untaint, make-private, seal and workspace cards are answered here. */
-  const resolveApproval = (sessionId: string, contrib: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
+  const resolveApproval = (
+    sessionId: string,
+    contrib: string,
+    requestId: string,
+    optionId: string,
+    approver: ApproverIdentity,
+    result?: Record<string, unknown>,
+  ) =>
     contrib === UNTAINT_CONTRIB
       ? answerUntaint(sessionId, requestId, optionId, approver)
       : contrib === MAKE_PRIVATE_CONTRIB
@@ -1619,7 +1631,7 @@ export async function main(
           ? answerSealFromLog(sessionId, requestId, optionId, approver)
           : contrib === WORKSPACE_EXPAND_CONTRIB
             ? answerWorkspace(sessionId, requestId, optionId, approver)
-            : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver);
+            : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver, result);
 
   // One HTTP client to the scheduler service, shared by the agent MCP tools and the UI
   // settings proxy, with every call scoped to an owner.
@@ -2729,6 +2741,7 @@ export async function main(
         skillsDir: config.skillsDir,
         agentName: config.agentName,
         blockingTools: config.blockingTools,
+        gatedCardKinds: config.gatedCardKinds,
         agent: cfg.agent,
         sandbox,
         mcpServers,

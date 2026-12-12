@@ -257,6 +257,26 @@ let
         @/src/contrib/sdk. Same import rules as a settings tab's `entry`.
       '';
     };
+    options.placement = mkOption {
+      type = types.enum [ "approvals" "thread" ];
+      default = "approvals";
+      description = ''
+        Where the card is drawn: in the Approvals tab, or at the end of the chat
+        thread. Thread cards don't count toward the Approvals badge.
+      '';
+    };
+    options.requires = mkOption {
+      type = types.listOf (types.enum (import ./permissions.nix { inherit lib; }).conditionNames);
+      default = [ ];
+      example = [ "sealed" ];
+      description = ''
+        What the conversation must be for a card of this kind to be raised, with the
+        same meanings as a permission rule's `requires`. The broker checks it when
+        the request is made and when the card is shown again after a restart; a card
+        already open stays open. Only for kinds raised through the broker's approvals,
+        so a kind an `agent.blockingTools` entry sends can't set it.
+      '';
+    };
   };
 
   # One agent tool that blocks until the user answers a request of `kind`.
@@ -350,7 +370,7 @@ let
           { "${name}.questions" = { entry = "ui/QuestionCard.tsx"; }; }
         '';
         description = ''
-          Cards this contrib draws in the Approvals tab, keyed by request kind. A
+          Cards this contrib draws, keyed by request kind. A
           pending request whose `kind` is listed here renders with this module
           instead of the plain option buttons, which stay underneath if it fails to
           load. Every kind must start with `${name}.`. Checked by

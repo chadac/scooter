@@ -1546,7 +1546,7 @@ describe("management API", () => {
       message: string;
       metadata: { contrib: string; requestId: string };
       options: Array<{ optionId: string }>;
-      onAnswer: (o: string | null, a?: unknown) => void;
+      onAnswer: (o: string | null, a?: unknown, r?: Record<string, unknown>) => void;
     };
 
     it("tags the interrupt with the CONTRIB NAME and relays the answer", async () => {
@@ -1564,7 +1564,16 @@ describe("management API", () => {
       arg.onAnswer("approve", { id: "u@x" });
       await Promise.resolve();
       // The verb is the optionId, so the platform never decides what a choice means.
-      expect(resolveApproval).toHaveBeenCalledWith("conv-1", "aws", "req-9", "approve", { id: "u@x" });
+      expect(resolveApproval).toHaveBeenCalledWith("conv-1", "aws", "req-9", "approve", { id: "u@x" }, undefined);
+    });
+
+    it("relays the card's result with the answer", async () => {
+      const { raiseInterrupt, resolveApproval, bridge } = build();
+      raiseApprovalInterrupt(bridge, "conv-1", "echo", { request_id: "e-2", message: "fill in" }, resolveApproval);
+      const arg = raiseInterrupt.mock.calls[0][0] as Raised;
+      arg.onAnswer("done", { id: "u@x" }, { changed: ["key"] });
+      await Promise.resolve();
+      expect(resolveApproval).toHaveBeenCalledWith("conv-1", "echo", "e-2", "done", { id: "u@x" }, { changed: ["key"] });
     });
 
     it("works for ANY contrib, with its own verbs", async () => {
@@ -1580,7 +1589,7 @@ describe("management API", () => {
       expect(arg.options.map((o) => o.optionId)).toEqual(["yes"]);
       arg.onAnswer("yes", { id: "u@x" });
       await Promise.resolve();
-      expect(resolveApproval).toHaveBeenCalledWith("conv-1", "echo", "e-1", "yes", { id: "u@x" });
+      expect(resolveApproval).toHaveBeenCalledWith("conv-1", "echo", "e-1", "yes", { id: "u@x" }, undefined);
     });
 
     it("relays NOTHING when the user dismisses (null) — a dismiss is not a denial", async () => {
@@ -1600,7 +1609,7 @@ describe("management API", () => {
       const arg = raiseInterrupt.mock.calls[0][0] as Raised;
       arg.onAnswer("deny", undefined);
       await Promise.resolve();
-      expect(resolveApproval).toHaveBeenCalledWith("conv-1", "aws", "req-9", "deny", { id: "conv-1" });
+      expect(resolveApproval).toHaveBeenCalledWith("conv-1", "aws", "req-9", "deny", { id: "conv-1" }, undefined);
     });
 
     it("still shows something when the contrib sent no message", async () => {

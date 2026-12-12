@@ -267,7 +267,19 @@ describe("interrupt renderers", () => {
   it("keeps a well-formed row, keyed by its request kind", async () => {
     serve({ interruptRenderers: { "ask-user.questions": CARD } });
     await loadContribManifest();
-    expect(contribInterruptRenderers()).toEqual({ "ask-user.questions": CARD });
+    expect(contribInterruptRenderers()).toEqual({ "ask-user.questions": { ...CARD, placement: "approvals" } });
+  });
+
+  it("keeps a thread placement and reads anything else as the Approvals tab", async () => {
+    serve({
+      interruptRenderers: {
+        "ask-user.inline": { ...CARD, placement: "thread" },
+        "ask-user.odd": { ...CARD, placement: "sidebar" },
+      },
+    });
+    await loadContribManifest();
+    const r = contribInterruptRenderers();
+    expect([r["ask-user.inline"]?.placement, r["ask-user.odd"]?.placement]).toEqual(["thread", "approvals"]);
   });
 
   it("drops a row outside its contrib's namespace or ui/, without costing its neighbours", async () => {

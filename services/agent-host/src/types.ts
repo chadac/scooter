@@ -30,6 +30,8 @@ export interface SessionConfig {
   agentName?: string;
   /** Agent tools that block on the user's answer, offered to the provider on newSession. */
   blockingTools?: Record<string, BlockingTool>;
+  /** Card kinds the agent may not raise itself (GATED_CARD_KINDS_JSON). */
+  gatedCardKinds?: ReadonlySet<string>;
 }
 
 export interface AgentLaunchConfig {

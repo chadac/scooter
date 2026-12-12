@@ -62,6 +62,8 @@ class BrokerSettings(ScooterBaseSettings):
     # Providers with <permissions_dir>/<name>.json, as a JSON list.
     permissions: str = "[]"
     permissions_dir: str = "/etc/scooter/permissions"
+    # Card kind -> conditions its conversation must meet, as JSON (`ui.interruptRenderers.<kind>.requires`).
+    card_requires: str = "{}"
 
     # --- The shared `broker` database ---------------------------------------
     # Components for the platform Postgres database named `broker`, which every broker

@@ -14,7 +14,7 @@ the agent-host at:
 
     GET  /approvals/pending?conversation_id=   pending, unexpired requests' cards
     POST /approvals/{id}/can-approve           {approver}: may this person press `gated`
-    POST /approvals/{id}/{verb}                {approver}: decide once, run the handler
+    POST /approvals/{id}/{verb}                {approver, result?}: decide once, run the handler
 
 Rows live in the broker database's shared `approval_requests` table
 (lib/sql/broker/schema.sql), each scoped to its `contrib`.
@@ -28,7 +28,8 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import asdict, dataclass, field, replace
 from datetime import timedelta
 from typing import Any, Awaitable, Callable, Generic, Protocol, TypeVar
 
@@ -40,6 +41,8 @@ from scooter_lib.logging_config import format_error
 from scooter_schema.broker import ApprovalRequests as _Row
 
 from .autolink import router_headers
+from .owner import OwnerResolver
+from .permissions import closure, unmet_conditions
 from .store import StoreConfig, open_sessions
 from .types import AuthDependency, Identity, Provider, Transport
 
@@ -65,6 +68,43 @@ class Approver:
     name: str | None = None
 
 
+# What the card may send back with its answer, as JSON.
+MAX_RESULT_BYTES = 16 * 1024
+
+
+@dataclass(frozen=True)
+class CardGate:
+    """Conditions each card kind needs of its conversation."""
+
+    requires: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    owners: OwnerResolver | None = None
+
+    @classmethod
+    def build(cls, requires: Mapping[str, Iterable[str]], owners: OwnerResolver | None) -> "CardGate":
+        return cls({kind: closure(names) for kind, names in requires.items()}, owners)
+
+    async def unmet(self, kind: str, conversation_id: str) -> str | None:
+        """Why `conversation_id` may not show a `kind` card, None when it may."""
+        needed = self.requires.get(kind)
+        if not needed:
+            return None
+        access = await self.owners.access(conversation_id) if self.owners else None
+        return unmet_conditions(needed, access)
+
+
+_gate = CardGate()
+
+
+def set_card_gate(gate: CardGate) -> None:
+    """Install the broker-wide gate, once at startup."""
+    global _gate
+    _gate = gate
+
+
+class ConditionsUnmet(Exception):
+    """The conversation isn't what this card kind requires; the message tells the agent how to fix it."""
+
+
 @dataclass(frozen=True)
 class ApprovalRequest(Generic[P]):
     id: str
@@ -77,6 +117,8 @@ class ApprovalRequest(Generic[P]):
     created_at: int
     expires_at: int | None
     decided_at: int | None = None
+    #: What the card sent with the answer; set in verb handlers.
+    result: dict[str, Any] | None = None
 
     def expired(self) -> bool:
         return self.expires_at is not None and _now_ms() >= self.expires_at
@@ -171,6 +213,17 @@ def _approver(body: dict) -> Approver:
     return Approver(id=a["id"], email=a.get("email"), name=a.get("name"))
 
 
+def _result(body: dict) -> dict[str, Any] | None:
+    r = body.get("result")
+    if r is None:
+        return None
+    if not isinstance(r, dict):
+        raise HTTPException(status_code=400, detail={"errors": ["result must be an object"]})
+    if len(json.dumps(r)) > MAX_RESULT_BYTES:
+        raise HTTPException(status_code=413, detail={"errors": [f"result is over {MAX_RESULT_BYTES} bytes"]})
+    return r
+
+
 def _owns(req: ApprovalRequest, who: Approver) -> bool:
     return req.owner == who.id
 
@@ -230,7 +283,12 @@ class Approvals(Transport, Generic[P]):
         return out if c.options is None else {**out, "options": c.options}
 
     async def request(self, conversation_id: str, payload: P, *, owner: str) -> ApprovalRequest[P]:
-        """Store a pending request, then raise its card; TooManyPending past `max_pending`."""
+        """Store a pending request, then raise its card.
+
+        TooManyPending past `max_pending`; ConditionsUnmet when the conversation isn't what the kind requires.
+        """
+        if why := await _gate.unmet(self.kind, conversation_id):
+            raise ConditionsUnmet(f"{self.kind}: allowed only from {why}")
         now = _now_ms()
         expires = now + int(self.expires_after.total_seconds() * 1000) if self.expires_after is not None else None
         async with self._ready()() as s, s.begin():
@@ -318,7 +376,9 @@ class Approvals(Transport, Generic[P]):
 
     # --- routes ---------------------------------------------------------------------
 
-    async def answer(self, request_id: str, verb: str, who: Approver) -> dict[str, Any]:
+    async def answer(
+        self, request_id: str, verb: str, who: Approver, result: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Decide a request as `who`, run the verb's handler, and say what the agent hears."""
         handler = self._handlers.get(verb)
         if handler is None:
@@ -340,7 +400,7 @@ class Approvals(Transport, Generic[P]):
         if not await self._claim(req.id, verb, who.id):
             raise HTTPException(status_code=409, detail={"errors": ["request already decided"]})
         try:
-            decision = await handler(req, who)
+            decision = await handler(replace(req, result=result), who)
         except Exception as e:
             logger.exception("approval handler failed", extra={"contrib": self.contrib, "request_id": req.id, "verb": verb})
             await self._set_status(req.id, "failed")
@@ -362,6 +422,9 @@ class Approvals(Transport, Generic[P]):
         async def pending(conversation_id: str = "") -> dict:
             if not conversation_id:
                 raise HTTPException(status_code=400, detail="conversation_id required")
+            # Re-raised after a restart, so check conditions again.
+            if await _gate.unmet(self.kind, conversation_id):
+                return {"requests": []}
             return {"requests": [self.card(r) for r in await self.pending(conversation_id=conversation_id)]}
 
         @router.post("/{request_id}/can-approve")
@@ -375,6 +438,6 @@ class Approvals(Transport, Generic[P]):
 
         @router.post("/{request_id}/{verb}")
         async def verb(request_id: str, verb: str, body: dict = Body(default={})) -> dict:
-            return await self.answer(request_id, verb, _approver(body))
+            return await self.answer(request_id, verb, _approver(body), _result(body))
 
         return router
