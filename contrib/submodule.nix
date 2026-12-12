@@ -536,6 +536,19 @@ let
         description = "This contrib's item in the sidebar, under New conversation. Checked by contrib/conversation-ui.nix.";
       };
 
+      threadHeader = mkOption {
+        type = types.nullOr (types.submodule sidebarModule);
+        default = null;
+        example = literalExpression ''
+          { label = "Welcome"; entry = "ui/Welcome.tsx"; api = true; }
+        '';
+        description = ''
+          Drawn at the top of every conversation's thread, above its messages, as soon as it
+          opens. Its component takes no props, reads the conversation with
+          `useOpenConversation`, and renders nothing where it has nothing to say. Checked by contrib/conversation-ui.nix.
+        '';
+      };
+
       linkView = mkOption {
         type = types.nullOr (types.submodule linkViewModule);
         default = null;

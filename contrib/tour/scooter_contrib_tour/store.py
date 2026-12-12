@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import String, delete, select
+from sqlalchemy import Boolean, String, delete, false, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from scooter_broker_lib.store import StoreConfig, open_sessions
@@ -41,12 +41,14 @@ class _User(_Base):
     conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
     dismissed_at: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[str] = mapped_column(String)
+    admin: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
 
 @dataclass(frozen=True)
 class TourUser:
     conversation_id: str | None
     dismissed: bool
+    admin: bool = False
 
 
 class TourStore:
@@ -73,9 +75,9 @@ class TourStore:
         """The user's tour row; None before they first opened the tour."""
         async with self._session() as s:
             row = await s.get(_User, user_id)
-        return TourUser(row.conversation_id, row.dismissed_at is not None) if row else None
+        return TourUser(row.conversation_id, row.dismissed_at is not None, row.admin) if row else None
 
-    async def _update(self, user_id: str, **values: str | None) -> None:
+    async def _update(self, user_id: str, **values: str | bool | None) -> None:
         async with self._session() as s, s.begin():
             row = await s.get(_User, user_id)
             if row is None:
@@ -86,6 +88,13 @@ class TourStore:
 
     async def set_conversation(self, user_id: str, conversation_id: str) -> None:
         await self._update(user_id, conversation_id=conversation_id)
+
+    async def set_admin(self, user_id: str, admin: bool) -> None:
+        """Remember whether the user is an admin, as their browser's request showed; no row, no write."""
+        async with self._session() as s, s.begin():
+            row = await s.get(_User, user_id)
+            if row is not None and row.admin != admin:
+                row.admin = admin
 
     async def dismiss(self, user_id: str, dismissed: bool = True) -> None:
         await self._update(user_id, dismissed_at=_now() if dismissed else None)

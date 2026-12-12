@@ -11,8 +11,10 @@ from httpx import ASGITransport, AsyncClient
 from scooter_broker_lib import onboarding
 from scooter_broker_lib.mcp import ToolContext
 from scooter_broker_lib.owner import OwnerResolver
+from scooter_broker_lib.roles import RoleDirectory
 from scooter_broker_lib.testing import create_schema, sqlite_config
 from scooter_broker_lib.types import Identity, Provider
+from scooter_lib.svcauth import EMAIL_HEADER
 from scooter_contrib_tour import mcp_tools
 from scooter_contrib_tour.mcp_tools import tour_mark, tour_reset, tour_start, tour_steps
 from scooter_contrib_tour.steps import Step
@@ -179,3 +181,27 @@ async def test_reset_forgets_marks_but_not_what_is_set_up(store):
     assert await store.progress("alice") == {}
     assert await store.user("alice") == TourUser(conversation_id="alice-private", dismissed=False)
     assert (await tour_reset(ctx=ctx("alice-shared"))).is_error
+
+
+async def test_the_browser_tells_the_agent_who_is_an_admin(store):
+    roles = RoleDirectory.from_json('{"admin": {"members": ["alice@example.com"]}}')
+
+    def browser(email: str) -> AsyncClient:
+        async def authed() -> Identity:
+            return Identity(conversation_id="", namespace="ns", service_account="agent-host", relayed_user="alice")
+
+        t = Onboarding(store=store, steps=STEPS, intro="Welcome.", roles=roles)
+        app = FastAPI()
+        app.include_router(t.routes(Provider(name="tour", transports=[t]), authed), prefix="/tour")
+        return AsyncClient(transport=ASGITransport(app=app), base_url="http://broker", headers={EMAIL_HEADER: email})
+
+    async with browser("alice@example.com") as c:
+        # No row yet: reading the tour must not start it.
+        assert (await c.get("/tour/user/tour")).json()["admin"] is False
+        assert await store.user("alice") is None
+        await c.put("/tour/user/conversation", json={"conversation_id": "alice-private"})
+        assert (await c.get("/tour/user/tour")).json()["admin"] is True
+    assert json.loads((await tour_steps(ctx=ctx())).text)["admin"] is True
+    async with browser("someone@example.com") as c:
+        assert (await c.get("/tour/user/tour")).json()["admin"] is False
+    assert json.loads((await tour_steps(ctx=ctx())).text)["admin"] is False

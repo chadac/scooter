@@ -23,6 +23,7 @@ import {
   contribAnchors,
   contribPanels,
   contribSidebar,
+  contribThreadHeaders,
   contribMarkdownFences,
   contribViews,
 } from "./contribManifest.js";
@@ -354,6 +355,22 @@ describe("sidebar items", () => {
     serve({});
     await loadContribManifest();
     expect(contribSidebar()).toEqual({});
+  });
+});
+
+describe("thread headers", () => {
+  const ITEM = { contrib: "tour", label: "Welcome", order: 100, entry: "tour/ui/Welcome.tsx" };
+
+  it("keeps well-formed rows and drops one naming another contrib's module", async () => {
+    serve({ threadHeaders: { tour: ITEM, aws: ITEM } });
+    await loadContribManifest();
+    expect(contribThreadHeaders()).toEqual({ tour: ITEM });
+  });
+
+  it("is empty when the manifest has no threadHeaders key", async () => {
+    serve({});
+    await loadContribManifest();
+    expect(contribThreadHeaders()).toEqual({});
   });
 });
 

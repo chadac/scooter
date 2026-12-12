@@ -1,5 +1,5 @@
 /**
- * Hosts for contrib Session-tab sections (`ui.panel`), sidebar items (`ui.sidebar`) and
+ * Hosts for contrib Session-tab sections (`ui.panel`), sidebar items (`ui.sidebar`), thread headers (`ui.threadHeader`) and
  * fenced-block renderers (`ui.markdownFences`). All load lazily from the same module table as settings
  * tabs, and both are contained: a missing entry, a chunk that fails to load, or a
  * render that throws shows an error in that tab or block only.
@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 
 import type { MarkdownFenceProps, PanelProps } from "./contrib/sdk.js";
 import type { ContribMarkdownFence, ContribPanel, ContribSidebarItem } from "./contribTypes.js";
-import { contribSidebar } from "./contribManifest.js";
+import { contribSidebar, contribThreadHeaders } from "./contribManifest.js";
 import { lazyContrib } from "./contribTabs.js";
 
 class Boundary extends Component<{ children: ReactNode; what: string; testId: string }, { error: unknown }> {
@@ -82,6 +82,22 @@ export function ContribSidebarItems() {
     <div className="flex flex-col">
       {items.map((i) => (
         <div key={i.contrib} data-testid={`contrib-sidebar-${i.contrib}`} data-tour={`sidebar.${i.contrib}`} className="px-3 pb-2 empty:hidden">
+          <ContribSidebarItemBody item={i} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Every enabled contrib's thread header, in order; each draws nothing where it has nothing to say. */
+export function ContribThreadHeaders() {
+  const items = Object.values(contribThreadHeaders()).sort((a, b) => a.order - b.order || a.contrib.localeCompare(b.contrib));
+  if (items.length === 0) return null;
+  return (
+    // Hidden, margin and all, while every header draws nothing.
+    <div data-slot="contrib-thread-headers" className="mb-6 flex flex-col gap-4 [&:not(:has(>div:not(:empty)))]:hidden">
+      {items.map((i) => (
+        <div key={i.contrib} data-testid={`contrib-thread-header-${i.contrib}`} className="empty:hidden">
           <ContribSidebarItemBody item={i} />
         </div>
       ))}

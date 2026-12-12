@@ -1,5 +1,5 @@
-# Resolves enabled contribs' `ui.panel`, `ui.sidebar`, `ui.linkView`, `ui.markdownFences`, `ui.markdownSyntax`
-# and `ui.views` into the manifest's `panels`, `sidebar`, `linkViews` and `markdownSyntax` (by contrib),
+# Resolves enabled contribs' `ui.panel`, `ui.sidebar`, `ui.threadHeader`, `ui.linkView`, `ui.markdownFences`, `ui.markdownSyntax`
+# and `ui.views` into the manifest's `panels`, `sidebar`, `threadHeaders`, `linkViews` and `markdownSyntax` (by contrib),
 # `markdownFences` (by language) and `views` (by id), and throws on a declaration the
 # UI could not load. Lib-only, so examples/check.nix can drive it with fixtures.
 { lib }:
@@ -26,10 +26,11 @@ let
       entry = checkEntry where name c p.entry;
     };
 
-  sidebarOf = name: c:
+  # ui.sidebar and ui.threadHeader share one shape.
+  itemOf = slot: name: c:
     let
-      s = c.ui.sidebar;
-      where = "contribs.${name}.ui.sidebar";
+      s = c.ui.${slot};
+      where = "contribs.${name}.ui.${slot}";
     in
     assert lib.assertMsg (!s.api || c.services.broker.enable)
       "${where}: api = true relays to this contrib's broker routes, so it needs services.broker.enable";
@@ -95,7 +96,8 @@ in
   linkViews = lib.mapAttrs linkViewOf (lib.filterAttrs (_: c: c.ui.linkView != null) withUi);
   markdownSyntax = lib.mapAttrs syntaxOf (lib.filterAttrs (_: c: c.ui.markdownSyntax != null) withUi);
   panels = lib.mapAttrs panelOf (lib.filterAttrs (_: c: c.ui.panel != null) withUi);
-  sidebar = lib.mapAttrs sidebarOf (lib.filterAttrs (_: c: c.ui.sidebar != null) withUi);
+  sidebar = lib.mapAttrs (itemOf "sidebar") (lib.filterAttrs (_: c: c.ui.sidebar != null) withUi);
+  threadHeaders = lib.mapAttrs (itemOf "threadHeader") (lib.filterAttrs (_: c: c.ui.threadHeader != null) withUi);
   markdownFences =
     if clashes != { } then
       throw ("contribs' ui.markdownFences: ${lib.concatStringsSep "; " (lib.mapAttrsToList

@@ -33,6 +33,7 @@ async function serve(page: Page, stub: Stub) {
       contentType: "application/json",
       body: JSON.stringify({
         sidebar: { tour: { contrib: "tour", label: "Getting started", order: 10, entry: "tour/ui/SidebarItem.tsx" } },
+        threadHeaders: { tour: { contrib: "tour", label: "Welcome", order: 100, entry: "tour/ui/Welcome.tsx" } },
         views: {
           "getting-started": { contrib: "tour", label: "Getting started", order: 100, entry: "tour/ui/GettingStarted.tsx", switcher: false },
         },
@@ -59,6 +60,7 @@ async function serve(page: Page, stub: Stub) {
         conversation_id: stub.conversation_id,
         dismissed: stub.dismissed ?? false,
         started: stub.started,
+        admin: false,
       }),
     });
   });
@@ -69,7 +71,7 @@ test.describe("Getting started, a new user's first visit", () => {
   const user = userFor("first");
   test.use({ extraHTTPHeaders: { "x-auth-user": user } });
 
-  test("opens a private Getting started conversation with the intro, and shows the checklist", async ({ page }) => {
+  test("opens a private Getting started conversation under a welcome, and shows the checklist", async ({ page }) => {
     const stub: Stub = { started: false, conversation_id: null };
     const puts = await serve(page, stub);
     await page.goto("/");
@@ -77,8 +79,9 @@ test.describe("Getting started, a new user's first visit", () => {
     await expect(page).toHaveURL(/[?&]thread=/, { timeout: 30_000 });
     const id = new URL(page.url()).searchParams.get("thread");
     await expect.poll(() => puts.find((p) => p.path === "conversation")?.body).toEqual({ conversation_id: id });
-    await expect(page.locator(".aui-user-message-content").first()).toContainText("Welcome to Scooter at Acme.");
-    await expect(page.locator(".aui-user-message-content").first()).toContainText("Start the tour.");
+    // The intro is drawn above the thread at once; the agent gets only the cue.
+    await expect(page.getByTestId("tour-welcome")).toContainText("Welcome to Scooter at Acme.");
+    await expect(page.locator(".aui-user-message-content").first()).toHaveText("Start the tour.");
     const row = page.locator(`[data-conversation-id="${id}"]`);
     await expect(row).toContainText("Getting started");
     await expect(row.getByTestId("session-private")).toBeVisible();
@@ -106,6 +109,8 @@ test.describe("Getting started, the chip", () => {
     const chip = page.getByTestId("tour-chip");
     await expect(chip).toBeVisible({ timeout: 30_000 });
     await expect(chip).not.toHaveAttribute("data-current", "true");
+    // Only the tour's own conversation is welcomed.
+    await expect(page.getByTestId("tour-welcome")).toHaveCount(0);
     await shot(page, "getting-started-chip");
     await page.getByTestId("tour-chip-open").click();
     await expect(page).toHaveURL(new RegExp(`[?&]thread=${id}`));

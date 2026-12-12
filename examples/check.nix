@@ -2374,6 +2374,15 @@ let
         ++ (if (item false { }).sidebar or { } ? echo then [ "a disabled contrib's sidebar item is in the UI manifest" ] else [ ]))
     ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.sidebar = { label = "X"; entry = "ui/Missing.tsx"; }; } then [ ]
         else [ "a sidebar item whose entry does not exist rendered" ])
+    ++ (let header = enable: uiManifestOf {
+          contribs.echo.enable = nixpkgsLib.mkForce enable;
+          contribs.echo.ui.threadHeader = { label = "Probe"; entry = "ui/SettingsTab.tsx"; };
+        }; in
+        (if ((header true).threadHeaders.echo.entry or null) == "echo/ui/SettingsTab.tsx" then [ ]
+         else [ "an enabled contrib's thread header is not in the UI's mounted manifest" ])
+        ++ (if (header false).threadHeaders or { } ? echo then [ "a disabled contrib's thread header is in the UI manifest" ] else [ ]))
+    ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.threadHeader = { label = "X"; entry = "ui/Missing.tsx"; }; } then [ ]
+        else [ "a thread header whose entry does not exist rendered" ])
     ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.views.settings = { label = "X"; entry = "ui/SettingsTab.tsx"; }; } then [ ]
         else [ "a view shadowing /settings rendered" ])
     ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.views.usersboard = { label = "X"; entry = "ui/SettingsTab.tsx"; }; } then [ ]

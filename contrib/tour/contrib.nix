@@ -131,6 +131,13 @@ in
         api = true;
       };
 
+      # The intro, readable the moment the Getting started conversation opens.
+      ui.threadHeader = {
+        label = "Welcome";
+        entry = "ui/Welcome.tsx";
+        api = true;
+      };
+
       # A link anyone can be sent: it opens their own "Getting started" conversation.
       ui.views.getting-started = {
         label = "Getting started";

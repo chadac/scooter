@@ -138,8 +138,10 @@ async def tour_steps(ctx: ToolContext = ToolContextDep) -> ToolResult:
 async def _overview(grant) -> dict:
     assert _store is not None
     status = await statuses(_steps, _store, grant)
+    user = await _store.user(grant.user)
     return {
         "intro": _intro,
+        "admin": bool(user and user.admin),
         **({"teams": _teams} if _teams else {}),
         "finished": finished(_steps, status),
         "steps": [
