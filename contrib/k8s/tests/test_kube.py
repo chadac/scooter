@@ -230,3 +230,11 @@ def test_exit_code_from_the_status_channel():
     assert _exit_code(json.dumps({"status": "Success"}).encode()) == 0
     assert _exit_code(json.dumps(failed).encode()) == 3
     assert _exit_code(None) is None and _exit_code(b"not json") is None
+
+
+def test_a_command_that_never_ran_is_an_error_not_empty_output():
+    missing = {"status": "Failure", "reason": "InternalError", "code": 500,
+               "message": 'failed to exec in container: exec: "echo": executable file not found in $PATH'}
+    with pytest.raises(K8sError, match="executable file not found") as e:
+        _exit_code(json.dumps(missing).encode())
+    assert e.value.status == 500

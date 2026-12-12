@@ -456,7 +456,7 @@ def _restart_patch(at: str) -> dict:
 
 
 def _exit_code(status: bytes | None) -> int | None:
-    """The exit code from the v4 error channel's Status."""
+    """The exit code from the v4 error channel's Status; K8sError if the command never ran."""
     if status is None:
         return None
     try:
@@ -471,7 +471,8 @@ def _exit_code(status: bytes | None) -> int | None:
                 return int(cause.get("message"))
             except (TypeError, ValueError):
                 return None
-    return None
+    # e.g. the executable isn't in the container's image.
+    raise K8sError(f"exec failed: {doc.get('message') or doc.get('reason') or 'no reason given'}", doc.get("code"))
 
 
 def resolve(resources: list[Resource], kind: str, api_version: str = "") -> Resource:
