@@ -116,7 +116,9 @@ async def ui_clear(ctx: ToolContext = ToolContextDep) -> ToolResult:
 
 _PRIVATE_ONLY = (
     "The tour runs only in the user's own private conversation, with no one else's messages in it. "
-    "Ask them to open /getting-started instead."
+    "If this one is shared, call make_conversation_private; if it's private but has others' messages "
+    "(a bot's, say), call request_untaint so the owner can vouch for them. Otherwise point them at "
+    "/getting-started."
 )
 
 

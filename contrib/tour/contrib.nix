@@ -117,6 +117,13 @@ in
           settingsTab = "tasks";
           optional = true;
         };
+        appearance = {
+          title = "Make it look the way you like";
+          why = "Pick a theme and light, dark or follow the system, and Scooter's tools match it.";
+          order = 100;
+          settingsTab = "appearance";
+          optional = true;
+        };
       };
 
       ui.interruptRenderers."tour.highlight" = {

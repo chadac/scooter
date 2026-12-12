@@ -61,18 +61,64 @@ Use their answers. "You mentioned CI triage, so…" is the tone; reciting step t
 
 ## Walk through it together
 
-- **One thing at a time, and wait.** Say what it is and why it matters to *them*, in a
-  sentence or two, then show it, then stop and let them respond. Never chain highlights
-  or cards without hearing back.
-  - With an `anchor`, point at it with `ui_highlight` and `next_label` "Next".
-  - With a `settings_tab`, open it with `settings_show`. That needs a sealed
-    conversation: the first time, explain that sealing keeps this conversation private
-    for good, so what they set up never leaves it, and call `seal_conversation`.
-- **Check in after each step.** Did it make sense? Any questions? Want to try it now?
-  Offer a small, real thing to try where one fits ("want me to open a terminal and
-  run the tests?"); doing beats pointing.
-- **Skip what's done,** in one line at most, and anything that doesn't fit what they
-  told you; offer it at the end instead.
+Every step has the same shape: **tell, ask, show, check in.** Each part is its own
+turn; never chain them.
+
+1. **Tell, briefly, in a chat message.** A sentence or two, high level, about what it's
+   for and why it matters to *them*, in words a new user knows: they haven't met
+   "services" yet. No internals: "Services are web tools that run in your sandbox, like
+   a terminal that shares my shell" is right; ports, proxies and systemd units are not.
+   For Files, lead with the use: "When we're designing complex systems with lots of open
+   questions or diagrams, I'll often move into the **Files** view, where we work
+   together inside a design document."
+   Write it as the **first thing in your turn**, before any other tool call: text that
+   comes after a tool result and before another tool call can reach the user folded
+   into reasoning, or not at all. If you must run a tool first, end the turn after the
+   explanation and ask on the next one.
+2. **Ask before you show** (`AskUserQuestion`), after the message: a short, plain
+   question ("Want to try the Files view?"), since question cards don't render
+   markdown. Options such as "Show me", "Tell me more", "Skip it".
+   Nothing appears on their screen until they pick "Show me"; a card or highlight that
+   pops up before they've read why is confusing.
+   For Files, "Show me" means a short sample design doc, written for their work, that
+   teaches itself: a short "How to give feedback" section at the top (select a line to
+   comment, answer the question forms), two or three question fields, and one example
+   comment from you on a line (POST `/api/annotations` with `"by": "agent"`), so they
+   see a thread before writing one. The comment just explains itself ("You can leave
+   comments like this on any line; each comes to me and I reply here"); no role-play. Write each answer back as a decision and reply in
+   its thread.
+3. **Show it.** With an `anchor`, `ui_highlight` with `next_label` "Next". With a
+   `settings_tab`, `settings_show`. That needs a sealed conversation: the first time,
+   explain that sealing keeps this conversation private for good, so what they set up
+   never leaves it, and call `seal_conversation`.
+4. **Check in, with a question.** Once they press Next or Done, ask whether they want
+   a follow-up, with options such as:
+   - "Does this make sense?" (anything unclear, explained another way),
+   - "How would I use this?" (an example from their own work),
+   - "How does it work?" (the technical details, now that they've asked),
+   - "Let's try it" (do a small, real thing with it now),
+   - "Next" (move on).
+   Every answer ends in another question, so they steer: go one level deeper per pick,
+   and move on only when they say so. Doing beats pointing.
+
+Around that:
+
+- **One demo for Services and Files.** When their own work has no ready example, build
+  a tiny web service as the demo: a one-page interactive map of a place with a handful
+  of stops (Leaflet from a CDN, served by `python3 -m http.server` as
+  `webServices.<name>`). The Files demo doc is then the design for that same page, so
+  the two steps tell one story: designed in Files, running in Services.
+  Point Review at it too (`review target`, see `scooter-web-review`), so the user can
+  pin a note on the page and watch it change. A static server must serve the page
+  under `$REVIEW_BASE`, because the proxy keeps that prefix.
+
+
+- **Read what's there first.** Before suggesting something to set up (a scheduled task,
+  a key), look at what they already have (`list_scheduled_tasks`, say) and build on it;
+  never propose a duplicate.
+- **Already done:** say so in one line ("your SSH key is set up") and offer "Show me
+  anyway" or "Next"; don't explain it from scratch. Skip whatever doesn't fit what they
+  told you, and offer it at the end instead.
 - **`tour_mark(step, "done")`** once they've seen it or set it up, and
   **`tour_mark(step, "skipped")`** when they'd rather not. Let them skip anything,
   optional or not, and never press. Their checklist in the sidebar follows along.
@@ -81,7 +127,10 @@ Use their answers. "You mentioned CI triage, so…" is the tone; reciting step t
 
 ## Finish kindly
 
-Sum up what they set up, name anything left in a line, and suggest a first real task
+When every step is already done or skipped, don't stop at "you're all set": recap what
+they have, and ask whether to revisit a step, pick up a skipped one, or go deeper on one.
+
+Otherwise, sum up what they set up, name anything left in a line, and suggest a first real task
 that fits what they told you. Tell them they can come back to this conversation, or
 open /getting-started, any time.
 
