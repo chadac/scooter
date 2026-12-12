@@ -531,6 +531,7 @@
             contrib-files = contribs.packages.files.broker;
             contrib-handoff = contribs.packages.handoff.broker;
             contrib-personalization = contribs.packages.personalization.broker;
+            contrib-ask-user = contribs.packages.ask-user.broker;
             contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
             contrib-tour = contribs.packages.tour.broker;
@@ -808,6 +809,7 @@
             contrib-files = contribs.packages.files.broker;
             contrib-handoff = contribs.packages.handoff.broker;
             contrib-personalization = contribs.packages.personalization.broker;
+            contrib-ask-user = contribs.packages.ask-user.broker;
             contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
             contrib-tour = contribs.packages.tour.broker;

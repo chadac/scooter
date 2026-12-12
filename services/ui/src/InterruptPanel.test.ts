@@ -9,7 +9,7 @@
 
 import { afterEach, describe, it, expect, vi } from "vitest";
 
-import { approvalOf, blockedFor, isGone, placementOf } from "./InterruptPanel.js";
+import { approvalOf, blockedFor, isGone, openQuestionText, placementOf } from "./InterruptPanel.js";
 import { loadContribManifest } from "./contribManifest.js";
 import type { PendingInterrupt } from "./integrityAgent.js";
 
@@ -103,5 +103,17 @@ describe("placementOf", () => {
     expect(placementOf(intr({ kind: "tour.card" }))).toBe("thread");
     expect(placementOf(intr({ kind: "tour.unknown" }))).toBe("approvals");
     expect(placementOf(intr())).toBe("approvals");
+  });
+});
+
+describe("openQuestionText", () => {
+  const intr = (data: unknown, message?: string): PendingInterrupt => ({
+    id: "1", reason: "tool_approval", message, metadata: { kind: "ask-user.questions", data },
+  });
+  it("prefers the data's question, then its first question, then the heading's first line", () => {
+    expect(openQuestionText(intr({ question: "Turn on which?" }, "x"))).toBe("Turn on which?");
+    expect(openQuestionText(intr({ questions: [{ question: "Which DB?" }] }, "x"))).toBe("Which DB?");
+    expect(openQuestionText(intr({}, "Your SSH key settings.\n\nMore."))).toBe("Your SSH key settings.");
+    expect(openQuestionText(intr(null))).toBe("");
   });
 });

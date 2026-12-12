@@ -430,6 +430,48 @@ export function ThreadInterrupts() {
   );
 }
 
+/** One line naming what a thread card asks: its question if the data has one, else its heading. */
+export function openQuestionText(intr: PendingInterrupt): string {
+  const data = requestOf(intr)?.data as { question?: unknown; questions?: Array<{ question?: unknown }> } | undefined;
+  const q = typeof data?.question === "string" ? data.question : data?.questions?.[0]?.question;
+  const text = typeof q === "string" && q.trim() ? q : (intr.message ?? "");
+  return text.trim().split("\n")[0] ?? "";
+}
+
+/** A chip above the composer while a thread card is scrolled out of view; clicking it scrolls back. */
+export function OpenQuestionChip() {
+  const { interrupts } = useConversationInterrupts();
+  const cards = interrupts.filter(inThread);
+  const [hidden, setHidden] = useState(false);
+  const open = cards.length > 0;
+
+  useEffect(() => {
+    if (!open) return;
+    const el = document.querySelector('[data-testid="thread-interrupts"]');
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setHidden(!e?.isIntersecting), { threshold: 0.1 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [open, cards.length]);
+
+  if (!open || !hidden) return null;
+  const text = openQuestionText(cards[0]!);
+  return (
+    <button
+      type="button"
+      data-testid="open-question-chip"
+      onClick={() =>
+        document.querySelector('[data-testid="thread-interrupts"]')?.scrollIntoView({ behavior: "smooth", block: "center" })
+      }
+      className="absolute -top-12 left-0 z-10 flex max-w-[40%] items-center gap-1.5 rounded-full border border-status-question/50 bg-background px-3 py-1.5 text-sm shadow-sm hover:bg-accent"
+    >
+      <span className="size-2 shrink-0 rounded-full bg-status-question" aria-hidden />
+      <span className="shrink-0 font-medium">Open question{cards.length > 1 ? `s (${cards.length})` : ""}:</span>
+      <span className="truncate text-muted-foreground">{text}</span>
+    </button>
+  );
+}
+
 /** Overlay cards, for a viewer who may answer them. */
 export function OverlayInterrupts() {
   const { interrupts, conversationId, baseUrl, syncing } = useConversationInterrupts();

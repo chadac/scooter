@@ -762,7 +762,8 @@ in
 
     pyModule = mkOption {
       type = types.str;
-      default = "scooter_contrib_${name}";
+      # A Python identifier: ask-user's is scooter_contrib_ask_user.
+      default = "scooter_contrib_${lib.replaceStrings [ "-" ] [ "_" ] name}";
       readOnly = true;
       description = "Import name. Fixed by convention; entry points resolve through it.";
     };

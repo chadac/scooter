@@ -27,7 +27,7 @@ import { ModelPicker } from "@/src/ModelPicker";
 import { useConversationInterrupts, parseSystemMessage } from "@/src/RuntimeProvider";
 import { InlineRunStatus, ContextFillBar } from "@/src/RunStatusBar";
 import { QueuedMessages } from "@/src/QueuedMessages";
-import { ThreadInterrupts } from "@/src/InterruptPanel";
+import { OpenQuestionChip, ThreadInterrupts } from "@/src/InterruptPanel";
 import { attachStickToBottom } from "@/src/stickToBottom";
 import { useRenaming } from "@/src/sessions";
 import { useInComposer, useTypingElsewhere } from "@/src/typingElsewhere";
@@ -238,6 +238,7 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
             )}
           >
             <ThreadScrollToBottom />
+            <OpenQuestionChip />
             <InlineRunStatus />
             <ContextFillBar />
             <Composer />
