@@ -111,10 +111,10 @@ that is a fixed one: everyone who can reach the port is you. The port is bound t
 `127.0.0.1`, so that is only your machine; do not forward it to a network. For other
 people, make a real deployment ([Getting started](../../getting-started.md)).
 
-**Sandboxes run privileged.** Without a cgroup-delegating runtime such as crun in the
-cluster, the sandbox's systemd needs a privileged container, which here is a container
-inside the k3d node's container. That is fine for your own machine and your own
-conversations; it is one of the things a cluster deployment sets up differently
+**Sandboxes run unconfined.** The k3d node has no user-namespace runtime such as crun,
+so the preset sets `scooter.allowUnconfinedSandbox`: each sandbox's systemd holds
+CAP_SYS_ADMIN on the k3d node itself. That is fine for your own machine and your own
+conversations; a cluster deployment runs each sandbox in its own user namespace instead
 (`scooter.sandboxRuntimeClass`).
 
 **Webhooks and the scheduler are off**, since nothing can reach the machine from

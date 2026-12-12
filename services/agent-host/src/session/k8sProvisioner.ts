@@ -1215,7 +1215,7 @@ export function sandboxManifest(
   return deploy.overlay ? applyOverlay(base as Record<string, unknown>, deploy.overlay) : base;
 }
 
-function defaultKubeConfig(): KubeConfig {
+export function defaultKubeConfig(): KubeConfig {
   const kc = new KubeConfig();
   // In-cluster only when the projected SA token is present, since loadFromCluster() otherwise
   // yields a broken config instead of throwing.

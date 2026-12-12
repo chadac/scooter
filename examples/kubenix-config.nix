@@ -34,6 +34,9 @@
     # The dummy agent lets this example render without cloud config.
     fakeAgent = true;
 
+    # Required by the default user-namespaced sandbox: a cgroup-delegating runtime.
+    sandboxRuntimeClass = "crun";
+
     # The scheduler reserves the full request per sandbox, so size this down on
     # small clusters.
     sandboxResources = {

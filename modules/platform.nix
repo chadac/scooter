@@ -77,6 +77,25 @@ let
       property of the agent's sandbox, when `sandboxPod` is one child among the
       services.
     '';
+  # Sandbox SYS_ADMIN must be user-namespaced unless explicitly waived.
+  sandboxConfinement = v:
+    if !cfg.sandboxUserNamespace && !cfg.allowUnconfinedSandbox then throw ''
+      scooter.sandboxUserNamespace is off, so every sandbox pod would hold CAP_SYS_ADMIN
+      in the HOST user namespace: effectively root on the node.
+
+      Turn it back on (Kubernetes >= 1.33, a user-namespace-capable runtime, and
+      scooter.sandboxRuntimeClass, e.g. "crun"). On a single-user machine that cannot,
+      set scooter.allowUnconfinedSandbox = true to accept the risk.
+    ''
+    else if cfg.sandboxUserNamespace && cfg.sandboxRuntimeClass == null then throw ''
+      scooter.sandboxUserNamespace needs scooter.sandboxRuntimeClass: under plain runc a
+      user-namespaced sandbox's systemd gets no writable cgroup and never boots.
+
+      Set it to a cgroup-delegating runtime on the cluster (e.g. "crun"; see
+      `kubectl get runtimeclass`). On a single-user machine without one, set
+      scooter.sandboxUserNamespace = false and scooter.allowUnconfinedSandbox = true.
+    ''
+    else v;
   # The ingress targets the UI when it is deployed (it proxies the API on the same
   # origin), else the agent-host directly.
   ingressBackend = if cfg.ui.enable then "ui" else "agent-host";
@@ -491,17 +510,17 @@ in
         RuntimeClass for the per-conversation sandbox pod (the systemd-PID-1 image).
         A cgroup-delegating runtime (e.g. crun) gives the sandbox's systemd a writable
         cgroup subtree in its OWN private cgroup namespace, so the sandbox runs
-        NON-privileged. Leaving this null runs sandboxes privileged-equivalent under
-        the cluster default runtime — which forces the HOST cgroup namespace and lets a
-        booting sandbox churn the host /kubepods.slice tree (node instability; on a
-        workstation node, a host-session logout). Set to a runtime present on the
-        cluster (`kubectl get runtimeclass`).
+        NON-privileged. Required by `sandboxUserNamespace`, so evaluation fails when it
+        is null unless `allowUnconfinedSandbox` is set; an unconfined sandbox under the
+        cluster default runtime is privileged-equivalent, forces the HOST cgroup
+        namespace and lets a booting sandbox churn the host /kubepods.slice tree (node
+        instability; on a workstation node, a host-session logout). Set to a runtime
+        present on the cluster (`kubectl get runtimeclass`).
       '';
     };
     sandboxUserNamespace = mkOption {
       type = types.bool;
-      default = config.scooter.sandboxRuntimeClass != null;
-      defaultText = literalExpression "config.scooter.sandboxRuntimeClass != null";
+      default = true;
       description = ''
         Run each sandbox pod, and the warm-store seed Job, in its own Kubernetes user
         namespace (`hostUsers: false`) with an unmasked /proc (`procMount: Unmasked`).
@@ -510,11 +529,23 @@ in
         build sandbox (see `devEnvNix.autoBuildSandbox`). Needs Kubernetes >= 1.33,
         a runtime with user-namespace support (containerd >= 2.0 or CRI-O, with
         runc >= 1.2 or crun >= 1.9), and volumes on a filesystem that supports
-        idmapped mounts (ext4, xfs, btrfs, tmpfs, overlayfs). On by default when
-        `sandboxRuntimeClass` is set, since systemd needs that runtime class to delegate
-        a writable cgroup to the user-namespaced pod. crun is one such runtime; any
-        runtime class that does this works. Plain runc (no runtime class) does not, so
-        leave this off without one.
+        idmapped mounts (ext4, xfs, btrfs, tmpfs, overlayfs). It also needs
+        `sandboxRuntimeClass`, since plain runc gives a user-namespaced systemd no
+        writable cgroup; evaluation fails without one. The agent-host refuses to start
+        on a cluster older than 1.33. Turning this off needs `allowUnconfinedSandbox`.
+      '';
+    };
+    allowUnconfinedSandbox = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        DANGEROUS. Allow sandbox pods without a user namespace
+        (`sandboxUserNamespace = false`). The sandbox's systemd needs CAP_SYS_ADMIN,
+        which then applies to the HOST user namespace: any code in any conversation
+        effectively has root on the node. Evaluation and agent-host startup both
+        fail on an unconfined sandbox unless this is set. Only for a single-user
+        machine whose cluster cannot run user namespaces, such as the k3d node of
+        `nix run .#local`.
       '';
     };
     sandboxGpuResource = mkOption {
@@ -1764,7 +1795,7 @@ in
     {
       # Both guards are forced from the namespace name because every render produces
       # it, and both return it unchanged unless the mistake is present.
-      namespaces.${shipGate (legacyRoot cfg.namespace)} = {
+      namespaces.${shipGate (legacyRoot (sandboxConfinement cfg.namespace))} = {
         metadata.name = cfg.namespace;
       };
 
@@ -1955,6 +1986,9 @@ in
                       { name = "SANDBOX_WORKSPACE_AUTO_MAX_STORAGE"; value = wsv.autoMaxStorage; }))
                 ++ lib.optional cfg.sandboxUserNamespace
                   { name = "SANDBOX_USER_NAMESPACE"; value = "1"; }
+                ++ lib.optional cfg.allowUnconfinedSandbox
+                  # Without it the agent-host refuses to start an unconfined sandbox.
+                  { name = "SANDBOX_ALLOW_UNCONFINED"; value = "1"; }
                 ++ lib.optional (cfg.retentionMaxAgeMs > 0)
                   # Auto-delete unstarred conversations inactive past the window (absent
                   # unless a deployment opts in).

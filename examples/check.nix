@@ -426,6 +426,8 @@ let
   coverageExempt = [
     "conversationController" "postgres" "legacyStateMigration"
     "sandboxRuntimeClass" "sandboxUserNamespace" "workspaceStorageClass" "serviceAccountRoleArn"
+    # the unconfined-sandbox escape hatch, which a reference config must not set
+    "allowUnconfinedSandbox"
     "agentHostImage" "sandboxImage" "uiImage" "defaultSandboxSizeName"
     "db" "dbSpec" "sandboxPod" "approvals"
     # internal output of modules/contrib-db.nix, not a deployer setting

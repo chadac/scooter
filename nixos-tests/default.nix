@@ -11,6 +11,8 @@
 , byocController ? null
   # agent-host for byoc-mcp-e2e.nix, the cloud side that replies to a tunnel open.
 , agentHost ? null
+  # The default platform render, for sandbox-confinement.nix.
+, confinementPlatform ? null
   # The broker with its contribs, for forge-proxy.nix.
 , broker ? null
 , deploymentModules ? [ ] }:
@@ -81,6 +83,10 @@ in
 // lib.optionalAttrs (broker != null) {
   # git/gh/glab through the shim and broker to a fake forge.
   dev-env-forge-proxy = import ./forge-proxy.nix { inherit pkgs lib sandboxModule broker; };
+}
+// lib.optionalAttrs (agentHost != null && confinementPlatform != null) {
+  # Default-config sandboxes are user-namespaced and unprivileged (no VM).
+  sandbox-confinement = import ./sandbox-confinement.nix { inherit pkgs lib agentHost; platform = confinementPlatform; };
 }
 // lib.optionalAttrs (byocController != null && agentHost != null) {
   byoc-mcp-e2e = import ./byoc-mcp-e2e.nix { inherit pkgs lib byocController agentHost; };

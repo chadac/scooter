@@ -233,6 +233,8 @@
               byocController = p.scooter-byoc-controller;
               agentHost = p.scooter-agent-host;
               broker = p.scooter-broker;
+              # Default config plus runtime class, with the mkConversation fallback.
+              confinementPlatform = evalPlatform { module = { imports = [ ./modules/conversation.nix ]; scooter.sandboxRuntimeClass = "crun"; }; };
             }
             else { };
 

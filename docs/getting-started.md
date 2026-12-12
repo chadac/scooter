@@ -19,6 +19,9 @@ the options most deployments change.
 - **A Kubernetes cluster** (k3s, kind, EKS, …) with the
   [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) controller installed.
   Scooter creates one `Sandbox` per conversation; the controller turns it into a pod.
+- **Kubernetes 1.33 or newer, with crun** (or another runtime that delegates cgroups) registered
+  as a RuntimeClass. Each sandbox runs in its own user namespace, so its root is not root on
+  the node; that needs containerd 2.0+ or CRI-O, and volumes on ext4, xfs, btrfs or tmpfs.
 - **A CNI that enforces NetworkPolicy** (k3s's built-in controller, Calico, Cilium, …).
   Scooter isolates sandbox pods with a NetworkPolicy that uses port ranges (`endPort`),
   which all three support.
@@ -67,6 +70,9 @@ definitions, so every image reference resolves to a content-addressed tag on
 {
   scooter = {
     namespace = "scooter";
+
+    # The RuntimeClass sandboxes run under (`kubectl get runtimeclass`).
+    sandboxRuntimeClass = "crun";
 
     # The chat UI, plus the broker that holds credentials on the agent's behalf.
     ui.enable = true;
@@ -232,7 +238,6 @@ scooter = {
     large  = { cpu = "4"; memory = "16Gi"; hint = "Parallel builds."; };
   };
   idleSuspendMs = 30 * 60 * 1000;  # suspend after 30 idle minutes
-  sandboxRuntimeClass = "crun";    # optional; lets systemd run without privileges
   # Pre-warmed Nix stores, so new conversations start with common tools built.
   warmStore = { enable = true; goldenExpr = "nixpkgs#jq nixpkgs#nodejs"; };
 };

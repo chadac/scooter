@@ -30,7 +30,8 @@ let
 
   jobEnv = contribs:
     let
-      job = (evalPlatform { module = { scooter = services; inherit contribs; }; })
+      # The runtime class only satisfies the sandbox-confinement guard.
+      job = (evalPlatform { module = { scooter = services // { sandboxRuntimeClass = "crun"; }; inherit contribs; }; })
         .config.kubernetes.resources.jobs.agent-db-migrate;
       env = job.spec.template.spec.containers.migrate.env;
       get = name: (lib.findFirst (e: e.name == name) { value = ""; } env).value;

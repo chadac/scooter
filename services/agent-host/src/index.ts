@@ -16,6 +16,8 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+import { VersionApi } from "@kubernetes/client-node";
+
 import { createAguiServer, interruptResult } from "./agui/server.js";
 import { parseBlockingTools } from "./agent/blockingTools.js";
 import { parseGatedCardKinds } from "./agent/gatedCards.js";
@@ -35,7 +37,8 @@ import { createRemoteAgentUi } from "./acp/remoteAgentOneliner.js";
 import { createPgRemoteAgentStore } from "./acp/remoteAgentStore.js";
 import type { AcpProvider } from "./acp/provider.js";
 import { historyAfterCompaction, compactConversation } from "./session/compaction.js";
-import { createK8sProvisioner, parseVolumeClaims, type K8sProvisioner } from "./session/k8sProvisioner.js";
+import { createK8sProvisioner, defaultKubeConfig, parseVolumeClaims, type K8sProvisioner } from "./session/k8sProvisioner.js";
+import { checkSandboxConfinement } from "./session/sandboxConfinement.js";
 import { createWarmStoreReserver } from "./session/warmStore.js";
 import type { SandboxResources } from "./session/resources.js";
 import { brokerAuthHeaders as sharedBrokerAuthHeaders } from "./session/brokerAuth.js";
@@ -622,6 +625,15 @@ export async function main(
 ): Promise<() => Promise<void>> {
   // Per-conversation service origins (<label>.<SANDBOX_DOMAIN>); undefined keeps /c/<id>/.
   const sandboxOrigins = sandboxOriginsFromEnv();
+  const sandboxUserNamespace = process.env.SANDBOX_USER_NAMESPACE === "1";
+  // Fail fast: an unconfined sandbox's SYS_ADMIN is node root.
+  if (!config.fakeSandbox) {
+    await checkSandboxConfinement({
+      userNamespace: sandboxUserNamespace,
+      allowUnconfined: process.env.SANDBOX_ALLOW_UNCONFINED === "1",
+      serverVersion: () => defaultKubeConfig().makeApiClient(VersionApi).getCode(),
+    });
+  }
   // The provisioner: noop for a fake sandbox (which has no CR to size), else the k8s
   // provisioner, kept typed because it also exposes the size ops.
   const k8sProvisioner: K8sProvisioner | null = config.fakeSandbox
@@ -633,7 +645,7 @@ export async function main(
         // side-loaded local cluster.
         sandboxPullPolicy:
           (process.env.SANDBOX_PULL_POLICY as "Always" | "IfNotPresent" | "Never") || undefined,
-        // The sandbox is the NixOS systemd-PID-1 image, so provision privileged + tmpfs
+        // The sandbox is the NixOS systemd-PID-1 image, so provision SYS_ADMIN + tmpfs
         // /run,/tmp.
         systemdImage: true,
         // RuntimeClass for the sandbox pod (SANDBOX_RUNTIME_CLASS, e.g. "crun"); a
@@ -642,7 +654,7 @@ export async function main(
         sandboxRuntimeClass: process.env.SANDBOX_RUNTIME_CLASS || undefined,
         volumeClaims: parseVolumeClaims(process.env.SANDBOX_VOLUME_CLAIMS),
         // SANDBOX_USER_NAMESPACE=1 runs the sandbox in its own user namespace with an unmasked /proc.
-        sandboxUserNamespace: process.env.SANDBOX_USER_NAMESPACE === "1",
+        sandboxUserNamespace,
         // SANDBOX_UPDATE_POLICY=immediate replaces a running pod on a template change.
         updatePolicy: process.env.SANDBOX_UPDATE_POLICY === "immediate" ? "immediate" : "deferred",
         // SANDBOX_RESOURCES is a JSON {requests,limits} override of the provisioner's

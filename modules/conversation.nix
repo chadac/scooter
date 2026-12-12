@@ -10,6 +10,10 @@ let
   inherit (lib) mkOption types;
   cfg = config.scooter;
 
+  # The provisioner's pod confinement: own user namespace, delegating runtime.
+  podConfinement = lib.optionalAttrs cfg.sandboxUserNamespace { hostUsers = false; }
+    // lib.optionalAttrs (cfg.sandboxRuntimeClass != null) { runtimeClassName = cfg.sandboxRuntimeClass; };
+
   # Shape of one conversation's resources, keyed by conversationId.
   mkConversation = { id, sandboxImage ? cfg.sandboxImage, brokerAudience ? "agent-broker", overlayStore ? false
     # From scooter.sandbox.volumes, keyed by claim name.
@@ -39,7 +43,7 @@ let
       metadata = { name = "conv-${id}"; namespace = cfg.namespace; };
       spec = {
         operatingMode = "Running"; # "Suspended" hibernates while keeping the object alive.
-        podTemplate.spec = {
+        podTemplate.spec = podConfinement // {
           serviceAccountName = "sandbox-${id}";
           # The broker token is projected explicitly below.
           automountServiceAccountToken = false;
@@ -50,8 +54,10 @@ let
             imagePullPolicy = cfg.pullPolicy;
             resources = sandboxResources;
             ports = [{ containerPort = 8888; }];
-            # systemd as PID 1 needs a writable cgroup and CAP_SYS_ADMIN.
-            securityContext.privileged = true;
+            # Mirrors the provisioner: SYS_ADMIN for stage-2 mounts, never `privileged`.
+            securityContext = {
+              capabilities.add = [ "SYS_ADMIN" ];
+            } // lib.optionalAttrs cfg.sandboxUserNamespace { procMount = "Unmasked"; };
             volumeMounts = [
               { name = "workspace"; mountPath = "/workspace"; }
               { name = "broker-token"; mountPath = "/var/run/secrets/broker"; readOnly = true; }
