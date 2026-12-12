@@ -7,6 +7,7 @@ import { connect } from "node:net";
 import { createAguiServer } from "../../src/agui/server.js";
 import {
   CALLER_TOKEN_HEADER,
+  callerAuthExempt,
   createCallerAuth,
   parseCallerAuthMode,
   type CallerAuthMode,
@@ -144,7 +145,18 @@ describe("agent-host server with caller auth", () => {
       expect(await get(port, "/no-such-route", { "x-auth-user": "victim" })).toBe(401);
       expect(await get(port, "/no-such-route", { [CALLER_TOKEN_HEADER]: routerTok })).toBe(404);
       expect(await get(port, "/healthz")).toBe(200);
+      expect(await get(port, "/mcp")).toBe(404);
     });
+  });
+
+  it("exempts the conversation-token MCP routes, and only those", () => {
+    for (const path of ["/mcp", "/broker-mcp", "/sandbox-tools-mcp", "/sandbox-mcp/fetch"]) {
+      expect(callerAuthExempt("POST", path)).toBe(true);
+      expect(callerAuthExempt("GET", path)).toBe(true);
+    }
+    for (const path of ["/mcpx", "/sandbox-mcp/a/b", "/c/x/mcp", "/internal/revive"]) {
+      expect(callerAuthExempt("POST", path)).toBe(false);
+    }
   });
 
   it("enforce: refuses an unauthenticated WebSocket upgrade", async () => {

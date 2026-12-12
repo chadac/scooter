@@ -29,9 +29,12 @@ export interface CallerAuth {
   check(req: IncomingMessage): Promise<CallerVerdict>;
 }
 
-/** Whether a request skips the check: the kubelet's readiness probe. */
+/** Agent MCP routes; each verifies its own conversation token. */
+const CONV_TOKEN_ROUTES = /^\/(mcp|broker-mcp|sandbox-tools-mcp|sandbox-mcp\/[^/]+)$/;
+
+/** Skips the readiness probe and conversation-token routes. */
 export function callerAuthExempt(method: string | undefined, pathname: string): boolean {
-  return method === "GET" && pathname === "/healthz";
+  return (method === "GET" && pathname === "/healthz") || CONV_TOKEN_ROUTES.test(pathname);
 }
 
 export function parseCallerAuthMode(raw: string | undefined): CallerAuthMode {
