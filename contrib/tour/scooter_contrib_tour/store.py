@@ -89,3 +89,9 @@ class TourStore:
 
     async def dismiss(self, user_id: str, dismissed: bool = True) -> None:
         await self._update(user_id, dismissed_at=_now() if dismissed else None)
+
+    async def reset(self, user_id: str) -> None:
+        """Forget every mark and show the checklist again; the conversation stays theirs."""
+        async with self._session() as s, s.begin():
+            await s.execute(delete(_Progress).where(_Progress.user_id == user_id))
+        await self.dismiss(user_id, False)

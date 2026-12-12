@@ -129,8 +129,13 @@ async def tour_steps(ctx: ToolContext = ToolContextDep) -> ToolResult:
         return ToolResult.error(_PRIVATE_ONLY)
     if not _steps:
         return ToolResult.ok("This deployment's tour has no steps.")
+    return ToolResult.ok(json.dumps(await _overview(grant)))
+
+
+async def _overview(grant) -> dict:
+    assert _store is not None
     status = await statuses(_steps, _store, grant)
-    return ToolResult.ok(json.dumps({
+    return {
         "intro": _intro,
         "finished": finished(_steps, status),
         "steps": [
@@ -139,7 +144,7 @@ async def tour_steps(ctx: ToolContext = ToolContextDep) -> ToolResult:
              **({"anchor": s.anchor} if s.anchor else {})}
             for s in _steps
         ],
-    }))
+    }
 
 
 @mcp.tool
@@ -163,3 +168,38 @@ async def tour_mark(step: str, status: str, ctx: ToolContext = ToolContextDep) -
     now = await statuses(_steps, _store, grant)
     left = [s.id for s in _steps if now[s.id] == "todo"]
     return ToolResult.ok(f"Marked {step} {status}. " + (f"Still to do: {', '.join(left)}." if left else "Every step is done or skipped."))
+
+
+@mcp.tool
+async def tour_start(ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """Run the onboarding tour here: make this private conversation the owner's
+    "Getting started" one, so their checklist opens it, and get the intro and steps as
+    tour_steps does. Use it when the user asks for the tour in a conversation of their own."""
+    if _store is None:
+        return ToolResult.error("the onboarding tour is not configured here")
+    grant = await _owners.grant(ctx.identity) if _owners else None
+    conversation = ctx.identity.conversation_id
+    if grant is None or not conversation:
+        return ToolResult.error(_PRIVATE_ONLY)
+    await _store.set_conversation(grant.user, conversation)
+    await _store.dismiss(grant.user, False)
+    await publish_state(_agent_host_url, conversation, "tour")
+    return ToolResult.ok(json.dumps({"note": "This is now their Getting started conversation.", **await _overview(grant)}))
+
+
+@mcp.tool
+async def tour_reset(ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """Start the owner's tour over: forget every step they marked done or skipped, and
+    show their checklist again. Steps a check finds already set up still count as done.
+    Only when they ask, e.g. to rehearse or replay the tour."""
+    if _store is None:
+        return ToolResult.error("the onboarding tour is not configured here")
+    grant = await _owners.grant(ctx.identity) if _owners else None
+    if grant is None:
+        return ToolResult.error(_PRIVATE_ONLY)
+    await _store.reset(grant.user)
+    await publish_state(_agent_host_url, ctx.identity.conversation_id or "", "tour")
+    done = [s["id"] for s in (await _overview(grant))["steps"] if s["status"] == "done"]
+    return ToolResult.ok(
+        "Cleared the tour's progress." + (f" Still done, because they're set up: {', '.join(done)}." if done else "")
+    )

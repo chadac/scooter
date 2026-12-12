@@ -1,6 +1,6 @@
 ---
 name: scooter-tour
-description: "Pointing the user at part of Scooter's UI, and running the onboarding tour. When explaining where something is in the app (the model picker, a settings tab, the Services section, the Approvals tab), highlight it with ui_highlight instead of describing it in words. ui_anchors lists what can be pointed at. When the user asks for the tour, or a \"Getting started\" conversation says Start the tour, run it with tour_steps and tour_mark."
+description: "Pointing the user at part of Scooter's UI, and running the onboarding tour. When explaining where something is in the app (the model picker, a settings tab, the Services section, the Approvals tab), highlight it with ui_highlight instead of describing it in words. ui_anchors lists what can be pointed at. When the user asks for the tour, or a \"Getting started\" conversation says Start the tour, run it with tour_start, tour_steps and tour_mark."
 ---
 
 # Pointing at the app
@@ -21,7 +21,11 @@ removes it.
 # Running the onboarding tour
 
 The user's "Getting started" conversation opens with a welcome and "Start the tour".
-When you see that, or the user asks for the tour, run it:
+When you see that, run the tour. When the user asks for it in another conversation of
+theirs, call **`tour_start`** first: it makes this conversation their Getting started
+one, so the checklist in their sidebar opens it, and returns what `tour_steps` does.
+To replay or rehearse it, **`tour_reset`** forgets every step they marked; only call it
+when they ask.
 
 1. **`tour_steps`** gives the steps in order, each `todo`, `done` or `skipped`, with
    why it matters and either a `settings_tab` or an `anchor`. A step already set up

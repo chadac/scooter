@@ -14,9 +14,9 @@ from scooter_broker_lib.owner import OwnerResolver
 from scooter_broker_lib.testing import create_schema, sqlite_config
 from scooter_broker_lib.types import Identity, Provider
 from scooter_contrib_tour import mcp_tools
-from scooter_contrib_tour.mcp_tools import tour_mark, tour_steps
+from scooter_contrib_tour.mcp_tools import tour_mark, tour_reset, tour_start, tour_steps
 from scooter_contrib_tour.steps import Step
-from scooter_contrib_tour.store import TourStore, _Base
+from scooter_contrib_tour.store import TourStore, TourUser, _Base
 from scooter_contrib_tour.transport import Onboarding
 
 VIEWS = {
@@ -143,3 +143,23 @@ def _linked_for(user: str):
         return grant.user == user
 
     return check
+
+
+async def test_start_makes_this_conversation_the_tour_and_shows_the_checklist(store):
+    await store.dismiss("alice")
+    body = json.loads((await tour_start(ctx=ctx())).text)
+    assert body["intro"] == "Welcome." and [s["id"] for s in body["steps"]] == ["privacy", "link-github", "ssh-key"]
+    assert await store.user("alice") == TourUser(conversation_id="alice-private", dismissed=False)
+    r = await tour_start(ctx=ctx("alice-shared"))
+    assert r.is_error and "private conversation" in r.text
+
+
+async def test_reset_forgets_marks_but_not_what_is_set_up(store):
+    onboarding.register_check("link-github", _linked_for("alice"))
+    await tour_mark(step="privacy", status="skipped", ctx=ctx())
+    await store.set_conversation("alice", "alice-private")
+    await store.dismiss("alice")
+    assert (await tour_reset(ctx=ctx())).text == "Cleared the tour's progress. Still done, because they're set up: link-github."
+    assert await store.progress("alice") == {}
+    assert await store.user("alice") == TourUser(conversation_id="alice-private", dismissed=False)
+    assert (await tour_reset(ctx=ctx("alice-shared"))).is_error
