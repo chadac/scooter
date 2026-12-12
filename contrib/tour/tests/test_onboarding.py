@@ -22,6 +22,7 @@ from scooter_contrib_tour.transport import Onboarding
 VIEWS = {
     "alice-private": {"owner": "alice", "visibility": "private", "authors": [{"user": "alice"}]},
     "alice-shared": {"owner": "alice", "visibility": "shared", "authors": [{"user": "alice"}]},
+    "alice-tainted": {"owner": "alice", "visibility": "private", "authors": [{"user": "alice"}, {"user": None}]},
 }
 STEPS = [
     Step(id="privacy", title="Private or shared", why="Who sees it.", anchor="header.privacy"),
@@ -65,7 +66,7 @@ def as_(store: TourStore, user: str | None) -> AsyncClient:
     async def authed() -> Identity:
         return Identity(conversation_id="", namespace="ns", service_account="agent-host", relayed_user=user)
 
-    t = Onboarding(store=store, steps=STEPS, intro="Welcome.")
+    t = Onboarding(store=store, steps=STEPS, intro="Welcome.", owners=OwnerResolver(fetch, ttl=0))
     app = FastAPI()
     app.include_router(t.routes(Provider(name="tour", transports=[t]), authed), prefix="/tour")
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://broker")
@@ -107,6 +108,14 @@ async def test_the_conversation_and_dismissal_are_remembered(store):
         await c.put("/tour/user/dismissed", json={"dismissed": True})
         body = (await c.get("/tour/user/tour")).json()
     assert (body["conversation_id"], body["dismissed"], body["started"]) == ("alice-private", True, True)
+
+
+@pytest.mark.parametrize("conversation", ["alice-shared", "alice-tainted"])
+async def test_a_conversation_the_tour_can_no_longer_run_in_is_not_offered(store, conversation):
+    async with as_(store, "alice") as c:
+        await c.put("/tour/user/conversation", json={"conversation_id": conversation})
+        body = (await c.get("/tour/user/tour")).json()
+    assert (body["conversation_id"], body["started"]) == (None, True)
 
 
 async def test_the_routes_need_the_relayed_user(store):
