@@ -32,6 +32,7 @@ import { OpenQuestionChip, ThreadInterrupts } from "@/src/InterruptPanel";
 import { attachStickToBottom } from "@/src/stickToBottom";
 import { useRenaming } from "@/src/sessions";
 import { useInComposer, useTypingElsewhere } from "@/src/typingElsewhere";
+import { useComposerDraft } from "@/src/composerDraft";
 import { embedded, useDocumentFocused } from "@/src/documentFocus";
 import { cn } from "@/lib/utils";
 import {
@@ -354,8 +355,9 @@ const Composer: FC = () => {
   const hold = renaming || typingElsewhere || inComposer || !focused;
   // Framed, skip mount focus until the user focuses the composer.
   const [autoFocus, setAutoFocus] = useState(() => !embedded || document.hasFocus());
+  const draft = useComposerDraft();
   return (
-    <ComposerPrimitive.Root data-tour="composer" className="aui-composer-root relative flex w-full flex-col">
+    <ComposerPrimitive.Root data-tour="composer" onSubmit={draft.flush} className="aui-composer-root relative flex w-full flex-col">
       <ComposerPrimitive.AttachmentDropzone asChild>
         <div
           data-slot="aui_composer-shell"
@@ -365,6 +367,8 @@ const Composer: FC = () => {
           <ComposerAttachments />
           <ComposerPrimitive.Input
             placeholder="Send a message..."
+            value={draft.value}
+            onChange={draft.onChange}
             className="aui-composer-input placeholder:text-muted-foreground max-h-32 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base outline-none"
             rows={1}
             autoFocus={autoFocus}
@@ -373,14 +377,14 @@ const Composer: FC = () => {
             unstable_focusOnScrollToBottom={!hold}
             aria-label="Message input"
           />
-          <ComposerAction />
+          <ComposerAction onSend={draft.flush} />
         </div>
       </ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
   );
 };
 
-const ComposerAction: FC = () => {
+const ComposerAction: FC<{ onSend: () => void }> = ({ onSend }) => {
   return (
     <div className="aui-composer-action-wrapper relative flex items-center justify-between">
       {/* Attach and the model selector. */}
@@ -422,13 +426,13 @@ const ComposerAction: FC = () => {
           </AuiIf>
         </AuiIf>
         {/* Send vs Stop is gated on the log-derived run state, since the runtime's thread.isRunning never sees a real run. */}
-        <ComposerSendOrStop />
+        <ComposerSendOrStop onSend={onSend} />
       </div>
     </div>
   );
 };
 
-const ComposerSendOrStop: FC = () => {
+const ComposerSendOrStop: FC<{ onSend: () => void }> = ({ onSend }) => {
   const { isRunning, cancel } = useConversationInterrupts();
   // Drafts keep Send mid-run; phones lack a handy Enter.
   const empty = useAuiState((s) => s.composer.isEmpty);
@@ -448,7 +452,7 @@ const ComposerSendOrStop: FC = () => {
     );
   }
   return (
-    <ComposerPrimitive.Send asChild>
+    <ComposerPrimitive.Send asChild onClick={onSend}>
       <TooltipIconButton
         tooltip="Send message"
         side="bottom"
@@ -671,13 +675,16 @@ const UserActionBar: FC = () => {
 };
 
 const EditComposer: FC = () => {
+  const draft = useComposerDraft();
   return (
     <MessagePrimitive.Root
       data-slot="aui_edit-composer-wrapper"
       className="flex flex-col px-2"
     >
-      <ComposerPrimitive.Root className="aui-edit-composer-root border-input dark:border-muted-foreground/15 ms-auto flex w-full max-w-[85%] flex-col rounded-(--composer-radius) border bg-(--composer-bg) shadow-[0_4px_16px_-8px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none">
+      <ComposerPrimitive.Root onSubmit={draft.flush} className="aui-edit-composer-root border-input dark:border-muted-foreground/15 ms-auto flex w-full max-w-[85%] flex-col rounded-(--composer-radius) border bg-(--composer-bg) shadow-[0_4px_16px_-8px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none">
         <ComposerPrimitive.Input
+          value={draft.value}
+          onChange={draft.onChange}
           className="aui-edit-composer-input text-foreground min-h-14 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-none"
           autoFocus
         />
@@ -691,7 +698,7 @@ const EditComposer: FC = () => {
               Cancel
             </Button>
           </ComposerPrimitive.Cancel>
-          <ComposerPrimitive.Send asChild>
+          <ComposerPrimitive.Send asChild onClick={draft.flush}>
             <Button size="sm" className="h-8 rounded-full px-3.5">
               Update
             </Button>

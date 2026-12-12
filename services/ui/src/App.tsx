@@ -35,13 +35,17 @@ import { cn } from "@/lib/utils";
 import { AboutPopover } from "./AboutPopover.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
+// Stable identities; a fresh object re-renders every message.
+const OPEN_COMPONENTS = { ToolFallback: ToolCallView, ToolGroup: ToolGroupOpen };
+const COMPACT_COMPONENTS = { ToolFallback: ToolCallView, ToolGroup: ToolGroupCompact };
+
 /** The Thread in an error boundary keyed to the render tick, so a transient runtime crash recovers on the next frame. */
 export function GuardedThread() {
   const { renderTick } = useConversationInterrupts();
   const compact = useContext(CompactContext);
   return (
     <ThreadErrorBoundary resetKey={renderTick}>
-      <Thread components={{ ToolFallback: ToolCallView, ToolGroup: compact ? ToolGroupCompact : ToolGroupOpen }} />
+      <Thread components={compact ? COMPACT_COMPONENTS : OPEN_COMPONENTS} />
     </ThreadErrorBoundary>
   );
 }

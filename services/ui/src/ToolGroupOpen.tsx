@@ -1,7 +1,7 @@
 /**
  * ToolGroup override that renders consecutive tool calls expanded by default, so
  * the provider message cards and shell commands are visible top-level. Wired in
- * App.tsx via <Thread components={{ ToolGroup: ToolGroupOpen }} />.
+ * App.tsx as the Thread's ToolGroup.
  *
  * A group of one renders its card bare: a "1 tool call" line over a single card said
  * nothing the card doesn't, and cost a row and an indent. The count trigger stays for

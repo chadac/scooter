@@ -10,7 +10,7 @@
  * hidden="until-found" (FoldedContent.tsx), so find-in-page still matches it and
  * opens the card. Provider posts stay open: they are messages, not noise.
  *
- * Wired in App.tsx: <Thread components={{ ToolFallback: ToolCallView }} />.
+ * Wired in App.tsx as the Thread's ToolFallback.
  */
 
 import { useState } from "react";
