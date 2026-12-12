@@ -961,7 +961,9 @@ in
       description = ''
         What the agent may do through this contrib's credential: a catalog of named
         capabilities and allow/deny rule layers over them, checked on every request
-        before the credential is added.
+        before the credential is added. A `tokenproxy` with no capabilities and no
+        `tokenproxy.readOnly` or `tokenproxy.methods` warns at render until
+        `unclassified` says whether anything goes (`allow`) or nothing does (`deny`).
       '';
       type = types.submodule { inherit (import ./permissions.nix { inherit lib; }) options; };
     };

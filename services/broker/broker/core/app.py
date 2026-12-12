@@ -109,6 +109,8 @@ def create_app() -> FastAPI:
                 except Exception:
                     # Checks fail closed until a model exists.
                     logger.exception("writing the OpenFGA authorization model failed")
+            if settings.user_assertion_required and not settings.user_assertion_secret:
+                logger.error("USER_ASSERTION_SECRET is unset, so every relayed approval is refused")
             await role_sync.start()
             for p in providers:
                 if p.on_startup is not None:

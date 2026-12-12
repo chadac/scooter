@@ -105,6 +105,29 @@ async def test_a_secret_read_asks_unless_redacted(stack):
     assert 'name = "db"' in stack.cards.raised[0]["message"]
 
 
+async def test_a_secret_read_approval_covers_only_the_keys_on_its_card(stack):
+    keys = lambda *k: asking("k8s_secret_reveal", scope={"keys": sorted(k) or "*"})  # noqa: E731
+    with stack.tool("k8s_secret_reveal"):
+        with keys("password"), pytest.raises(K8sError) as e:
+            await stack.kube.get(SECRET, "db", "web")
+        assert 'keys = ["password"]' in stack.cards.raised[0]["message"]
+        await stack.asks.approvals.answer(stack.card_id(e.value), "approve", Approver(id=OWNER))
+        with keys("password"):
+            await stack.kube.get(SECRET, "db", "web")
+        # Another key, or every key, asks again.
+        for other in (keys("user"), keys("password", "user"), keys()):
+            with other, pytest.raises(K8sError, match="ask:"):
+                await stack.kube.get(SECRET, "db", "web")
+        # Asked ahead: a glob over key names.
+        req = await stack.asks.request(IDENT, "k8s", "home.secrets.read",
+                                       {"namespace": "web", "name": "db", "keys": ["pg-*"]}, 30, "reads")
+        await stack.asks.approvals.answer(req.id, "approve", Approver(id=OWNER))
+        with keys("pg-user", "pg-password"):
+            await stack.kube.get(SECRET, "db", "web")
+        with keys(), pytest.raises(K8sError, match="ask:"):
+            await stack.kube.get(SECRET, "db", "web")
+
+
 async def test_a_redacted_read_follows_the_read_rule():
     s = await make_stack(rules={"home.read": "deny"})
     with s.tool("k8s_get"), pytest.raises(K8sError, match="home.read is deny"):

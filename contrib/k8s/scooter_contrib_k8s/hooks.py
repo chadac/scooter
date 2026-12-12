@@ -1,7 +1,9 @@
-"""What k8s adds to `ask`: an exec's pod labels, container and argv, how approvals match them, and the card's diff.
+"""What k8s adds to `ask`: an exec's pod labels, container and argv, a Secret read's keys,
+how approvals match them, and the card's diff.
 
 An exec's argv is in its scope with `*`, `?` and `[` escaped, so approving the request's
 own scope approves that argv exactly. An argv asked for ahead is a glob per element.
+A Secret read's `keys` are the ones k8s_secret_reveal names, `*` for every key.
 """
 
 from __future__ import annotations
@@ -16,8 +18,9 @@ from scooter_broker_lib.forge import ForgeRequest
 from scooter_broker_lib.permissions import AskHooks, Need, Scope
 
 from .forge import cluster_of, parse
-from .kube import KubeGateway, card_detail
+from .kube import KubeGateway, card_detail, card_scope
 
+ALL_KEYS = "*"
 _GLOB = re.compile(r"([*?\[])")
 _ESCAPED = re.compile(r"\[([*?\[])\]")
 
@@ -52,6 +55,16 @@ def labels_cover(approved: object, actual: object) -> bool:
     return bool(terms) and all(any(fnmatchcase(h, t) for h in have) for t in terms)
 
 
+def keys_cover(approved: object, actual: object) -> bool:
+    """Every key read matches an approved glob; reading every key (`*`) needs `*` approved."""
+    want, got = _strings(approved), _strings(actual)
+    if not want or not got:
+        return False
+    if got == [ALL_KEYS]:
+        return ALL_KEYS in want
+    return all(any(fnmatchcase(g, w) for w in want) for g in got)
+
+
 def argv_covers(approved: object, actual: object) -> bool:
     """Element by element, each approved element a glob over the (escaped) actual one."""
     want, got = _strings(approved), _strings(actual)
@@ -65,6 +78,9 @@ class KubeHooks(AskHooks):
         self._gw = gateway
 
     async def scope(self, req: ForgeRequest, capability: str, scope: Scope) -> Scope:
+        if capability.endswith(".secrets.read"):
+            # A read through the proxy returns every key.
+            return {**scope, "keys": card_scope().get("keys", ALL_KEYS)}
         if not capability.endswith(".exec"):
             return scope
         r = parse(req.method, req.path, req.query)
@@ -87,6 +103,8 @@ class KubeHooks(AskHooks):
         }
 
     def covers(self, capability: str, key: str, approved: object, actual: object) -> bool | None:
+        if capability.endswith(".secrets.read") and key == "keys":
+            return keys_cover(approved, actual)
         if not capability.endswith(".exec"):
             return None
         if key == "labels":

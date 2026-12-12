@@ -10,7 +10,7 @@ let
   ];
 in
 # `roles`: names an approver may use; null skips the check.
-{ defaultApprovers ? [ ], roles ? null }: ccfg:
+{ defaultApprovers ? [ ], roles ? null, unfillable ? [ ] }: ccfg:
 let
   setRetired = builtins.filter (o: ccfg.${o} != null) [ "ruleSets" "defaultRuleSets" "dag" "defaultApprovers" ];
   maxTtl = ccfg.roleTtlHours * 3600;
@@ -33,7 +33,7 @@ let
       stale = builtins.filter (k: a ? ${k}) retired;
       approvers = lib.findFirst (l: l != [ ]) [ ] [ a.approvers ccfg.permissions.approvers defaultApprovers ];
       undeclared = builtins.filter isUndeclared approvers;
-      full = perms.renderWith { inherit defaultApprovers roles; inherit (a) approvers; } "aws" ccfg.permissions [ ];
+      full = perms.renderWith { inherit defaultApprovers roles unfillable; inherit (a) approvers; } "aws" ccfg.permissions [ ];
       doc = slice alias full;
       long = builtins.filter (t: t.ttl > maxTtl) (ttls doc);
     in

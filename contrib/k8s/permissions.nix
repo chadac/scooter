@@ -41,6 +41,8 @@ let
     "secrets.read" = {
       description = "Read a Secret's values";
       match = [ { method = "GET"; path = "/api/v1/namespaces/{namespace}/secrets/{name}"; exceptPath = helmRelease; } ];
+      # KubeHooks: the keys k8s_secret_reveal names, `*` for all.
+      scope = [ "keys" ];
     };
     "write" = {
       description = "Create, change or delete objects in a namespace";

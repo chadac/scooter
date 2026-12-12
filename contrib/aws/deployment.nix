@@ -12,6 +12,7 @@ let
   accounts = import ./lib/render.nix { inherit lib; } {
     inherit (cfg.permissions) defaultApprovers;
     roles = builtins.attrNames cfg.roles ++ [ "admin" ];
+    unfillable = cfg.unfillableRoles;
   } ccfg;
 in
 {

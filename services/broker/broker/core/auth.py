@@ -118,11 +118,16 @@ async def _relayed_approver(request: Request) -> object:
 
 async def _check_user_assertion(request: Request, username: str) -> None:
     """403 unless a relayed approver comes with a router assertion vouching for it."""
-    if not settings.user_assertion_secret:
-        return
     approver = await _relayed_approver(request)
     if approver is None:
         return
+    if not settings.user_assertion_secret:
+        if not settings.user_assertion_required:
+            return
+        # Fail closed: without the key nobody can prove who approved.
+        logger.error("refused a relayed approver: USER_ASSERTION_SECRET is unset",
+                     extra={"service_account": username})
+        raise HTTPException(status_code=403, detail="approver not proven")
     try:
         asserted = verify_user_assertion(
             request.headers.get(USER_ASSERTION_HEADER, "").strip(), settings.user_assertion_secret)

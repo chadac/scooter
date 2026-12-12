@@ -294,7 +294,8 @@ rec {
   globMatches = g: s: builtins.match (globRegex g) s != null;
 
   # The broker's JSON for contrib `name`, or null when unset.
-  renderWith = { defaultApprovers ? [ ], roles ? null, approvers ? [ ] }: name: cfg: extraLayers:
+  # `unfillable`: roles nobody can ever be in (scooter.unfillableRoles).
+  renderWith = { defaultApprovers ? [ ], roles ? null, approvers ? [ ], unfillable ? [ ] }: name: cfg: extraLayers:
     let
       where = "contribs.${name}.permissions";
       grants = cfg.mode == "grant";
@@ -350,6 +351,8 @@ rec {
           askOnly = builtins.filter (f: o.${f} != null) ([ "approvers" "selfApprove" ] ++ lib.optional (!lasts) "ttl");
           resolved = lib.findFirst (l: l != [ ]) [ ] [ (if o.approvers != null then o.approvers else [ ]) approvers cfg.approvers defaultApprovers ];
           undeclared = builtins.filter (a: roles != null && lib.hasPrefix "role:" a && !(builtins.elem (lib.removePrefix "role:" a) roles)) resolved;
+          # Named approvers exclude the owner; empty roles leave nobody.
+          nobody = resolved != [ ] && lib.all (a: lib.hasPrefix "role:" a && builtins.elem (lib.removePrefix "role:" a) unfillable) resolved;
           selfApprove = o.selfApprove != false;
           ttl = if o.ttl == null then null else
             let m = builtins.match "([0-9]+)([smhd])" o.ttl; in lib.toInt (builtins.head m) * seconds.${builtins.elemAt m 1};
@@ -366,6 +369,7 @@ rec {
            else lib.filterAttrs (_: v: v != null) plain)
         else if undeclared != [ ] then throw "${at}: approver `${builtins.head undeclared}` is not a role in scooter.roles"
         else if !selfApprove && resolved == [ ] then throw "${at}: selfApprove = false needs approvers, or nobody could approve it"
+        else if nobody then throw "${at}: approvers ${lib.concatStringsSep ", " resolved} have no members in scooter.roles, and no admin could add any, so nobody could approve it"
         else lib.filterAttrs (_: v: v != null) {
           effect = "ask";
           inherit (o) via;

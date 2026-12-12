@@ -168,7 +168,8 @@ async def k8s_logs(pod: str, cluster: str = "", namespace: str = "", container: 
 async def k8s_secret_reveal(name: str, keys: list[str] | None = None, cluster: str = "", namespace: str = "",
                             ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Show a Secret's values: `keys` names which (empty: all). The values land in the
-    transcript, so ask only for the keys you need. May need approval (see below)."""
+    transcript, so ask only for the keys you need. May need approval (see below), which
+    covers only the keys asked for."""
     return await _answer(lambda: _svc().reveal(ctx.identity.conversation_id, cluster, name, keys or [], namespace))
 
 

@@ -1416,8 +1416,9 @@ in
           The router signs a short-lived assertion for each user it proves (a browser
           session, or a user named by the webhooks service), the agent-host relays it
           with an approval answer, and the broker refuses any relayed `approver` the
-          assertion does not name. Without it the broker trusts the approver the
-          agent-host sends. Requires `enforce`, since only the enforcing router mints.
+          assertion does not name. Required with `enforce` (the render fails without
+          it), and only allowed with it, since only the enforcing router mints. With
+          `enforce = false` the broker trusts the approver the agent-host sends.
 
           kubectl create secret generic <name> --from-literal=secret=$(openssl rand -hex 32)
         '';

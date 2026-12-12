@@ -72,7 +72,9 @@ capability, scope, minutes, reason)`. The scope keys are the capability's
 own. Each value is a glob, or a list of globs, any of which may match:
 
 - `home.write`: `{"namespace": "payments"}`
-- `home.secrets.read`: `{"namespace": "payments", "name": ["db-*"]}`
+- `home.secrets.read`: `{"namespace": "payments", "name": ["db-*"], "keys":
+  ["password"]}`. `keys` globs the key names `k8s_secret_reveal` reads; only
+  `"*"` covers a read of every key, as kubectl's is.
 - `home.exec`: `{"namespace": "payments", "labels": "app=db",
   "container": "postgres", "argv": ["psql", "-c", "*"]}`. `labels` matches
   pods carrying every listed `k=v`. `argv` must have the same length, each

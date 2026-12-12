@@ -132,6 +132,19 @@ async def test_the_body_is_still_readable_downstream(_enforcing):
     assert (await req.json())["approver"] == {"id": "alice"}
 
 
-async def test_no_secret_means_no_enforcement(_enforcing, monkeypatch):
+async def test_no_secret_refuses_a_relayed_approver(_enforcing, monkeypatch):
     monkeypatch.setattr(auth_mod.settings, "user_assertion_secret", "")
+    with pytest.raises(HTTPException) as e:
+        await auth_mod.authenticate(_post({"approver": {"id": "alice"}}, _mint()))
+    assert e.value.status_code == 403
+
+
+async def test_no_secret_still_admits_a_body_without_an_approver(_enforcing, monkeypatch):
+    monkeypatch.setattr(auth_mod.settings, "user_assertion_secret", "")
+    assert (await auth_mod.authenticate(_post({"conversation_id": "c1"}))).is_approver
+
+
+async def test_assertions_off_trusts_the_relayed_approver(_enforcing, monkeypatch):
+    monkeypatch.setattr(auth_mod.settings, "user_assertion_secret", "")
+    monkeypatch.setattr(auth_mod.settings, "user_assertion_required", False)
     assert (await auth_mod.authenticate(_post({"approver": {"id": "alice"}}))).is_approver

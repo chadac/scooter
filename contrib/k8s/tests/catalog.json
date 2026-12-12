@@ -130,6 +130,9 @@
           "method": "GET",
           "path": "/api/v1/namespaces/{namespace}/secrets/{name}"
         }
+      ],
+      "scope": [
+        "keys"
       ]
     },
     "home.write": {

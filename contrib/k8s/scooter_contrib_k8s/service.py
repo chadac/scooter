@@ -20,7 +20,7 @@ import yaml
 
 from . import objects
 from .config import ClusterConfig
-from .hooks import digest
+from .hooks import ALL_KEYS, digest
 from .kube import K8sError, Kube, Resource, asking
 
 logger = logging.getLogger(__name__)
@@ -209,8 +209,10 @@ class K8sService:
             if e.status != 403:
                 raise
         what = ", ".join(keys) if keys else "every key"
+        # The approval covers these keys, not the whole Secret.
         with asking(f"k8s_secret_reveal of Secret {ns}/{name} ({what}) on cluster {c.config.name}",
-                    "The values go to the agent, and so into this conversation's transcript."):
+                    "The values go to the agent, and so into this conversation's transcript.",
+                    scope={"keys": sorted(set(keys)) or ALL_KEYS}):
             secret = await c.kube.get(res, name, ns)
         _check_keys(secret, keys)
         self._audit(cid, c, "reveal", [_target("Secret", ns, name)], keys=keys)

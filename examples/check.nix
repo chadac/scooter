@@ -435,7 +435,7 @@ let
     # internal output of modules/schema-gate.nix
     "schemaGate"
     # internal output of modules/roles.nix
-    "rolesJson"
+    "rolesJson" "unfillableRoles"
     # declared per-service module; a deployer overrides a ref, not the tree
     "images" "imagesContentTag"
     # the build itself; set only to patch a package
@@ -780,7 +780,7 @@ let
   optOutPlatform = evalPlatform {
     module = { lib, ... }: {
       imports = [ ./kubenix-config.nix ];
-      scooter.auth = { enforce = false; sessionCheckUrl = lib.mkForce null; };
+      scooter.auth = { enforce = false; sessionCheckUrl = lib.mkForce null; userAssertionSecret = lib.mkForce null; };
     };
   };
   optOutEnv = name:
@@ -802,29 +802,28 @@ let
     ++ (if builtins.elem { name = "AUTH_EMAIL_HEADER"; value = "x-forwarded-email"; } emailRouterEnv then [ ]
         else [ "router.env.AUTH_EMAIL_HEADER missing: an enforcing router would leave a client-sent email header in place" ]);
 
-  # User assertions: off by default, and once on the router mints for webhooks only
-  # and the broker verifies with the same Secret.
+  # Enforce requires assertions; the broker refuses approvers without one.
   uaSecret = "agent-user-assertion-secret";
-  uaPlatform = evalPlatform {
-    module = { ... }: {
-      imports = [ ./kubenix-config.nix ];
-      scooter.auth.userAssertionSecret = uaSecret;
-    };
-  };
-  uaEnv = deployEnv uaPlatform.config.kubernetes.resources;
   uaRef = env: map (e: e.valueFrom.secretKeyRef.name or "") (builtins.filter (e: e.name == "USER_ASSERTION_SECRET") env);
+  uaRequired = env: builtins.filter (e: e.name == "USER_ASSERTION_REQUIRED") env;
   uaProblems =
-    (if uaRef (uaEnv "conversation-router") == [ uaSecret ] then [ ]
+    (if uaRef routerEnv == [ uaSecret ] then [ ]
      else [ "auth.userAssertionSecret did not reach router.env.USER_ASSERTION_SECRET" ])
-    ++ (if uaRef (uaEnv "agent-broker") == [ uaSecret ] then [ ]
+    ++ (if uaRef brokerEnv == [ uaSecret ] then [ ]
         else [ "auth.userAssertionSecret did not reach broker.env.USER_ASSERTION_SECRET: forged approvers pass" ])
-    ++ (if builtins.elem { name = "USER_ASSERTION_SERVICE_ACCOUNTS"; value = "system:serviceaccount:agent-sandbox:agent-webhooks"; } (uaEnv "conversation-router") then [ ]
+    ++ (if builtins.elem { name = "USER_ASSERTION_SERVICE_ACCOUNTS"; value = "system:serviceaccount:agent-sandbox:agent-webhooks"; } routerEnv then [ ]
         else [ "router.env.USER_ASSERTION_SERVICE_ACCOUNTS must name only agent-webhooks" ])
-    ++ (if uaRef routerEnv ++ uaRef brokerEnv == [ ] then [ ]
-        else [ "USER_ASSERTION_SECRET rendered without auth.userAssertionSecret" ])
-    ++ (if renders { scooter.auth = { userAssertionSecret = uaSecret; enforce = nixpkgsLib.mkForce false; }; }
+    ++ (if renders { scooter.auth.userAssertionSecret = nixpkgsLib.mkForce null; }
+        then [ "auth.enforce rendered without userAssertionSecret: nobody could prove who approved" ]
+        else [ ])
+    ++ (if renders { scooter.auth.enforce = nixpkgsLib.mkForce false; }
         then [ "auth.userAssertionSecret rendered without enforce: the broker would refuse every approval" ]
-        else [ ]);
+        else [ ])
+    ++ (if uaRequired brokerEnv == [ ] then [ ]
+        else [ "broker.env.USER_ASSERTION_REQUIRED rendered with auth.enforce: unproven approvers would pass" ])
+    ++ (if uaRequired (optOutEnv "agent-broker") == [ { name = "USER_ASSERTION_REQUIRED"; value = "false"; } ]
+          && uaRef (optOutEnv "agent-broker") == [ ] then [ ]
+        else [ "auth.enforce = false did not render broker.env.USER_ASSERTION_REQUIRED = false: every approval would be refused" ]);
 
   # The shared broker database reaches the broker regardless of which feature wants
   # it: present with aws off, and never declared twice with aws on.
@@ -1666,7 +1665,18 @@ let
     ++ (if (tokenproxyCredOf { kind = "multi-header"; source = "my-sso"; secret.name = "repo-session"; })
           == { kind = "multi-header"; headerName = null; source = "my-sso"; }
           && (tokenproxyCredOf { secret.name = "repo-token"; }) == { kind = "bearer"; headerName = null; } then [ ]
-        else [ "tokenproxy credential.source did not reach TOKENPROXY_PROVIDERS, or appeared unset" ]);
+        else [ "tokenproxy credential.source did not reach TOKENPROXY_PROVIDERS, or appeared unset" ])
+    # An unlimited tokenproxy warns until unclassified is set.
+    ++ (let openWith = repo: (sysEval { contribs.repo = nixpkgsLib.recursiveUpdate { enable = true; type = "tokenproxy";
+              tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; }; } repo; })
+              .config.scooter.permissions.openTokenproxies; in
+        if platform.config.scooter.permissions.openTokenproxies == [ ]
+          && openWith { } == [ "repo" ]
+          && openWith { tokenproxy.readOnly = true; } == [ ]
+          && openWith { tokenproxy.methods = [ "GET" ]; } == [ ]
+          && openWith { permissions.unclassified = "allow"; } == [ ]
+          && openWith { permissions.unclassified = "deny"; } == [ ]
+        then [ ] else [ "scooter.permissions.openTokenproxies does not name exactly the tokenproxies that limit nothing" ]);
   tokenproxyEnvOf = tp: builtins.listToAttrs (map (e: { inherit (e) name value; })
     (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // tp; }; })
@@ -1690,6 +1700,12 @@ let
   permDocOf = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-repo.data."repo.json";
   permThrows = e: !(builtins.tryEval (builtins.deepSeq (permDocOf e) true)).success;
   permCaps = { "read.a" = { match = [ { method = "GET"; path = "/a"; } ]; }; "read.b" = { }; "write" = { }; };
+  # An `ask` for memberless role:empty; `admins` could fill it.
+  permEmptyRole = admins: sysEval {
+    scooter.roles = { admin.members = nixpkgsLib.mkForce admins; empty = { }; };
+    contribs.repo = { enable = true; type = "tokenproxy"; tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; };
+      permissions = { capabilities = permCaps; rules."write" = { effect = "ask"; approvers = [ "role:empty" ]; }; }; };
+  };
   # Slack, GitHub and GitLab ship layers but enable none, so by default nothing changes.
   slackDoc = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-slack.data."slack.json";
   shippedPermProblems =
@@ -1759,11 +1775,15 @@ let
       { what = "an empty layer"; eval = permWith { capabilities = permCaps; profile = [ { } ]; }; }
       { what = "a ttl on allow"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "allow"; ttl = "1h"; }; }; }
       { what = "an approver naming an undeclared role"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "ask"; approvers = [ "role:nobody" ]; }; }; }
+      { what = "an ask nobody may approve: selfApprove = false and no approvers"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "ask"; selfApprove = false; }; }; }
+      { what = "an ask whose only approver is a role nobody can join"; eval = permEmptyRole [ ]; }
       # The AWS-only fields, on a contrib checked per request.
       { what = "an iam matcher"; eval = permWith { capabilities = permCaps // { x.match = [ { iam.actions = [ "s3:Get*" ]; } ]; }; profile = [ { unclassified = "deny"; } ]; }; }
       { what = "unclassified = ask"; eval = permWith { capabilities = permCaps; unclassified = "ask"; }; }
       { what = "matchers capturing different {key}s"; eval = permWith { rules.w = "allow"; capabilities.w.match = [ { path = "/n/{ns}/*"; } { path = "/c/{cluster}"; } ]; }; }
     ])
+    # Admins can fill an empty role, so it may approve.
+    ++ (if permThrows (permEmptyRole [ "admin@example.com" ]) then [ "permissions refused an ask for an empty role an admin could fill" ] else [ ])
     # AWS enforces its own permissions, so the broker loads none.
     ++ (if !(platform.config.kubernetes.resources.configMaps ? scooter-permissions-aws) then [ ]
         else [ "permissions: aws has a broker permissions ConfigMap; its grants are checked by the contrib" ])

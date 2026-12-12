@@ -34,9 +34,12 @@ let
       throw "scooter.auth.enforce needs scooter.auth.sessionCheckUrl in header mode, or the router refuses every browser request."
     else "true";
   # The broker would refuse every approval if the router never minted one.
+  # Enforcing needs it to prove who approved.
   userAssertionSecret =
     if cfg.auth.userAssertionSecret != null && !cfg.auth.enforce then
       throw "scooter.auth.userAssertionSecret needs scooter.auth.enforce, or the broker refuses every approval."
+    else if cfg.auth.userAssertionSecret == null && cfg.auth.enforce then
+      throw "scooter.auth.enforce needs scooter.auth.userAssertionSecret, or the broker refuses every approval (it cannot prove who approved)."
     else cfg.auth.userAssertionSecret;
 in
 {

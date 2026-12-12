@@ -138,6 +138,8 @@
 
     # The router confirms each browser session with the same auth service.
     auth.sessionCheckUrl = "https://auth.example.com/verify";
+    # The broker refuses approvals the router hasn't signed.
+    auth.userAssertionSecret = "agent-user-assertion-secret";
 
     # Pre-warms overlay-upper PVCs so a fresh conversation finds common tools built.
     warmStore = {

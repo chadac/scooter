@@ -30,6 +30,11 @@ let
       lib.concatMap (m: if isRoleRef m then walk (path ++ [ role ]) (roleRef m) else [ ])
         (cfg.roles.${role}.members or [ ]);
 
+  # Whether `role` has a member, directly or via included roles.
+  filled = path: role:
+    !(builtins.elem role path)
+    && lib.any (m: !(isRoleRef m) || filled (path ++ [ role ]) (roleRef m)) (cfg.roles.${role}.members or [ ]);
+
   checkedRoles = lib.mapAttrs (name: r:
     if builtins.match nameRe name == null then
       throw "scooter.roles: `${name}` must match ${nameRe}"
@@ -79,6 +84,16 @@ in
       });
     };
 
+    unfillableRoles = mkOption {
+      type = types.listOf types.str;
+      readOnly = true;
+      internal = true;
+      description = ''
+        Roles nobody can ever be in: no member here, and no admin to add one in the
+        Admin Area. An approver list of only these could never be answered.
+      '';
+    };
+
     rolesJson = mkOption {
       type = types.str;
       readOnly = true;
@@ -90,6 +105,7 @@ in
   config.scooter = {
     roles.admin.description = lib.mkDefault "Deployment administrators: they see the Admin Area and manage role members.";
     rolesJson = builtins.toJSON checkedRoles;
+    unfillableRoles = if filled [ ] "admin" then [ ] else builtins.filter (r: !(filled [ ] r)) (builtins.attrNames cfg.roles);
     broker.extraEnv = lib.mkIf cfg.broker.enable [
       { name = "SCOOTER_ROLES"; value = cfg.rolesJson; }
     ];
