@@ -1,5 +1,5 @@
-# Resolves enabled contribs' `ui.panel`, `ui.linkView`, `ui.markdownFences`, `ui.markdownSyntax`
-# and `ui.views` into the manifest's `panels`, `linkViews` and `markdownSyntax` (by contrib),
+# Resolves enabled contribs' `ui.panel`, `ui.sidebar`, `ui.linkView`, `ui.markdownFences`, `ui.markdownSyntax`
+# and `ui.views` into the manifest's `panels`, `sidebar`, `linkViews` and `markdownSyntax` (by contrib),
 # `markdownFences` (by language) and `views` (by id), and throws on a declaration the
 # UI could not load. Lib-only, so examples/check.nix can drive it with fixtures.
 { lib }:
@@ -26,6 +26,19 @@ let
       entry = checkEntry where name c p.entry;
     };
 
+  sidebarOf = name: c:
+    let
+      s = c.ui.sidebar;
+      where = "contribs.${name}.ui.sidebar";
+    in
+    assert lib.assertMsg (!s.api || c.services.broker.enable)
+      "${where}: api = true relays to this contrib's broker routes, so it needs services.broker.enable";
+    {
+      contrib = name;
+      inherit (s) label order;
+      entry = checkEntry where name c s.entry;
+    };
+
   linkViewOf = name: c: {
     contrib = name;
     entry = checkEntry "contribs.${name}.ui.linkView" name c c.ui.linkView.entry;
@@ -50,7 +63,7 @@ let
         "${where}: /${id} would shadow a route the app already serves";
       assert lib.assertMsg (!p.api || c.services.broker.enable)
         "${where}: api = true relays to this contrib's broker routes, so it needs services.broker.enable";
-      { inherit id; value = { contrib = name; inherit (p) label order; entry = checkEntry where name c p.entry; }; })
+      { inherit id; value = { contrib = name; inherit (p) label order switcher; entry = checkEntry where name c p.entry; }; })
     c.ui.views;
 
   fencesOf = name: c: lib.mapAttrsToList
@@ -82,6 +95,7 @@ in
   linkViews = lib.mapAttrs linkViewOf (lib.filterAttrs (_: c: c.ui.linkView != null) withUi);
   markdownSyntax = lib.mapAttrs syntaxOf (lib.filterAttrs (_: c: c.ui.markdownSyntax != null) withUi);
   panels = lib.mapAttrs panelOf (lib.filterAttrs (_: c: c.ui.panel != null) withUi);
+  sidebar = lib.mapAttrs sidebarOf (lib.filterAttrs (_: c: c.ui.sidebar != null) withUi);
   markdownFences =
     if clashes != { } then
       throw ("contribs' ui.markdownFences: ${lib.concatStringsSep "; " (lib.mapAttrsToList

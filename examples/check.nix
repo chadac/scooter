@@ -2191,6 +2191,35 @@ let
     ++ (if anchorsThrow { contribs.settings.ui.anchors."settings.ssh".label = "x"; } then [ ]
         else [ "two sources claiming one anchor id does not fail the eval" ]);
 
+  # Onboarding steps: enabled contribs' steps in order; bad references and clashes fail.
+  resolveOnboarding = import ../contrib/onboarding.nix { lib = nixpkgsLib; };
+  stepsWith = extra:
+    let e = evalPlatform { module = { ... }: { imports = [ ./kubenix-config.nix ]; config = extra; }; };
+    in resolveOnboarding (nixpkgsLib.filterAttrs (_: c: c.enable) e.config.contribs);
+  stepsThrow = extra: !(builtins.tryEval (builtins.deepSeq (stepsWith extra) true)).success;
+  sshStep = { title = "SSH"; why = "To push."; settingsTab = "ssh"; anchor = "settings.ssh"; };
+  probeIds = steps: builtins.filter (id: nixpkgsLib.hasPrefix "probe-" id) (map (x: x.id) steps);
+  onboardingProblems =
+    (let s = builtins.filter (x: nixpkgsLib.hasPrefix "probe-" x.id) (stepsWith {
+          contribs.ssh.onboarding.steps.probe-ssh = sshStep // { order = 30; };
+          contribs.shares.onboarding.steps.probe-share = { title = "Share"; why = "To show."; order = 10; optional = true; };
+        }); in
+        if map (x: x.id) s == [ "probe-share" "probe-ssh" ] && (builtins.elemAt s 1).contrib == "ssh"
+          && (builtins.elemAt s 1).settingsTab == "ssh" && (builtins.head s).optional then [ ]
+        else [ "contribs' onboarding.steps do not resolve in order with their fields: ${builtins.toJSON s}" ])
+    ++ (if probeIds (stepsWith { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { enable = false; }; }) == [ ] then [ ]
+        else [ "an onboarding step with enable = false is still offered" ])
+    ++ (if probeIds (stepsWith { contribs.ssh.enable = nixpkgsLib.mkForce false; contribs.ssh.onboarding.steps.probe-ssh = sshStep // { settingsTab = null; anchor = null; }; }) == [ ] then [ ]
+        else [ "a disabled contrib's onboarding step is offered" ])
+    ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { settingsTab = "nope"; }; } then [ ]
+        else [ "an onboarding step naming an unknown settings tab does not fail the eval" ])
+    ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { settingsTab = "admin"; }; } then [ ]
+        else [ "an onboarding step opening the admin tab does not fail the eval" ])
+    ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { anchor = "nope"; }; } then [ ]
+        else [ "an onboarding step naming an unknown anchor does not fail the eval" ])
+    ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep; contribs.shares.onboarding.steps.probe-ssh = sshStep; } then [ ]
+        else [ "two contribs declaring one onboarding step id does not fail the eval" ]);
+
   askUserProblems =
     (if ((blockingOf hostEnv).AskUserQuestion.kind or null) == "ask-user.questions" then [ ]
      else [ "host.env.BLOCKING_TOOLS_JSON has no AskUserQuestion -> ask-user.questions row while ask-user is enabled" ])
@@ -2319,9 +2348,25 @@ let
           contribs.echo.enable = nixpkgsLib.mkForce enable;
           contribs.echo.ui.views.probe = { label = "Probe"; entry = "ui/SettingsTab.tsx"; };
         }; in
-        (if ((probe true).views.probe.entry or null) == "echo/ui/SettingsTab.tsx" then [ ]
-         else [ "an enabled contrib's view is not in the UI's mounted manifest" ])
+        (if ((probe true).views.probe.entry or null) == "echo/ui/SettingsTab.tsx" && (probe true).views.probe.switcher then [ ]
+         else [ "an enabled contrib's view is not in the UI's mounted manifest, listed in the switcher" ])
+        ++ (let hidden = uiManifestOf {
+              contribs.echo.enable = nixpkgsLib.mkForce true;
+              contribs.echo.ui.views.probe = { label = "Probe"; entry = "ui/SettingsTab.tsx"; switcher = false; };
+            }; in
+            if hidden.views.probe.switcher == false && !(hidden.anchors ? "view.probe") then [ ]
+            else [ "a view with switcher = false is listed, or has a switcher anchor" ])
         ++ (if (probe false).views or { } ? probe then [ "a disabled contrib's view is in the UI manifest" ] else [ ]))
+    ++ (let item = enable: extra: uiManifestOf {
+          contribs.echo.enable = nixpkgsLib.mkForce enable;
+          contribs.echo.ui.sidebar = { label = "Probe"; entry = "ui/SettingsTab.tsx"; } // extra;
+        }; in
+        (if ((item true { }).sidebar.echo.entry or null) == "echo/ui/SettingsTab.tsx"
+          && ((item true { }).anchors."sidebar.echo".reveal.drawer or null) == "sessions" then [ ]
+         else [ "an enabled contrib's sidebar item or its anchor is not in the UI's mounted manifest" ])
+        ++ (if (item false { }).sidebar or { } ? echo then [ "a disabled contrib's sidebar item is in the UI manifest" ] else [ ]))
+    ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.sidebar = { label = "X"; entry = "ui/Missing.tsx"; }; } then [ ]
+        else [ "a sidebar item whose entry does not exist rendered" ])
     ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.views.settings = { label = "X"; entry = "ui/SettingsTab.tsx"; }; } then [ ]
         else [ "a view shadowing /settings rendered" ])
     ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.views.usersboard = { label = "X"; entry = "ui/SettingsTab.tsx"; }; } then [ ]
@@ -2437,7 +2482,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ onboardingProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

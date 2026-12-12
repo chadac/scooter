@@ -169,6 +169,7 @@ export async function stopWebService(
 export async function createConversation(
   config: AgentHostConfig,
   title?: string,
+  visibility?: "shared" | "private",
 ): Promise<string | null> {
   try {
     const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/conversations`, {
@@ -177,7 +178,7 @@ export async function createConversation(
         "Content-Type": "application/json",
         ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}),
       },
-      body: JSON.stringify(title ? { title } : {}),
+      body: JSON.stringify({ ...(title ? { title } : {}), ...(visibility ? { visibility } : {}) }),
     });
     if (!res.ok) {
       console.warn(`[client] createConversation: HTTP ${res.status}`);

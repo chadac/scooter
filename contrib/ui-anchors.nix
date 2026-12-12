@@ -44,7 +44,8 @@ let
   ui = resolveConversationUi contribs;
 
   # The switcher is drawn only when some contrib has a view.
-  coreHere = if ui.views == { } then removeAttrs core [ "header.view-switcher" ] else core;
+  listed = lib.filterAttrs (_: v: v.switcher) ui.views;
+  coreHere = if listed == { } then removeAttrs core [ "header.view-switcher" ] else core;
 
   rows =
     lib.mapAttrsToList (id: a: { inherit id; value = row "services/ui/src/anchors.json \"${id}\"" null a; }) coreHere
@@ -61,11 +62,17 @@ let
       })
       ui.panels
     ++ lib.mapAttrsToList
+      (name: s: {
+        id = "sidebar.${name}";
+        value = { contrib = name; inherit (s) label; description = ""; reveal = { route = "chat"; drawer = "sessions"; panelTab = null; }; };
+      })
+      ui.sidebar
+    ++ lib.mapAttrsToList
       (id: v: {
         id = "view.${id}";
         value = { inherit (v) contrib; label = "${v.label} view"; description = ""; reveal = { route = "chat"; drawer = null; panelTab = null; }; };
       })
-      ui.views
+      listed
     ++ lib.concatLists (lib.mapAttrsToList declared withUi);
 
   ids = map (r: r.id) rows;

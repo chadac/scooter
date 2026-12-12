@@ -21,6 +21,7 @@ import type {
   ContribLinkView,
   ContribView,
   ContribPanel,
+  ContribSidebarItem,
   ContribSettingsTab,
   ContribSource,
   ContribToolCard,
@@ -43,6 +44,7 @@ const EMPTY: ContribManifest = {
   interruptRenderers: {},
   anchors: {},
   panels: {},
+  sidebar: {},
   markdownFences: {},
   markdownSyntax: {},
   linkViews: {},
@@ -168,7 +170,7 @@ function asView(id: string, v: unknown): ContribView | undefined {
   if (!VIEW_ID.test(id) || !isStr(r.contrib) || !isStr(r.label) || !isStr(r.entry)) return undefined;
   if (typeof r.order !== "number" || !Number.isFinite(r.order)) return undefined;
   if (!r.entry.startsWith(`${r.contrib}/ui/`)) return undefined;
-  return { contrib: r.contrib, label: r.label, order: r.order, entry: r.entry };
+  return { contrib: r.contrib, label: r.label, order: r.order, entry: r.entry, switcher: r.switcher !== false };
 }
 
 /** Keep the rows that validate, drop the ones that don't. */
@@ -194,6 +196,7 @@ function parse(doc: unknown): ContribManifest {
     interruptRenderers: rows(d.interruptRenderers, (v, kind) => asInterruptRenderer(kind, v)),
     anchors: rows(d.anchors, (v, id) => asAnchor(id, v)),
     panels: rows(d.panels, (v, contrib) => asPanel(contrib, v)),
+    sidebar: rows(d.sidebar, (v, contrib) => asPanel(contrib, v)),
     markdownFences: rows(d.markdownFences, (v, lang) => asMarkdownFence(lang, v)),
     markdownSyntax: rows(d.markdownSyntax, (v, contrib) => asMarkdownSyntax(contrib, v)),
     linkViews: rows(d.linkViews, (v, contrib) => asLinkView(contrib, v)),
@@ -267,6 +270,11 @@ export function contribAnchors(): Record<string, ContribAnchor> {
 /** Contrib right-panel tabs, by contrib name. */
 export function contribPanels(): Record<string, ContribPanel> {
   return manifest.panels;
+}
+
+/** Contrib sidebar items, by contrib name. */
+export function contribSidebar(): Record<string, ContribSidebarItem> {
+  return manifest.sidebar;
 }
 
 /** Contrib fenced-block renderers, by fence language. */

@@ -22,6 +22,7 @@ import {
   contribInterruptRenderers,
   contribAnchors,
   contribPanels,
+  contribSidebar,
   contribMarkdownFences,
   contribViews,
 } from "./contribManifest.js";
@@ -340,13 +341,29 @@ describe("panels and markdown fences", () => {
   });
 });
 
+describe("sidebar items", () => {
+  const ITEM = { contrib: "tour", label: "Getting started", order: 100, entry: "tour/ui/SidebarItem.tsx" };
+
+  it("keeps well-formed rows and drops one naming another contrib's module", async () => {
+    serve({ sidebar: { tour: ITEM, aws: ITEM, echo: { ...ITEM, entry: "echo/../aws/ui/X.tsx" } } });
+    await loadContribManifest();
+    expect(contribSidebar()).toEqual({ tour: ITEM });
+  });
+
+  it("is empty when the manifest has no sidebar key", async () => {
+    serve({});
+    await loadContribManifest();
+    expect(contribSidebar()).toEqual({});
+  });
+});
+
 describe("views", () => {
   const ROADMAP = { contrib: "demo", label: "Roadmap", order: 100, entry: "demo/ui/Roadmap.tsx" };
 
-  it("keeps a well-formed view", async () => {
-    serve({ views: { roadmap: ROADMAP } });
+  it("keeps a well-formed view, listed in the switcher unless it says otherwise", async () => {
+    serve({ views: { roadmap: ROADMAP, link: { ...ROADMAP, switcher: false } } });
     await loadContribManifest();
-    expect(contribViews()).toEqual({ roadmap: ROADMAP });
+    expect(contribViews()).toEqual({ roadmap: { ...ROADMAP, switcher: true }, link: { ...ROADMAP, switcher: false } });
   });
 
   it("drops a view with a bad id, another contrib's module or no order", async () => {

@@ -1,6 +1,6 @@
 /**
- * Hosts for contrib Session-tab sections (`ui.panel`) and fenced-block renderers
- * (`ui.markdownFences`). Both load lazily from the same module table as settings
+ * Hosts for contrib Session-tab sections (`ui.panel`), sidebar items (`ui.sidebar`) and
+ * fenced-block renderers (`ui.markdownFences`). All load lazily from the same module table as settings
  * tabs, and both are contained: a missing entry, a chunk that fails to load, or a
  * render that throws shows an error in that tab or block only.
  */
@@ -11,7 +11,8 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { MarkdownFenceProps, PanelProps } from "./contrib/sdk.js";
-import type { ContribMarkdownFence, ContribPanel } from "./contribTypes.js";
+import type { ContribMarkdownFence, ContribPanel, ContribSidebarItem } from "./contribTypes.js";
+import { contribSidebar } from "./contribManifest.js";
 import { lazyContrib } from "./contribTabs.js";
 
 class Boundary extends Component<{ children: ReactNode; what: string; testId: string }, { error: unknown }> {
@@ -56,6 +57,35 @@ export function ContribPanelBody({ panel, setCount }: { panel: ContribPanel } & 
         <Panel setCount={setCount} />
       </Suspense>
     </Boundary>
+  );
+}
+
+/** One contrib's sidebar item; it draws nothing while loading. */
+function ContribSidebarItemBody({ item }: { item: ContribSidebarItem }) {
+  const Item = lazyContrib<object>(item.entry);
+  const what = `The ${item.label} item`;
+  if (!Item) return <Failed what={what} testId="contrib-sidebar-error" error={outOfStep(item.entry)} />;
+  return (
+    <Boundary what={what} testId="contrib-sidebar-error">
+      <Suspense fallback={null}>
+        <Item />
+      </Suspense>
+    </Boundary>
+  );
+}
+
+/** Every enabled contrib's sidebar item, in order. */
+export function ContribSidebarItems() {
+  const items = Object.values(contribSidebar()).sort((a, b) => a.order - b.order || a.contrib.localeCompare(b.contrib));
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col">
+      {items.map((i) => (
+        <div key={i.contrib} data-testid={`contrib-sidebar-${i.contrib}`} data-tour={`sidebar.${i.contrib}`} className="px-3 pb-2 empty:hidden">
+          <ContribSidebarItemBody item={i} />
+        </div>
+      ))}
+    </div>
   );
 }
 

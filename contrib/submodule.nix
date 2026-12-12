@@ -85,6 +85,49 @@ let
     };
   };
 
+  # One step of the onboarding tour: something to show or set up.
+  onboardingStepModule = {
+    options = {
+      enable = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Offer this step. A deployment sets it false to drop the step.";
+      };
+      title = mkOption {
+        type = types.str;
+        example = "Let Scooter use your SSH key";
+        description = "The step's checklist line, in a few words.";
+      };
+      why = mkOption {
+        type = types.str;
+        example = "So it can push to your repos and reach your servers as you.";
+        description = "Why the user would want it, in a sentence the agent can say.";
+      };
+      order = mkOption {
+        type = types.int;
+        default = 100;
+        description = "Sort key in the tour; ties sort by id.";
+      };
+      settingsTab = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "ssh";
+        description = "The settings tab the agent opens with `settings_show` for this step.";
+      };
+      anchor = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "settings.ssh";
+        description = "The UI anchor the agent highlights for this step.";
+      };
+      optional = mkOption {
+        type = types.bool;
+        default = false;
+        description = "The tour counts as finished without it.";
+      };
+    };
+  };
+
   # One contrib settings page. `entry` is a string, not a path, so reading the
   # registry never copies a .tsx into the store.
   settingsTabModule = {
@@ -201,6 +244,44 @@ let
           Open the /contrib-api relays to this contrib's broker routes, for itself and per
           conversation, as a settings tab's or panel's `api` does. Needs
           `services.broker.enable`.
+        '';
+      };
+      switcher = mkOption {
+        type = types.bool;
+        default = true;
+        description = "List the view in the header's view switcher. False leaves it reachable only by its URL.";
+      };
+    };
+  };
+
+  # An item this contrib adds to the sidebar, above the conversation list.
+  sidebarModule = {
+    options = {
+      label = mkOption {
+        type = types.str;
+        example = "Getting started";
+        description = "What the item is, in a few words; its anchor's label.";
+      };
+      order = mkOption {
+        type = types.int;
+        default = 100;
+        description = "Sort key among contribs' sidebar items; ties sort by contrib name.";
+      };
+      entry = mkOption {
+        type = types.str;
+        example = "ui/SidebarItem.tsx";
+        description = ''
+          The item's module, relative to this contrib's directory and inside its `ui/`.
+          Its default export is a React component with no props; it renders nothing
+          when it has nothing to show. Same import rules as a settings tab's `entry`.
+        '';
+      };
+      api = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Open the /contrib-api relay to this contrib's broker routes, as a settings
+          tab's `api` does. Needs `services.broker.enable`.
         '';
       };
     };
@@ -446,6 +527,15 @@ let
         description = "This contrib's section in the right-hand panel's Session tab. Checked by contrib/conversation-ui.nix.";
       };
 
+      sidebar = mkOption {
+        type = types.nullOr (types.submodule sidebarModule);
+        default = null;
+        example = literalExpression ''
+          { label = "Getting started"; entry = "ui/SidebarItem.tsx"; api = true; }
+        '';
+        description = "This contrib's item in the sidebar, under New conversation. Checked by contrib/conversation-ui.nix.";
+      };
+
       linkView = mkOption {
         type = types.nullOr (types.submodule linkViewModule);
         default = null;
@@ -504,7 +594,7 @@ let
 
     config.enable = lib.mkDefault
       (config.source != null || config.sources != { } || config.tools != { } || config.settingsTabs != [ ] || config.interruptRenderers != { } || config.anchors != { }
-        || config.panel != null || config.linkView != null || config.markdownFences != { } || config.markdownSyntax != null || config.views != { });
+        || config.panel != null || config.sidebar != null || config.linkView != null || config.markdownFences != { } || config.markdownSyntax != null || config.views != { });
   };
 
   # One recurring task this contrib ships, built by mkScooterTask (contrib/tasks.nix)
@@ -930,6 +1020,19 @@ in
           };
         };
       });
+    };
+
+    onboarding.steps = mkOption {
+      type = types.attrsOf (types.submodule onboardingStepModule);
+      default = { };
+      example = literalExpression ''
+        { ssh-key = { title = "Let Scooter use your SSH key"; why = "So it can push as you."; settingsTab = "ssh"; }; }
+      '';
+      description = ''
+        Steps this contrib adds to the onboarding tour, keyed by an id unique across
+        contribs. A deployment reorders or drops one by setting it here. Read only by
+        the tour contrib, which checks each `settingsTab` and `anchor` exists.
+      '';
     };
 
     skills = mkOption {

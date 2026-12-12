@@ -46,6 +46,7 @@ import { mobileNav, useDrawer } from "./mobileNav.js";
 import { SourceBadge, sourceLabel, TitleBadge } from "./sourceIcon.js";
 import { reloadInto } from "./appUpdate.js";
 import { ChildIcon } from "./ChildIcon.js";
+import { ContribSidebarItems } from "./contribPanels.js";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -836,6 +837,7 @@ export const Sidebar = memo(function Sidebar() {
           <Plus className="size-4" aria-hidden /> New conversation
         </Button>
       </div>
+      <ContribSidebarItems />
       {/* Keyword search over the title + linked-resource names. */}
       <div className="px-3 pb-2">
         <input

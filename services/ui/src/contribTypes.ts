@@ -102,6 +102,9 @@ export interface ContribPanel {
   entry: string;
 }
 
+/** A contrib's item in the sidebar, keyed by contrib name; the same shape as a panel row. */
+export type ContribSidebarItem = ContribPanel;
+
 /** A contrib's renderer for one fenced code block language, keyed by that language. */
 export interface ContribMarkdownFence {
   /** The contrib that declared it. */
@@ -131,6 +134,8 @@ export interface ContribView {
   label: string;
   /** Sort key among contrib views in the switcher. */
   order: number;
+  /** Listed in the header's view switcher; false leaves it reachable only by its URL. */
+  switcher: boolean;
   /** `<contrib>/ui/<file>.tsx`, the key into the lazy module table (contribTabs.tsx). */
   entry: string;
 }
@@ -156,6 +161,8 @@ export interface ContribManifest {
   anchors: Record<string, ContribAnchor>;
   /** Contrib Session-tab sections, keyed by contrib name. */
   panels: Record<string, ContribPanel>;
+  /** Contrib sidebar items, keyed by contrib name. */
+  sidebar: Record<string, ContribSidebarItem>;
   /** Contrib fenced-block renderers, keyed by fence language. */
   markdownFences: Record<string, ContribMarkdownFence>;
   /** Markdown syntax rows, by contrib name. */

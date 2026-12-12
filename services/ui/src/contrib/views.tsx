@@ -4,16 +4,16 @@
  * anything twice. Re-exported from ./sdk, the only module a contrib may import.
  */
 
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 
-import { promptConversation } from "../client.js";
+import { createConversation, promptConversation } from "../client.js";
 import { contribEvents } from "../contribEvents.js";
 import { agentHostConfig } from "../config.js";
 import { folderStore, moveTo, STARRED, useFolders as useFolderState } from "../folders.js";
 import { sessionStore, turnDot, useSessions, type SessionLink, type TurnDot } from "../sessions.js";
 import { useRoute, viewStore } from "../view.js";
 
-import { ChatPanel as Panel } from "../ChatPage.js";
+import { ChatPanel as Panel, chatListStatus } from "../ChatPage.js";
 import { RuntimeProvider, useConversationInterrupts } from "../RuntimeProvider.js";
 import { OverlayInterrupts } from "../InterruptPanel.js";
 
@@ -124,6 +124,11 @@ export function useConversations(): ViewConversation[] {
   );
 }
 
+/** True once the server's conversation list has arrived, so an empty `useConversations()` means none. */
+export function useConversationsLoaded(): boolean {
+  return useSyncExternalStore(chatListStatus.subscribe, chatListStatus.get);
+}
+
 /** The server id of the open conversation, or null for none or an unsent draft. */
 export function useOpenConversation(): string | null {
   const { sessions, currentId } = useSessions();
@@ -190,6 +195,17 @@ export function openInChat(conversationId: string): void {
 /** Open a fresh draft, filed in `folderId` once sent; `<ChatPanel />` shows its composer. */
 export function newConversation(opts: { folderId?: string } = {}): void {
   folderStore.newIn(opts.folderId ?? null);
+}
+
+/** Create the user's conversation titled `title` and send `text` as them; resolves to its id, or null on failure. */
+export async function startConversation(
+  title: string,
+  text: string,
+  opts: { visibility?: "shared" | "private" } = {},
+): Promise<string | null> {
+  const id = await createConversation(agentHostConfig, title, opts.visibility);
+  if (id === null) return null;
+  return (await promptConversation(agentHostConfig, id, text)) ? id : null;
 }
 
 /** Send a message to a conversation as the user, starting a run; resolves false on failure. */

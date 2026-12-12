@@ -97,7 +97,7 @@ function MobileDrawerBackdrop() {
 /** Chat and the contribs' alternate views; absent when no contrib ships one. `current` is
  *  "chat", a view id, or undefined in settings. */
 function ViewSwitcher({ current }: { current?: string }) {
-  const views = Object.entries(contribViews()).sort(([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : 1));
+  const views = Object.entries(contribViews()).filter(([, v]) => v.switcher).sort(([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : 1));
   if (views.length === 0) return null;
   const item = (id: string, label: string, go: () => void) => (
     <button

@@ -973,8 +973,8 @@ on `config.contribs`). It holds:
 - **The core's own,** from `services/ui/src/anchors.json`: the sidebar, the composer,
   the header's controls, the right panel's tabs and the built-in settings tabs.
 - **One per contrib surface, without declaring anything:** `settings.<tab>`,
-  `panel.<contrib>` for a Session-tab section, and `view.<id>` for a view's switcher
-  button.
+  `panel.<contrib>` for a Session-tab section, `sidebar.<contrib>` for a sidebar item,
+  and `view.<id>` for a view's switcher button.
 - **A contrib's own,** for elements inside its UI:
 
   ```nix
@@ -1029,6 +1029,24 @@ ui.panel = {
 
 `contrib/shares/ui/Panel.tsx` is the example.
 
+#### Sidebar items (`ui.sidebar`)
+
+A contrib can add one item to the sidebar, under **New conversation**, such as a
+checklist chip:
+
+```nix
+ui.sidebar = {
+  label = "Getting started";      # its anchor's label
+  entry = "ui/SidebarItem.tsx";
+  api = true;                      # open the /contrib-api relay, as a settings tab's does
+};
+```
+
+The module's default export takes no props and renders nothing when it has nothing to
+show; it draws nothing while it loads. Same import rules and error containment as a
+section. `startConversation(title, text, { visibility })` from `@/src/contrib/sdk`
+creates one of the user's conversations and sends its first message.
+
 #### Fenced blocks in messages (`ui.markdownFences`)
 
 A contrib can draw a fenced code block of its own language in assistant messages:
@@ -1080,6 +1098,7 @@ ui.views.roadmap = {
   label = "Roadmap";             # in the header's view switcher, after Chat
   entry = "ui/Roadmap.tsx";
   api = true;                    # open the /contrib-api relays, as a tab's or panel's api does
+  # switcher = false;           # reachable only by its URL, e.g. a link you send people
 };
 ```
 
@@ -1108,6 +1127,35 @@ ui.views.roadmap = {
   serves its URL as the chat.
 
 `contrib/echo/ui/View.tsx` is the minimal example.
+
+#### Onboarding steps (`onboarding.steps`)
+
+A contrib can add steps to the onboarding tour, which the `tour` contrib runs:
+
+```nix
+onboarding.steps.ssh-key = {
+  title = "Let Scooter use your SSH key";
+  why = "So it can push to your repos and reach your servers as you.";
+  order = 30;
+  settingsTab = "ssh";        # the tab the agent opens with settings_show
+  anchor = "settings.ssh";    # or the anchor it points at
+  optional = true;
+};
+```
+
+Ids are unique across contribs. A deployment reorders a step or drops it
+(`enable = false`) by setting it under the same `contribs.<name>`, and a disabled
+contrib's steps are never offered. `contrib/onboarding.nix` resolves them in order and
+throws on a clash or on a `settingsTab` or `anchor` the deployment does not have.
+
+To tell the tour a user has already done a step, the broker half registers a check:
+
+```python
+from scooter_broker_lib.onboarding import onboarding_check
+
+@onboarding_check("ssh-key")
+async def has_key(grant: UserGrant) -> bool: ...
+```
 
 #### Hooks on filed conversations
 
