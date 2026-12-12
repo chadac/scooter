@@ -4,6 +4,8 @@
  * with `{ chosen, note }`, the ticked ids and an optional typed note.
  */
 
+import { Check } from "lucide-react";
+
 import { Button, cn, useRequestDraft, type InterruptRendererProps } from "@/src/contrib/sdk";
 
 export interface Item {
@@ -95,11 +97,11 @@ export default function ChecklistCard({ data, busy, blocked, choose, dismiss }: 
                   <span
                     aria-hidden
                     className={cn(
-                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border text-[10px]",
+                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border",
                       on && "border-status-question bg-status-question text-background",
                     )}
                   >
-                    {on ? "✓" : ""}
+                    {on && <Check className="size-3" strokeWidth={3} />}
                   </span>
                   <span>
                     <span className="font-medium">{i.label}</span>
