@@ -30,6 +30,8 @@ if it's refused, point the user at
 To replay or rehearse it, **`tour_reset`** forgets every step they marked; only call it
 when they ask.
 
+0. **If it lists `teams`,** first ask which one they're on (`AskUserQuestion`), then fit
+   every example to that team's `useCases` and `repos`.
 1. **`tour_steps`** gives the steps in order, each `todo`, `done` or `skipped`, with
    why it matters and either a `settings_tab` or an `anchor`. A step already set up
    elsewhere comes back `done`. It works only in the user's own private conversation.

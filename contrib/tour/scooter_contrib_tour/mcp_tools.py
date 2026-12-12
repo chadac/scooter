@@ -24,6 +24,7 @@ _highlights: Approvals[Highlight] | None = None
 _store: TourStore | None = None
 _steps: list[Step] = []
 _intro = ""
+_teams: list[dict] = []
 _agent_host_url = ""
 
 
@@ -32,9 +33,11 @@ def configure(anchors: dict[str, dict[str, str]], owners: OwnerResolver | None, 
     _anchors, _owners, _highlights = anchors, owners, highlights
 
 
-def configure_onboarding(store: TourStore | None, steps: list[Step], intro: str, agent_host_url: str = "") -> None:
-    global _store, _steps, _intro, _agent_host_url
-    _store, _steps, _intro, _agent_host_url = store, steps, intro, agent_host_url
+def configure_onboarding(
+    store: TourStore | None, steps: list[Step], intro: str, agent_host_url: str = "", teams: list[dict] | None = None,
+) -> None:
+    global _store, _steps, _intro, _agent_host_url, _teams
+    _store, _steps, _intro, _agent_host_url, _teams = store, steps, intro, agent_host_url, teams or []
 
 
 @mcp.tool
@@ -119,8 +122,8 @@ _PRIVATE_ONLY = (
 
 @mcp.tool
 async def tour_steps(ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """The onboarding tour for this conversation's owner: the deployment's intro, then each
-    step in order with its status (todo, done or skipped), why it matters, and the settings
+    """The onboarding tour for this conversation's owner: the deployment's intro, its teams
+    (if it lists any), then each step in order with its status (todo, done or skipped), why it matters, and the settings
     tab or UI anchor that shows it. Only in the owner's own private conversation."""
     if _store is None:
         return ToolResult.error("the onboarding tour is not configured here")
@@ -137,6 +140,7 @@ async def _overview(grant) -> dict:
     status = await statuses(_steps, _store, grant)
     return {
         "intro": _intro,
+        **({"teams": _teams} if _teams else {}),
         "finished": finished(_steps, status),
         "steps": [
             {"id": s.id, "status": status[s.id], "title": s.title, "why": s.why, "optional": s.optional,

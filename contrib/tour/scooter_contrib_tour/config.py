@@ -13,6 +13,8 @@ class TourSettings(ScooterBaseSettings):
     tour_steps: str = "[]"
     # What the "Getting started" conversation opens with.
     tour_intro: str = ""
+    # The deployment's teams, as JSON [{id, name, useCases, repos}].
+    tour_teams: str = "[]"
 
 
 settings = TourSettings()

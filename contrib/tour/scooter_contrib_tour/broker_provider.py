@@ -32,5 +32,7 @@ def tour(ctx: BrokerContext) -> Provider:
     onboarding.store = TourStore(ctx.contrib_store_config("tour"))
     onboarding.steps = [Step.parse(s) for s in json.loads(settings.tour_steps)]
     onboarding.intro = settings.tour_intro
-    mcp_tools.configure_onboarding(onboarding.store, onboarding.steps, onboarding.intro, settings.agent_host_url)
+    mcp_tools.configure_onboarding(
+        onboarding.store, onboarding.steps, onboarding.intro, settings.agent_host_url, json.loads(settings.tour_teams),
+    )
     return Provider(name="tour", transports=transports, enabled=True)

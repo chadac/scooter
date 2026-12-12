@@ -23,6 +23,30 @@ in
       '';
     };
 
+    options.teams = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          name = lib.mkOption { type = lib.types.str; description = "The team's name, as the user picks it."; };
+          useCases = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "What the team uses Scooter for; the tour builds its examples from these.";
+          };
+          repos = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            example = [ "chadac-me/scooter" ];
+            description = "Repos the team works in, as owner/name; the tour starts its examples there.";
+          };
+        };
+      });
+      default = { };
+      description = ''
+        The teams using this deployment. With any set, the tour first asks the user which
+        one they're on, and fits its examples to that team's use cases and repos.
+      '';
+    };
+
     config = {
       src = ./.;
 
@@ -40,6 +64,7 @@ in
         env.TOUR_ANCHORS = builtins.toJSON (lib.mapAttrs (_: a: { inherit (a) label description; }) anchors);
         env.TOUR_STEPS = builtins.toJSON (map (s: removeAttrs s [ "contrib" "order" ]) steps);
         env.TOUR_INTRO = config.intro;
+        env.TOUR_TEAMS = builtins.toJSON (lib.mapAttrsToList (id: t: { inherit id; inherit (t) name useCases repos; }) config.teams);
       };
 
       # Only the owner sees and answers a highlight.

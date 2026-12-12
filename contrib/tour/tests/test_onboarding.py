@@ -154,6 +154,13 @@ async def test_start_makes_this_conversation_the_tour_and_shows_the_checklist(st
     assert r.is_error and "private conversation" in r.text
 
 
+async def test_the_overview_lists_the_teams_only_when_there_are_some(store):
+    assert "teams" not in json.loads((await tour_steps(ctx=ctx())).text)
+    teams = [{"id": "data", "name": "Data", "useCases": ["pipelines"], "repos": ["acme/etl"]}]
+    mcp_tools.configure_onboarding(store, STEPS, "Welcome.", teams=teams)
+    assert json.loads((await tour_steps(ctx=ctx())).text)["teams"] == teams
+
+
 async def test_reset_forgets_marks_but_not_what_is_set_up(store):
     onboarding.register_check("link-github", _linked_for("alice"))
     await tour_mark(step="privacy", status="skipped", ctx=ctx())
