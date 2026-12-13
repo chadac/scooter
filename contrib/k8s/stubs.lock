@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796087880,
-      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+      "lastModified": 1796840808,
+      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
       "type": "github"
     }
   },
@@ -14,34 +14,34 @@
     "aarch64-darwin": {
       "kubernetes-helm": {
         "attr": "kubernetes-helm",
-        "drv": "/nix/store/w34wmnqv7kd8ycqb48jkd8mqi1jqwh6i-kubernetes-helm-4.3.2.drv",
+        "drv": "/nix/store/pnzn5jpqxibjwbzr82995wpff8nd34jw-kubernetes-helm-4.3.3.drv",
         "output": "out",
         "bins": [
           "helm"
         ],
-        "name": "kubernetes-helm-4.3.2"
+        "name": "kubernetes-helm-4.3.3"
       }
     },
     "aarch64-linux": {
       "kubernetes-helm": {
         "attr": "kubernetes-helm",
-        "drv": "/nix/store/r89bpkjqvzmn9pgab7wm0ifgdc7if0rb-kubernetes-helm-4.3.2.drv",
+        "drv": "/nix/store/wvnk3m8m3v52550kd5pfr8cwzw4i4h42-kubernetes-helm-4.3.3.drv",
         "output": "out",
         "bins": [
           "helm"
         ],
-        "name": "kubernetes-helm-4.3.2"
+        "name": "kubernetes-helm-4.3.3"
       }
     },
     "x86_64-linux": {
       "kubernetes-helm": {
         "attr": "kubernetes-helm",
-        "drv": "/nix/store/l3m9h8dzyp7c063528l3v41xgcccxxrq-kubernetes-helm-4.3.2.drv",
+        "drv": "/nix/store/l5kw8bgrxx85gp71wsf5k7mk54j0hihp-kubernetes-helm-4.3.3.drv",
         "output": "out",
         "bins": [
           "helm"
         ],
-        "name": "kubernetes-helm-4.3.2"
+        "name": "kubernetes-helm-4.3.3"
       }
     }
   }

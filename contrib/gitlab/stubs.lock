@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796087880,
-      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+      "lastModified": 1796840808,
+      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
       "type": "github"
     }
   },
@@ -14,34 +14,34 @@
     "aarch64-darwin": {
       "glab": {
         "attr": "glab",
-        "drv": "/nix/store/9g021da8can1253gdl6wzdcm266p9cw5-glab-1.133.0.drv",
+        "drv": "/nix/store/92mfd2njkhv1idkx6v23f89jz84sdicw-glab-1.135.0.drv",
         "output": "out",
         "bins": [
           "glab"
         ],
-        "name": "glab-1.133.0"
+        "name": "glab-1.135.0"
       }
     },
     "aarch64-linux": {
       "glab": {
         "attr": "glab",
-        "drv": "/nix/store/l343kcfcwc2hy7m02m6dldssbwbrzsp5-glab-1.133.0.drv",
+        "drv": "/nix/store/00ij77zw7axkqw85kvyz82qj8fx3vvmh-glab-1.135.0.drv",
         "output": "out",
         "bins": [
           "glab"
         ],
-        "name": "glab-1.133.0"
+        "name": "glab-1.135.0"
       }
     },
     "x86_64-linux": {
       "glab": {
         "attr": "glab",
-        "drv": "/nix/store/vdchzmpi7vrxf470958b2yzrnps78mwv-glab-1.133.0.drv",
+        "drv": "/nix/store/hn68s3bzdrlb4blis7r92b72i1l14bgd-glab-1.135.0.drv",
         "output": "out",
         "bins": [
           "glab"
         ],
-        "name": "glab-1.133.0"
+        "name": "glab-1.135.0"
       }
     }
   }

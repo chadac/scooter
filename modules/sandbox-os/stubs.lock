@@ -2,19 +2,19 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796087880,
-      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+      "lastModified": 1796840808,
+      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
       "type": "github"
     },
     "uv-nix": {
-      "lastModified": 1796433928,
-      "narHash": "sha256-i+lnKhAFLrnLcM6+dv22qSb0s0UbKi8AdAa8XHpUcgI=",
+      "lastModified": 1796997956,
+      "narHash": "sha256-m8RJnzVyOJDW7jkro3KP+4w/qJjBgxeJRTU1mhw5uxY=",
       "owner": "chadac",
       "repo": "uv-nix",
-      "rev": "e362646b809ebfc7af0ef171edcdbd14c5650bc2",
+      "rev": "8f27443c0dcd16dc65f8cf67a29f749ac5373eea",
       "type": "github"
     }
   },
@@ -51,24 +51,24 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/b698m9pc3bgqi92783fxrv3sdkbiw3yc-uv-nix-bin-0.13.13-nix.1.drv",
+        "drv": "/nix/store/k3385cd0bbd9n01n9v7harmjdccv9sms-uv-nix-bin-0.13.14-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.13-nix.1"
+        "name": "uv-nix-bin-0.13.14-nix.1"
       }
     },
     "aarch64-linux": {
       "kubectl": {
         "attr": "kubectl",
-        "drv": "/nix/store/1gr6p5kv043q5iy7qsnchv9lrbz6z1ks-kubectl-1.37.2.drv",
+        "drv": "/nix/store/8v10ikgmf450mwy5n7kbsji48y1v197h-kubectl-1.37.3.drv",
         "output": "out",
         "bins": [
           "kubectl"
         ],
-        "name": "kubectl-1.37.2"
+        "name": "kubectl-1.37.3"
       },
       "scooter-node": {
         "attr": "scooter-node",
@@ -101,24 +101,24 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/fzn6f958y5ybgq1982drmwdv10fgsfss-uv-nix-bin-0.13.13-nix.1.drv",
+        "drv": "/nix/store/mc47b7hky76pgi7r30y34xnwikkzhsmj-uv-nix-bin-0.13.14-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.13-nix.1"
+        "name": "uv-nix-bin-0.13.14-nix.1"
       }
     },
     "x86_64-linux": {
       "kubectl": {
         "attr": "kubectl",
-        "drv": "/nix/store/27s11i9465l2js0gn8f7aqq2brprfbvr-kubectl-1.37.2.drv",
+        "drv": "/nix/store/xb947dqbzk8hmlngswngi1ffibiald7j-kubectl-1.37.3.drv",
         "output": "out",
         "bins": [
           "kubectl"
         ],
-        "name": "kubectl-1.37.2"
+        "name": "kubectl-1.37.3"
       },
       "scooter-node": {
         "attr": "scooter-node",
@@ -151,13 +151,13 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/s0616qnnxzdxcc7ywgvrl4xjd9b5pqb4-uv-nix-bin-0.13.13-nix.1.drv",
+        "drv": "/nix/store/7zslbvn1bi1hc226mg94gyda0mnzxh34-uv-nix-bin-0.13.14-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.13-nix.1"
+        "name": "uv-nix-bin-0.13.14-nix.1"
       }
     }
   }

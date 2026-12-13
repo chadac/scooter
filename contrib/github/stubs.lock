@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796087880,
-      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+      "lastModified": 1796840808,
+      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
       "type": "github"
     }
   },
@@ -14,34 +14,34 @@
     "aarch64-darwin": {
       "gh": {
         "attr": "gh",
-        "drv": "/nix/store/7h28hc36yca8jj43rqs8z0apydkgk7p0-gh-2.106.0.drv",
+        "drv": "/nix/store/a49yjfn1ks4f6imns0llqn17f5wjs5ag-gh-2.106.1.drv",
         "output": "out",
         "bins": [
           "gh"
         ],
-        "name": "gh-2.106.0"
+        "name": "gh-2.106.1"
       }
     },
     "aarch64-linux": {
       "gh": {
         "attr": "gh",
-        "drv": "/nix/store/kdm7n61s7nd71s075mrcwj54hbgypm43-gh-2.106.0.drv",
+        "drv": "/nix/store/7996qghhqzl07jqn3v5crv085ifmpsvi-gh-2.106.1.drv",
         "output": "out",
         "bins": [
           "gh"
         ],
-        "name": "gh-2.106.0"
+        "name": "gh-2.106.1"
       }
     },
     "x86_64-linux": {
       "gh": {
         "attr": "gh",
-        "drv": "/nix/store/maqazlylac05z4xmqbxbc3h0kgd4rmia-gh-2.106.0.drv",
+        "drv": "/nix/store/fanrm6lick2vmja8al47a42mmpi58q57-gh-2.106.1.drv",
         "output": "out",
         "bins": [
           "gh"
         ],
-        "name": "gh-2.106.0"
+        "name": "gh-2.106.1"
       }
     }
   }

@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796087880,
-      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+      "lastModified": 1796840808,
+      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
       "type": "github"
     }
   },
@@ -14,7 +14,7 @@
     "aarch64-darwin": {
       "google-cloud-sdk": {
         "attr": "google-cloud-sdk",
-        "drv": "/nix/store/cj4p3crwlq0r30dsq8c9hjgq35hngn72-google-cloud-sdk-594.0.0.drv",
+        "drv": "/nix/store/030zj63x2kng5qfcwdd36vvsva4x4j71-google-cloud-sdk-594.0.0.drv",
         "output": "out",
         "bins": [
           "gcloud",
@@ -27,7 +27,7 @@
     "aarch64-linux": {
       "google-cloud-sdk": {
         "attr": "google-cloud-sdk",
-        "drv": "/nix/store/jbac5bgzh98ws3k12yjslsii715hccpn-google-cloud-sdk-594.0.0.drv",
+        "drv": "/nix/store/gwfmm4c449nlwr113znz8rhh1x2ry45q-google-cloud-sdk-594.0.0.drv",
         "output": "out",
         "bins": [
           "gcloud",
@@ -40,7 +40,7 @@
     "x86_64-linux": {
       "google-cloud-sdk": {
         "attr": "google-cloud-sdk",
-        "drv": "/nix/store/31azq47k2kpg8gijhblvcsivxv45i75z-google-cloud-sdk-594.0.0.drv",
+        "drv": "/nix/store/iiyc86jffair684h4m1yicrlky5yagkz-google-cloud-sdk-594.0.0.drv",
         "output": "out",
         "bins": [
           "gcloud",

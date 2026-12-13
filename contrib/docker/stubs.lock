@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796087880,
-      "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+      "lastModified": 1796840808,
+      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
       "type": "github"
     }
   },
@@ -15,7 +15,7 @@
     "aarch64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/fa497h96m2dv3f2rp39qlpmj9w0qhbl8-crun-1.31.drv",
+        "drv": "/nix/store/9qxsfzahb511f5a70msi923l9y85zyhp-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
@@ -24,13 +24,13 @@
       },
       "docker": {
         "attr": "docker",
-        "drv": "/nix/store/kx83ikw4xq1wjlq7ikd1l0q55bzbzg75-docker-29.9.3.drv",
+        "drv": "/nix/store/6966b82ibvn80r3w336wnbhs2q21a2f8-docker-29.10.1.drv",
         "output": "out",
         "bins": [
           "docker",
           "dockerd"
         ],
-        "name": "docker-29.9.3"
+        "name": "docker-29.10.1"
       },
       "k3d": {
         "attr": "k3d",
@@ -45,7 +45,7 @@
     "x86_64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/bj7v5h9i9jy9sri33wf8rq0fjgd7g5m3-crun-1.31.drv",
+        "drv": "/nix/store/dn45550xjg8rfz32fq6q3bppcfdwv4rf-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
@@ -54,13 +54,13 @@
       },
       "docker": {
         "attr": "docker",
-        "drv": "/nix/store/kzmnam8gj784bxy15w4s7bc94babr3df-docker-29.9.3.drv",
+        "drv": "/nix/store/zjbi70iksqbd9jgzpbzw91r7whrbzk0r-docker-29.10.1.drv",
         "output": "out",
         "bins": [
           "docker",
           "dockerd"
         ],
-        "name": "docker-29.9.3"
+        "name": "docker-29.10.1"
       },
       "k3d": {
         "attr": "k3d",
