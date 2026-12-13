@@ -302,7 +302,7 @@ in
       onboarding.steps.link-github = lib.mkIf (anyUserAuth config) {
         title = "Link your GitHub account";
         why = "So in your private conversations the agent opens pull requests and comments as you, not as a bot.";
-        order = 30;
+        order = 20;
         settingsTab = "github";
       };
 

@@ -30,7 +30,7 @@
     onboarding.steps.commit-identity = {
       title = "Choose the name on your commits";
       why = "The name and email the agent's commits carry in your private conversations. Without one they use your linked forge account.";
-      order = 40;
+      order = 30;
       settingsTab = "commits";
       optional = true;
     };

@@ -25,7 +25,7 @@
     onboarding.steps.ssh-key = {
       title = "Use your SSH key";
       why = "In your private conversations, ssh and git over ssh sign in as you. Add the key's public half wherever you sign in.";
-      order = 50;
+      order = 40;
       settingsTab = "ssh";
       optional = true;
     };

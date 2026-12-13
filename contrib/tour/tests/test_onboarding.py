@@ -217,6 +217,16 @@ async def test_a_rehearsal_runs_the_tour_but_saves_no_marks(store):
     assert await store.progress("alice") == {"privacy": "done"}
 
 
+async def test_a_rehearsal_plays_a_new_user_who_is_not_an_admin(store):
+    await tour_start(ctx=ctx())
+    await store.set_admin("alice", True)
+    await tour_mark(step="privacy", status="done", ctx=ctx())
+    body = json.loads((await tour_start(rehearse=True, ctx=ctx())).text)
+    assert body["admin"] is False and body["finished"] is False
+    assert {s["status"] for s in body["steps"]} == {"todo"}
+    assert json.loads((await tour_start(ctx=ctx())).text)["admin"] is True
+
+
 async def test_agent_host_asks_which_conversation_is_the_tour(store):
     def service(approver: bool) -> AsyncClient:
         async def authed() -> Identity:

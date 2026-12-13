@@ -14,8 +14,9 @@ in
       type = lib.types.str;
       default = ''
         Welcome to Scooter. Each conversation is an agent with its own sandbox: a Linux
-        machine where it runs commands, edits code and opens pull requests. This tour
-        walks you through what it can do and sets up what it needs, one step at a time.
+        workspace where it runs commands, keeps files, runs services and opens pull
+        requests. This tour walks you through what it can do and sets up what it needs,
+        one step at a time.
       '';
       description = ''
         What the user's "Getting started" conversation opens with, in plain words.
@@ -101,34 +102,27 @@ in
         models = {
           title = "Pick a model";
           why = "Each conversation runs on one model; a faster one suits quick jobs, a stronger one hard problems.";
-          order = 10;
+          order = 60;
           anchor = "composer.model-picker";
           optional = true;
         };
         privacy = {
           title = "Private or shared";
           why = "A shared conversation is visible to your team; a private one is yours alone, and only a private one can act as you.";
-          order = 20;
+          order = 70;
           anchor = "header.privacy";
         };
         services = {
-          title = "Open the sandbox's tools";
-          why = "A terminal, notebooks and VS Code run in the sandbox, and open in your browser.";
-          order = 80;
-          anchor = "panel.services";
-          optional = true;
-        };
-        scheduled-tasks = {
-          title = "Run something on a schedule";
-          why = "The agent can do a job every morning, or once at a set time, without you asking each time.";
-          order = 90;
-          settingsTab = "tasks";
+          title = "See the sandbox and its tools";
+          why = "Each conversation's sandbox can be scaled up for heavy work, and runs Files, a terminal, notebooks and VS Code, each opened in your browser.";
+          order = 50;
+          anchor = "panel.session";
           optional = true;
         };
         appearance = {
           title = "Make it look the way you like";
           why = "Pick a theme and light, dark or follow the system, and Scooter's tools match it.";
-          order = 100;
+          order = 10;
           settingsTab = "appearance";
           optional = true;
         };

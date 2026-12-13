@@ -140,14 +140,15 @@ async def tour_steps(ctx: ToolContext = ToolContextDep) -> ToolResult:
 
 async def _overview(grant) -> dict:
     assert _store is not None
-    status = await statuses(_steps, _store, grant)
     user = await _store.user(grant.user)
     rehearsal = bool(user and user.rehearsal)
+    # A rehearsal plays a brand-new user, whatever this one has set up.
+    status = {s.id: "todo" for s in _steps} if rehearsal else await statuses(_steps, _store, grant)
     return {
         "how": HOW,
         **({"rehearsal": REHEARSAL} if rehearsal else {}),
         "intro": _intro,
-        "admin": bool(user and user.admin),
+        "admin": bool(user and user.admin) and not rehearsal,
         **({"teams": _teams} if _teams else {}),
         "finished": finished(_steps, status),
         "steps": [
@@ -191,8 +192,8 @@ async def tour_start(rehearse: bool = False, ctx: ToolContext = ToolContextDep) 
     "Getting started" one, so their checklist opens it, and get the intro and steps as
     tour_steps does. Use it when the user asks for the tour in a conversation of their own.
 
-    `rehearse` makes it a dry run, to try the tour out: it runs as for a new user, but
-    marks nothing done and changes none of their settings."""
+    `rehearse` makes it a dry run, to try the tour out: it runs as for a brand-new user
+    who isn't an admin, with every step to do, and saves nothing."""
     if _store is None:
         return ToolResult.error("the onboarding tour is not configured here")
     grant = await _owners.grant(ctx.identity) if _owners else None
@@ -217,7 +218,7 @@ async def tour_reset(ctx: ToolContext = ToolContextDep) -> ToolResult:
         return ToolResult.error(_PRIVATE_ONLY)
     await _store.reset(grant.user)
     await publish_state(_agent_host_url, ctx.identity.conversation_id or "", "tour")
-    done = [s["id"] for s in (await _overview(grant))["steps"] if s["status"] == "done"]
+    done = [step for step, s in (await statuses(_steps, _store, grant)).items() if s == "done"]
     return ToolResult.ok(
         "Cleared the tour's progress." + (f" Still done, because they're set up: {', '.join(done)}." if done else "")
     )

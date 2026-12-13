@@ -94,7 +94,7 @@ in
       onboarding.steps.link-gitlab = lib.mkIf config.userAuth.enable {
         title = "Link your GitLab account";
         why = "So in your private conversations the agent opens merge requests and comments as you, not as a bot.";
-        order = 31;
+        order = 21;
         settingsTab = "gitlab";
       };
 
