@@ -2147,6 +2147,9 @@ in
                 ++ lib.optional (agentHooks != [ ])
                   # Conversation hooks the agent-host runs in each sandbox.
                   { name = "AGENT_HOOKS_JSON"; value = builtins.toJSON agentHooks; }
+                ++ lib.optional (cfg.broker.enable && (config.contribs.tour.enable or false))
+                  # Where `when: getting-started` hooks learn which conversation is the tour's.
+                  { name = "GETTING_STARTED_PATH"; value = "/tour/getting-started"; }
                 ++ lib.optional (skillProviders != [ ])
                   { name = "SKILL_PROVIDERS_JSON"; value = builtins.toJSON skillProviders; }
                 ++ [ { name = "AGENT_HOOKS_MAX_STOP_BLOCKS"; value = toString cfg.agent.maxStopBlocks; } ]

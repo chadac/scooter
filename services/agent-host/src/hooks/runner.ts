@@ -62,12 +62,15 @@ export function matches(matcher: string, target: string | undefined): boolean {
   return new RegExp(`^(?:${matcher})$`).test(target);
 }
 
-/** Whether a hook's precondition is met by the event's `scooter` facts. */
-export function holds(when: HookCondition | undefined, input: Record<string, unknown>): boolean {
-  if (when === undefined) return true;
+/** Whether a hook runs, given the event's `scooter` facts. */
+export function holds(h: Pick<HookDef, "when" | "failClosed">, input: Record<string, unknown>): boolean {
   const facts = (input.scooter ?? {}) as Record<string, unknown>;
-  if (when === "filed") return facts.folder != null;
-  return facts[when] === true;
+  // The tour runs only its own hooks, plus the required ones.
+  if (facts.getting_started === true && h.when !== "getting-started" && !h.failClosed) return false;
+  if (h.when === undefined) return true;
+  if (h.when === "filed") return facts.folder != null;
+  if (h.when === "getting-started") return facts.getting_started === true;
+  return facts[h.when] === true;
 }
 
 const clip = (s: string) => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}\n…[truncated]` : s);
@@ -213,7 +216,7 @@ export function createHookRunner(deps: HookRunnerDeps): HookRunner {
     },
     async run(event, input, target, signal, only) {
       const matching = (await enabledHooks()).filter(
-        (h) => h.event === event && matches(h.matcher, target) && holds(h.when, input) && (!only || only.has(h.id)),
+        (h) => h.event === event && matches(h.matcher, target) && holds(h, input) && (!only || only.has(h.id)),
       );
       if (matching.length === 0) return EMPTY;
       const skippable = (h: HookDef) => PRE_PROMPT_EVENTS.has(event) && !h.failClosed;

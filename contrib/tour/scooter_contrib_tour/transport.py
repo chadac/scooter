@@ -5,6 +5,7 @@
     PUT /user/steps/{id}     {status: "done" | "skipped" | null}: mark a step, or clear the mark
     PUT /user/conversation   {conversation_id}: remember the user's "Getting started" conversation
     PUT /user/dismissed      {dismissed}: hide or show the checklist
+    GET /getting-started     ?conversation_id=: {getting_started}, for agent-host's hooks only
 
 /user/* is reached only through the /contrib-api relay, which names the user.
 """
@@ -17,7 +18,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from scooter_broker_lib.owner import OwnerResolver
 from scooter_broker_lib.roles import ADMIN, RoleDirectory
-from scooter_broker_lib.types import AuthDependency, Provider
+from scooter_broker_lib.types import AuthDependency, Identity, Provider
 from scooter_broker_lib.user import user_grant
 from scooter_broker_lib.user_secrets import UserGrant
 from scooter_lib.svcauth import EMAIL_HEADER
@@ -96,6 +97,14 @@ class Onboarding:
             await self._ready().set_conversation(grant.user, cid.strip())
             await self._remember_admin(request, grant)
             return {"ok": True}
+
+        @router.get("/getting-started")
+        async def getting_started(conversation_id: str = "", identity: Identity = Depends(authed)) -> dict:
+            if not identity.is_approver:
+                raise HTTPException(status_code=403, detail="only a platform service may ask")
+            if not conversation_id:
+                raise HTTPException(status_code=400, detail="conversation_id required")
+            return {"getting_started": await self._ready().getting_started(conversation_id)}
 
         @router.put("/user/dismissed")
         async def dismissed(body: dict = Body(...), grant: UserGrant = Depends(grant_dep)) -> dict:

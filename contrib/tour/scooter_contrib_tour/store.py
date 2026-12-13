@@ -42,6 +42,7 @@ class _User(_Base):
     dismissed_at: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[str] = mapped_column(String)
     admin: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    rehearsal: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ class TourUser:
     conversation_id: str | None
     dismissed: bool
     admin: bool = False
+    # The tour there is a dry run: nothing it does is saved.
+    rehearsal: bool = False
 
 
 class TourStore:
@@ -75,7 +78,7 @@ class TourStore:
         """The user's tour row; None before they first opened the tour."""
         async with self._session() as s:
             row = await s.get(_User, user_id)
-        return TourUser(row.conversation_id, row.dismissed_at is not None, row.admin) if row else None
+        return TourUser(row.conversation_id, row.dismissed_at is not None, row.admin, row.rehearsal) if row else None
 
     async def _update(self, user_id: str, **values: str | bool | None) -> None:
         async with self._session() as s, s.begin():
@@ -86,8 +89,14 @@ class TourStore:
             for k, v in values.items():
                 setattr(row, k, v)
 
-    async def set_conversation(self, user_id: str, conversation_id: str) -> None:
-        await self._update(user_id, conversation_id=conversation_id)
+    async def set_conversation(self, user_id: str, conversation_id: str, rehearsal: bool = False) -> None:
+        await self._update(user_id, conversation_id=conversation_id, rehearsal=rehearsal)
+
+    async def getting_started(self, conversation_id: str) -> bool:
+        """Whether the conversation is some user's Getting started one."""
+        async with self._session() as s:
+            row = (await s.execute(select(_User.user_id).where(_User.conversation_id == conversation_id).limit(1))).first()
+        return row is not None
 
     async def set_admin(self, user_id: str, admin: bool) -> None:
         """Remember whether the user is an admin, as their browser's request showed; no row, no write."""

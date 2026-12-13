@@ -101,6 +101,7 @@ import { createHookRunner, parseHooks } from "./hooks/runner.js";
 import { createSkillProviderRegistry, parseSkillProviders, type SkillProviderDef } from "./agent/skillProviders.js";
 import type { HookDef, HookRunner } from "./hooks/types.js";
 import { createPgFolderReader } from "./hooks/folderReader.js";
+import { createGettingStartedReader } from "./hooks/gettingStarted.js";
 import { createPgUserHookSettingsStore } from "./hooks/userHookSettingsStore.js";
 import { loadServiceTheme } from "./theme/serviceTheme.js";
 import { createPgUserThemeStore } from "./theme/userThemeStore.js";
@@ -1245,6 +1246,11 @@ export async function main(
     if (!res.ok) throw new Error(`broker /roles/sync answered ${res.status}`);
   };
   const hookFolders = agentHostDsn && (config.hooks ?? []).length > 0 ? createPgFolderReader({ db: agentHostDb }) : undefined;
+  const gettingStartedPath = process.env.GETTING_STARTED_PATH ?? "";
+  const gettingStartedOf =
+    gettingStartedPath && process.env.BROKER_URL && (config.hooks ?? []).length > 0
+      ? createGettingStartedReader({ brokerUrl: process.env.BROKER_URL, path: gettingStartedPath, headers: brokerAuthHeaders })
+      : undefined;
   const hooksLog = logger("hooks");
   hostLog.info("conversation hooks", {
     hooks: (config.hooks ?? []).map((h) => `${h.id}@${h.event}`),
@@ -2808,6 +2814,7 @@ export async function main(
         return c !== undefined && !c.userTitled && isPlaceholderTitle(c.title);
       },
       folder: hookFolders ? () => hookFolders.folderOf(owner ?? "", conversationId) : undefined,
+      gettingStarted: gettingStartedOf ? () => gettingStartedOf(conversationId) : undefined,
       onRunComplete: ({ acpSessionId, durationMs, outcome }) => {
         // Attribute cost to the conversation owner, resolving the email async without
         // blocking the run.

@@ -195,6 +195,23 @@ describe("hook preconditions (when)", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("runs only getting-started and required hooks in the Getting started conversation", async () => {
+    const { exec, calls } = fakeExec(() => ok("", 0));
+    const runner = createHookRunner({
+      exec,
+      hooks: [
+        hook({ id: "plain" }),
+        hook({ id: "required", failClosed: true }),
+        hook({ id: "tour", when: "getting-started" }),
+      ],
+    });
+    const ran = async (scooter: Record<string, unknown>) => (await runner.run("Stop", { scooter })).runs.map((r) => r.id).sort();
+    expect(await ran({ getting_started: true })).toEqual(["required", "tour"]);
+    expect(await ran({ getting_started: false })).toEqual(["plain", "required"]);
+    expect(await ran({})).toEqual(["plain", "required"]);
+    expect(calls).toHaveLength(6);
+  });
+
   it("parses known conditions and drops rows with unknown ones", () => {
     const out = parseHooks(
       JSON.stringify([

@@ -12,6 +12,7 @@ from scooter_broker_lib.owner import OwnerResolver
 from scooter_broker_lib.state import publish_state
 
 from .cards import MAX_LABEL, MAX_TEXT, Highlight
+from .guide import HOW, REHEARSAL
 from .steps import Step, finished, statuses
 from .store import STATUSES, TourStore
 
@@ -141,7 +142,10 @@ async def _overview(grant) -> dict:
     assert _store is not None
     status = await statuses(_steps, _store, grant)
     user = await _store.user(grant.user)
+    rehearsal = bool(user and user.rehearsal)
     return {
+        "how": HOW,
+        **({"rehearsal": REHEARSAL} if rehearsal else {}),
         "intro": _intro,
         "admin": bool(user and user.admin),
         **({"teams": _teams} if _teams else {}),
@@ -171,6 +175,9 @@ async def tour_mark(step: str, status: str, ctx: ToolContext = ToolContextDep) -
     status = status.strip().lower()
     if status not in (*STATUSES, "todo"):
         return ToolResult.error('status must be "done", "skipped" or "todo"')
+    user = await _store.user(grant.user)
+    if user and user.rehearsal:
+        return ToolResult.ok(f"Rehearsal: {step} stays as it was. Carry on as if it were marked {status}.")
     await _store.mark(grant.user, step, None if status == "todo" else status)
     await publish_state(_agent_host_url, ctx.identity.conversation_id or "", "tour")
     now = await statuses(_steps, _store, grant)
@@ -179,17 +186,20 @@ async def tour_mark(step: str, status: str, ctx: ToolContext = ToolContextDep) -
 
 
 @mcp.tool
-async def tour_start(ctx: ToolContext = ToolContextDep) -> ToolResult:
+async def tour_start(rehearse: bool = False, ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Run the onboarding tour here: make this private conversation the owner's
     "Getting started" one, so their checklist opens it, and get the intro and steps as
-    tour_steps does. Use it when the user asks for the tour in a conversation of their own."""
+    tour_steps does. Use it when the user asks for the tour in a conversation of their own.
+
+    `rehearse` makes it a dry run, to try the tour out: it runs as for a new user, but
+    marks nothing done and changes none of their settings."""
     if _store is None:
         return ToolResult.error("the onboarding tour is not configured here")
     grant = await _owners.grant(ctx.identity) if _owners else None
     conversation = ctx.identity.conversation_id
     if grant is None or not conversation:
         return ToolResult.error(_PRIVATE_ONLY)
-    await _store.set_conversation(grant.user, conversation)
+    await _store.set_conversation(grant.user, conversation, rehearsal=rehearse)
     await _store.dismiss(grant.user, False)
     await publish_state(_agent_host_url, conversation, "tour")
     return ToolResult.ok(json.dumps({"note": "This is now their Getting started conversation.", **await _overview(grant)}))

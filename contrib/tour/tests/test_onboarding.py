@@ -205,3 +205,32 @@ async def test_the_browser_tells_the_agent_who_is_an_admin(store):
     async with browser("someone@example.com") as c:
         assert (await c.get("/tour/user/tour")).json()["admin"] is False
     assert json.loads((await tour_steps(ctx=ctx())).text)["admin"] is False
+
+
+async def test_a_rehearsal_runs_the_tour_but_saves_no_marks(store):
+    body = json.loads((await tour_start(rehearse=True, ctx=ctx())).text)
+    assert "save nothing" in body["rehearsal"] and body["how"]
+    r = await tour_mark(step="privacy", status="done", ctx=ctx())
+    assert r.text.startswith("Rehearsal:") and await store.progress("alice") == {}
+    assert "rehearsal" not in json.loads((await tour_start(ctx=ctx())).text)
+    await tour_mark(step="privacy", status="done", ctx=ctx())
+    assert await store.progress("alice") == {"privacy": "done"}
+
+
+async def test_agent_host_asks_which_conversation_is_the_tour(store):
+    def service(approver: bool) -> AsyncClient:
+        async def authed() -> Identity:
+            return Identity(conversation_id="", namespace="ns", service_account="agent-host", is_approver=approver)
+
+        t = Onboarding(store=store, steps=STEPS, intro="Welcome.")
+        app = FastAPI()
+        app.include_router(t.routes(Provider(name="tour", transports=[t]), authed), prefix="/tour")
+        return AsyncClient(transport=ASGITransport(app=app), base_url="http://broker")
+
+    await store.set_conversation("alice", "alice-private")
+    async with service(True) as c:
+        assert (await c.get("/tour/getting-started", params={"conversation_id": "alice-private"})).json() == {"getting_started": True}
+        assert (await c.get("/tour/getting-started", params={"conversation_id": "other"})).json() == {"getting_started": False}
+        assert (await c.get("/tour/getting-started")).status_code == 400
+    async with service(False) as c:
+        assert (await c.get("/tour/getting-started", params={"conversation_id": "alice-private"})).status_code == 403

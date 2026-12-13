@@ -2264,7 +2264,7 @@ let
     ++ (if !(builtins.tryEval (builtins.deepSeq (awaitingOf { contribs.aws.db.provides = [ "awaiting-input" ]; }) true)).success then [ ]
         else [ "two contribs providing awaiting-input rendered" ]);
 
-  # Hooks: name-conversation and the shipped contribs' (kanban), opt-out, contrib namespacing and gating.
+  # Hooks: name-conversation and the shipped contribs' (kanban, tour), opt-out, contrib namespacing and gating.
   hooksOf = env:
     let m = builtins.filter (e: e.name == "AGENT_HOOKS_JSON") env;
     in if m == [ ] then [ ] else builtins.fromJSON (builtins.head m).value;
@@ -2275,7 +2275,7 @@ let
   };
   stopHook = enable: { scooter.agent.hooks.nag = { inherit enable; event = "Stop"; command = "exit 0"; userCanDisable = true; }; };
   hookProblems =
-    (if hookIds { } == [ "name-conversation" "kanban.prompt-submit" "kanban.session-start" "kanban.stop" ] then [ ] else [ "AGENT_HOOKS_JSON has undeclared hooks: ${builtins.toJSON (hookIds { })}" ])
+    (if hookIds { } == [ "name-conversation" "kanban.prompt-submit" "kanban.session-start" "kanban.stop" "tour.guide" ] then [ ] else [ "AGENT_HOOKS_JSON has undeclared hooks: ${builtins.toJSON (hookIds { })}" ])
     ++ (let d = hooksOf (hostEnvOf { }); in
         if d != [ ] && ((builtins.head d).when or null) == "untitled" then [ ]
         else [ "the default name-conversation hook lost its `when = untitled` pre-filter" ])

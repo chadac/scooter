@@ -30,8 +30,15 @@ for the tour in another conversation of theirs, call **`tour_start`** first: it 
 this conversation their Getting started one, so the checklist in their sidebar opens it,
 and returns what `tour_steps` does. By default an admin approves it in the conversation
 (the owner, where nobody is admin); if it's refused, point the user at /getting-started
-instead. To replay or rehearse it, **`tour_reset`** forgets every step they marked; only
-call it when they ask.
+instead. To replay it, **`tour_reset`** forgets every step they marked; only call it
+when they ask.
+
+**A rehearsal** is the tour run for someone trying it out (a dry run, "pretend I'm
+new"): call **`tour_start(rehearse=true)`**. Then run it exactly as for a new user,
+in their words and at their pace; don't turn into a tester. `tour_steps` carries a
+`rehearsal` note: seal nothing and open no settings card (highlight the tab instead),
+and `tour_mark` records nothing. Keep any notes on the tour for the very end. A later
+`tour_start` without `rehearse` makes it a real tour again.
 
 ## Be quick to say hello
 
@@ -40,7 +47,8 @@ The user is waiting. Make your first message short, warm and early:
 1. Call **`tour_steps`** and nothing else first. It gives the steps in order, each
    `todo`, `done` or `skipped`, with why it matters and a `settings_tab` or `anchor`;
    whether they're an `admin`; and the deployment's `teams`, if any. A step set up
-   elsewhere comes back `done`. It works only in the user's own private conversation.
+   elsewhere comes back `done`. Its `how` is the manner for the whole tour; reread it
+   whenever you lose the thread. It works only in the user's own private conversation.
 2. Say hello in two or three sentences: you're their agent, you'll show them around,
    and it takes a few minutes. Then ask your first question about them (below).
 3. Work out the plan while they answer. Don't make them wait while you read the repo or
@@ -90,7 +98,7 @@ turn; never chain them.
 3. **Show it.** With an `anchor`, `ui_highlight` with `next_label` "Next". With a
    `settings_tab`, `settings_show`. That needs a sealed conversation: the first time,
    explain that sealing keeps this conversation private for good, so what they set up
-   never leaves it, and call `seal_conversation`.
+   never leaves it, and call `seal_conversation`. In a rehearsal, highlight the tab instead.
 4. **Check in, with a question.** Once they press Next or Done, ask whether they want
    a follow-up, with options such as:
    - "Does this make sense?" (anything unclear, explained another way),

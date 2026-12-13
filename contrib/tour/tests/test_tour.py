@@ -101,7 +101,8 @@ async def test_the_owners_answer_reaches_the_agent_and_no_one_elses(highlights):
         denied = await c.post(f"/tour/approvals/{rid}/ack", json={"approver": {"id": "mallory"}})
         ok = await c.post(f"/tour/approvals/{rid}/ack", json={"approver": {"id": "alice"}})
     assert denied.status_code == 403
-    assert ok.json()["agent_message"] == 'The user pressed "Got it" on the highlight of the Message box.'
+    msg = ok.json()["agent_message"]
+    assert msg.startswith('The user pressed "Got it" on the highlight of the Message box.') and "Check in first" in msg
 
 
 async def test_not_found_tells_the_agent_to_describe_it(highlights):

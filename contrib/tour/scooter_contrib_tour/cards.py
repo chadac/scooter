@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass
 
 from scooter_broker_lib.approvals import ApprovalRequest, Approvals, Approver, Card, Decision
 
+from .guide import AFTER_NOT_FOUND, AFTER_SHOW
+
 KIND = "tour.highlight"
 MAX_TEXT = 600
 MAX_LABEL = 30
@@ -40,13 +42,15 @@ def tour_cards() -> Approvals[Highlight]:
 
     @highlights.on("ack")
     async def ack(req: ApprovalRequest[Highlight], who: Approver) -> Decision:
-        return Decision(f"The user pressed \"{req.payload.next_label}\" on the highlight of the {req.payload.label}.")
+        return Decision(
+            f"The user pressed \"{req.payload.next_label}\" on the highlight of the {req.payload.label}. {AFTER_SHOW}"
+        )
 
     @highlights.on("not-found")
     async def not_found(req: ApprovalRequest[Highlight], who: Approver) -> Decision:
         return Decision(
             f"The {req.payload.label} could not be shown on the user's screen, so nothing was highlighted. "
-            "Describe where it is in words instead."
+            f"Describe where it is in words instead. {AFTER_NOT_FOUND}"
         )
 
     return highlights

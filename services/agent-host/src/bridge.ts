@@ -542,6 +542,8 @@ export interface BridgeDeps {
   untitled?: () => boolean;
   /** The owner's folder for this conversation, for `when: filed` hooks. */
   folder?: () => Promise<HookFolder | null>;
+  /** Whether this is the owner's Getting started conversation, for `when: getting-started` hooks. */
+  gettingStarted?: () => Promise<boolean>;
 }
 
 // Event ids must stay unique across agent-host restarts, so each is a UUID with a
@@ -832,6 +834,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     hookFeedback: string[];
     // The owner's folder, read once per run for hook input.
     folder?: Promise<HookFolder | null>;
+    // Whether this is the Getting started conversation, read once per run.
+    gettingStarted?: Promise<boolean>;
     // Awaited before the turn may end.
     pendingHooks: Promise<unknown>[];
     toolInfo: Map<string, { name: string; input: unknown }>;
@@ -1075,6 +1079,16 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       : Promise.resolve(null);
   const runFolder = (st: RunState | undefined): Promise<HookFolder | null> =>
     st ? (st.folder ??= readFolder()) : readFolder();
+  // A failed read counts as an ordinary conversation, so every hook still runs.
+  const readGettingStarted = (): Promise<boolean> =>
+    deps.gettingStarted
+      ? deps.gettingStarted().catch((err: unknown) => {
+          log.warn("hook getting-started read failed", { error: String((err as Error)?.message ?? err) });
+          return false;
+        })
+      : Promise.resolve(false);
+  const runGettingStarted = (st: RunState | undefined): Promise<boolean> =>
+    st ? (st.gettingStarted ??= readGettingStarted()) : readGettingStarted();
 
   // Run an event's hooks and show the user what they refused.
   const fireHooks = async (
@@ -1085,7 +1099,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     scooterExtra: Record<string, unknown> = {},
     only?: ReadonlySet<string>,
   ): Promise<HookOutcome> => {
-    const folder = await runFolder(st);
+    const [folder, gettingStarted] = await Promise.all([runFolder(st), runGettingStarted(st)]);
     const out = await deps.hooks!.run(
       event,
       {
@@ -1101,6 +1115,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           run_id: st?.runId ?? null,
           source: st?.source ?? null,
           folder,
+          getting_started: gettingStarted,
           ...scooterExtra,
         },
       },

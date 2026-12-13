@@ -66,6 +66,7 @@ function makeBridge(
     parentId?: () => string | undefined;
     untitled?: () => boolean;
     folder?: () => Promise<HookFolder | null>;
+    gettingStarted?: () => Promise<boolean>;
     setupTimeoutMs?: number;
     deathRetryMax?: number;
     deathRetryBaseMs?: number;
@@ -364,5 +365,32 @@ describe("bridge folder fact", () => {
     await bridge.prompt({ threadId: "t", text: "fix it" });
     const stop = hooks.calls.find((c) => c.event === "Stop")!;
     expect((stop.input.scooter as Record<string, unknown>).folder).toBeNull();
+  });
+});
+
+describe("bridge getting-started fact", () => {
+  it("tells every hook whether this is the Getting started conversation, asking once per run", async () => {
+    const agent = scriptedAgent([{ text: "Done." }]);
+    const hooks = scriptedHooks(() => undefined);
+    let reads = 0;
+    const gettingStarted = async () => {
+      reads++;
+      return true;
+    };
+    const { bridge } = makeBridge(agent.client, hooks.runner, { gettingStarted });
+    await bridge.prompt({ threadId: "t", text: "Start the tour." });
+    const seen = hooks.calls.map((c) => (c.input.scooter as Record<string, unknown>).getting_started);
+    expect(seen.length).toBeGreaterThan(1);
+    for (const g of seen) expect(g).toBe(true);
+    expect(reads).toBe(1);
+  });
+
+  it("counts a failed read as an ordinary conversation, so every hook runs", async () => {
+    const agent = scriptedAgent([{ text: "Done." }]);
+    const hooks = scriptedHooks(() => undefined);
+    const { bridge } = makeBridge(agent.client, hooks.runner, { gettingStarted: () => Promise.reject(new Error("broker down")) });
+    await bridge.prompt({ threadId: "t", text: "fix it" });
+    const stop = hooks.calls.find((c) => c.event === "Stop")!;
+    expect((stop.input.scooter as Record<string, unknown>).getting_started).toBe(false);
   });
 });

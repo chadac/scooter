@@ -88,6 +88,14 @@ in
 
       skills."scooter-tour.md" = ./skills/scooter-tour.md;
 
+      # The tour's turns are short and many, so the manner is restated on each one.
+      agent.hooks.guide = {
+        event = "UserPromptSubmit";
+        when = "getting-started";
+        command = builtins.readFile ./hooks/guide.sh;
+        description = "In the Getting started conversation, reminds the agent each turn that it is a patient guide.";
+      };
+
       # The core's own steps; other contribs add theirs.
       onboarding.steps = {
         models = {

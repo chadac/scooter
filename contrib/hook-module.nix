@@ -19,7 +19,8 @@ in
         When the hook runs. `Stop` fires each time the agent tries to end its turn, and a
         block sends it back to work with the hook's reason. `PreToolUse` can refuse or rewrite
         a tool call. Inputs and outputs follow Claude Code's hooks reference, plus a `scooter`
-        object (conversation_id, owner, provider, run_id, source, folder, and stop_blocks on Stop).
+        object (conversation_id, owner, provider, run_id, source, folder, getting_started,
+        and stop_blocks on Stop).
       '';
     };
 
@@ -45,12 +46,14 @@ in
     };
 
     when = mkOption {
-      type = types.nullOr (types.enum [ "untitled" "filed" ]);
+      type = types.nullOr (types.enum [ "untitled" "filed" "getting-started" ]);
       default = null;
       description = ''
         A precondition agent-host checks itself before running the hook, so other events
         cost no sandbox exec. `untitled`: the conversation has no title yet (Stop only).
         `filed`: the owner filed the conversation in one of their folders.
+        `getting-started`: it is the owner's Getting started conversation, where the tour
+        runs. There, only these hooks and `failClosed` ones run; every other hook is off.
       '';
     };
 
