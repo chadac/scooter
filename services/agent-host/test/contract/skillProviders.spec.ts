@@ -101,10 +101,13 @@ describe("parseSkillProviders", () => {
         { id: "b", command: "echo" },
         { id: "", command: "echo" },
         { id: "c", command: " " },
+        { id: "d", brokerPath: "/kanban/skills" },
       ]),
       (m) => warns.push(m),
     );
-    expect(rows.map((r) => [r.id, r.timeoutSec, r.waitSec])).toEqual([["a.x", 60, 60], ["b", 30, 30]]);
+    expect(rows.map((r) => [r.id, r.timeoutSec, r.waitSec])).toEqual([["a.x", 60, 60], ["b", 30, 30], ["d", 30, 30]]);
+    expect(rows[2]).toMatchObject({ brokerPath: "kanban/skills" });
+    expect(rows[2].command).toBeUndefined();
     expect(warns).toHaveLength(2);
   });
 
@@ -195,6 +198,43 @@ describe("skill provider registry", () => {
     });
     expect(await registry.skills("c1")).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it("does not wait on a cold pod, and offers its answer once the pod is up", async () => {
+    let finish!: () => void;
+    let podUp = false;
+    const registry = createSkillProviderRegistry(
+      {
+        // The wait would hold the message for a minute if the cold check failed.
+        providers: [provider("p", { waitSec: 60 })],
+        sandboxFor: () => ({ name: "sb", namespace: "ns" }),
+        ready: async () => podUp,
+        connect: () => new Promise((resolve) => (finish = () => resolve({ execute: async () => answer(file("pdf")) }))),
+      },
+      { ttlMs: 60_000 },
+    );
+    const started = Date.now();
+    expect(await registry.skills("c1")).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(1000);
+    podUp = true;
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    expect((await registry.skills("c1")).map((f) => f.name)).toEqual(["pdf"]);
+  });
+
+  it("asks the broker for a broker provider, never the pod, even while it is cold", async () => {
+    const fetched: Array<[string, string]> = [];
+    const connected: unknown[] = [];
+    const registry = createSkillProviderRegistry({
+      providers: [provider("board", { command: undefined, brokerPath: "kanban/skills" })],
+      sandboxFor: () => ({ name: "sb", namespace: "ns" }),
+      ready: async () => false,
+      connect: async () => (connected.push(1), { execute: async () => ok() }),
+      fetchBroker: async (conv, path) => (fetched.push([conv, path]), JSON.stringify({ skills: [file("board-stages")] })),
+    });
+    expect((await registry.skills("c1")).map((f) => f.name)).toEqual(["board-stages"]);
+    expect(fetched).toEqual([["c1", "kanban/skills"]]);
+    expect(connected).toEqual([]);
   });
 
   it("parseProvidedSkills drops malformed entries and rejects other shapes", () => {

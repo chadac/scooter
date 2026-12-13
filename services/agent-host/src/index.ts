@@ -131,7 +131,7 @@ import { createSandboxToolsEndpoint, SANDBOX_TOOLS_SERVER } from "./agent/sandbo
 import { readSandboxFileBase64, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./agent/imageTools.js";
 import type { VideoToolsWiring } from "./agent/videoTools.js";
 import type { ConversationToolsWiring } from "./agent/conversationTools.js";
-import { createBrokerMcpProxy } from "./agent/brokerMcpProxy.js";
+import { CONV_TOKEN_HEADER, createBrokerMcpProxy } from "./agent/brokerMcpProxy.js";
 import { createSandboxMcpProxy } from "./agent/sandboxMcpProxy.js";
 import { createMcpServerRegistry, offeredMcpServers, type OfferedMcpServer } from "./agent/mcpServerRegistry.js";
 import {
@@ -1297,6 +1297,41 @@ export async function main(
   // Every pod lookup waits out a cold start as long as setup does.
   const podWaitMs = config.sandboxWaitMs > 0 ? config.sandboxWaitMs : 90_000;
 
+  const convTokenSecret = process.env.CONV_TOKEN_SECRET ?? "";
+  const brokerTokenPath = process.env.BROKER_TOKEN_PATH ?? "/var/run/secrets/broker/token";
+  /** This pod's broker SA token, re-read since kubelet rotates it. */
+  const brokerSaToken = async (): Promise<string | undefined> => {
+    try {
+      const { readFile } = await import("node:fs/promises");
+      return (await readFile(brokerTokenPath, "utf8")).trim();
+    } catch (err) {
+      // ENOENT is local dev; anything else must not go unauthenticated silently.
+      if ((err as { code?: string })?.code !== "ENOENT") {
+        hostLog.warn("could not read the broker SA token; the broker will reject our calls", {
+          path: brokerTokenPath,
+          error: formatError(err),
+        });
+      }
+      return undefined;
+    }
+  };
+  // The broker base URL; unset, agent-tools calls fail with a clear error.
+  const brokerUrl = (process.env.BROKER_URL ?? "").replace(/\/$/, "");
+  /** GETs a broker path as one conversation: SA token plus conversation token. */
+  const fetchBrokerAs = async (conversationId: string, path: string, signal: AbortSignal): Promise<string> => {
+    const sa = await brokerSaToken();
+    const res = await fetch(`${brokerUrl}/${path}`, {
+      signal,
+      headers: {
+        ...(sa ? { Authorization: `Bearer ${sa}` } : {}),
+        [CONV_TOKEN_HEADER]: mintConvToken(conversationId, convTokenSecret),
+      },
+    });
+    const body = await res.text();
+    if (!res.ok) throw new Error(`broker ${path}: HTTP ${res.status}: ${body.slice(0, 300)}`);
+    return body;
+  };
+
   // The fake sandbox runs no providers.
   const skillProviders = config.fakeSandbox ? [] : (config.skillProviders ?? []);
   hostLog.info("skill providers", { providers: skillProviders.map((p) => p.id) });
@@ -1304,6 +1339,8 @@ export async function main(
     providers: skillProviders,
     sandboxFor: (id) => sessions.get(id)?.sandbox,
     connect: (ref) => connectSandbox(ref, { readyDeadlineMs: podWaitMs }),
+    ready: (ref) => sandboxPodReady(ref),
+    ...(brokerUrl && convTokenSecret ? { fetchBroker: fetchBrokerAs } : {}),
   });
 
   const lastDropped = new Map<string, string>();
@@ -1347,9 +1384,6 @@ export async function main(
         cleanupTtlMs: Number(process.env.BACKGROUND_JOB_TTL_MS ?? 10 * 60 * 1000),
       })
     : undefined;
-
-  // The broker base URL for the agent-tools; unset, calls fail with a clear error.
-  const brokerUrl = (process.env.BROKER_URL ?? "").replace(/\/$/, "");
 
   // Identity resolution, composed as layers over the base resolver (base -> [ALB signature
   // verify] -> [sub->email store + static map]), with verification before the store so an
@@ -1709,8 +1743,6 @@ export async function main(
     maxRunningPerHost: envLimit("SUBAGENT_MAX_RUNNING_PER_HOST", DEFAULT_SUBAGENT_LIMITS.maxRunningPerHost),
   });
 
-  const convTokenSecret = process.env.CONV_TOKEN_SECRET ?? "";
-  const brokerTokenPath = process.env.BROKER_TOKEN_PATH ?? "/var/run/secrets/broker/token";
   const imageToolsWiring: ImageToolsWiring | undefined = config.fakeSandbox ? undefined : { client: sandboxClientFor };
   const videoToolsWiring: VideoToolsWiring | undefined = config.fakeSandbox
     ? undefined
@@ -1756,23 +1788,7 @@ export async function main(
           brokerMcpUrl,
           resolveConversation: (req) => resolveConversation(req, convTokenSecret),
           mintConvToken: (conversationId) => mintConvToken(conversationId, convTokenSecret),
-          saToken: async () => {
-            // Re-read per request, since kubelet rotates the projected token on disk.
-            try {
-              const { readFile } = await import("node:fs/promises");
-              return (await readFile(brokerTokenPath, "utf8")).trim();
-            } catch (err) {
-              // ENOENT is the local/dev case; anything else must not silently downgrade to an
-              // unauthenticated call.
-              if ((err as { code?: string })?.code !== "ENOENT") {
-                hostLog.warn("could not read the broker SA token; the broker will reject MCP calls", {
-                  path: brokerTokenPath,
-                  error: formatError(err),
-                });
-              }
-              return undefined;
-            }
-          },
+          saToken: brokerSaToken,
         })
       : undefined;
   if (!brokerMcpProxy) {

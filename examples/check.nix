@@ -2302,6 +2302,9 @@ let
     ++ (let r = providerById { scooter.agent.skillProviders.team = { command = "x"; timeout = 90; }; } "team"; in
         if r != [ ] && (builtins.head r).timeoutSec == 90 && (builtins.head r).waitSec == 90 then [ ]
         else [ "a provider with no `wait` does not wait its whole timeout" ])
+    ++ (let r = providerById { } "kanban.board"; in
+        if r != [ ] && (builtins.head r).brokerPath or null == "kanban/skills" && !((builtins.head r) ? command) then [ ]
+        else [ "kanban's board provider is not a broker provider, so a cold sandbox holds it" ])
     ++ (if providerById { scooter.agent.skillProviders.team = { command = "x"; enable = false; }; } "team" == [ ] then [ ]
         else [ "a provider still renders with enable = false" ])
     ++ (let r = providerById (echoProvider true) "echo.hello"; in

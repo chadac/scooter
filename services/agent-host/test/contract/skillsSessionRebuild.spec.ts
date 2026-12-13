@@ -109,6 +109,24 @@ describe("bridge — skills change under a live conversation", () => {
     await bridge.stop();
   });
 
+  it("builds the first turn's session once, even if skills arrive during start", async () => {
+    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const rec = recordingProvider(exec);
+    let reads = 0;
+    // The second read (the run's own check) sees a late provider's skill.
+    const bridge = bridgeFor(rec.provider, exec, async () =>
+      ++reads > 1 ? [{ name: "late", text: "late body", description: "late" }] : []);
+
+    await bridge.prompt({ threadId: "t1", text: "one" });
+    expect(rec.clients(), "turn 1 must not rebuild the session start() made").toBe(1);
+
+    await bridge.prompt({ threadId: "t1", text: "two" });
+    expect(rec.clients(), "the late skill lands on the next turn").toBe(2);
+    expect(rec.sessions()[1].map((s) => s.name)).toEqual(["late"]);
+
+    await bridge.stop();
+  });
+
   it("does NOT rebuild when the skills are unchanged", async () => {
     const exec = createSandboxExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);

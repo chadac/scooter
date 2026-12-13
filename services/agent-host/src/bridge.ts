@@ -1356,6 +1356,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     };
 
     try {
+      const fresh = !started;
       if (!started) {
         const starting = self.start();
         // Raced so a Stop or the setup watchdog frees the pump.
@@ -1367,7 +1368,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       }
       // Resolve the provider for this run's context and point acpClient/acpSessionId at its
       // ready client.
-      const resolving = resolveForRun(runContextFor(input), () => st.terminated === true);
+      const resolving = resolveForRun(runContextFor(input), () => st.terminated === true, fresh);
       // A late failure explains the hang to the next attempt.
       resolving.catch((err) => {
         if (st.terminated && !(err instanceof SetupAbandonedError)) noteRunDiagnostic(errorText(err));
@@ -2053,7 +2054,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
 
   // Resolve the provider for a run and point acpClient/acpSessionId at its ready client,
   // throwing if none is eligible.
-  const resolveForRun = async (ctx: RunContext, abandoned?: () => boolean): Promise<void> => {
+  const resolveForRun = async (ctx: RunContext, abandoned?: () => boolean, fresh = false): Promise<void> => {
     const provider = await pickAcpProvider(acpProviders, ctx);
     if (!provider) {
       throw new Error(
@@ -2061,8 +2062,11 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       );
     }
     await dropSessionIfDead(provider.id);
-    await dropSessionIfMcpChanged(provider, abandoned);
-    await dropSessionIfSkillsChanged(provider.id, abandoned);
+    // A session start() just built is current; changes land next turn.
+    if (!fresh) {
+      await dropSessionIfMcpChanged(provider, abandoned);
+      await dropSessionIfSkillsChanged(provider.id, abandoned);
+    }
     // An ended run must not touch the retry's session.
     if (abandoned?.()) throw new SetupAbandonedError("run ended during setup");
     const ready = await readyProvider(provider);

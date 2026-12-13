@@ -261,12 +261,17 @@ let
   # Deployment skill providers plus enabled contribs', for SKILL_PROVIDERS_JSON.
   skillProviders =
     let
-      row = id: p: {
-        inherit id;
-        inherit (p) command description;
-        timeoutSec = p.timeout;
-        waitSec = if p.wait == null then p.timeout else p.wait;
-      };
+      row = id: p:
+        if p.command == null && p.broker == null then
+          throw "skill provider ${id}: set `command` or `broker`"
+        else {
+          inherit id;
+          inherit (p) description;
+          timeoutSec = p.timeout;
+          waitSec = if p.wait == null then p.timeout else p.wait;
+        }
+        // lib.optionalAttrs (p.command != null) { inherit (p) command; }
+        // lib.optionalAttrs (p.broker != null) { brokerPath = p.broker; };
       enabledRows = prefix: ps:
         lib.mapAttrsToList (id: row "${prefix}${id}") (lib.filterAttrs (_: p: p.enable) ps);
     in

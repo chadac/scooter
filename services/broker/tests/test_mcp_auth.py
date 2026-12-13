@@ -38,11 +38,11 @@ class _Api:
     def create_token_review(self, _review, **_kw): return _Result(self._u)
 
 
-def _request(conv_token: str | None = None) -> Request:
+def _request(conv_token: str | None = None, method: str = "POST") -> Request:
     headers = [(b"authorization", b"Bearer sa-token")]
     if conv_token is not None:
         headers.append((b"x-scooter-conversation", conv_token.encode()))
-    return Request({"type": "http", "method": "POST", "path": "/mcp", "headers": headers})
+    return Request({"type": "http", "method": method, "path": "/mcp", "headers": headers})
 
 
 def _conv_token(conversation_id: str, *, secret: str = SECRET, owner: str | None = None, **over) -> str:
@@ -180,3 +180,45 @@ async def test_a_missing_bearer_token_is_a_401(_as):
     with pytest.raises(HTTPException) as e:
         await auth_mod.authenticate_mcp(req)
     assert e.value.status_code == 401
+
+
+# --- the same two tokens on the REST routes (authenticate) --------------------------
+
+async def test_rest_control_plane_acts_for_the_conversation_in_its_token(_as):
+    """The agent-host reads a conversation's own routes (kanban/skills) without its sandbox."""
+    _as(AGENT_HOST)
+    identity = await auth_mod.authenticate(_request(_conv_token("conv-7", owner="a@b.c")))
+    assert identity.conversation_id == "conv-7"
+    assert identity.owner == "a@b.c"
+    assert not identity.is_approver
+
+
+async def test_rest_control_plane_with_a_bad_conversation_token_is_refused(_as):
+    _as(AGENT_HOST)
+    with pytest.raises(HTTPException) as e:
+        await auth_mod.authenticate(_request(_conv_token("conv-7", secret="wrong")))
+    assert e.value.status_code == 403
+
+
+async def test_rest_control_plane_without_a_conversation_token_keeps_its_own_identity(_as, monkeypatch):
+    monkeypatch.setattr(auth_mod.settings, "approver_service_accounts", AGENT_HOST)
+    _as(AGENT_HOST)
+    identity = await auth_mod.authenticate(_request(method="GET"))
+    assert identity.is_approver
+    assert identity.conversation_id == ""
+
+
+async def test_rest_approver_alone_cannot_act_as_a_conversation(_as, monkeypatch):
+    """Only the MCP caller allowlist turns a conversation token into a conversation."""
+    monkeypatch.setattr(auth_mod.settings, "mcp_caller_service_accounts", "")
+    monkeypatch.setattr(auth_mod.settings, "approver_service_accounts", AGENT_HOST)
+    _as(AGENT_HOST)
+    identity = await auth_mod.authenticate(_request(_conv_token("conv-7"), method="GET"))
+    assert identity.conversation_id == ""
+
+
+async def test_rest_sandbox_conversation_token_is_ignored(_as):
+    """A sandbox's identity is its SA name; a token for another conversation changes nothing."""
+    _as("system:serviceaccount:agent-sandbox:sandbox-conv-a")
+    identity = await auth_mod.authenticate(_request(_conv_token("conv-b")))
+    assert identity.conversation_id != "conv-b"

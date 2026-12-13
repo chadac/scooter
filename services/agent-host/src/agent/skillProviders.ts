@@ -11,7 +11,9 @@ const log = logger("skill-providers");
 export interface SkillProviderDef {
   id: string;
   /** Bash script; prints `{"skills": [...]}`. */
-  command: string;
+  command?: string;
+  /** Broker path the agent-host GETs instead; needs no sandbox. */
+  brokerPath?: string;
   /** Seconds before the command is killed. */
   timeoutSec: number;
   /** Seconds a message waits for it; a slower answer lands later. */
@@ -35,14 +37,18 @@ export function parseSkillProviders(raw: string | undefined, warn?: (msg: string
   if (!Array.isArray(doc)) return [];
   const pos = (v: unknown, d: number) => (typeof v === "number" && v > 0 ? v : d);
   return (doc as Array<Partial<SkillProviderDef> | null>).flatMap((r): SkillProviderDef[] => {
-    if (typeof r?.id !== "string" || !r.id || typeof r.command !== "string" || !r.command.trim()) {
+    const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+    const command = text(r?.command);
+    const brokerPath = text(r?.brokerPath)?.replace(/^\/+/, "");
+    if (typeof r?.id !== "string" || !r.id || (!command && !brokerPath)) {
       warn?.(`SKILL_PROVIDERS_JSON: dropping malformed provider ${JSON.stringify(r?.id ?? null)}`);
       return [];
     }
     const timeoutSec = pos(r.timeoutSec, 30);
     return [{
       id: r.id,
-      command: r.command,
+      ...(command ? { command } : {}),
+      ...(brokerPath ? { brokerPath } : {}),
       timeoutSec,
       waitSec: Math.min(pos(r.waitSec, timeoutSec), timeoutSec),
       description: typeof r.description === "string" ? r.description : "",
@@ -71,6 +77,10 @@ export interface SkillProviderRegistryDeps {
   providers: readonly SkillProviderDef[];
   sandboxFor(conversationId: string): SandboxRef | undefined;
   connect(ref: SandboxRef): Promise<ProviderExec>;
+  /** Whether the pod answers now; absent means always. */
+  ready?(ref: SandboxRef): Promise<boolean>;
+  /** GETs a broker path as the conversation, returning the body. */
+  fetchBroker?(conversationId: string, path: string, signal: AbortSignal): Promise<string>;
 }
 
 export interface SkillProviderRegistry {
@@ -102,7 +112,19 @@ export function createSkillProviderRegistry(
     return st;
   };
 
+  // Without a broker client, a provider falls back to its command.
+  const viaBroker = (p: SkillProviderDef) => !!p.brokerPath && !!deps.fetchBroker;
+
   async function run(p: SkillProviderDef, conversationId: string, owner: string | undefined, st: ProviderState) {
+    if (viaBroker(p)) {
+      const body = await deps.fetchBroker!(conversationId, p.brokerPath!, AbortSignal.timeout(p.timeoutSec * 1000));
+      st.cache = { files: parseProvidedSkills(body), at: now() };
+      return;
+    }
+    if (!p.command) {
+      st.unsupported = true;
+      return;
+    }
     const ref = deps.sandboxFor(conversationId);
     if (!ref) throw new Error(`no sandbox for conversation ${conversationId}`);
     const exec = await deps.connect(ref);
@@ -128,10 +150,18 @@ export function createSkillProviderRegistry(
     st.cache = { files: parseProvidedSkills(r.stdout), at: now() };
   }
 
+  /** One pod lookup; a failed check counts as ready. */
+  async function podReady(conversationId: string): Promise<boolean> {
+    const ref = deps.sandboxFor(conversationId);
+    if (!ref || !deps.ready) return true;
+    return deps.ready(ref).catch(() => true);
+  }
+
   async function one(p: SkillProviderDef, conversationId: string, owner?: string): Promise<ProvidedSkillFile[]> {
     const st = stateFor(`${conversationId}\0${p.id}`);
     if (st.unsupported) return [];
     if (st.cache && now() - st.cache.at < ttlMs) return st.cache.files;
+    const cold = !viaBroker(p) && !(await podReady(conversationId));
     st.running ??= run(p, conversationId, owner, st)
       .catch((err) => {
         // A blip must not read as "no skills".
@@ -144,6 +174,8 @@ export function createSkillProviderRegistry(
       .finally(() => {
         st.running = undefined;
       });
+    // A cold pod's answer lands for a later message.
+    if (cold) return st.cache?.files ?? [];
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       st.running,

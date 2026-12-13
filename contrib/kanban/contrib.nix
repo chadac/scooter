@@ -53,7 +53,7 @@
 
       # The skills the user wrote on the conversation's board (Edit board), as `board-<name>`.
       agent.skillProviders.board = {
-        command = "agent-broker kanban/skills -f";
+        broker = "kanban/skills";
         timeout = 20;
         wait = 5;
         description = "The skills written on the board this conversation is filed on.";
