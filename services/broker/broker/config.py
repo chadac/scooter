@@ -63,6 +63,8 @@ class BrokerSettings(ScooterBaseSettings):
     # Providers with <permissions_dir>/<name>.json, as a JSON list.
     permissions: str = "[]"
     permissions_dir: str = "/etc/scooter/permissions"
+    # Each file's rendered sha256, as JSON {name: hex}; a stale mount stops startup.
+    permissions_sha256: str = "{}"
     # Card kind -> conditions its conversation must meet, as JSON (`ui.interruptRenderers.<kind>.requires`).
     card_requires: str = "{}"
 

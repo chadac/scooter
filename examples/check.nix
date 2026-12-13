@@ -1811,6 +1811,11 @@ let
           .config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
     ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "airflow" "billing" "k8s" "snowflake" "tour" ]; } ] then [ ]
         else [ "broker.env.PERMISSIONS does not list airflow, billing, k8s, snowflake and tour" ])
+    # The broker refuses a mounted file whose hash is not this.
+    ++ (let digests = builtins.fromJSON (builtins.head (map (e: e.value) (builtins.filter (e: e.name == "PERMISSIONS_SHA256") brokerEnv) ++ [ "{}" ]));
+            want = nixpkgsLib.mapAttrs (n: _: builtins.hashString "sha256" res.configMaps."scooter-permissions-${n}".data."${n}.json") digests; in
+        if digests != { } && digests == want then [ ]
+        else [ "broker.env.PERMISSIONS_SHA256 is not the sha256 of each permissions ConfigMap: ${builtins.toJSON digests}" ])
     # Scope keys and exceptParams reach the broker.
     ++ (let d = permDocOf (permWith { rules.w = "ask"; capabilities.w = { scope = [ "labels" ];
             match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }; }); in

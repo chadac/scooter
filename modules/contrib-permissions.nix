@@ -68,14 +68,14 @@ in
       extraEnv = [
         { name = "PERMISSIONS"; value = builtins.toJSON (builtins.attrNames docs); }
         { name = "PERMISSIONS_DIR"; value = dir; }
+        # A change rolls the pod; a stale mount stops startup.
+        { name = "PERMISSIONS_SHA256"; value = builtins.toJSON (lib.mapAttrs (_: d: builtins.hashString "sha256" (builtins.toJSON d)) docs); }
       ];
       extraVolumes = [ {
         name = "scooter-permissions";
         projected.sources = lib.mapAttrsToList (name: _: { configMap.name = configMap name; }) docs;
       } ];
       extraVolumeMounts = [ { name = "scooter-permissions"; mountPath = dir; readOnly = true; } ];
-      # The files are read once at startup, so any change must roll the pod.
-      podAnnotations."checksum/permissions" = builtins.hashString "sha256" (builtins.toJSON docs);
     };
   };
 }

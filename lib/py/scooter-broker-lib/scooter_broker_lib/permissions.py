@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -651,6 +652,29 @@ def _conditions(raw: object, key: str) -> frozenset[str]:
     if unknown := names - set(CONDITIONS):
         raise ValueError(f"{key}: unknown conditions {sorted(unknown)}; known are {sorted(CONDITIONS)}")
     return names
+
+
+def await_permission_files(directory: str, digests: Mapping[str, str], timeout: float = 20.0) -> None:
+    """Wait until each <directory>/<name>.json has its rendered sha256; raise naming those that never do.
+
+    A pod can start before the kubelet syncs its mounted ConfigMap, and the files
+    are read once, so a stale one would be enforced for the pod's whole life.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        stale = sorted(name for name, digest in digests.items() if _sha256(Path(directory) / f"{name}.json") != digest)
+        if not stale:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"permissions files {stale} in {directory} are not the ones this pod was rendered with")
+        time.sleep(0.5)
+
+
+def _sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
 
 
 def attach_permissions(

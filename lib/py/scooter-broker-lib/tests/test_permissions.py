@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import threading
 from dataclasses import replace
 
 import httpx
@@ -10,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from scooter_broker_lib.forge import DENY_HEADER, ForgeRequest, GraphQLOperation, RefUpdate, body_params
-from scooter_broker_lib.permissions import Permissions, glob_match
+from scooter_broker_lib.permissions import Permissions, await_permission_files, glob_match
 from scooter_broker_lib.transports.http_proxy import HttpProxy
 from scooter_broker_lib.types import Identity, Provider
 
@@ -517,3 +519,15 @@ async def test_empty_segments_are_ambiguous_and_a_trailing_slash_is_ignored():
     assert f.classify(req("POST", "/repos/o/r/merges/", repo="o/r", repo_path="/merges/")) == ["merge"]
     assert f.classify(req("GET", "/repos/o/r/", repo="o/r", repo_path="/")) == ["repo"]
     assert f.classify(req("POST", "/repos/o/r//merges", repo="o/r", repo_path="//merges")) is None
+
+
+def test_a_permissions_file_the_pod_was_not_rendered_with_stops_startup(tmp_path):
+    new = b'{"unclassified": "deny"}'
+    digest = hashlib.sha256(new).hexdigest()
+    (tmp_path / "media.json").write_bytes(b'{"unclassified": "allow"}')
+    with pytest.raises(RuntimeError, match=r"\['media'\]"):
+        await_permission_files(str(tmp_path), {"media": digest}, timeout=0)
+    # The kubelet syncing the mount mid-wait lets startup go on.
+    threading.Timer(0.2, (tmp_path / "media.json").write_bytes, (new,)).start()
+    await_permission_files(str(tmp_path), {"media": digest}, timeout=5)
+    await_permission_files(str(tmp_path), {}, timeout=0)

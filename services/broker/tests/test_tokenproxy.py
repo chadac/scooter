@@ -317,3 +317,84 @@ def test_a_contrib_credential_source_decides_when_to_refresh_end_to_end(tmp_path
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == (
         "['session=old Browser/1', 'POST /pipelines-session/token', 'session=new Browser/2']")
+
+
+PERMISSIONS_E2E = """
+import httpx
+from fastapi.testclient import TestClient
+
+from broker.core.app import create_app
+from broker.core.auth import authenticate
+from scooter_broker_lib.types import Identity
+
+sent = []
+real = httpx.AsyncClient
+
+def handler(req):
+    sent.append(req.url.path)
+    return httpx.Response(200, json={"ok": True})
+
+httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+app = create_app()
+app.dependency_overrides[authenticate] = lambda: Identity(conversation_id="c", namespace="ns", service_account="sa")
+client = TestClient(app)
+for path in ("Admin/ApiKeys", "admin/apikeys", "ADMIN/APIKEYS/7", "Plugins/x/Configuration", "Items"):
+    print(path, client.get(f"/media/{path}").status_code)
+print(",".join(sent))
+"""
+
+MEDIA_PERMISSIONS = {
+    "capabilities": {
+        "read": {"match": [{"method": "GET|HEAD|OPTIONS"}]},
+        "admin.secrets": {"match": [{"path": "/Admin/ApiKeys{,/**}"},
+                                    {"method": "GET", "path": "/Plugins/*/Configuration"}]},
+    },
+    "rules": {"read": "allow", "admin.secrets": "deny"},
+    "unclassified": "deny",
+}
+
+
+def _media_env(tmp_path, digest: str | None = None) -> dict:
+    import hashlib
+    import os
+
+    doc = json.dumps(MEDIA_PERMISSIONS).encode()
+    (tmp_path / "perms").mkdir()
+    (tmp_path / "perms" / "media.json").write_bytes(doc)
+    spec = {"url": "http://media.tools.svc.cluster.local:8096", "apiPrefixes": ["/"],
+            "credential": {"kind": "header", "headerName": "X-Api-Key"}}
+    return {**os.environ, "TOKENPROXY_PROVIDERS": json.dumps({"media": spec}), "TOKENPROXY_DIR": str(tmp_path),
+            "PERMISSIONS": '["media"]', "PERMISSIONS_DIR": str(tmp_path / "perms"),
+            "PERMISSIONS_SHA256": json.dumps({"media": digest or hashlib.sha256(doc).hexdigest()})}
+
+
+def test_a_mixed_case_path_glob_denies_every_casing_of_the_request_end_to_end(tmp_path):
+    import subprocess
+    import sys
+
+    out = subprocess.run([sys.executable, "-c", PERMISSIONS_E2E], env=_media_env(tmp_path),
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.splitlines() == [
+        "Admin/ApiKeys 403", "admin/apikeys 403", "ADMIN/APIKEYS/7 403", "Plugins/x/Configuration 403", "Items 200", "/Items",
+    ]
+
+
+STALE_E2E = """
+from scooter_broker_lib.permissions import await_permission_files
+
+# No wait: the mount never changes here.
+await_permission_files.__defaults__ = (0.0,)
+from broker.core.app import create_app
+create_app()
+"""
+
+
+def test_a_stale_permissions_file_stops_the_broker_end_to_end(tmp_path):
+    import subprocess
+    import sys
+
+    env = _media_env(tmp_path, digest="0" * 64)
+    out = subprocess.run([sys.executable, "-c", STALE_E2E], env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode != 0 and "permissions files ['media']" in out.stderr, out.stderr
