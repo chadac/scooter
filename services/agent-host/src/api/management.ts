@@ -54,6 +54,7 @@ import { DERIVED_SOURCES, HUMAN_TRIGGER_SOURCES, USER_RELAY_SOURCES } from "../a
 import type { HookDef } from "../hooks/types.js";
 import type { UserHookSettingsStore } from "../hooks/userHookSettingsStore.js";
 import { UserHookError, validateUserHookInput, type UserHook, type UserHookInput, type UserHookStore } from "../hooks/userHookStore.js";
+import { DEFAULT_AUTOMATED_POLICY, parseAutomatedPolicy, type AutomatedPolicy, type PrivacySettingsStore } from "../session/heldMessages.js";
 import { BUILTIN_THEME_ID, isThemeId, loadDefaultThemeId, loadThemes } from "../theme/themes.js";
 import { isThemeMode, type UserTheme, type UserThemeStore } from "../theme/userThemeStore.js";
 import { ADMIN_ROLE, isAddableMember, normalizeMember, type RoleDirectory, type RoleMemberStore } from "../auth/roles.js";
@@ -302,6 +303,10 @@ export interface ManagementDeps {
   userHookSettings?: UserHookSettingsStore;
   /** Each user's own hooks; absent means nobody has any. */
   userHookStore?: UserHookStore;
+  /** Users' automated-sender policies; absent without a database. */
+  privacySettings?: PrivacySettingsStore;
+  /** Policy for users who haven't chosen one. */
+  automatedDefault?: AutomatedPolicy;
   /** The scooter.ui.themes mount; absent means only the built-in. */
   themesDir?: string;
   /** Per-user theme choices; absent leaves it to each browser. */
@@ -2185,6 +2190,25 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (typeof body.enabled !== "boolean") return { status: 400, json: { error: "enabled must be a boolean" } };
     await deps.userHookSettings.set(skillOwner(ctx), hook.id, body.enabled);
     return { json: { id: hook.id, enabled: body.enabled } };
+  });
+
+  // --- Privacy (UI settings page) ----------------------------------------------
+  r.get("/user-privacy", async (ctx) => {
+    const fallback = deps.automatedDefault ?? DEFAULT_AUTOMATED_POLICY;
+    const chosen = (await deps.privacySettings?.get(skillOwner(ctx))) ?? null;
+    return {
+      json: { configurable: deps.privacySettings !== undefined, default: fallback, automatedSenders: chosen, effective: chosen ?? fallback },
+    };
+  });
+
+  r.patch("/user-privacy", async (ctx) => {
+    if (!deps.privacySettings) return { status: 501, json: { error: "privacy settings need a database" } };
+    const body = await ctx.body<{ automatedSenders?: unknown }>();
+    // null goes back to the deployment's default.
+    const policy = body.automatedSenders === null ? null : parseAutomatedPolicy(body.automatedSenders);
+    if (policy === undefined) return { status: 400, json: { error: "automatedSenders must be trust, hold, untrusted, drop or null" } };
+    await deps.privacySettings.set(skillOwner(ctx), policy);
+    return { json: { automatedSenders: policy } };
   });
 
   // --- Themes (UI settings page and header toggle) -------------------------------

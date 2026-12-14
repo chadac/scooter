@@ -15,6 +15,7 @@ import { createManagementApi, SANDBOX_SOURCE, raiseApprovalInterrupt, fetchPendi
 import { UserSkillError, type UserSkillStore } from "../../src/session/userSkillStore.js";
 import { createMemoryUserHookSettingsStore, type UserHookSettingsStore } from "../../src/hooks/userHookSettingsStore.js";
 import { createMemoryUserHookStore, type UserHookStore } from "../../src/hooks/userHookStore.js";
+import { createMemoryPrivacySettingsStore, type AutomatedPolicy, type PrivacySettingsStore } from "../../src/session/heldMessages.js";
 import type { HookDef } from "../../src/hooks/types.js";
 import { createMemoryUserThemeStore, type UserThemeStore } from "../../src/theme/userThemeStore.js";
 import { parseContribUserApi } from "../../src/api/contribApi.js";
@@ -2754,5 +2755,33 @@ describe("approvals inbox", () => {
     const { api } = setup([row()], { anonymous: true });
     expect((await call(api, "GET", "/approval-inbox")).status).toBe(403);
     expect((await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" })).status).toBe(403);
+  });
+});
+
+describe("privacy routes (settings page)", () => {
+  const alice = { "x-auth-user": "alice" };
+  const mk = (privacySettings?: PrivacySettingsStore, automatedDefault?: AutomatedPolicy) =>
+    createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), privacySettings, automatedDefault });
+
+  it("shows the deployment's default until the caller chooses", async () => {
+    const api = mk(createMemoryPrivacySettingsStore(), "hold");
+    expect((await call(api, "GET", "/user-privacy", undefined, alice)).json).toEqual({ configurable: true, default: "hold", automatedSenders: null, effective: "hold" });
+    expect((await call(api, "PATCH", "/user-privacy", { automatedSenders: "drop" }, alice)).status).toBe(200);
+    expect((await call(api, "GET", "/user-privacy", undefined, alice)).json).toMatchObject({ automatedSenders: "drop", effective: "drop" });
+    expect((await call(api, "GET", "/user-privacy", undefined, { "x-auth-user": "bob" })).json).toMatchObject({ automatedSenders: null });
+  });
+
+  it("goes back to the default on null and refuses an unknown policy", async () => {
+    const api = mk(createMemoryPrivacySettingsStore());
+    await call(api, "PATCH", "/user-privacy", { automatedSenders: "hold" }, alice);
+    await call(api, "PATCH", "/user-privacy", { automatedSenders: null }, alice);
+    expect((await call(api, "GET", "/user-privacy", undefined, alice)).json).toMatchObject({ automatedSenders: null, effective: "trust" });
+    expect((await call(api, "PATCH", "/user-privacy", { automatedSenders: "always" }, alice)).status).toBe(400);
+  });
+
+  it("is read-only without a database", async () => {
+    const api = mk(undefined);
+    expect(((await call(api, "GET", "/user-privacy", undefined, alice)).json as { configurable: boolean }).configurable).toBe(false);
+    expect((await call(api, "PATCH", "/user-privacy", { automatedSenders: "hold" }, alice)).status).toBe(501);
   });
 });

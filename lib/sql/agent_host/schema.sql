@@ -332,12 +332,41 @@ CREATE TABLE "conversation_author_clears" (
   "last_at"         bigint NOT NULL,
   "cleared_at"      bigint NOT NULL,
   "cleared_by"      text   NOT NULL, -- the owner's users.id
-  "via"             text   NOT NULL CHECK ("via" IN ('ui', 'agent')),
-  "reason"          text   NULL, -- the agent's explanation, for an agent request
+  "via"             text   NOT NULL CHECK ("via" IN ('ui', 'agent', 'held', 'automated')),
+  "reason"          text   NULL, -- the agent's explanation, or the held message's id
   PRIMARY KEY ("id")
 );
 
 CREATE INDEX "conversation_author_clears_by_conversation" ON "conversation_author_clears" ("conversation_id");
+
+-- Webhook messages waiting for a private conversation's owner to let them in. A held
+-- message reaches the agent only once approved, so its author taints nothing meanwhile.
+CREATE TABLE "held_messages" (
+  "id"              text   NOT NULL,
+  "conversation_id" text   NOT NULL,
+  "created_at"      bigint NOT NULL,
+  "text"            text   NOT NULL,
+  "attachments"     jsonb  NOT NULL DEFAULT '{}', -- {images: [{assetId, mimeType}], files: [{name, data, mimeType}]}
+  "source"          text   NULL,
+  "provider"        text   NULL,
+  "author_kind"     text   NOT NULL CHECK ("author_kind" IN ('identity', 'user', 'unknown')),
+  "author"          text   NOT NULL, -- '' for unknown, as in conversation_authors
+  "sender_level"    integer NULL,
+  "state"           text   NOT NULL CHECK ("state" IN ('held', 'approved', 'untrusted', 'dropped', 'delivered')),
+  "decided_at"      bigint NULL,
+  "decided_by"      text   NULL, -- the owner's users.id
+  PRIMARY KEY ("id")
+);
+
+-- Delivery walks a conversation's queue in arrival order.
+CREATE INDEX "held_messages_by_conversation" ON "held_messages" ("conversation_id", "created_at");
+
+-- What a user's private conversations do with messages from automated senders.
+CREATE TABLE "user_privacy_settings" (
+  "owner"             text   NOT NULL PRIMARY KEY,
+  "automated_senders" text   NOT NULL CHECK ("automated_senders" IN ('trust', 'hold', 'untrusted', 'drop')),
+  "updated_at"        bigint NOT NULL
+);
 
 -- Members admins added to a declared role; Nix members live in config.
 CREATE TABLE "role_members" (

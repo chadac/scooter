@@ -76,4 +76,5 @@ async def sender_of(event: dict, workspace: str) -> Sender | None:
         handle=(info or {}).get("name") or user_id,
         level=info_to_level(info, workspace),
         display_name=profile.get("display_name") or profile.get("real_name") or None,
+        automated=bool(event.get("bot_id") or event.get("subtype") == "bot_message" or (info or {}).get("is_bot")),
     )

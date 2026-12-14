@@ -87,3 +87,19 @@ async def test_a_thread_reply_queued_before_its_conversation_keeps_its_sender():
         await slack_h._handle_event(event, workspace=WS)
     lookup.assert_awaited_once_with(event, WS)
     assert store.call_args.args[4] == alice
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("event", "info", "automated"),
+    [
+        ({"bot_id": "B1"}, {}, True),
+        ({"subtype": "bot_message"}, {}, True),
+        ({}, {"is_bot": True}, True),
+        ({}, {}, False),
+    ],
+)
+async def test_bot_messages_and_bot_users_are_automated(event, info, automated):
+    with patch.object(senders, "_user_info", AsyncMock(return_value={"team_id": WS, **info})):
+        s = await senders.sender_of({"user": "U1", "team": WS, **event}, WS)
+    assert s.automated is automated

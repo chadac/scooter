@@ -12,7 +12,7 @@ import { agent_host } from "@scooter/schema";
 import { createPgPool } from "../db/pgPool.js";
 import type { SessionId } from "../types.js";
 
-const { conversationAuthors } = agent_host;
+const { conversationAuthors, conversationAuthorClears } = agent_host;
 
 /** A message's writer: a linked-or-not external account, a signed-in user, or nobody nameable. */
 export type Author = { kind: "identity"; id: string } | { kind: "user"; id: string } | { kind: "unknown" };
@@ -36,8 +36,9 @@ export interface ResolvedAuthor extends ShownAuthor {
 /** Who vouched for a clear, and from where. */
 export interface ClearedBy {
   user: string;
-  via: "ui" | "agent";
-  /** The agent's explanation, for a clear it asked for. */
+  /** held and automated vouch for text before delivery. */
+  via: "ui" | "agent" | "held" | "automated";
+  /** The agent's explanation, or the held message's id. */
   reason?: string;
 }
 
@@ -48,6 +49,8 @@ export interface AuthorStore {
   listTree(conversationId: string): Promise<ResolvedAuthor[]>;
   /** Moves unchanged shown rows to history; returns the count. */
   clear(shown: ShownAuthor[], by: ClearedBy): Promise<number>;
+  /** Logs a vouch for undelivered text, which then never taints. */
+  vouch(conversationId: string, author: Author, by: ClearedBy): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -138,6 +141,20 @@ export function createPgAuthorStore(config: { dsn?: string; db?: NodePgDatabase;
         FROM gone`);
       return res.rowCount ?? 0;
     },
+    async vouch(conversationId, author, by) {
+      const at = now();
+      await db.insert(conversationAuthorClears).values({
+        conversationId,
+        kind: author.kind,
+        author: authorKey(author),
+        firstAt: at,
+        lastAt: at,
+        clearedAt: at,
+        clearedBy: by.user,
+        via: by.via,
+        reason: by.reason ?? null,
+      });
+    },
     async close() {
       await ownPool?.end();
     },
@@ -183,6 +200,9 @@ export function createMemoryAuthorStore(
         moved++;
       }
       return moved;
+    },
+    async vouch(conversationId, author, by) {
+      clears.push({ conversationId, kind: author.kind, author: authorKey(author), lastAt: ++clock, ...by });
     },
     async close() {},
   };
