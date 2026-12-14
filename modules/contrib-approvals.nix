@@ -13,6 +13,7 @@ in
     (name: c: lib.mapAttrs (_: lib.mkDefault) ({
       brokerPrefix = "/${name}/approvals";
       pendingPath = "/${name}/approvals/pending";
+      inboxPath = "/${name}/approvals/inbox";
     } // lib.optionalAttrs c.approvals.grants { grantsPrefix = "/${name}/grants"; }))
     raising);
 }

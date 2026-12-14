@@ -2205,6 +2205,34 @@ export async function main(
       // Relay the user's answer to the contrib that asked, shared with the revive re-raise.
       resolveApproval,
       grants,
+      approvalInbox: {
+        contribs: approvalContribs,
+        fetch: async (path, approver) => {
+          const auth = await brokerAuth();
+          if (!auth) return null;
+          const relay = approverForBroker(approver);
+          const res = await fetch(`${auth.url}${path}`, {
+            method: "POST",
+            headers: { ...auth.headers, ...relay.headers },
+            body: relay.body,
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        },
+        conversation: async (key) => {
+          const conv = sessions.get(key as SessionId) ?? (await sessions.getBySandboxKey(key));
+          if (!conv) return undefined;
+          // A subagent is as private as its root.
+          const access = await rootAccess(conv.id);
+          return {
+            id: conv.id,
+            title: conv.title,
+            visibility: access?.visibility ?? conv.visibility ?? "shared",
+            ...(conv.origin ? { origin: conv.origin } : {}),
+          };
+        },
+        warn: (msg, fields) => hostLog.warn(msg, fields),
+      },
       canApproveRequest: async (sessionId, contrib, requestId, approver) => {
         if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === SEAL_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
           const owner = (await rootAccess(sessionId))?.owner;

@@ -147,6 +147,7 @@ pkgs.runCommand "ui-nginx-frame-ancestors"
   proxied PATCH /user-hooks/h1
   proxied GET /user-skills
   proxied GET /sandbox-sizes
+  proxied GET /approval-inbox
 
   # Shell revalidates, hashed assets cache forever, missing ones 404.
   header() { # header <path> <want Cache-Control>

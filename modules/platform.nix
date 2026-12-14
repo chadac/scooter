@@ -456,6 +456,20 @@ in
               silently on a rollout. Set it unless the requests are truly ephemeral.
             '';
           };
+          inboxPath = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            example = "/permissions/approvals/inbox";
+            description = ''
+              Where to list every pending request one person owns or may decide, across
+              conversations (POST `{approver}`). The agent-host merges each contrib's list
+              into the Approvals page, so a named approver can answer a request in a
+              private conversation they cannot open.
+
+              `null` leaves the contrib's requests off that page; they still show in
+              their conversation.
+            '';
+          };
           grantsPrefix = mkOption {
             type = types.nullOr types.str;
             default = null;

@@ -57,6 +57,7 @@ in
       permissions = {
         brokerPrefix = "/permissions/approvals";
         pendingPath = "/permissions/approvals/pending";
+        inboxPath = "/permissions/approvals/inbox";
         grantsPrefix = "/permissions/grants";
       };
     };
