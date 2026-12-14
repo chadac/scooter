@@ -2038,7 +2038,9 @@ export async function main(
     try {
       // Refuse the whole message rather than silently dropping files past the count.
       assertFileCount(input.files, uploadLimits);
-      const owner = sessions.get(sessionId)?.owner;
+      // A new conversation is stamped with this request's owner.
+      const stored = (await sessions.ensureReadable(sessionId as SessionId)) ? sessions.get(sessionId as SessionId) : undefined;
+      const owner = stored ? stored.owner : input.owner;
       if (!isOwnText(author, owner)) {
         // Text that would taint a private conversation waits for its owner.
         const tainting = await taints(author, owner);

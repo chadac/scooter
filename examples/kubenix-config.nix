@@ -119,6 +119,9 @@
       maxFilesPerMessage = 4;
     };
 
+    # Bot messages in private conversations wait for the owner too.
+    privateConversations.automatedSenders = "hold";
+
     # The agent-host trusts an identity header the ingress sets, so auth config
     # goes in `annotations`.
     ingress = {
