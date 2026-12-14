@@ -254,11 +254,10 @@ const CARD_TEXT_MAX = 4000;
 export function heldCardMessage(p: { sender: string; source?: string; text: string; automated?: boolean }): string {
   const text = p.text.length > CARD_TEXT_MAX ? `${p.text.slice(0, CARD_TEXT_MAX)}…` : p.text;
   const from = p.source ? ` via ${p.source}` : "";
-  const quoted = text.split("\n").map((l) => `> ${l}`).join("\n");
   return (
     `${p.sender}${p.automated ? " (automated)" : ""} sent this private conversation a message${from}. ` +
-    `The agent hasn't seen it. **Deliver** vouches for it, so the conversation keeps acting as you; ` +
-    `**Deliver as untrusted** lets it in but stops your credentials, as other people's text does.\n\n${quoted}`
+    `The agent hasn't seen it. Deliver vouches for it, so the conversation keeps acting as you; ` +
+    `Deliver as untrusted lets it in but stops your credentials, as other people's text does.\n\n${text}`
   );
 }
 
