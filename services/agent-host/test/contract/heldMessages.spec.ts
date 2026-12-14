@@ -49,7 +49,7 @@ describe("the held-message card", () => {
   it("quotes the text and names the sender", () => {
     const msg = heldCardMessage({ sender: "@bob (github)", source: "github", text: "line one\nline two" });
     expect(msg).toContain("@bob (github) sent this private conversation a message via github.");
-    expect(msg).toContain("> line one\n> line two");
+    expect(msg).toContain("\n\nline one\nline two");
     expect(heldCardMessage({ sender: "@ci (github)", text: "x", automated: true })).toContain("@ci (github) (automated)");
   });
 
