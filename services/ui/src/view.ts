@@ -5,6 +5,7 @@
  *   /                     -> chat
  *   /settings             -> settings, first tab
  *   /settings/<tab>       -> settings, that tab (built-in or contrib; see resolveTab)
+ *   /approvals            -> the Approvals page
  *   /<view>[/<path>]      -> a contrib view from the manifest (`ui.views`), reading `path`
  *
  * Navigation uses history.pushState and listens to popstate so Back/Forward work, and
@@ -16,7 +17,7 @@ import { useSyncExternalStore } from "react";
 
 import { contribViews } from "./contribManifest.js";
 
-export type View = "chat" | "settings" | "contrib";
+export type View = "chat" | "settings" | "approvals" | "contrib";
 
 /** Where the app is; `viewId` and `viewPath` are set only on a contrib view. */
 export interface Route {
@@ -56,6 +57,7 @@ export const isBuiltinTab = (v: string): v is BuiltinTab => SETTINGS_TABS.some((
  *  `views` is that contrib view, and the rest of the path is its own. */
 export function parsePath(pathname: string, views: readonly string[] = Object.keys(contribViews())): Route {
   const parts = pathname.split("/").filter(Boolean);
+  if (parts[0] === "approvals") return { view: "approvals", tab: DEFAULT_TAB };
   if (parts[0] && views.includes(parts[0])) {
     return { view: "contrib", tab: DEFAULT_TAB, viewId: parts[0], viewPath: parts.slice(1).join("/") };
   }
@@ -105,6 +107,7 @@ export function resolveTab(tab: SettingsTab, list: readonly TabRow[]): SettingsT
 /** The URL for a route — the single place paths are constructed. */
 export function pathFor(view: View, tab: SettingsTab = DEFAULT_TAB, viewId?: string, viewPath = ""): string {
   if (view === "contrib" && viewId) return viewPath ? `/${viewId}/${viewPath}` : `/${viewId}`;
+  if (view === "approvals") return "/approvals";
   return view === "settings" ? `/settings/${tab}` : "/";
 }
 

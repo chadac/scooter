@@ -2467,6 +2467,7 @@ describe("approvals inbox", () => {
           return { requests: rows };
         },
         conversation: async (key) => (key === "c1" ? { id: "c1", title: "Checkout 502s", visibility: "private" } : undefined),
+        person: async (id) => (id === "priya" ? { name: "Priya Patel" } : undefined),
         warn: () => {},
       },
     });
@@ -2481,8 +2482,8 @@ describe("approvals inbox", () => {
       unavailable: [],
       requests: [{
         contrib: "permissions", requestId: "r1", message: "Read prod logs?", kind: "permissions.ask", data: {},
-        owner: "priya", createdAt: 2000, expiresAt: null, summary: "Debugging checkout 502s.", mine: false,
-        canDecide: true, conversation: { id: "c1", title: "Checkout 502s", visibility: "private" }, conversationKey: "c1",
+        owner: "priya", ownerName: "Priya Patel", createdAt: 2000, expiresAt: null, summary: "Debugging checkout 502s.", mine: false,
+        canDecide: true, conversation: { id: "c1", title: "Checkout 502s", visibility: "private" },
       }],
     });
   });

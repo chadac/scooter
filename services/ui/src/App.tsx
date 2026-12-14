@@ -18,6 +18,7 @@ import { ToolGroupOpen } from "./ToolGroupOpen.js";
 import { ToolGroupCompact } from "./ToolGroupCompact.js";
 import { CompactContext } from "./density.js";
 import { SettingsPage } from "./SettingsPage.js";
+import { ApprovalsPage } from "./ApprovalsPage.js";
 import { ContribViewHost } from "./ContribView.js";
 import { contribViews } from "./contribManifest.js";
 import { useRoute } from "./view.js";
@@ -138,7 +139,7 @@ export function App() {
               >
                 <Menu />
               </Button>
-              <PageTitle label={chat ? undefined : view === "settings" ? "Settings" : contribView?.label} />
+              <PageTitle label={chat ? undefined : view === "settings" ? "Settings" : view === "approvals" ? "Approvals" : contribView?.label} />
             </div>
             {chat && (
               <div className="flex shrink-0 items-center gap-2">
@@ -163,6 +164,10 @@ export function App() {
           {view === "settings" ? (
             <div className="min-h-0 flex-1">
               <SettingsPage />
+            </div>
+          ) : view === "approvals" ? (
+            <div className="min-h-0 flex-1">
+              <ApprovalsPage />
             </div>
           ) : route.viewId && contribView ? (
             <div className="min-h-0 flex-1">

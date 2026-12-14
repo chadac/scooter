@@ -45,6 +45,9 @@ export interface InboxEntry {
   data?: Record<string, unknown>;
   options?: Array<{ optionId: string; name: string; kind: string }>;
   owner: string;
+  /** The owner's learned name and email, when known. */
+  ownerName?: string;
+  ownerEmail?: string;
   createdAt: number;
   expiresAt: number | null;
   summary: string | null;
@@ -54,8 +57,6 @@ export interface InboxEntry {
   canDecide: boolean;
   /** Undefined when the conversation is gone; the request still lists. */
   conversation?: InboxConversation;
-  /** The id the broker filed it under (a full id or a sandbox key). */
-  conversationKey: string;
 }
 
 export interface InboxDeps {
@@ -64,6 +65,8 @@ export interface InboxDeps {
   fetch(path: string, approver: ApproverIdentity): Promise<unknown | null>;
   /** The conversation a broker key names; undefined when unknown. */
   conversation(key: string): Promise<InboxConversation | undefined>;
+  /** A user's learned name and email; absent leaves rows with the bare id. */
+  person?(id: string): Promise<{ name?: string; email?: string } | undefined>;
   warn(msg: string, fields: Record<string, unknown>): void;
 }
 
@@ -96,21 +99,29 @@ export async function readInbox(deps: InboxDeps, approver: ApproverIdentity, onl
   const convs = new Map(
     await Promise.all(keys.map(async (k) => [k, await deps.conversation(k).catch(() => undefined)] as const)),
   );
-  const requests = rows.map(({ contrib, r }): InboxEntry => ({
-    contrib,
-    requestId: r.request_id,
-    message: r.message,
-    ...(r.kind ? { kind: r.kind, data: r.data ?? {} } : {}),
-    ...(r.options ? { options: r.options } : {}),
-    owner: r.owner,
-    createdAt: r.created_at,
-    expiresAt: r.expires_at ?? null,
-    summary: r.summary ?? null,
-    mine: r.mine === true,
-    canDecide: r.can_decide === true,
-    conversation: convs.get(r.conversation_id),
-    conversationKey: r.conversation_id,
-  }));
+  const owners = [...new Set(rows.map(({ r }) => r.owner))];
+  const people = new Map(
+    await Promise.all(owners.map(async (o) => [o, await deps.person?.(o).catch(() => undefined)] as const)),
+  );
+  const requests = rows.map(({ contrib, r }): InboxEntry => {
+    const who = people.get(r.owner);
+    return {
+      contrib,
+      requestId: r.request_id,
+      message: r.message,
+      ...(r.kind ? { kind: r.kind, data: r.data ?? {} } : {}),
+      ...(r.options ? { options: r.options } : {}),
+      owner: r.owner,
+      ...(who?.name ? { ownerName: who.name } : {}),
+      ...(who?.email ? { ownerEmail: who.email } : {}),
+      createdAt: r.created_at,
+      expiresAt: r.expires_at ?? null,
+      summary: r.summary ?? null,
+      mine: r.mine === true,
+      canDecide: r.can_decide === true,
+      conversation: convs.get(r.conversation_id),
+    };
+  });
   requests.sort((a, b) => a.createdAt - b.createdAt);
   return { requests, unavailable };
 }

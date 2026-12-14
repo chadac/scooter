@@ -2231,6 +2231,7 @@ export async function main(
             ...(conv.origin ? { origin: conv.origin } : {}),
           };
         },
+        person: identityStore ? (id) => identityStore.get(id) : undefined,
         warn: (msg, fields) => hostLog.warn(msg, fields),
       },
       canApproveRequest: async (sessionId, contrib, requestId, approver) => {
