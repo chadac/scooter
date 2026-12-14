@@ -23,16 +23,19 @@ def tools(asks: "PermissionAsks") -> McpTools:
 
     @mcp.tool
     async def permissions_request(provider: str, capability: str, scope: dict[str, str | list[str]], minutes: int,
-                                  reason: str, ctx: ToolContext = ToolContextDep) -> ToolResult:
+                                  reason: str, summary: str = "", ctx: ToolContext = ToolContextDep) -> ToolResult:
         """Ask ahead for an `ask` capability, so the requests it covers run without a card each.
 
         `scope` names every one of the capability's scope keys (a denial that asks for
         approval says which); each value is a glob, or a list of globs, e.g.
         {"namespace": "payments", "name": ["db-*"]}. `minutes` is at most the
         capability's ttl. A person approves it in the conversation; a message tells you
-        the outcome."""
+        the outcome.
+
+        `summary` describes the task in a sentence or two (300 characters at most). Approvers
+        outside a private conversation see only it and `reason`, so make it stand alone."""
         try:
-            req = await asks.request(ctx.identity, provider, capability, scope, minutes, reason)
+            req = await asks.request(ctx.identity, provider, capability, scope, minutes, reason, summary)
         except AskError as e:
             return ToolResult.error(str(e))
         return ToolResult.ok(json.dumps(Approvals.pending_result(req)))

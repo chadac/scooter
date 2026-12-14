@@ -52,6 +52,7 @@ class ApprovalRequests(Base):
     decided_by: Mapped[Optional[str]] = mapped_column(String)
     decided_at: Mapped[Optional[int]] = mapped_column(BigInteger)
     expires_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    summary: Mapped[Optional[str]] = mapped_column(Text)
 
 
 class PermissionGrants(Base):
