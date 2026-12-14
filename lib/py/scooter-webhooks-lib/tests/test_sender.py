@@ -51,3 +51,10 @@ def test_a_queued_message_keeps_its_sender_and_drops_an_unreadable_one():
     assert _stored_sender(None) is None
     assert _stored_sender({"provider": "github"}) is None
     assert _stored_sender({**s.to_payload(), "level": 0}) is None
+
+
+def test_an_automated_sender_says_so_and_a_person_omits_it():
+    bot = Sender("github", "1", "ci[bot]", automated=True)
+    assert bot.to_payload()["automated"] is True
+    assert Sender.from_payload(bot.to_payload()) == bot
+    assert "automated" not in Sender("github", "2", "alice").to_payload()

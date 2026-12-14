@@ -23,6 +23,8 @@ export interface IdentityRegistry {
   link(ref: IdentityRef, user: string): Promise<void>;
   /** Unlink the user's account, so its messages taint again. */
   unlink(provider: string, user: string): Promise<void>;
+  /** The Scooter user the identity is linked to, or null. */
+  userOf(id: string): Promise<string | null>;
   close(): Promise<void>;
 }
 
@@ -94,6 +96,10 @@ export function createPgIdentityRegistry(config: { dsn?: string; db?: NodePgData
         .set({ scooterUser: null, updatedAt: now() })
         .where(and(eq(identities.provider, provider), eq(identities.scooterUser, user)));
     },
+    async userOf(id) {
+      const rows = await db.select({ user: identities.scooterUser }).from(identities).where(eq(identities.id, id));
+      return rows[0]?.user ?? null;
+    },
     async close() {
       await ownPool?.end();
     },
@@ -123,6 +129,10 @@ export function createMemoryIdentityRegistry(): IdentityRegistry & { rows: Map<s
       rows.set(keyOf(ref), { ...ref, displayName: prev?.displayName, id: prev?.id ?? randomUUID(), scooterUser: user });
     },
     unlink,
+    async userOf(id) {
+      for (const r of rows.values()) if (r.id === id) return r.scooterUser ?? null;
+      return null;
+    },
     async close() {},
   };
 }

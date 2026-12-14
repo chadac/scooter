@@ -104,3 +104,8 @@ async def test_a_comment_queued_before_its_conversation_keeps_its_sender():
             "repository": REPO,
         })
     assert store.call_args.args[4] == Sender("github", "101", "alice", Level.MEMBER)
+
+
+@pytest.mark.parametrize(("kind", "automated"), [("Bot", True), ("User", False), (None, False)])
+def test_a_bot_account_is_automated(kind, automated):
+    assert sender_from({"login": "x", "id": 1, "type": kind}).automated is automated

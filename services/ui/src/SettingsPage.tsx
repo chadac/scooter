@@ -61,6 +61,7 @@ import { useIsPhone } from "./mobileNav.js";
 import { ContribTabBody } from "./contribTabs.js";
 import type { ContribSettingsTab } from "./contribTypes.js";
 import { AppearanceSection } from "./AppearanceSection.js";
+import { PrivacySection } from "./PrivacySection.js";
 import { Button } from "@/components/ui/button";
 import { HomeButton } from "./PhoneHeader.js";
 import { ErrorState } from "@/components/ui/error-state";
@@ -1518,6 +1519,7 @@ const TAB_BODIES: Record<BuiltinTab, FC> = {
   tasks: ScheduledTasksSection,
   skills: SkillsSection,
   hooks: HooksSection,
+  privacy: PrivacySection,
   claude: ClaudeAgentSection,
   appearance: AppearanceSection,
   users: UsersSection,

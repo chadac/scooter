@@ -71,3 +71,11 @@ async def test_a_forwarded_comment_carries_its_sender():
          patch.object(jira_h.db, "get_conversation_for_resource", AsyncMock(return_value=None)):
         await jira_h._handle_comment(payload)
     assert send.call_args.kwargs["sender"] == alice
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "automated"), [("app", True), ("atlassian", False), ("customer", False)])
+async def test_an_app_account_is_automated(kind, automated):
+    with patch.object(senders, "can_edit_issues", AsyncMock(return_value=True)):
+        s = await senders.sender_of(_acct(kind), ISSUE)
+    assert s.automated is automated

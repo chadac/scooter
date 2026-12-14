@@ -179,8 +179,35 @@ describe("parseInboundSender", () => {
     expect(parseInboundSender("github:alice")).toBeUndefined();
   });
 
+  it("keeps the automated flag only when it is true", () => {
+    expect(parseInboundSender({ ...ok, automated: true })?.automated).toBe(true);
+    expect(parseInboundSender({ ...ok, automated: "yes" })).not.toHaveProperty("automated");
+    expect(parseInboundSender(ok)).not.toHaveProperty("automated");
+  });
+
   it("refuses an off-scale level", () => {
     expect(parseInboundSender({ ...ok, level: 50 })).toBeUndefined();
     expect(parseInboundSender({ ...ok, level: "40" })).toBeUndefined();
+  });
+});
+
+describe("/agui with a held or dropped message", () => {
+  it("closes the caller's stream with RUN_FINISHED when no run starts", async () => {
+    const server = createAguiServer();
+    server.onPrompt(async () => "no-run");
+    await server.listen(0);
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.port()}/agui`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "text/event-stream" },
+        body: JSON.stringify({ ...MSG, runId: "r1" }),
+        signal: AbortSignal.timeout(5000),
+      });
+      const body = await res.text();
+      expect(body).toContain('"type":"RUN_FINISHED"');
+      expect(body).toContain('"runId":"r1"');
+    } finally {
+      await server.close();
+    }
   });
 });

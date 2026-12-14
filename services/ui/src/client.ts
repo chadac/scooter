@@ -899,6 +899,41 @@ export async function setUserHookEnabled(config: AgentHostConfig, id: string, en
   if (!res.ok) await skillError(res);
 }
 
+/** What private conversations do with bot and app messages. */
+export type AutomatedPolicy = "trust" | "hold" | "untrusted" | "drop";
+
+export interface UserPrivacyView {
+  configurable: boolean;
+  /** The deployment's policy, used while `automatedSenders` is null. */
+  default: AutomatedPolicy;
+  automatedSenders: AutomatedPolicy | null;
+}
+
+/** The caller's privacy settings, or null if unavailable. */
+export async function loadUserPrivacy(config: AgentHostConfig): Promise<UserPrivacyView | null> {
+  try {
+    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/user-privacy`, { headers: authHeaders(config) });
+    if (!res.ok) {
+      console.warn(`[client] loadUserPrivacy: HTTP ${res.status}`);
+      return null;
+    }
+    return (await res.json()) as UserPrivacyView;
+  } catch (e) {
+    console.warn("[client] loadUserPrivacy failed:", e);
+    return null;
+  }
+}
+
+/** Sets the caller's bot policy; null restores the default. */
+export async function setAutomatedSenders(config: AgentHostConfig, policy: AutomatedPolicy | null): Promise<void> {
+  const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/user-privacy`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", ...authHeaders(config) },
+    body: JSON.stringify({ automatedSenders: policy }),
+  });
+  if (!res.ok) await skillError(res);
+}
+
 /** Which conversations to list: the caller's own ("mine", default) or all. */
 export type ConversationScope = "mine" | "all";
 

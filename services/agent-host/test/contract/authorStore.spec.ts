@@ -48,6 +48,15 @@ describe("pg author store", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("vouches straight into the clear history, writing no author row", async () => {
+    const { db, calls } = recordingDb();
+    await createPgAuthorStore({ db, now: () => 4 }).vouch("c1", { kind: "identity", id: "i-1" }, { user: "alice", via: "held", reason: "held-1" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].sql).toMatch(/insert into "conversation_author_clears"/i);
+    expect(calls[0].sql).not.toMatch(/"conversation_authors"/);
+    expect(calls[0].params).toEqual(expect.arrayContaining(["c1", "identity", "i-1", 4, "alice", "held", "held-1"]));
+  });
+
   it("reads the whole tree and resolves identities through their link", async () => {
     const { db, calls } = recordingDb([
       { conversation_id: "root", kind: "identity", author: "i-1", last_at: "3", user: "alice", provider: "github", handle: "al" },

@@ -33,6 +33,7 @@ def sender_from(user: dict | None, association: str | None = None) -> Sender | N
         external_id=str(uid),
         handle=user.get("login") or "",
         level=association_level(association),
+        automated=user.get("type") == "Bot",
     )
 
 
