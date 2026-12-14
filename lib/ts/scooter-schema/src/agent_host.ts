@@ -138,7 +138,38 @@ export const conversationAuthorClears = pgTable("conversation_author_clears", {
 	reason: text(),
 }, (table) => [
 	index("conversation_author_clears_by_conversation").using("btree", table.conversationId.asc().nullsLast().op("text_ops")),
-	check("conversation_author_clears_via_check", sql`via = ANY (ARRAY['ui'::text, 'agent'::text])`),
+	check("conversation_author_clears_via_check", sql`via = ANY (ARRAY['ui'::text, 'agent'::text, 'held'::text, 'automated'::text])`),
+]);
+
+export const heldMessages = pgTable("held_messages", {
+	id: text().primaryKey().notNull(),
+	conversationId: text("conversation_id").notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	createdAt: bigint("created_at", { mode: "number" }).notNull(),
+	text: text().notNull(),
+	attachments: jsonb().default({}).notNull(),
+	source: text(),
+	provider: text(),
+	authorKind: text("author_kind").notNull(),
+	author: text().notNull(),
+	senderLevel: integer("sender_level"),
+	state: text().notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	decidedAt: bigint("decided_at", { mode: "number" }),
+	decidedBy: text("decided_by"),
+}, (table) => [
+	index("held_messages_by_conversation").using("btree", table.conversationId.asc().nullsLast().op("int8_ops"), table.createdAt.asc().nullsLast().op("int8_ops")),
+	check("held_messages_author_kind_check", sql`author_kind = ANY (ARRAY['identity'::text, 'user'::text, 'unknown'::text])`),
+	check("held_messages_state_check", sql`state = ANY (ARRAY['held'::text, 'approved'::text, 'untrusted'::text, 'dropped'::text, 'delivered'::text])`),
+]);
+
+export const userPrivacySettings = pgTable("user_privacy_settings", {
+	owner: text().primaryKey().notNull(),
+	automatedSenders: text("automated_senders").notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (table) => [
+	check("user_privacy_settings_automated_senders_check", sql`automated_senders = ANY (ARRAY['trust'::text, 'hold'::text, 'untrusted'::text, 'drop'::text])`),
 ]);
 
 export const userConversationMetadata = pgTable("user_conversation_metadata", {

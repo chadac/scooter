@@ -76,4 +76,11 @@ async def sender_of(account: dict | None, issue: dict) -> Sender | None:
     else:
         level = Level.UNKNOWN
     name = account.get("displayName") or None
-    return Sender(provider="jira", external_id=account_id, handle=name or account_id, level=level, display_name=name)
+    return Sender(
+        provider="jira",
+        external_id=account_id,
+        handle=name or account_id,
+        level=level,
+        display_name=name,
+        automated=kind == "app",
+    )

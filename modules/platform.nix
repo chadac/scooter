@@ -1282,6 +1282,28 @@ in
       '';
     };
 
+    privateConversations = {
+      automatedSenders = mkOption {
+        type = types.enum [ "trust" "hold" "untrusted" "drop" ];
+        default = "trust";
+        description = ''
+          What a private conversation does with a webhook message from a bot or app
+          account (a GitHub `Bot`, a Slack app, a Jira app, a GitLab access token), when
+          the user hasn't chosen in Settings → Privacy. Messages from people are always
+          held for the owner's approval.
+
+          - `trust`: delivered at once, and the conversation keeps using the owner's
+            credentials. Bot text is often built from other people's input, such as a
+            pull request title in a CI comment, so it can steer the agent while it acts
+            as the owner.
+          - `hold`: held for the owner's approval, like a person's message.
+          - `untrusted`: delivered at once, and the conversation stops using the
+            owner's credentials.
+          - `drop`: never reaches the agent.
+        '';
+      };
+    };
+
     # File attachments (non-image) in the chat UI. Every layer is derived from these
     # two numbers: the agent-host's checks, the caps the UI reads from /whoami, the ui
     # nginx body limit on /agui and, for ingress-nginx, the Ingress's proxy-body-size.
@@ -1791,6 +1813,18 @@ in
             Authors a conversation's owner vouched for, which no longer taint it. A history
             of every clear: who cleared which author, when, and from the UI or the agent.'';
         };
+        held_messages = {
+          writers = [ "agent-host" ];
+          note = ''
+            Webhook messages to a private conversation from someone other than its owner,
+            waiting for the owner to deliver or drop them. Nothing reads them but agent-host.'';
+        };
+        user_privacy_settings = {
+          writers = [ "agent-host" ];
+          note = ''
+            Each user's choice for automated senders (bots) in their private conversations,
+            set in the settings page and read when a webhook message arrives.'';
+        };
         role_members = {
           writers = [ "agent-host" ];
           readers = [ "broker" ];
@@ -2027,6 +2061,7 @@ in
                   # UI in /whoami's `limits`.
                   { name = "FILE_MAX_BYTES"; value = toString cfg.uploads.maxFileBytes; }
                   { name = "FILE_MAX_PER_MESSAGE"; value = toString cfg.uploads.maxFilesPerMessage; }
+                  { name = "AUTOMATED_SENDERS_POLICY"; value = cfg.privateConversations.automatedSenders; }
                   # Agent identity and skills, written into the per-conversation
                   # .goosehints; SKILLS_DIR is the ConfigMap mount.
                   { name = "AGENT_NAME"; value = cfg.agent.name; }

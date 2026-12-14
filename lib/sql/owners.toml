@@ -47,6 +47,9 @@ conversation_jobs          = { writers = ["agent-host"], readers = [] }
 # (re)assigns host_pod. A writer implies read, so none are also readers.
 # The broker reads it to resolve the conversations its users filed.
 conversations              = { writers = ["agent-host", "conversation-router", "conversation-controller"], readers = ["broker"] }
+# Webhook messages to a private conversation from someone other than its owner,
+# waiting for the owner to deliver or drop them. Nothing reads them but agent-host.
+held_messages              = { writers = ["agent-host"], readers = [] }
 # One account in one system (scooter, github, gitlab, slack, jira), keyed by the
 # system's stable id. Every inbound message's sender is one of these.
 identities                 = { writers = ["agent-host"], readers = [] }
@@ -60,6 +63,9 @@ user_conversation_metadata = { writers = ["conversation-router"], readers = ["br
 user_hook_settings         = { writers = ["agent-host"], readers = [] }
 # Users' own hooks, run after the deployment's in their conversations.
 user_hooks                 = { writers = ["agent-host"], readers = [] }
+# Each user's choice for automated senders (bots) in their private conversations,
+# set in the settings page and read when a webhook message arrives.
+user_privacy_settings      = { writers = ["agent-host"], readers = [] }
 # Per-user skills authored in the settings page, injected into that user's conversations
 # next to the deployment-wide `agent-skills` ConfigMap. agent-host both serves the CRUD
 # and reads them at conversation start, so it is the only writer and there are no

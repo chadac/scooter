@@ -155,6 +155,8 @@ export interface InboundSender {
   handle: string;
   displayName?: string;
   level: number;
+  /** A bot or app account, by the platform's flag; absent means a person. */
+  automated?: boolean;
 }
 
 /** The sender providers a contrib may report; "scooter" identities are never sent in. */
@@ -171,7 +173,14 @@ export function parseInboundSender(raw: unknown): InboundSender | undefined {
   if (typeof r.handle !== "string") return undefined;
   if (typeof r.level !== "number" || !CONTRIB_LEVELS.has(r.level)) return undefined;
   const displayName = typeof r.displayName === "string" && r.displayName !== "" ? r.displayName : undefined;
-  return { provider: r.provider, externalId: r.externalId, handle: r.handle, level: r.level, ...(displayName ? { displayName } : {}) };
+  return {
+    provider: r.provider,
+    externalId: r.externalId,
+    handle: r.handle,
+    level: r.level,
+    ...(displayName ? { displayName } : {}),
+    ...(r.automated === true ? { automated: true } : {}),
+  };
 }
 
 /** One connected UI client subscribed to a session's event stream. */
@@ -212,7 +221,8 @@ export interface AguiServer {
   /** The bound port after listen(), or undefined if not listening. */
   port(): number | undefined;
   close(): Promise<void>;
-  onPrompt(handler: (sessionId: SessionId, input: RunAgentInput) => Promise<void>): void;
+  /** "no-run": held or dropped, so no run closes the stream. */
+  onPrompt(handler: (sessionId: SessionId, input: RunAgentInput) => Promise<void | "no-run">): void;
   /** Answer a pending permission request (toolCallId -> optionId). */
   /** Resume a paused run with the user's interrupt answer; `ok:false` means the run could not accept it, so the resume branch closes the SSE with a RUN_ERROR. */
   onResume(
@@ -258,7 +268,7 @@ export function createAguiServer(): AguiServer {
   const inFlight = new Set<ServerResponse>();
 
   let promptHandler:
-    | ((sessionId: SessionId, input: RunAgentInput) => Promise<void>)
+    | ((sessionId: SessionId, input: RunAgentInput) => Promise<void | "no-run">)
     | undefined;
   let resumeHandler:
     | ((
@@ -561,8 +571,13 @@ export function createAguiServer(): AguiServer {
       // is already sent, so emit a RUN_ERROR on this stream and close it rather than let
       // the outer catch end it with an unparseable raw error.
       try {
-        await promptHandler?.(sessionId, { threadId: sessionId, text, model, provider: pickedProvider, priority: input.priority, owner, images, files, source: input.source, sender, author });
+        const outcome = await promptHandler?.(sessionId, { threadId: sessionId, text, model, provider: pickedProvider, priority: input.priority, owner, images, files, source: input.source, sender, author });
         // promptHandler drives the run; RUN_FINISHED/RUN_ERROR close the stream.
+        if (outcome === "no-run" && !res.writableEnded) {
+          set.delete(res);
+          write(res, { type: "RUN_FINISHED", threadId: sessionId, runId: input.runId ?? `no-run-${Date.now()}` });
+          res.end();
+        }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         // An unknown id is a caller bug rather than a run failure, but the SSE head is

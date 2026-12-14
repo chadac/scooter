@@ -108,3 +108,17 @@ async def test_a_forwarded_note_carries_its_sender():
          patch.object(gitlab_h.db, "get_conversation_for_resource", AsyncMock(return_value=None)):
         await gitlab_h._handle_note(payload)
     assert send.call_args.kwargs["sender"] == alice
+
+
+@pytest.mark.parametrize(
+    ("user", "automated"),
+    [
+        ({"username": "project_7_bot_3f2a"}, True),
+        ({"username": "group_12_bot"}, True),
+        ({"username": "renovate", "bot": True}, True),
+        ({"username": "project_7_botanist"}, False),
+        ({"username": "alice"}, False),
+    ],
+)
+def test_access_token_and_flagged_users_are_bots(user, automated):
+    assert senders.is_bot(user) is automated

@@ -413,7 +413,13 @@ export interface SessionManager {
    *  the run would resend a message the agent already has; `source` tags it as a system event.
    *  A `priority` (PRIORITY_INTERRUPT) preempts the running turn at its next tool-call boundary.
    *  Finding or reviving still throws. */
-  enqueueByThread(threadId: ThreadId, text: string, source?: string, priority?: number): Promise<void>;
+  enqueueByThread(
+    threadId: ThreadId,
+    text: string,
+    source?: string,
+    priority?: number,
+    message?: { images?: PromptImage[]; files?: PromptFile[]; provider?: string; sender?: MessageSender },
+  ): Promise<void>;
   /** Switch a running conversation's model mid-turn for the switch_model tool, cancelling the
    *  in-flight run, rebuilding goose on the new model and re-nudging it to continue; a no-op if
    *  `model` is current, throws on an unknown conversation, and returns whether a switch happened. */
@@ -1787,8 +1793,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await run;
     },
 
-    async enqueueByThread(threadId, text, source, priority) {
-      const { run } = await queueByThread(threadId, text, undefined, priority, undefined, undefined, source);
+    async enqueueByThread(threadId, text, source, priority, message) {
+      const { run } = await queueByThread(threadId, text, undefined, priority, message?.images, message?.files, source, message?.provider, message?.sender);
       // The bridge records a failed run in the conversation itself; nobody awaits this one.
       run?.catch((err: unknown) => log.warn("queued prompt failed", { conversation_id: threadId, error: formatError(err) }));
     },

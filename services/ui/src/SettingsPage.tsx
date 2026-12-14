@@ -60,6 +60,7 @@ import { useSessions } from "./sessions.js";
 import { ContribTabBody } from "./contribTabs.js";
 import type { ContribSettingsTab } from "./contribTypes.js";
 import { AppearanceSection } from "./AppearanceSection.js";
+import { PrivacySection } from "./PrivacySection.js";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { cn } from "@/lib/utils";
@@ -1516,6 +1517,7 @@ const TAB_BODIES: Record<BuiltinTab, FC> = {
   tasks: ScheduledTasksSection,
   skills: SkillsSection,
   hooks: HooksSection,
+  privacy: PrivacySection,
   claude: ClaudeAgentSection,
   appearance: AppearanceSection,
   users: UsersSection,

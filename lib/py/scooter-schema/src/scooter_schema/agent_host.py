@@ -31,7 +31,7 @@ class ConversationAssets(Base):
 class ConversationAuthorClears(Base):
     __tablename__ = 'conversation_author_clears'
     __table_args__ = (
-        CheckConstraint("via = ANY (ARRAY['ui'::text, 'agent'::text])", name='conversation_author_clears_via_check'),
+        CheckConstraint("via = ANY (ARRAY['ui'::text, 'agent'::text, 'held'::text, 'automated'::text])", name='conversation_author_clears_via_check'),
         PrimaryKeyConstraint('id', name='conversation_author_clears_pkey'),
         Index('conversation_author_clears_by_conversation', 'conversation_id')
     )
@@ -168,6 +168,30 @@ class Conversations(Base):
     user_conversation_metadata: Mapped[list['UserConversationMetadata']] = relationship('UserConversationMetadata', back_populates='conversation')
 
 
+class HeldMessages(Base):
+    __tablename__ = 'held_messages'
+    __table_args__ = (
+        CheckConstraint("author_kind = ANY (ARRAY['identity'::text, 'user'::text, 'unknown'::text])", name='held_messages_author_kind_check'),
+        CheckConstraint("state = ANY (ARRAY['held'::text, 'approved'::text, 'untrusted'::text, 'dropped'::text, 'delivered'::text])", name='held_messages_state_check'),
+        PrimaryKeyConstraint('id', name='held_messages_pkey'),
+        Index('held_messages_by_conversation', 'conversation_id', 'created_at')
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    text_: Mapped[str] = mapped_column('text', Text, nullable=False)
+    attachments: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    author_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    author: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[Optional[str]] = mapped_column(Text)
+    provider: Mapped[Optional[str]] = mapped_column(Text)
+    sender_level: Mapped[Optional[int]] = mapped_column(Integer)
+    decided_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    decided_by: Mapped[Optional[str]] = mapped_column(Text)
+
+
 class Identities(Base):
     __tablename__ = 'identities'
     __table_args__ = (
@@ -225,6 +249,18 @@ class UserHooks(Base):
     timeout_sec: Mapped[int] = mapped_column(Integer, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('true'))
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class UserPrivacySettings(Base):
+    __tablename__ = 'user_privacy_settings'
+    __table_args__ = (
+        CheckConstraint("automated_senders = ANY (ARRAY['trust'::text, 'hold'::text, 'untrusted'::text, 'drop'::text])", name='user_privacy_settings_automated_senders_check'),
+        PrimaryKeyConstraint('owner', name='user_privacy_settings_pkey')
+    )
+
+    owner: Mapped[str] = mapped_column(Text, primary_key=True)
+    automated_senders: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 

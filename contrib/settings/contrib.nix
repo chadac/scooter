@@ -9,6 +9,7 @@ let
     { id = "skills"; label = "Skills"; }
     { id = "hooks"; label = "Hooks"; }
     { id = "tasks"; label = "Scheduled Tasks"; }
+    { id = "privacy"; label = "Privacy"; }
     { id = "claude"; label = "Bring Your Own Claude"; }
   ];
   contribTabs = lib.concatLists (lib.mapAttrsToList

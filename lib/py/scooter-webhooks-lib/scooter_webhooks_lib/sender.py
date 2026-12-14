@@ -37,6 +37,8 @@ class Sender:
     handle: str
     level: Level = Level.UNKNOWN
     display_name: str | None = None
+    # A bot or app account, by the platform's own flag.
+    automated: bool = False
 
     def __post_init__(self) -> None:
         if self.provider not in PROVIDERS:
@@ -56,6 +58,8 @@ class Sender:
         }
         if self.display_name:
             out["displayName"] = self.display_name
+        if self.automated:
+            out["automated"] = True
         return out
 
     @classmethod
@@ -67,6 +71,7 @@ class Sender:
             handle=data.get("handle", ""),
             level=Level(data.get("level", Level.UNKNOWN)),
             display_name=data.get("displayName"),
+            automated=bool(data.get("automated", False)),
         )
 
 

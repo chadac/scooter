@@ -119,6 +119,20 @@ import {
   type UntaintAnswerDeps,
   type UntaintRequest,
 } from "./session/taint.js";
+import {
+  answerHeld as answerHeldCard,
+  createMemoryHeldMessageStore,
+  createPgHeldMessageStore,
+  createPgPrivacySettingsStore,
+  DEFAULT_AUTOMATED_POLICY,
+  HELD_CONTRIB,
+  heldCardEvent,
+  heldCardMessage,
+  inboundAction,
+  parseAutomatedPolicy,
+  type HeldAttachments,
+  type HeldDeps,
+} from "./session/heldMessages.js";
 import { SEAL_CONTRIB, answerSeal, sealMessage, sealReasonOf, type SealAnswerDeps } from "./session/seal.js";
 import { MAKE_PRIVATE_CONTRIB, answerMakePrivate, makePrivateMessage, type MakePrivateAnswerDeps } from "./session/makePrivate.js";
 import {
@@ -1232,6 +1246,15 @@ export async function main(
   const authorStore = agentHostDsn
     ? createPgAuthorStore({ db: agentHostDb })
     : createMemoryAuthorStore({ family: (id) => conversationTree(sessions, id) });
+  // Without a database, held messages last until a restart.
+  const heldMessages = agentHostDsn ? createPgHeldMessageStore({ db: agentHostDb }) : createMemoryHeldMessageStore();
+  const privacySettings = agentHostDsn ? createPgPrivacySettingsStore({ db: agentHostDb }) : undefined;
+  const automatedDefault = (() => {
+    const raw = process.env.AUTOMATED_SENDERS_POLICY;
+    const policy = parseAutomatedPolicy(raw);
+    if (raw && !policy) hostLog.warn("AUTOMATED_SENDERS_POLICY is not trust, hold, untrusted or drop; using the default", { value: raw });
+    return policy ?? DEFAULT_AUTOMATED_POLICY;
+  })();
   // Without a database every hook stays on.
   const userHookSettings = agentHostDsn ? createPgUserHookSettingsStore({ db: agentHostDb }) : undefined;
   // Without a database nobody has hooks of their own.
@@ -1637,6 +1660,49 @@ export async function main(
   };
   const answerUntaint = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
     answerUntaintCard(untaintDeps, id, requestId, optionId, approver);
+  const heldDeps: HeldDeps = {
+    owner: async (id) => (await rootAccess(id))?.owner,
+    held: heldMessages,
+    authors: authorStore,
+    deliver: (m) =>
+      sessions.enqueueByThread(m.conversationId as never, m.text, m.source, undefined, {
+        images: m.attachments.images,
+        files: m.attachments.files,
+        provider: m.provider,
+        sender: m.author.kind === "identity" ? { id: m.author.id, level: m.senderLevel ?? 100 } : undefined,
+      }),
+  };
+  const answerHeld = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
+    answerHeldCard(heldDeps, id, requestId, optionId, approver);
+  /** Whether `author`'s text stops the tree acting as `owner`. */
+  const taints = async (author: Author, owner: string | undefined): Promise<boolean> => {
+    if (author.kind === "identity") return !owner || (await identityRegistry.userOf(author.id)) !== owner;
+    return !isOwnText(author, owner);
+  };
+  /** Stores a message and shows the owner its card. */
+  const holdMessage = async (
+    sessionId: string,
+    m: { text: string; author: Author; images: HeldAttachments["images"]; files: HeldAttachments["files"]; source?: string; provider?: string; level?: number },
+    who: { label: string; automated: boolean },
+  ): Promise<void> => {
+    const id = `held-${randomUUID()}`;
+    const at = Date.now();
+    await heldMessages.add({
+      id,
+      conversationId: sessionId,
+      createdAt: at,
+      text: m.text,
+      attachments: { images: m.images, files: m.files },
+      source: m.source,
+      provider: m.provider,
+      author: m.author,
+      senderLevel: m.level,
+    });
+    const card = heldCardEvent(sessionId, id, heldCardMessage({ sender: who.label, source: m.source, text: m.text, automated: who.automated }), at);
+    // Not broadcast: a terminal event ends every run-scoped stream.
+    await store.appendEvent(sessionId as SessionId, card);
+    hostLog.info("held a message for the owner", { conversation_id: sessionId, held_id: id, author_kind: m.author.kind });
+  };
   const privateDeps: MakePrivateAnswerDeps = {
     access: rootAccess,
     makePrivate: async (id) => {
@@ -1683,7 +1749,6 @@ export async function main(
     );
   };
 
-  /** Untaint, make-private, seal and workspace cards are answered here. */
   /** Summarize a summary-less request from the conversation and store it broker-side. */
   const describeApprovalForBroker = (conversationId: string, contrib: string, requestId: string) =>
     describeApproval(
@@ -1723,6 +1788,7 @@ export async function main(
       requestId,
     );
 
+  /** Untaint, make-private, seal, workspace and held-message cards are answered here. */
   const resolveApproval = (
     sessionId: string,
     contrib: string,
@@ -1739,7 +1805,9 @@ export async function main(
           ? answerSealFromLog(sessionId, requestId, optionId, approver)
           : contrib === WORKSPACE_EXPAND_CONTRIB
             ? answerWorkspace(sessionId, requestId, optionId, approver)
-            : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver, result);
+            : contrib === HELD_CONTRIB
+              ? answerHeld(sessionId, requestId, optionId, approver)
+              : resolveApprovalForBroker(sessionId, contrib, requestId, optionId, approver, result);
 
   // One HTTP client to the scheduler service, shared by the agent MCP tools and the UI
   // settings proxy, with every call scoped to an owner.
@@ -1970,8 +2038,36 @@ export async function main(
     try {
       // Refuse the whole message rather than silently dropping files past the count.
       assertFileCount(input.files, uploadLimits);
-      // Recorded before delivery: unrecorded text would leave the conversation untainted.
-      if (!isOwnText(author, sessions.get(sessionId)?.owner)) await authorStore.record(sessionId, author);
+      const owner = sessions.get(sessionId)?.owner;
+      if (!isOwnText(author, owner)) {
+        // Text that would taint a private conversation waits for its owner.
+        const tainting = await taints(author, owner);
+        const access = tainting ? await rootAccess(sessionId) : undefined;
+        const automated = input.sender?.automated === true;
+        const action = inboundAction({
+          // An ownerless tree has nobody to ask.
+          visibility: access?.owner ? access.visibility : undefined,
+          tainting,
+          automated,
+          policy: (access?.owner && automated ? await privacySettings?.get(access.owner) : undefined) ?? automatedDefault,
+        });
+        if (action === "hold") {
+          const label = input.sender ? `@${input.sender.handle} (${input.sender.provider})` : "Someone unidentified";
+          await holdMessage(
+            sessionId,
+            { text: input.text, author, images: promptImages, files: promptFiles, source: input.source, provider: input.provider, level: sender?.level },
+            { label, automated },
+          );
+          return "no-run";
+        }
+        if (action === "drop") {
+          hostLog.info("dropped an automated sender's message to a private conversation", { conversation_id: sessionId });
+          return "no-run";
+        }
+        // Recorded first: unrecorded text would leave the tree untainted.
+        if (action === "vouch") await authorStore.vouch(sessionId, author, { user: access!.owner!, via: "automated" });
+        else await authorStore.record(sessionId, author);
+      }
       await sessions.promptByThread(sessionId, input.text, model, input.priority, input.owner, promptImages, promptFiles, input.source, input.provider, sender);
     } catch (err) {
       // The run could not start, so persist a RUN_ERROR to the durable log so a reattaching
@@ -2184,6 +2280,8 @@ export async function main(
       hooks: config.hooks,
       userHookSettings,
       userHookStore,
+      privacySettings,
+      automatedDefault,
       themesDir: config.themesDir,
       userThemes,
       // Settings tabs reach their contrib's broker half as the signed-in user.
@@ -2288,7 +2386,7 @@ export async function main(
         warn: (msg, fields) => hostLog.warn(msg, fields),
       },
       canApproveRequest: async (sessionId, contrib, requestId, approver) => {
-        if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === SEAL_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
+        if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === SEAL_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB || contrib === HELD_CONTRIB) {
           const owner = (await rootAccess(sessionId))?.owner;
           return { canApprove: !!owner && approver.id === owner };
         }
