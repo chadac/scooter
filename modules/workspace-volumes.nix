@@ -1,5 +1,5 @@
 # The per-conversation sandbox's PVCs, typed with kubenix's generated k8s definitions and
-# rendered for the agent-host provisioner (SANDBOX_VOLUME_CLAIMS), which builds the claims.
+# rendered for the agent-host provisioner (WORKSPACE_VOLUME_CLAIMS), which builds the claims.
 
 { config, lib, ... }:
 

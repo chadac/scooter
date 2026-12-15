@@ -46,9 +46,9 @@ def test_env_lookup_is_case_insensitive(monkeypatch):
 
 def test_a_subclass_may_override_a_default_without_touching_the_base():
     class Sub(ScooterBaseSettings):
-        agent_host_url: str = "http://agent-host.agent-sandbox.svc.cluster.local:8080"
+        agent_host_url: str = "http://agent-host.scooter.svc.cluster.local:8080"
 
-    assert Sub().agent_host_url == "http://agent-host.agent-sandbox.svc.cluster.local:8080"
+    assert Sub().agent_host_url == "http://agent-host.scooter.svc.cluster.local:8080"
     assert ScooterBaseSettings().agent_host_url == ""
 
 

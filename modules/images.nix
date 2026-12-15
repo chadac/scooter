@@ -5,10 +5,13 @@ let
   inherit (lib) mkOption types literalExpression;
   cfg = config.scooter;
 
-  # TODO(remove next release): definitions under the old image name.
-  oldImageDefs = lib.concatMap
-    (d: lib.optional (builtins.isAttrs d.value && d.value ? agent-sandbox-os) d.value.agent-sandbox-os)
+  # TODO(remove next release): renamed images, old name -> new name.
+  renamedImages = { agent-sandbox-os = "agent-workspace-os"; agent-sandbox-ui = "agent-ui"; };
+  # Definitions made under an old image name.
+  oldImageDefs = old: lib.concatMap
+    (d: lib.optional (builtins.isAttrs d.value && d.value ? ${old}) d.value.${old})
     options.scooter.images.definitionsWithLocations;
+  usedOldNames = lib.filter (old: oldImageDefs old != [ ]) (lib.attrNames renamedImages);
 
   imageModule = { name, config, ... }: {
     options = {
@@ -89,8 +92,9 @@ in
     builtins.unsafeDiscardStringContext
       (builtins.substring 0 12 (builtins.baseNameOf img.outPath));
 
-  # TODO(remove next release): forwards scooter.images.agent-sandbox-os to its new name.
-  config.scooter.images.agent-workspace-os = lib.mkMerge oldImageDefs;
-  config.warnings = lib.optional (oldImageDefs != [ ])
-    "scooter.images.agent-sandbox-os is renamed to scooter.images.agent-workspace-os; the old name goes in the next release.";
+  # TODO(remove next release): forwards each old image name to its new one.
+  config.scooter.images = lib.mapAttrs' (old: new: lib.nameValuePair new (lib.mkMerge (oldImageDefs old))) renamedImages;
+  config.warnings = map
+    (old: "scooter.images.${old} is renamed to scooter.images.${renamedImages.${old}}; the old name goes in the next release.")
+    usedOldNames;
 }

@@ -1,4 +1,4 @@
-"""Tier 1: Config.from_env, where the pool version key is derived from the same SANDBOX_IMAGE ref the provisioner keys on."""
+"""Tier 1: Config.from_env, where the pool version key is derived from the same WORKSPACE_IMAGE ref the provisioner keys on."""
 
 import os
 from contextlib import contextmanager
@@ -24,29 +24,29 @@ def env(**kv):
 
 
 def test_tag_derived_from_sandbox_image_ref():
-    # SANDBOX_IMAGE carries a registry port and a git-sha tag.
-    with env(SANDBOX_IMAGE="localhost:5000/agent-workspace-os:scooter-git-abc123", SANDBOX_IMAGE_TAG=None):
+    # WORKSPACE_IMAGE carries a registry port and a git-sha tag.
+    with env(WORKSPACE_IMAGE="localhost:5000/agent-workspace-os:scooter-git-abc123", WORKSPACE_IMAGE_TAG=None):
         cfg = Config.from_env()
     assert cfg.current_image_tag == "scooter-git-abc123"
     assert cfg.warm_job_image == "localhost:5000/agent-workspace-os:scooter-git-abc123"
 
 
 def test_explicit_tag_override_wins():
-    with env(SANDBOX_IMAGE="localhost:5000/agent-workspace-os:latest", SANDBOX_IMAGE_TAG="pinned"):
+    with env(WORKSPACE_IMAGE="localhost:5000/agent-workspace-os:latest", WORKSPACE_IMAGE_TAG="pinned"):
         cfg = Config.from_env()
     assert cfg.current_image_tag == "pinned"
 
 
 def test_no_image_no_tag():
-    with env(SANDBOX_IMAGE=None, SANDBOX_IMAGE_TAG=None):
+    with env(WORKSPACE_IMAGE=None, WORKSPACE_IMAGE_TAG=None):
         cfg = Config.from_env()
     assert cfg.current_image_tag == ""
 
 
 def test_user_namespace_from_env():
-    with env(SANDBOX_USER_NAMESPACE="1"):
+    with env(WORKSPACE_USER_NAMESPACE="1"):
         assert Config.from_env().user_namespace is True
-    with env(SANDBOX_USER_NAMESPACE=None):
+    with env(WORKSPACE_USER_NAMESPACE=None):
         assert Config.from_env().user_namespace is False
 
 

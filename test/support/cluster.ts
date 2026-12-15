@@ -145,7 +145,7 @@ const RESOURCES: Record<string, { group: string; version: string; plural: string
 };
 
 export async function withCluster(opts: ClusterFixtureOptions = {}): Promise<Cluster> {
-  const namespace = opts.namespace ?? "agent-sandbox-test";
+  const namespace = opts.namespace ?? "scooter-test";
   const kc = new KubeConfig();
   kc.loadFromDefault();
 
@@ -191,7 +191,7 @@ export async function withCluster(opts: ClusterFixtureOptions = {}): Promise<Clu
 
     async apply(manifest: object) {
       // Server-side apply, falling back to create when the object does not exist yet.
-      await objects.patch(manifest as never, undefined, undefined, "agent-sandbox-tests", true, {
+      await objects.patch(manifest as never, undefined, undefined, "scooter-tests", true, {
         headers: { "Content-Type": "application/apply-patch+yaml" },
       } as never).catch(async () => {
         await objects.create(manifest as never);

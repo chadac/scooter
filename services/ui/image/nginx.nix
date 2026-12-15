@@ -221,7 +221,7 @@ let
     export SHUTDOWN_TIMEOUT
     # Who may frame /chat/<id>: its own sandbox origin, or the UI's own without a sandbox
     # domain. $chat_label is nginx's capture of the id's first 8 hex characters.
-    sandbox_domain="''${SANDBOX_DOMAIN:-}"
+    sandbox_domain="''${WORKSPACE_DOMAIN:-}"
     sandbox_domain="''${sandbox_domain%.}"
     if [ -n "$sandbox_domain" ]; then
       CHAT_FRAME_ANCESTORS="''${SANDBOX_SCHEME:-https}://\$chat_label.$sandbox_domain"

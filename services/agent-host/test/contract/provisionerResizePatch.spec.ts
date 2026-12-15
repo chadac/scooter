@@ -46,7 +46,7 @@ function contentTypeOf(opts: unknown): string | undefined {
 
 const provisioner = (kc: never, sizes?: Record<string, unknown>) =>
   createK8sProvisioner({
-    namespace: "agent-sandbox",
+    namespace: "scooter",
     sandboxImage: "img",
     kubeConfig: kc,
     ...(sizes ? { sizePresetsJson: JSON.stringify(sizes) } : {}),

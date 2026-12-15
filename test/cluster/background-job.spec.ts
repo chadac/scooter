@@ -12,8 +12,8 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-bgjob-test";
-const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-workspace-os:latest";
+const NS = "scooter-bgjob-test";
+const IMAGE = process.env.WORKSPACE_OS_IMAGE ?? "agent-workspace-os:latest";
 const POD = "bgjob-boot";
 const SELECTOR = "app=bgjob-boot";
 const JOBS = "/tmp/scooter-jobs"; // writable in the bare pod, which has no workspace PVC

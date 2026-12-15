@@ -23,8 +23,8 @@ import type { SandboxProvisioner } from "../../services/agent-host/src/session/m
 import type { SandboxRef } from "../../services/agent-host/src/types.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-workspace-os:latest";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest";
 
 const SELECTOR = (id: string) => `agents.x-k8s.io/sandbox-name=conv-${id}`;
 

@@ -25,7 +25,7 @@ from broker.core.user_assertion import (
 
 VECTOR = json.loads((Path(__file__).parent / "fixtures" / "user-assertion.json").read_text())
 SECRET = "a-test-secret"
-HOST = "system:serviceaccount:agent-sandbox:agent-host"
+HOST = "system:serviceaccount:scooter:agent-host"
 
 
 def _mint(secret: str = SECRET, **over) -> str:

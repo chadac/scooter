@@ -12,7 +12,7 @@ import { fullOnly } from "./target.js";
 const MANIFEST_TTL_MS = 10_000;
 
 /** Parent domain of the per-conversation service origins, set when the platform has them on. */
-const SANDBOX_DOMAIN = process.env.E2E_SANDBOX_DOMAIN ?? "";
+const WORKSPACE_DOMAIN = process.env.E2E_SANDBOX_DOMAIN ?? "";
 
 /** Records every main-frame document response, so a 404 anywhere in the redirect/reload chain fails the test. */
 function recordNavigations(page: Page): Array<{ url: string; status: number }> {
@@ -29,7 +29,7 @@ fullOnly("needs a real sandbox pod to suspend and a real web service to auto-sta
   "opening a web service on a suspended sandbox",
   () => {
     // Service links point at the conversation's own host, so that is the address under test.
-    test.skip(!SANDBOX_DOMAIN, "the platform has no ingress.sandboxDomain");
+    test.skip(!WORKSPACE_DOMAIN, "the platform has no ingress.sandboxDomain");
 
     test("the files viewer wakes the sandbox, auto-starts and shows the workspace", async ({
       chat,
@@ -60,7 +60,7 @@ fullOnly("needs a real sandbox pod to suspend and a real web service to auto-sta
         .toContain("files");
 
       // The link the agent hands out: the conversation's dedicated host, not /c/<id>/ on the main one.
-      const origin = `https://${thread!.slice(0, 8)}.${SANDBOX_DOMAIN}`;
+      const origin = `https://${thread!.slice(0, 8)}.${WORKSPACE_DOMAIN}`;
       const filesUrl = `${origin}/files/`;
       const viewer = await page.context().newPage();
       const tree = (p: Page) => p.getByRole("button", { name: fileName });
@@ -140,7 +140,7 @@ fullOnly("needs a real sandbox pod to suspend and a real web service to auto-sta
       // Outlive the agent-host's manifest cache, as a link opened later would.
       await page.waitForTimeout(MANIFEST_TTL_MS + 5_000);
 
-      const origin = `https://${thread!.slice(0, 8)}.${SANDBOX_DOMAIN}`;
+      const origin = `https://${thread!.slice(0, 8)}.${WORKSPACE_DOMAIN}`;
       const filesUrl = `${origin}/files/`;
       const viewer = await page.context().newPage();
       const navigations = recordNavigations(viewer);

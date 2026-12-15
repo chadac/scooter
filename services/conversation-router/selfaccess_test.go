@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const selfNS = "agent-sandbox"
+const selfNS = "scooter"
 
 func strp(s string) *string { return &s }
 
@@ -115,11 +115,11 @@ func TestSandboxIDFromUsername(t *testing.T) {
 		user, want string
 		ok         bool
 	}{
-		{"system:serviceaccount:agent-sandbox:sandbox-abc123", "abc123", true},
+		{"system:serviceaccount:scooter:sandbox-abc123", "abc123", true},
 		{"system:serviceaccount:other:sandbox-abc123", "", false},
-		{"system:serviceaccount:agent-sandbox:agent-host", "", false},
-		{"system:serviceaccount:agent-sandbox:sandbox-", "", false},
-		{"system:serviceaccount:agent-sandbox:sandbox-a/b", "", false},
+		{"system:serviceaccount:scooter:agent-host", "", false},
+		{"system:serviceaccount:scooter:sandbox-", "", false},
+		{"system:serviceaccount:scooter:sandbox-a/b", "", false},
 		{"alice", "", false},
 	}
 	for _, tc := range cases {

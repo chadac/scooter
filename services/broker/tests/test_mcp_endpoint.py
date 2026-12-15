@@ -68,8 +68,8 @@ def _app(provider: Provider, *, authenticate) -> tuple[FastAPI, object]:
 async def _ok_auth(_request):
     return Identity(
         conversation_id=CONV,
-        namespace="agent-sandbox",
-        service_account="system:serviceaccount:agent-sandbox:agent-host",
+        namespace="scooter",
+        service_account="system:serviceaccount:scooter:agent-host",
         owner="alice@example.com",
     )
 

@@ -12,10 +12,10 @@ const ID = "5A515E73-860b-49ba-bc3f-6ff8d5fda5ff";
 const ORIGINS = { domain: "scooter.example.com", scheme: "https" };
 
 describe("sandbox origins", () => {
-  it("reads SANDBOX_DOMAIN with PUBLIC_URL's scheme, and is off without it", () => {
+  it("reads WORKSPACE_DOMAIN with PUBLIC_URL's scheme, and is off without it", () => {
     expect(sandboxOriginsFromEnv({})).toBeUndefined();
-    expect(sandboxOriginsFromEnv({ SANDBOX_DOMAIN: "Scooter.Example.com." })).toEqual(ORIGINS);
-    expect(sandboxOriginsFromEnv({ SANDBOX_DOMAIN: "localtest.me", PUBLIC_URL: "http://localtest.me:8080" }))
+    expect(sandboxOriginsFromEnv({ WORKSPACE_DOMAIN: "Scooter.Example.com." })).toEqual(ORIGINS);
+    expect(sandboxOriginsFromEnv({ WORKSPACE_DOMAIN: "localtest.me", PUBLIC_URL: "http://localtest.me:8080" }))
       .toEqual({ domain: "localtest.me", scheme: "http" });
   });
 

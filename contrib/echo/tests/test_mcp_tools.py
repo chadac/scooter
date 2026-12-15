@@ -52,8 +52,8 @@ def _ctx(
     return ToolContext(
         identity=Identity(
             conversation_id=conversation_id,
-            namespace="agent-sandbox",
-            service_account="system:serviceaccount:agent-sandbox:agent-host",
+            namespace="scooter",
+            service_account="system:serviceaccount:scooter:agent-host",
             owner=owner,
         ),
         provider=Provider(name="echo", transports=[]),

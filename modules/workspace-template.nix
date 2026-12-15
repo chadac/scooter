@@ -15,7 +15,7 @@ in
   };
 
   config = {
-    # Sketch: a SandboxTemplate `agent-sandbox-generic` whose podTemplate runs
+    # Sketch: a SandboxTemplate `scooter-generic` whose podTemplate runs
     # cfg.workspace.image with no per-conversation SA, and a SandboxWarmPool over it
     # with cfg.warmPool.replicas when cfg.warmPool.enable.
   };

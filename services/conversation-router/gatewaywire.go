@@ -79,7 +79,7 @@ func buildGateways(kubeCfg *rest.Config, log *slog.Logger) (main, sandbox *gatew
 	}
 
 	// Sandbox hosts may sit behind an auth proxy even in alb-oidc mode.
-	sandbox = mk("sandbox", env("AUTH_SANDBOX_SESSION_CHECK_URL", mainCheck))
+	sandbox = mk("sandbox", env("AUTH_WORKSPACE_SESSION_CHECK_URL", mainCheck))
 	mode := "shadow"
 	if enforce {
 		mode = "enforce"

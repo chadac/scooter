@@ -390,7 +390,7 @@ in
   options.scooter = with lib; {
     namespace = mkOption {
       type = types.str;
-      default = "agent-sandbox";
+      default = "scooter";
       description = "Namespace for the platform + sandboxes.";
     };
 
@@ -687,7 +687,7 @@ in
           '';
       description = ''
         The preset marked `default = true`, resolved from workspace.sizes; null when a
-        deployment offers no presets. Read by the agent-host (SANDBOX_DEFAULT_SIZE_NAME + SANDBOX_RESOURCES)
+        deployment offers no presets. Read by the agent-host (WORKSPACE_DEFAULT_SIZE_NAME + WORKSPACE_RESOURCES)
         and by conversation.nix. Not settable —
         declare the default on the preset.
       '';
@@ -784,8 +784,8 @@ in
     };
     uiImage = mkOption {
       type = types.str;
-      default = cfg.images.agent-sandbox-ui.ref.fullUrl;
-      defaultText = literalExpression "config.scooter.images.agent-sandbox-ui.ref.fullUrl";
+      default = cfg.images.agent-ui.ref.fullUrl;
+      defaultText = literalExpression "config.scooter.images.agent-ui.ref.fullUrl";
       description = "OCI ref of the UI image (nginx + static build + API proxy).";
     };
     ui.enable = mkOption {
@@ -1377,7 +1377,7 @@ in
       sessionCheckUrl = mkOption {
         type = types.nullOr types.str;
         default = null;
-        example = "http://oauth2-proxy.agent-sandbox.svc.cluster.local/oauth2/auth";
+        example = "http://oauth2-proxy.scooter.svc.cluster.local/oauth2/auth";
         description = ''
           header mode: the auth proxy's forwardAuth endpoint (oauth2-proxy's
           `/oauth2/auth`, which Authelia and Pomerium also provide). The router
@@ -1957,11 +1957,11 @@ in
                   # This pod's own name (downward API): its identity for the Conversation
                   # CRD hostPod and generation fencing.
                   { name = "POD_NAME"; valueFrom.fieldRef.fieldPath = "metadata.name"; }
-                  { name = "SANDBOX_IMAGE"; value = cfg.workspace.image; }
+                  { name = "WORKSPACE_IMAGE"; value = cfg.workspace.image; }
                   # imagePullPolicy for the sandbox pods mirrors the platform pullPolicy,
                   # since the provisioner's default of Always fails on a local cluster
                   # without a registry.
-                  { name = "SANDBOX_PULL_POLICY"; value = cfg.pullPolicy; }
+                  { name = "WORKSPACE_PULL_POLICY"; value = cfg.pullPolicy; }
                   # Comma-separated SAs allowed to set a conversation `owner` on /agui
                   # (verified via TokenReview): webhooks always, the scheduler when enabled.
                   { name = "WEBHOOKS_SERVICE_ACCOUNT";
@@ -1998,7 +1998,7 @@ in
                   { name = "SCRATCH_PATH"; value = "/var/lib/agent-scratch"; }
                   { name = "HOME"; value = "/var/lib/agent-scratch/home"; }
                   { name = "IDLE_SUSPEND_MS"; value = toString cfg.idleSuspendMs; }
-                  { name = "SANDBOX_UPDATE_POLICY"; value = cfg.workspace.updatePolicy; }
+                  { name = "WORKSPACE_UPDATE_POLICY"; value = cfg.workspace.updatePolicy; }
                 ]
                 ++ lib.optional cfg.conversationController.assets.enable
                   { name = "ASSETS_PATH"; value = "/var/lib/agent-assets"; }
@@ -2012,22 +2012,22 @@ in
                   # A cgroup-delegating RuntimeClass (e.g. crun) lets the sandbox's systemd
                   # run non-privileged in a private cgroup namespace; unset means the
                   # cluster default.
-                  { name = "SANDBOX_RUNTIME_CLASS"; value = cfg.workspace.runtimeClass; }
+                  { name = "WORKSPACE_RUNTIME_CLASS"; value = cfg.workspace.runtimeClass; }
                 ++ [
                   # The sandbox PVCs, built from scooter.workspace.volumes.
-                  { name = "SANDBOX_VOLUME_CLAIMS"; value = builtins.toJSON cfg.workspace.renderedVolumeClaims; }
+                  { name = "WORKSPACE_VOLUME_CLAIMS"; value = builtins.toJSON cfg.workspace.renderedVolumeClaims; }
                 ]
                 ++ (let wsv = cfg.workspace.volumes.workspace; in
                   # expand_workspace's limits; unset leaves the tool off.
                   lib.optionals (wsv.maxStorage != null) (
-                    [ { name = "SANDBOX_WORKSPACE_MAX_STORAGE"; value = wsv.maxStorage; } ]
+                    [ { name = "WORKSPACE_VOLUME_MAX_STORAGE"; value = wsv.maxStorage; } ]
                     ++ lib.optional (wsv.autoMaxStorage != null)
-                      { name = "SANDBOX_WORKSPACE_AUTO_MAX_STORAGE"; value = wsv.autoMaxStorage; }))
+                      { name = "WORKSPACE_VOLUME_AUTO_MAX_STORAGE"; value = wsv.autoMaxStorage; }))
                 ++ lib.optional cfg.workspace.userNamespace
-                  { name = "SANDBOX_USER_NAMESPACE"; value = "1"; }
+                  { name = "WORKSPACE_USER_NAMESPACE"; value = "1"; }
                 ++ lib.optional cfg.workspace.allowUnconfined
                   # Without it the agent-host refuses to start an unconfined sandbox.
-                  { name = "SANDBOX_ALLOW_UNCONFINED"; value = "1"; }
+                  { name = "WORKSPACE_ALLOW_UNCONFINED"; value = "1"; }
                 ++ lib.optional (cfg.retentionMaxAgeMs > 0)
                   # Auto-delete unstarred conversations inactive past the window (absent
                   # unless a deployment opts in).
@@ -2049,7 +2049,7 @@ in
                 ++ lib.optional (cfg.ingress.workspaceDomain != "")
                   # Per-conversation service origins: the provisioner hands each sandbox its
                   # origin and the proxy serves services only there.
-                  { name = "SANDBOX_DOMAIN"; value = cfg.ingress.workspaceDomain; }
+                  { name = "WORKSPACE_DOMAIN"; value = cfg.ingress.workspaceDomain; }
                 ++ lib.optional cfg.auth.enforce
                   { name = "AUTH_ENFORCE"; value = "true"; }
                 ++ lib.optional (cfg.auth.mode != "header")
@@ -2126,7 +2126,7 @@ in
                   # The default size a new sandbox comes up at as a rendered k8s resources
                   # block; the internal workspace.resources override wins because the test
                   # size is Burstable, which a preset cannot express.
-                  { name = "SANDBOX_RESOURCES";
+                  { name = "WORKSPACE_RESOURCES";
                     value = if cfg.workspace.resources != null then builtins.toJSON cfg.workspace.resources
                     else
                     let
@@ -2138,7 +2138,7 @@ in
                     in builtins.toJSON { requests = side; limits = side; };
                   }
                 ++ lib.optional (cfg.workspace.gpuResource != "nvidia.com/gpu")
-                  { name = "SANDBOX_GPU_RESOURCE"; value = cfg.workspace.gpuResource; }
+                  { name = "WORKSPACE_GPU_RESOURCE"; value = cfg.workspace.gpuResource; }
                 ++ [
                   # The agent-host mints a conversation token per conversation as the MCP
                   # endpoint's bearer credential and verifies it there, as does the broker
@@ -2213,11 +2213,11 @@ in
                 ] ++ lib.optionals overlayCmNeeded [
                   # The manifest-overlay ConfigMap (patches deep-merged onto the generated
                   # Sandbox), read at create time so an edit lands on the next conversation.
-                  { name = "SANDBOX_MANIFEST_OVERLAY_CONFIGMAP"; value = "sandbox-manifest-overlay"; }
+                  { name = "WORKSPACE_MANIFEST_OVERLAY_CONFIGMAP"; value = "sandbox-manifest-overlay"; }
                 ] ++ [
                   # The named size catalog and which preset is the default, behind the UI
                   # dropdown and the agent's size discovery.
-                  { name = "SANDBOX_SIZES_JSON";
+                  { name = "WORKSPACE_SIZES_JSON";
                     value = builtins.toJSON (lib.mapAttrs (_name: preset:
                       { cpu = preset.cpu; memory = preset.memory; }
                       // lib.optionalAttrs (preset.gpu != null) { gpu = preset.gpu; }
@@ -2227,7 +2227,7 @@ in
                   }
                   # "" (not null) when no presets are configured, since an env value must be
                   # a string and the agent-host reads empty as no default.
-                  { name = "SANDBOX_DEFAULT_SIZE_NAME";
+                  { name = "WORKSPACE_DEFAULT_SIZE_NAME";
                     value = if cfg.workspace.defaultSizeName == null then "" else cfg.workspace.defaultSizeName;
                   }
                 ] ++ lib.optionals (cfg.deployTools.scooterConfigMap != null) [
@@ -2537,7 +2537,7 @@ in
               }] ++ lib.optional (cfg.ingress.workspaceDomain != "")
                 # nginx lets /chat/<id> be framed only by that conversation's own sandbox
                 # origin, <label>.<workspaceDomain> (services/ui/image/nginx.nix).
-                { name = "SANDBOX_DOMAIN"; value = cfg.ingress.workspaceDomain; }
+                { name = "WORKSPACE_DOMAIN"; value = cfg.ingress.workspaceDomain; }
               ++ lib.optionals cfg.observability.browserTelemetry.enable [
                 # Where nginx forwards /telemetry/, asserted rather than defaulted because
                 # a wrong collector URL fails silently.

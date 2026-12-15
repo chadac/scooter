@@ -38,7 +38,7 @@ df -h "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker
 
 nix shell nixpkgs#kubectl nixpkgs#jq -c bash -c '
   echo "===== SANDBOX RESTART CENSUS (all conv pods) ====="
-  pods=$(kubectl -n agent-sandbox get pods -o json 2>/dev/null) || pods=""
+  pods=$(kubectl -n scooter get pods -o json 2>/dev/null) || pods=""
   if [ -z "$pods" ]; then
     echo "  (no cluster reachable)"
     exit 0
@@ -53,7 +53,7 @@ nix shell nixpkgs#kubectl nixpkgs#jq -c bash -c '
   # Scoped to conv-* crash reasons, since platform bring-up is loud; `Killing` is
   # kept for liveness-probe kills, but teardown uses the same reason, so the
   # "Stopping container" message is filtered out.
-  ev=$(kubectl -n agent-sandbox get events --sort-by=.lastTimestamp -o json 2>/dev/null) || ev=""
+  ev=$(kubectl -n scooter get events --sort-by=.lastTimestamp -o json 2>/dev/null) || ev=""
   echo "===== SANDBOX CRASH EVENTS (these survive pod deletion) ====="
   if [ -n "$ev" ]; then
     echo "$ev" | jq -r ".items[] | select(.involvedObject.name | startswith(\"conv-\")) | select(.reason | test(\"BackOff|Failed|Unhealthy|Killing|OOM|Evicted\")) | select(.message | test(\"Stopping container\") | not) | \"  \(.lastTimestamp) \(.reason) \(.involvedObject.name) \(.message)\"" | tail -60 || true

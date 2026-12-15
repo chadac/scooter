@@ -8,7 +8,7 @@ import type { IncomingMessage } from "node:http";
 
 import { createWebhooksCallerVerifier } from "../../src/auth/webhooksCaller.js";
 
-const SA = "system:serviceaccount:agent-sandbox:agent-webhooks";
+const SA = "system:serviceaccount:scooter:agent-webhooks";
 
 function req(headers: Record<string, string> = {}): IncomingMessage {
   return { headers } as unknown as IncomingMessage;
@@ -23,13 +23,13 @@ describe("createWebhooksCallerVerifier", () => {
   });
 
   it("REJECTS a token that authenticates as a DIFFERENT SA", async () => {
-    const reviewToken = vi.fn(async () => ({ authenticated: true, username: "system:serviceaccount:agent-sandbox:someone-else" }));
+    const reviewToken = vi.fn(async () => ({ authenticated: true, username: "system:serviceaccount:scooter:someone-else" }));
     const verify = createWebhooksCallerVerifier({ expectedServiceAccount: SA, reviewToken });
     expect(await verify(req({ authorization: "Bearer other" }))).toBe(false);
   });
 
   it("trusts ANY of a comma-separated SA list (webhooks + scheduler)", async () => {
-    const SCHED = "system:serviceaccount:agent-sandbox:agent-scheduler";
+    const SCHED = "system:serviceaccount:scooter:agent-scheduler";
     const verifyWebhooks = createWebhooksCallerVerifier({
       expectedServiceAccount: `${SA},${SCHED}`,
       reviewToken: vi.fn(async () => ({ authenticated: true, username: SA })),
@@ -40,7 +40,7 @@ describe("createWebhooksCallerVerifier", () => {
     });
     const verifyStranger = createWebhooksCallerVerifier({
       expectedServiceAccount: `${SA},${SCHED}`,
-      reviewToken: vi.fn(async () => ({ authenticated: true, username: "system:serviceaccount:agent-sandbox:nope" })),
+      reviewToken: vi.fn(async () => ({ authenticated: true, username: "system:serviceaccount:scooter:nope" })),
     });
     expect(await verifyWebhooks(req({ authorization: "Bearer a" }))).toBe(true);
     expect(await verifyScheduler(req({ authorization: "Bearer b" }))).toBe(true);

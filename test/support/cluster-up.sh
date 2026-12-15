@@ -8,10 +8,10 @@
 set -euo pipefail
 
 PROVIDER="${1:-k3s}"
-CLUSTER_NAME="agent-sandbox"
+CLUSTER_NAME="scooter"
 # Where the k3d kubeconfig is written, so callers do not depend on ~/.kube/config.
 K3D_KUBECONFIG="${K3D_KUBECONFIG:-/tmp/scooter-k3d.kubeconfig}"
-NAMESPACE="${SANDBOX_NAMESPACE:-agent-sandbox}"
+NAMESPACE="${WORKSPACE_NAMESPACE:-scooter}"
 # The agent-sandbox release used for the controller and CRDs; the provisioners target its v1beta1 API.
 AGENT_SANDBOX_VERSION="${AGENT_SANDBOX_VERSION:-v0.5.2}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

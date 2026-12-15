@@ -76,10 +76,10 @@ def _client(monkeypatch, *, approver: bool = True, slack_reply: dict | None = No
 
     transport = ai.AwaitingInputNotice()
     provider = Provider(name="slack", credential=StaticTokenSource(token="xoxb-1"), transports=[transport])
-    sa = "system:serviceaccount:agent-sandbox:" + ("agent-host" if approver else "sandbox-conv-1")
+    sa = "system:serviceaccount:scooter:" + ("agent-host" if approver else "sandbox-conv-1")
 
     async def authed() -> Identity:
-        return Identity("" if approver else "conv-1", "agent-sandbox", sa, is_approver=approver)
+        return Identity("" if approver else "conv-1", "scooter", sa, is_approver=approver)
 
     app = FastAPI()
     app.include_router(transport.routes(provider, authed), prefix="/slack")

@@ -81,7 +81,7 @@ class Policy:
     # May set X-Scooter-User; admitted as services too.
     asserters: frozenset[str] = frozenset()
     # Admits `sandbox-<id>` SAs here; empty admits none.
-    sandbox_namespace: str = ""
+    workspace_namespace: str = ""
 
 
 AuthErrorCode = Literal["no-token", "unauthenticated", "not-allowed", "review-failed"]
@@ -141,7 +141,7 @@ class Verifier:
             )
         if sa in policy.services:
             return Principal(kind="service", service_account=sa)
-        sid = sandbox_id(sa, policy.sandbox_namespace)
+        sid = sandbox_id(sa, policy.workspace_namespace)
         if sid:
             return Principal(kind="sandbox", service_account=sa, sandbox_id=sid)
         raise AuthError("not-allowed", f"caller not allowed: {sa}", sa)

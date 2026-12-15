@@ -35,8 +35,8 @@ def _ctx(response: httpx.Response) -> ToolContext:
     return ToolContext(
         identity=Identity(
             conversation_id="conv-1",
-            namespace="agent-sandbox",
-            service_account="system:serviceaccount:agent-sandbox:agent-host",
+            namespace="scooter",
+            service_account="system:serviceaccount:scooter:agent-host",
         ),
         provider=Provider(name="brave", transports=[]),
         upstream=FakeUpstream(response),

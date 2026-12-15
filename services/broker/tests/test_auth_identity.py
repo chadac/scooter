@@ -40,8 +40,8 @@ def _as(monkeypatch):
 
 
 async def test_a_sandbox_sa_authenticates(_as, monkeypatch):
-    monkeypatch.setattr(auth_mod.settings, "sandbox_namespace", "agent-sandbox")
-    _as("system:serviceaccount:agent-sandbox:sandbox-conv-1")
+    monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
+    _as("system:serviceaccount:scooter:sandbox-conv-1")
     identity = await auth_mod.authenticate(_request())
     assert identity.conversation_id == "conv-1"
     assert not identity.is_approver
@@ -49,8 +49,8 @@ async def test_a_sandbox_sa_authenticates(_as, monkeypatch):
 
 async def test_an_approver_sa_authenticates(_as, monkeypatch):
     monkeypatch.setattr(auth_mod.settings, "approver_service_accounts",
-                        "system:serviceaccount:agent-sandbox:agent-host")
-    _as("system:serviceaccount:agent-sandbox:agent-host")
+                        "system:serviceaccount:scooter:agent-host")
+    _as("system:serviceaccount:scooter:agent-host")
     identity = await auth_mod.authenticate(_request())
     assert identity.is_approver
     assert identity.conversation_id == ""
@@ -65,7 +65,7 @@ async def test_a_stranger_is_rejected(_as):
 
 # --- The /contrib-api relay: X-Scooter-User is trusted only from a relay account -----
 
-HOST = "system:serviceaccount:agent-sandbox:agent-host"
+HOST = "system:serviceaccount:scooter:agent-host"
 
 
 def _relayed(user: str) -> Request:
@@ -94,9 +94,9 @@ async def test_a_relay_account_need_not_be_an_approver(_as, monkeypatch):
 
 
 async def test_a_sandbox_cannot_name_a_user(_as, monkeypatch):
-    monkeypatch.setattr(auth_mod.settings, "sandbox_namespace", "agent-sandbox")
+    monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
     monkeypatch.setattr(auth_mod.settings, "user_relay_service_accounts", HOST)
-    _as("system:serviceaccount:agent-sandbox:sandbox-conv-1")
+    _as("system:serviceaccount:scooter:sandbox-conv-1")
     identity = await auth_mod.authenticate(_relayed("alice"))
     assert identity.conversation_id == "conv-1"
     assert identity.relayed_user is None
@@ -113,7 +113,7 @@ async def test_an_approver_that_is_not_a_relay_cannot_name_a_user(_as, monkeypat
 
 # --- System tasks: the scheduler's account calls /system routes -------------------------
 
-SCHEDULER = "system:serviceaccount:agent-sandbox:agent-scheduler"
+SCHEDULER = "system:serviceaccount:scooter:agent-scheduler"
 
 
 async def test_the_scheduler_authenticates_as_a_system_task(_as, monkeypatch):
@@ -134,7 +134,7 @@ async def test_the_scheduler_is_a_stranger_when_not_listed(_as, monkeypatch):
 
 
 async def test_a_sandbox_is_never_a_system_task(_as, monkeypatch):
-    monkeypatch.setattr(auth_mod.settings, "sandbox_namespace", "agent-sandbox")
+    monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
     monkeypatch.setattr(auth_mod.settings, "system_task_service_accounts", SCHEDULER)
-    _as("system:serviceaccount:agent-sandbox:sandbox-conv-1")
+    _as("system:serviceaccount:scooter:sandbox-conv-1")
     assert not (await auth_mod.authenticate(_request())).is_system_task

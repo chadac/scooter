@@ -83,7 +83,7 @@ async def _review(token: str) -> str:
 
 def _sandbox_conversation(username: str) -> str:
     """The conversation a sandbox SA is bound to; 403 for anything else."""
-    conversation_id = sandbox_id(username, settings.sandbox_namespace)
+    conversation_id = sandbox_id(username, settings.workspace_namespace)
     if not conversation_id:
         raise HTTPException(status_code=403, detail=f"not a sandbox SA in this namespace: {username}")
     return conversation_id
@@ -157,26 +157,26 @@ async def authenticate(request: Request) -> Identity:
     approvers = _csv(settings.approver_service_accounts)
     if username in approvers:
         await _check_user_assertion(request, username)
-        return Identity(conversation_id="", namespace=settings.sandbox_namespace,
+        return Identity(conversation_id="", namespace=settings.workspace_namespace,
                         service_account=username, is_approver=True,
                         relayed_user=relayed_user, roles=await _roles_of(request, relayed_user))
 
     if username in _csv(settings.system_task_service_accounts):
         # The scheduler, running a system task: no conversation and no user, and never an approver.
-        return Identity(conversation_id="", namespace=settings.sandbox_namespace,
+        return Identity(conversation_id="", namespace=settings.workspace_namespace,
                         service_account=username, is_system_task=True)
 
     if username in _csv(settings.user_relay_service_accounts):
         # A relay account that is not also an approver is still not a sandbox; without
         # the header it names nobody, and user routes refuse it.
-        return Identity(conversation_id="", namespace=settings.sandbox_namespace,
+        return Identity(conversation_id="", namespace=settings.workspace_namespace,
                         service_account=username, relayed_user=relayed_user,
                         roles=await _roles_of(request, relayed_user))
 
     conversation_id = _sandbox_conversation(username)
     return Identity(
         conversation_id=conversation_id,
-        namespace=settings.sandbox_namespace,
+        namespace=settings.workspace_namespace,
         service_account=username,
     )
 
@@ -215,7 +215,7 @@ def _control_plane_identity(request: Request, username: str) -> Identity | None:
         raise HTTPException(status_code=403, detail="invalid conversation token") from exc
     return Identity(
         conversation_id=verified.conversation_id,
-        namespace=settings.sandbox_namespace,
+        namespace=settings.workspace_namespace,
         service_account=username,
         owner=verified.owner,
     )
@@ -240,7 +240,7 @@ async def authenticate_mcp(request: Request) -> Identity:
         return acting
 
     # The sandbox itself: the SA name is the binding.
-    conversation_id = sandbox_id(username, settings.sandbox_namespace)
+    conversation_id = sandbox_id(username, settings.workspace_namespace)
     if not conversation_id:
         raise HTTPException(status_code=403, detail=f"not permitted on the MCP endpoint: {username}")
 
@@ -259,7 +259,7 @@ async def authenticate_mcp(request: Request) -> Identity:
 
     return Identity(
         conversation_id=conversation_id,
-        namespace=settings.sandbox_namespace,
+        namespace=settings.workspace_namespace,
         service_account=username,
     )
 
@@ -272,7 +272,7 @@ async def authenticate_mcp(request: Request) -> Identity:
 async def sandbox_identity(token: str) -> Identity:
     """Validate a sandbox's SA token outside a FastAPI request; only sandboxes (not approvers) are admitted."""
     username = await _review(token)
-    conversation_id = sandbox_id(username, settings.sandbox_namespace)
+    conversation_id = sandbox_id(username, settings.workspace_namespace)
     if not conversation_id:
         raise HTTPException(status_code=403, detail="the forge proxy serves sandboxes only")
-    return Identity(conversation_id=conversation_id, namespace=settings.sandbox_namespace, service_account=username)
+    return Identity(conversation_id=conversation_id, namespace=settings.workspace_namespace, service_account=username)

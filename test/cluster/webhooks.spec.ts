@@ -14,7 +14,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 const enabled = clusterTestsEnabled() && process.env.RUN_WEBHOOKS_TESTS === "1";
 const maybe = enabled ? describe : describe.skip;
 
-const NS = process.env.PLATFORM_NS ?? "agent-sandbox";
+const NS = process.env.PLATFORM_NS ?? "scooter";
 const WEBHOOKS = `http://agent-webhooks.${NS}.svc.cluster.local:8080`;
 const AGENT_HOST = `http://agent-host.${NS}.svc.cluster.local:8080`;
 

@@ -5,82 +5,82 @@
 # The crash census, shared with the always-on CI step.
 "$(dirname "$0")/k3d-sandbox-census.sh" || true
 nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c bash -c '
-  kubectl -n agent-sandbox get pods,deploy,svc,pvc,conversations -o wide || true
+  kubectl -n scooter get pods,deploy,svc,pvc,conversations -o wide || true
   # describe shows the scheduling reason of a Pending pod and the Last State of a
   # crashed container, which a bare get hides.
-  kubectl -n agent-sandbox describe deploy/agent-host || true
+  kubectl -n scooter describe deploy/agent-host || true
   for app in agent-host conversation-controller conversation-router; do
-    kubectl -n agent-sandbox describe pods -l app="$app" || true
+    kubectl -n scooter describe pods -l app="$app" || true
   done
   kubectl describe nodes || true
-  kubectl -n agent-sandbox get sandboxes.agents.x-k8s.io -o wide || true
-  kubectl -n agent-sandbox get events --sort-by=.lastTimestamp | tail -120 || true
-  kubectl -n agent-sandbox logs -l app=agent-host --tail=300 || true
-  kubectl -n agent-sandbox logs -l app=conversation-controller --tail=150 || true
-  kubectl -n agent-sandbox logs -l app=conversation-router --tail=150 || true
+  kubectl -n scooter get sandboxes.agents.x-k8s.io -o wide || true
+  kubectl -n scooter get events --sort-by=.lastTimestamp | tail -120 || true
+  kubectl -n scooter logs -l app=agent-host --tail=300 || true
+  kubectl -n scooter logs -l app=conversation-controller --tail=150 || true
+  kubectl -n scooter logs -l app=conversation-router --tail=150 || true
   # Plain logs serves the current attempt, so the fatal output of a crash loop is
   # only in --previous, which `logs -l` does not support.
   for app in agent-host conversation-controller conversation-router; do
-    for pod in $(kubectl -n agent-sandbox get pods -l app="$app" -o name 2>/dev/null); do
-      restarts=$(kubectl -n agent-sandbox get "$pod" \
+    for pod in $(kubectl -n scooter get pods -l app="$app" -o name 2>/dev/null); do
+      restarts=$(kubectl -n scooter get "$pod" \
         -o jsonpath="{.status.containerStatuses[0].restartCount}" 2>/dev/null || echo 0)
       [ "${restarts:-0}" -gt 0 ] || continue
       echo "===== PREVIOUS container log: $pod (restarts=$restarts) ====="
-      kubectl -n agent-sandbox logs "$pod" --previous --tail=200 || true
+      kubectl -n scooter logs "$pod" --previous --tail=200 || true
     done
   done
   # These Jobs create the agent-pg-* secrets every service mounts.
   for j in agent-postgres-init agent-db-migrate; do
-    for job in $(kubectl -n agent-sandbox get job -l "app.kubernetes.io/name=$j" -o name 2>/dev/null); do
+    for job in $(kubectl -n scooter get job -l "app.kubernetes.io/name=$j" -o name 2>/dev/null); do
       echo "===== JOB LOG: $job (all containers) ====="
       # By job: a finished pod may be gone or unlabelled.
-      timeout 20 kubectl -n agent-sandbox logs "$job" --all-containers --tail=200 2>&1 | tail -60 || true
-      kubectl -n agent-sandbox describe "$job" 2>/dev/null | grep -iE "^(Pods|Completions|Failed)" || true
+      timeout 20 kubectl -n scooter logs "$job" --all-containers --tail=200 2>&1 | tail -60 || true
+      kubectl -n scooter describe "$job" 2>/dev/null | grep -iE "^(Pods|Completions|Failed)" || true
     done
   done
   echo "===== agent-pg-* secrets present ====="
-  kubectl -n agent-sandbox get secrets 2>/dev/null | grep agent-pg || echo "(NONE — services cannot start)"
+  kubectl -n scooter get secrets 2>/dev/null | grep agent-pg || echo "(NONE — services cannot start)"
 
   # The conv-* sandbox pods carry none of the `app` labels above, and one sandbox
   # that never goes ready reads as many unrelated spec failures.
-  for pod in $(kubectl -n agent-sandbox get pods -o name 2>/dev/null | grep "^pod/conv-"); do
-    ready=$(kubectl -n agent-sandbox get "$pod" \
+  for pod in $(kubectl -n scooter get pods -o name 2>/dev/null | grep "^pod/conv-"); do
+    ready=$(kubectl -n scooter get "$pod" \
       -o jsonpath="{.status.containerStatuses[0].ready}" 2>/dev/null || echo unknown)
-    restarts=$(kubectl -n agent-sandbox get "$pod" \
+    restarts=$(kubectl -n scooter get "$pod" \
       -o jsonpath="{.status.containerStatuses[0].restartCount}" 2>/dev/null || echo 0)
     [ "$ready" = "true" ] && [ "${restarts:-0}" -eq 0 ] && continue
     echo "===== NOT-READY sandbox: $pod (ready=$ready restarts=$restarts) ====="
-    kubectl -n agent-sandbox describe "$pod" || true
-    kubectl -n agent-sandbox logs "$pod" --tail=200 || true
+    kubectl -n scooter describe "$pod" || true
+    kubectl -n scooter logs "$pod" --tail=200 || true
     name=${pod#pod/}
     # The pod spec as applied and the owning Sandbox CR: an instant exit is usually
     # explained by what the pod was given.
     echo "===== POD YAML: $pod ====="
-    kubectl -n agent-sandbox get "$pod" -o yaml || true
+    kubectl -n scooter get "$pod" -o yaml || true
     echo "===== SANDBOX CR: $name ====="
-    kubectl -n agent-sandbox get sandboxes.agents.x-k8s.io "$name" -o yaml || true
+    kubectl -n scooter get sandboxes.agents.x-k8s.io "$name" -o yaml || true
     # Events for this object only, since the namespace-wide tail above is capped.
     echo "===== EVENTS: $name ====="
-    kubectl -n agent-sandbox get events --field-selector involvedObject.name="$name" \
+    kubectl -n scooter get events --field-selector involvedObject.name="$name" \
       --sort-by=.lastTimestamp || true
     [ "${restarts:-0}" -gt 0 ] || continue
     echo "===== PREVIOUS container log: $pod (restarts=$restarts) ====="
     # --timestamps so the boot sequence lines up against the runtime log below.
-    kubectl -n agent-sandbox logs "$pod" --previous --timestamps --tail=400 || true
+    kubectl -n scooter logs "$pod" --previous --timestamps --tail=400 || true
   done
   # A healthy sandbox from the same cluster, captured only when a broken one
   # exists, to diff against.
-  bad=$(kubectl -n agent-sandbox get pods -o json 2>/dev/null \
+  bad=$(kubectl -n scooter get pods -o json 2>/dev/null \
     | jq -r ".items[] | select(.metadata.name | startswith(\"conv-\")) | select((.status.containerStatuses[0].ready != true) or ((.status.containerStatuses[0].restartCount // 0) > 0)) | .metadata.name" | head -1)
   if [ -n "${bad:-}" ]; then
-    good=$(kubectl -n agent-sandbox get pods -o json 2>/dev/null \
+    good=$(kubectl -n scooter get pods -o json 2>/dev/null \
       | jq -r ".items[] | select(.metadata.name | startswith(\"conv-\")) | select(.status.containerStatuses[0].ready == true) | select((.status.containerStatuses[0].restartCount // 0) == 0) | .metadata.name" | head -1)
     if [ -n "${good:-}" ]; then
       echo "===== HEALTHY PEER YAML: pod/$good (diff against pod/$bad) ====="
-      kubectl -n agent-sandbox get "pod/$good" -o yaml || true
+      kubectl -n scooter get "pod/$good" -o yaml || true
       echo "===== SPEC DIFF: $good (healthy) vs $bad (broken) ====="
-      kubectl -n agent-sandbox get "pod/$good" -o json > /tmp/good.json 2>/dev/null || true
-      kubectl -n agent-sandbox get "pod/$bad"  -o json > /tmp/bad.json  2>/dev/null || true
+      kubectl -n scooter get "pod/$good" -o json > /tmp/good.json 2>/dev/null || true
+      kubectl -n scooter get "pod/$bad"  -o json > /tmp/bad.json  2>/dev/null || true
       # Only the fields that can make systemd die on boot; a whole-object diff is noise.
       for f in .spec.containers[0].securityContext .spec.containers[0].resources .spec.containers[0].volumeMounts .spec.volumes .spec.securityContext .spec.nodeName .status.qosClass; do
         echo "--- $f"
@@ -96,29 +96,29 @@ nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c ba
   # container start writes under a fresh machine-id directory and --merge is
   # rejected alongside --list-boots/-b.
   JDIR=/workspace/.scooter/journal
-  jpods=$(kubectl -n agent-sandbox get pods -o name 2>/dev/null | grep "pod/conv-" | cut -d/ -f2)
+  jpods=$(kubectl -n scooter get pods -o name 2>/dev/null | grep "pod/conv-" | cut -d/ -f2)
   # Say so rather than emit nothing.
   [ -n "$jpods" ] || echo "===== SANDBOX JOURNAL: no conv-* pods found ====="
   for pod in $jpods; do
-    restarts=$(kubectl -n agent-sandbox get "pod/$pod" \
+    restarts=$(kubectl -n scooter get "pod/$pod" \
       -o jsonpath="{.status.containerStatuses[?(@.name==\"sandbox\")].restartCount}" 2>/dev/null)
     echo "===== SANDBOX JOURNAL: $pod (restarts=${restarts:-?}) ====="
-    if kubectl -n agent-sandbox exec "$pod" -c sandbox -- test -d "$JDIR" 2>/dev/null; then
-      kubectl -n agent-sandbox exec "$pod" -c sandbox -- \
+    if kubectl -n scooter exec "$pod" -c sandbox -- test -d "$JDIR" 2>/dev/null; then
+      kubectl -n scooter exec "$pod" -c sandbox -- \
         journalctl --directory "$JDIR" --no-pager --list-boots 2>&1 | tail -10 || true
       # Priority first: a boot that died says so in err/warning before anything else.
       echo "--- priority<=4 (merged, all retained boots) ---"
-      kubectl -n agent-sandbox exec "$pod" -c sandbox -- \
+      kubectl -n scooter exec "$pod" -c sandbox -- \
         journalctl --directory "$JDIR" --no-pager -p 4 2>&1 | tail -80 || true
       echo "--- tail of the PREVIOUS boot (the one that died, if it restarted) ---"
-      kubectl -n agent-sandbox exec "$pod" -c sandbox -- \
+      kubectl -n scooter exec "$pod" -c sandbox -- \
         journalctl --directory "$JDIR" --no-pager -b -1 2>&1 | tail -120 \
         || echo "(no prior boot retained)"
     else
       echo "(cannot exec -- container not running; reading the PVC off the node)"
-      # local-path puts the claim at <storage>/pvc-<uid>_agent-sandbox_workspace-<pod>.
+      # local-path puts the claim at <storage>/pvc-<uid>_scooter_workspace-<pod>.
       for node in $(docker ps --format "{{.Names}}" 2>/dev/null | grep "^k3d-" || true); do
-        d=$(docker exec "$node" sh -c "ls -d /var/lib/rancher/k3s/storage/*_agent-sandbox_workspace-$pod 2>/dev/null" 2>/dev/null | head -1)
+        d=$(docker exec "$node" sh -c "ls -d /var/lib/rancher/k3s/storage/*_scooter_workspace-$pod 2>/dev/null" 2>/dev/null | head -1)
         [ -n "$d" ] || continue
         echo "--- claim on $node: $d ---"
         jfs=$(docker exec "$node" sh -c "ls $d/.scooter/journal/*/*.journal 2>/dev/null" 2>/dev/null | head -8)

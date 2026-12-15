@@ -13,7 +13,7 @@ import type { IncomingMessage } from "node:http";
 export type WebhooksCallerVerifier = (req: IncomingMessage) => Promise<boolean>;
 
 export interface WebhooksVerifierConfig {
-  /** The comma-separated trusted SA usernames that may set `owner`, e.g. `system:serviceaccount:agent-sandbox:agent-webhooks`; empty disables verification. */
+  /** The comma-separated trusted SA usernames that may set `owner`, e.g. `system:serviceaccount:scooter:agent-webhooks`; empty disables verification. */
   expectedServiceAccount?: string;
   /** The token audience the SA token is projected for. */
   audience?: string;

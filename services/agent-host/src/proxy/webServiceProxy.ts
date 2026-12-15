@@ -102,7 +102,7 @@ export interface WebServiceProxyDeps {
   accessCheck?: AccessCheck;
   /** Records the caller as steering; a rejection refuses the request. */
   recordVisitor?: (conversationId: string, user: UserContext | undefined) => Promise<void>;
-  /** Parent domain of the per-conversation service hosts (SANDBOX_DOMAIN). When set, services are
+  /** Parent domain of the per-conversation service hosts (WORKSPACE_DOMAIN). When set, services are
    *  served only on their conversation's own host, at /<service>/, and never on the main host. */
   sandboxDomain?: string;
   /** The viewer's theme for `_scooter/theme.*`; absent, those 404. */

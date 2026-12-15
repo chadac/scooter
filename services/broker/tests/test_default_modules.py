@@ -34,7 +34,7 @@ def test_tarball_has_each_default_nix_file(monkeypatch, tmp_path):
     (tmp_path / "beta.nix").write_text('{ ... }: { environment.etc."b".text = "b"; }')
     # A non-.nix file is ignored.
     (tmp_path / "README.md").write_text("ignore me")
-    monkeypatch.setenv("SANDBOX_DEFAULT_MODULES_DIR", str(tmp_path))
+    monkeypatch.setenv("WORKSPACE_DEFAULT_MODULES_DIR", str(tmp_path))
 
     resp = _client().get("/modules/default.tar.gz")
     assert resp.status_code == 200
@@ -46,7 +46,7 @@ def test_tarball_has_each_default_nix_file(monkeypatch, tmp_path):
 
 
 def test_unset_dir_is_empty_tarball(monkeypatch):
-    monkeypatch.delenv("SANDBOX_DEFAULT_MODULES_DIR", raising=False)
+    monkeypatch.delenv("WORKSPACE_DEFAULT_MODULES_DIR", raising=False)
     resp = _client().get("/modules/default.tar.gz")
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/gzip"
@@ -54,7 +54,7 @@ def test_unset_dir_is_empty_tarball(monkeypatch):
 
 
 def test_missing_dir_is_empty_tarball(monkeypatch, tmp_path):
-    monkeypatch.setenv("SANDBOX_DEFAULT_MODULES_DIR", str(tmp_path / "does-not-exist"))
+    monkeypatch.setenv("WORKSPACE_DEFAULT_MODULES_DIR", str(tmp_path / "does-not-exist"))
     resp = _client().get("/modules/default.tar.gz")
     assert resp.status_code == 200
     assert _entries(resp.content) == {}
@@ -62,7 +62,7 @@ def test_missing_dir_is_empty_tarball(monkeypatch, tmp_path):
 
 def test_endpoint_is_unauthenticated(monkeypatch, tmp_path):
     (tmp_path / "only.nix").write_text("{ ... }: { }")
-    monkeypatch.setenv("SANDBOX_DEFAULT_MODULES_DIR", str(tmp_path))
+    monkeypatch.setenv("WORKSPACE_DEFAULT_MODULES_DIR", str(tmp_path))
     resp = _client().get("/modules/default.tar.gz")
     assert resp.status_code == 200
     assert set(_entries(resp.content)) == {"only.nix"}
