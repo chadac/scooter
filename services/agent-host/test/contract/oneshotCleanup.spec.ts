@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 
-import { createSessionManager, type SandboxProvisioner, type ConversationStore } from "../../src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner, type ConversationStore } from "../../src/session/manager.js";
 import type { AguiEvent, SessionBridge } from "../../src/bridge.js";
 import type { SandboxRef, SessionId } from "../../src/types.js";
 
@@ -12,7 +12,7 @@ const fakeProvisioner = () =>
     suspend: vi.fn(async () => {}),
     resume: vi.fn(async (ref: SandboxRef) => ref),
     destroy: vi.fn(async (_ref: SandboxRef, _opts?: { volumes?: boolean }) => {}),
-  }) satisfies SandboxProvisioner;
+  }) satisfies WorkspaceProvisioner;
 
 const inMemoryStore = (starred = new Set<string>()): ConversationStore & { oneshot: Set<string> } => {
   const logs = new Map<SessionId, AguiEvent[]>();

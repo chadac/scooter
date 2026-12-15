@@ -63,7 +63,7 @@ class Cluster:
         self.one_pass = lambda: reconcile_once(k, upkeep, FixedPolicy(1), actuator, state, Misses(), lock)
 
         def reserve() -> None:
-            assert reserver.reserve(fa.SANDBOX, fa.TAG).pv is not None
+            assert reserver.reserve(fa.WORKSPACE, fa.TAG).pv is not None
 
         self.reserve = reserve
 

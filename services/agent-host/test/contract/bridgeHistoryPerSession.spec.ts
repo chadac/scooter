@@ -11,7 +11,7 @@ import type { AcpProvider } from "../../src/acp/provider.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const BRIDGE_CONFIG = {
@@ -22,7 +22,7 @@ const BRIDGE_CONFIG = {
 };
 
 /** A fake agent whose client records the prompt content blocks it receives. */
-function recordingAgent(exec: ReturnType<typeof createSandboxExecBackend>) {
+function recordingAgent(exec: ReturnType<typeof createWorkspaceExecBackend>) {
   const agent = createFakeAcpAgent();
   agent.setScript([
     { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } },
@@ -55,7 +55,7 @@ const priorLog: AguiEvent[] = [
 
 describe("history reinjection is per ACP session", () => {
   it("THE GAP: a provider switch mid-conversation seeds the NEW session too", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const floor = recordingAgent(exec);
     const personalized = recordingAgent(exec);
 
@@ -85,7 +85,7 @@ describe("history reinjection is per ACP session", () => {
   });
 
   it("the SAME session is never seeded twice", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const agent = recordingAgent(exec);
     const bridge = createSessionBridge({
       config: BRIDGE_CONFIG, exec, acpClient: agent.client,
@@ -101,7 +101,7 @@ describe("history reinjection is per ACP session", () => {
 
 describe("a returning session is caught up on turns it missed", () => {
   it("switching A → B → A gives A the turns B ran, and only those", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const byoc = recordingAgent(exec);
     const floor = recordingAgent(exec);
 

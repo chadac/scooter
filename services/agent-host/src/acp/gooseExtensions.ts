@@ -7,11 +7,11 @@ type OfferedServer = Pick<OfferedMcpServer, "name">;
 /** goose's `_meta.enabledExtensions`: the session's whole extension set, so no built-in loads. */
 export function enabledExtensions(
   offered: readonly OfferedServer[],
-  sandboxTools?: { server: OfferedServer; timeoutS: number },
+  workspaceTools?: { server: OfferedServer; timeoutS: number },
 ): unknown[] {
   return [
     ...offered.map((server) => ({ type: "mcp", server })),
-    ...(sandboxTools ? [{ type: "mcp", server: sandboxTools.server, timeout: sandboxTools.timeoutS }] : []),
+    ...(workspaceTools ? [{ type: "mcp", server: workspaceTools.server, timeout: workspaceTools.timeoutS }] : []),
   ];
 }
 

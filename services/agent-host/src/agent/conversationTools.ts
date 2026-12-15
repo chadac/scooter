@@ -7,7 +7,7 @@
 
 import type { ToolResult } from "./mcpServer.js";
 import type { Conversation } from "../session/manager.js";
-import type { SandboxResources } from "../session/resources.js";
+import type { WorkspaceResources } from "../session/resources.js";
 import type { Sealed, Visibility } from "../session/visibility.js";
 import type { SandboxRef } from "../types.js";
 import { formatPodWait, podWaitStatus } from "../exec/podReadiness.js";
@@ -33,7 +33,7 @@ export interface ConversationToolsWiring {
   /** Card asking the owner to seal the tree; absent where sealing isn't stored. */
   requestSeal?(conversationId: string, reason: string): Promise<void>;
   /** The sandbox's recorded size; absent for a fake sandbox. */
-  resources?(rootId: string): Promise<SandboxResources>;
+  resources?(rootId: string): Promise<WorkspaceResources>;
   /** Authors other than the owner across the tree. */
   taint?(conversationId: string, owner: string | undefined): Promise<ResolvedAuthor[]>;
   /** Put a card asking the owner to clear `authors` in the conversation. */

@@ -12,8 +12,8 @@ let
 
   check = pkgs.writeText "sandbox-confinement.mjs" ''
     import { readFileSync } from "node:fs";
-    import { sandboxManifest } from "${appDir}/dist/session/k8sProvisioner.js";
-    import { checkSandboxConfinement } from "${appDir}/dist/session/sandboxConfinement.js";
+    import { workspaceManifest } from "${appDir}/dist/session/k8sProvisioner.js";
+    import { checkWorkspaceConfinement } from "${appDir}/dist/session/workspaceConfinement.js";
 
     const env = JSON.parse(process.env.HOST_ENV);
     const fail = (msg) => { console.error("FAIL: " + msg); process.exit(1); };
@@ -28,15 +28,15 @@ let
     if (env.WORKSPACE_USER_NAMESPACE !== "1") fail("default render does not set WORKSPACE_USER_NAMESPACE=1");
     if ("WORKSPACE_ALLOW_UNCONFINED" in env) fail("default render waives confinement");
 
-    const m = sandboxManifest("t", "conv-t", "sandbox-t", "img", "ns", "aud", "10Gi", true, {
-      sandboxRuntimeClass: env.WORKSPACE_RUNTIME_CLASS,
+    const m = workspaceManifest("t", "conv-t", "sandbox-t", "img", "ns", "aud", "10Gi", true, {
+      workspaceRuntimeClass: env.WORKSPACE_RUNTIME_CLASS,
       userNamespace: env.WORKSPACE_USER_NAMESPACE === "1",
     });
     assertConfined("provisioner", m.spec.podTemplate.spec);
     assertConfined("mkConversation", JSON.parse(readFileSync("${fallback}", "utf8")).spec.podTemplate.spec);
 
     // agent-host must refuse an unconfined sandbox without the waiver.
-    const refused = await checkSandboxConfinement({
+    const refused = await checkWorkspaceConfinement({
       userNamespace: false,
       allowUnconfined: false,
       serverVersion: async () => ({ major: "1", minor: "35" }),

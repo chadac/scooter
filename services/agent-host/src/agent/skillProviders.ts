@@ -75,7 +75,7 @@ export interface ProviderExec {
 
 export interface SkillProviderRegistryDeps {
   providers: readonly SkillProviderDef[];
-  sandboxFor(conversationId: string): SandboxRef | undefined;
+  workspaceFor(conversationId: string): SandboxRef | undefined;
   connect(ref: SandboxRef): Promise<ProviderExec>;
   /** Whether the pod answers now; absent means always. */
   ready?(ref: SandboxRef): Promise<boolean>;
@@ -125,7 +125,7 @@ export function createSkillProviderRegistry(
       st.unsupported = true;
       return;
     }
-    const ref = deps.sandboxFor(conversationId);
+    const ref = deps.workspaceFor(conversationId);
     if (!ref) throw new Error(`no sandbox for conversation ${conversationId}`);
     const exec = await deps.connect(ref);
     const r = await exec.execute(
@@ -152,7 +152,7 @@ export function createSkillProviderRegistry(
 
   /** One pod lookup; a failed check counts as ready. */
   async function podReady(conversationId: string): Promise<boolean> {
-    const ref = deps.sandboxFor(conversationId);
+    const ref = deps.workspaceFor(conversationId);
     if (!ref || !deps.ready) return true;
     return deps.ready(ref).catch(() => true);
   }
@@ -190,7 +190,7 @@ export function createSkillProviderRegistry(
 
   return {
     async skills(conversationId, owner) {
-      if (!providers.length || !deps.sandboxFor(conversationId)) return [];
+      if (!providers.length || !deps.workspaceFor(conversationId)) return [];
       const answers = await Promise.all(providers.map((p) => one(p, conversationId, owner)));
       return answers.flat();
     },

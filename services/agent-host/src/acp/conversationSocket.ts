@@ -16,7 +16,7 @@ import { logger } from "../log.js";
 import type { AccessCheck } from "../session/access.js";
 import type { ChecksummedEvent, Conversation, SessionManager } from "../session/manager.js";
 import type { SessionId } from "../types.js";
-import { sandboxLabelOf } from "../proxy/webServiceProxy.js";
+import { workspaceLabelOf } from "../proxy/webServiceProxy.js";
 import { ConversationAgent, type ConversationFeed } from "./conversationAgent.js";
 
 const log = logger("acpSocket");
@@ -56,7 +56,7 @@ export interface AcpSocketDeps {
     approver: ApproverIdentity | undefined,
   ) => Promise<{ ok: boolean; reason?: string }>;
   /** When set, the socket is served only on sandbox hosts. */
-  sandboxDomain?: string;
+  workspaceDomain?: string;
   /** The chat UI's base URL, for links to the full chat. */
   publicUrl?: string;
 }
@@ -84,7 +84,7 @@ export function createAcpSocket(deps: AcpSocketDeps) {
 
   async function lookup(urlId: string): Promise<Conversation | undefined> {
     const { sessions } = deps;
-    const known = sessions.get(urlId) ?? (await sessions.getBySandboxKey(urlId));
+    const known = sessions.get(urlId) ?? (await sessions.getByWorkspaceKey(urlId));
     if (known) return known;
     if (!(await sessions.ensureReadable(urlId as SessionId).catch(() => false))) return undefined;
     return sessions.get(urlId);
@@ -97,9 +97,9 @@ export function createAcpSocket(deps: AcpSocketDeps) {
 
   async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const urlId = acpConversationOf(new URL(req.url ?? "/", "http://localhost").pathname)!;
-    const label = sandboxLabelOf(req);
+    const label = workspaceLabelOf(req);
     // Like the web-service proxy: with sandbox hosts on, only there.
-    if (deps.sandboxDomain ? label === undefined : label !== undefined) return refuse(socket, 404, "Not Found");
+    if (deps.workspaceDomain ? label === undefined : label !== undefined) return refuse(socket, 404, "Not Found");
     // It answers approvals as the user, so same-site only.
     if (!sameOrigin(req)) return refuse(socket, 403, "Forbidden");
     const user = await deps.resolveUser(req);

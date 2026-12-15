@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { createManagementApi } from "../../src/api/management.js";
-import { createStateHub, sandboxWatcher, type StateFrame, type StateProducer } from "../../src/session/stateHub.js";
+import { createStateHub, workspaceWatcher, type StateFrame, type StateProducer } from "../../src/session/stateHub.js";
 import type { SessionManager } from "../../src/session/manager.js";
 import type { WebServiceRegistry } from "../../src/proxy/webServiceProxy.js";
 
@@ -82,12 +82,12 @@ describe("sandbox watcher", () => {
   afterEach(() => void vi.useRealTimers());
 
   const watch = (
-    over: Partial<Parameters<typeof sandboxWatcher>[0]> = {},
+    over: Partial<Parameters<typeof workspaceWatcher>[0]> = {},
     initial: Partial<{ status: string; ready: boolean }> = {},
   ) => {
     const state = { status: "running", ready: true, services: [{ name: "files" }] as unknown[], ...initial };
     const calls = { ready: 0, services: 0 };
-    const producer = sandboxWatcher({
+    const producer = workspaceWatcher({
       status: async () => state.status,
       ready: async () => (calls.ready++, state.ready),
       services: async () => (calls.services++, state.services),
@@ -158,9 +158,9 @@ function fakeSessions(id: string, status = "running"): SessionManager {
   const conv = { id, threadId: id, status, sandbox: { name: "s", namespace: "n" } };
   return {
     get: (x: string) => (x === id ? conv : undefined),
-    getBySandboxKey: async () => undefined,
+    getByWorkspaceKey: async () => undefined,
     ensureReadable: async (x: string) => x === id,
-    refreshSandbox: async () => {},
+    refreshWorkspace: async () => {},
   } as unknown as SessionManager;
 }
 
@@ -225,7 +225,7 @@ const apiFor = (over: Partial<Parameters<typeof createManagementApi>[0]> = {}) =
   return { api, webServices };
 };
 
-const sandboxFrames = (frames: StateFrame[]) =>
+const workspaceFrames = (frames: StateFrame[]) =>
   frames.filter((f): f is Extract<StateFrame, { kind: "topic" }> => f.kind === "topic" && f.topic === "sandbox");
 
 describe("state topics on GET /conversations/:id/events.integrity", () => {
@@ -233,7 +233,7 @@ describe("state topics on GET /conversations/:id/events.integrity", () => {
     const { api } = apiFor();
     const s = call(api, "GET", "/conversations/c1/events.integrity");
     type Sandbox = { ready: boolean; services: { running: boolean }[] };
-    const latest = () => sandboxFrames(s.frames()).at(-1)?.data as Sandbox | undefined;
+    const latest = () => workspaceFrames(s.frames()).at(-1)?.data as Sandbox | undefined;
     await vi.waitFor(() => expect(latest()).toBeDefined());
     expect(s.frames()[0]).toEqual({ kind: "synced" });
     expect(latest()?.ready).toBe(true);

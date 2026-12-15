@@ -15,7 +15,7 @@ const DISRUPTION_REASONS: Record<string, string> = {
 };
 
 /** The sandbox disruption since `since`, as a note for the agent; undefined when there was none. */
-export function describeSandboxDisruption(pod: V1Pod | undefined, container: string, since: Date): string | undefined {
+export function describeWorkspaceDisruption(pod: V1Pod | undefined, container: string, since: Date): string | undefined {
   if (!pod) {
     return `The workspace pod was deleted while this ran (its node was lost, or Scooter stopped the workspace). ${KEPT}`;
   }
@@ -42,13 +42,13 @@ export function describeSandboxDisruption(pod: V1Pod | undefined, container: str
 }
 
 /** Container's memory limit if OOM-killed since `since`, else null. */
-export function sandboxOomKilledSince(pod: V1Pod | undefined, container: string, since: Date): { limit?: string } | null {
+export function workspaceOomKilledSince(pod: V1Pod | undefined, container: string, since: Date): { limit?: string } | null {
   if (terminatedSince(pod, container, since)?.reason !== "OOMKilled") return null;
   return { limit: memoryLimit(pod, container) };
 }
 
 /** Why the sandbox container is down right now, when an OOM kill took it; else undefined. */
-export function describeSandboxDown(pod: V1Pod | undefined, container: string): string | undefined {
+export function describeWorkspaceDown(pod: V1Pod | undefined, container: string): string | undefined {
   const status = pod?.status?.containerStatuses?.find((c) => c.name === container);
   const term = status?.lastState?.terminated;
   if (!status || status.state?.running || term?.reason !== "OOMKilled") return undefined;

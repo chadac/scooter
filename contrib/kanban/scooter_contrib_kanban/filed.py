@@ -11,7 +11,7 @@ from scooter_broker_lib.store import StoreConfig, open_sessions
 from scooter_schema.agent_host import Conversations, UserConversationMetadata
 
 from .folders import Conversation
-from .keys import sandbox_key
+from .keys import workspace_key
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ class AgentHostFilings:
             rows = (await s.execute(q)).all()
         return [
             Filed(
-                Conversation(id=r.id, owner=owner, title=r.title, key=sandbox_key(r.sandbox_ref or "")),
+                Conversation(id=r.id, owner=owner, title=r.title, key=workspace_key(r.sandbox_ref or "")),
                 r.folder_id,
                 subagent=bool(r.parent_id),
             )

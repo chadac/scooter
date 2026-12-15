@@ -9,7 +9,7 @@
 
 /** The friendly resource shape: cpu and memory are k8s quantity strings, gpu is a whole-device
  *  count, and an omitted dimension is simply not set. */
-export interface SandboxResources {
+export interface WorkspaceResources {
   requests?: { cpu?: string; memory?: string; gpu?: number };
   limits?: { cpu?: string; memory?: string; gpu?: number };
 }
@@ -32,7 +32,7 @@ const MEMORY_RE = /^\d+(Ki|Mi|Gi|Ti|Pi|Ei|K|M|G|T|P|E)?$/; // "1Gi", "512Mi", "2
 /** Validate a friendly resources value at the tool/API boundary (cpu `^\d+m?$`, memory
  *  `^\d+(Ki|Mi|Gi|Ti|K|M|G|T)?$`, gpu a non-negative integer), returning it unchanged or throwing
  *  InvalidResourceError. */
-export function validateResources(r: SandboxResources): SandboxResources {
+export function validateResources(r: WorkspaceResources): WorkspaceResources {
   for (const side of ["requests", "limits"] as const) {
     const q = r[side];
     if (!q) continue;
@@ -49,7 +49,7 @@ export function validateResources(r: SandboxResources): SandboxResources {
   return r;
 }
 
-/** k8s extended-resource name for a whole GPU (scooter.sandboxGpuResource); a GPU request must
+/** k8s extended-resource name for a whole GPU (scooter.workspaceGpuResource); a GPU request must
  *  equal its limit, so one friendly `gpu` count renders on both sides. */
 export const GPU_RESOURCE = process.env.WORKSPACE_GPU_RESOURCE || "nvidia.com/gpu";
 
@@ -65,16 +65,16 @@ export interface RenderedResources {
  * presets; requests == limits gives Guaranteed QoS, so one runaway sandbox cannot starve
  * its neighbours.
  */
-export const PLATFORM_DEFAULT: SandboxResources = {
+export const PLATFORM_DEFAULT: WorkspaceResources = {
   requests: { cpu: "2", memory: "4Gi" },
   limits: { cpu: "2", memory: "4Gi" },
 };
 
 /** Friendly -> the k8s container `resources` block: cpu/memory pass through, gpu renders as
  *  nvidia.com/gpu on both sides, and empty sides are omitted. */
-export function renderResources(r: SandboxResources): RenderedResources {
+export function renderResources(r: WorkspaceResources): RenderedResources {
   const gpu = r.requests?.gpu ?? r.limits?.gpu;
-  const side = (q: SandboxResources["requests"]): Record<string, string> => {
+  const side = (q: WorkspaceResources["requests"]): Record<string, string> => {
     const out: Record<string, string> = {};
     if (q?.cpu !== undefined) out.cpu = q.cpu;
     if (q?.memory !== undefined) out.memory = q.memory;
@@ -91,10 +91,10 @@ export function renderResources(r: SandboxResources): RenderedResources {
 
 /** The inverse of renderResources, turning nvidia.com/gpu back into a number; an unparseable gpu
  *  count is dropped rather than surfaced as NaN. */
-export function unrenderResources(block: RenderedResources | undefined): SandboxResources {
-  const side = (q: Record<string, string> | undefined): SandboxResources["requests"] | undefined => {
+export function unrenderResources(block: RenderedResources | undefined): WorkspaceResources {
+  const side = (q: Record<string, string> | undefined): WorkspaceResources["requests"] | undefined => {
     if (!q) return undefined;
-    const out: NonNullable<SandboxResources["requests"]> = {};
+    const out: NonNullable<WorkspaceResources["requests"]> = {};
     if (q.cpu !== undefined) out.cpu = q.cpu;
     if (q.memory !== undefined) out.memory = q.memory;
     const gpu = q[GPU_RESOURCE];
@@ -104,7 +104,7 @@ export function unrenderResources(block: RenderedResources | undefined): Sandbox
     }
     return Object.keys(out).length ? out : undefined;
   };
-  const out: SandboxResources = {};
+  const out: WorkspaceResources = {};
   const requests = side(block?.requests);
   const limits = side(block?.limits);
   if (requests) out.requests = requests;
@@ -113,7 +113,7 @@ export function unrenderResources(block: RenderedResources | undefined): Sandbox
 }
 
 /** A named size preset from the deployment's catalog (WORKSPACE_SIZES_JSON). */
-export interface SandboxSizePreset {
+export interface WorkspaceSizePreset {
   cpu: string;
   memory: string;
   gpu?: number;
@@ -123,12 +123,12 @@ export interface SandboxSizePreset {
 
 /** Parse the deployment's preset catalog; empty or malformed yields {} so a bad catalog cannot stop
  *  a conversation from starting. */
-export function parsePresets(raw: string | undefined): Record<string, SandboxSizePreset> {
+export function parsePresets(raw: string | undefined): Record<string, WorkspaceSizePreset> {
   if (!raw || !raw.trim()) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, SandboxSizePreset>)
+      ? (parsed as Record<string, WorkspaceSizePreset>)
       : {};
   } catch {
     return {};
@@ -137,7 +137,7 @@ export function parsePresets(raw: string | undefined): Record<string, SandboxSiz
 
 /** A preset -> the friendly shape with requests == limits, validated so a malformed preset fails
  *  where it can be reported. */
-export function presetToResources(p: SandboxSizePreset): SandboxResources {
+export function presetToResources(p: WorkspaceSizePreset): WorkspaceResources {
   const side = { cpu: p.cpu, memory: p.memory, ...(p.gpu !== undefined && p.gpu !== null ? { gpu: p.gpu } : {}) };
   return validateResources({ requests: { ...side }, limits: { ...side } });
 }

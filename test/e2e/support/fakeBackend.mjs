@@ -144,7 +144,7 @@ const spawnAgentHost = (name, port, statePath, mirrorPath) =>
     // Force the fake sandbox (noop provisioner, no k8s) rather than letting agent-host infer it
     // from the environment.
     FAKE_WORKSPACE: "1",
-    // Sandboxes of cold-pod-* owners take this long to come up (cold-sandbox.spec.ts).
+    // Sandboxes of cold-pod-* owners take this long to come up (cold-workspace.spec.ts).
     FAKE_WORKSPACE_COLD_MS: "8000",
     LOCAL_STATE_PATH: statePath,
     // Production's two-store topology (mirroredConversationStore only exists with MIRROR_STATE_PATH).

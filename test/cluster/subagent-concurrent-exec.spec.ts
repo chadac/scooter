@@ -11,9 +11,9 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 import { createK8sProvisioner } from "../../services/agent-host/src/session/k8sProvisioner.js";
-import { connectSandbox } from "../../services/agent-host/src/exec/k8sExec.js";
-import type { SandboxProvisioner } from "../../services/agent-host/src/session/manager.js";
-import type { SandboxApiClient } from "../../services/agent-host/src/exec/sandboxExec.js";
+import { connectWorkspace } from "../../services/agent-host/src/exec/k8sExec.js";
+import type { WorkspaceProvisioner } from "../../services/agent-host/src/session/manager.js";
+import type { SandboxApiClient } from "../../services/agent-host/src/exec/workspaceExec.js";
 import type { SandboxRef } from "../../services/agent-host/src/types.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
@@ -24,7 +24,7 @@ const sh = (script: string) => ({ command: "bash", args: ["-c", script] });
 
 maybe("subagents share one pod — concurrent exec into a shared sandbox", () => {
   let cluster: Cluster;
-  let provisioner: SandboxProvisioner;
+  let provisioner: WorkspaceProvisioner;
   let ref: SandboxRef;
   // Two independent exec clients targeting the same ref, as a parent bridge and its subagent's bridge do.
   let parentExec: SandboxApiClient;
@@ -33,7 +33,7 @@ maybe("subagents share one pod — concurrent exec into a shared sandbox", () =>
 
   beforeAll(async () => {
     cluster = await withCluster({ installController: true, namespace: NS });
-    provisioner = createK8sProvisioner({ namespace: NS, sandboxImage: IMAGE });
+    provisioner = createK8sProvisioner({ namespace: NS, workspaceImage: IMAGE });
     ref = await provisioner.create(id);
     // Wait for the pod to be Ready before connecting the clients.
     await cluster.waitFor<{ status: { conditions: Array<{ type: string; status: string }> } }>(
@@ -43,8 +43,8 @@ maybe("subagents share one pod — concurrent exec into a shared sandbox", () =>
       180_000,
       NS,
     );
-    parentExec = await connectSandbox(ref);
-    subagentExec = await connectSandbox(ref);
+    parentExec = await connectWorkspace(ref);
+    subagentExec = await connectWorkspace(ref);
   }, 240_000);
 
   afterAll(async () => {

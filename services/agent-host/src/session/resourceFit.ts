@@ -6,7 +6,7 @@
  * is total: an unparseable or absent quantity yields no shortfall rather than a guess.
  */
 
-import type { SandboxResources } from "./resources.js";
+import type { WorkspaceResources } from "./resources.js";
 
 /** What a workload says it needs; an omitted dimension means "no opinion", not zero. */
 export interface ResourceNeed {
@@ -54,7 +54,7 @@ export interface Shortfall {
  * The dimensions where `need` exceeds the sandbox's limits; empty means it fits or we could
  * not tell, and an uncapped dimension never produces a shortfall.
  */
-export function shortfalls(need: ResourceNeed, have: SandboxResources | undefined): Shortfall[] {
+export function shortfalls(need: ResourceNeed, have: WorkspaceResources | undefined): Shortfall[] {
   const limits = have?.limits;
   if (!limits) return [];
   const out: Shortfall[] = [];
@@ -84,7 +84,7 @@ export function shortfalls(need: ResourceNeed, have: SandboxResources | undefine
 
 /** The same gap in a few words for the Sandbox tab's service card, which pairs it with fitAdvice()
  *  as its tooltip. */
-export function fitSummary(need: ResourceNeed, have: SandboxResources | undefined): string | undefined {
+export function fitSummary(need: ResourceNeed, have: WorkspaceResources | undefined): string | undefined {
   const gaps = shortfalls(need, have);
   if (gaps.length === 0) return undefined;
   return `Needs ${gaps.map((g) => (g.dimension === "gpu" ? `${g.need} GPU` : `${g.need} ${g.dimension}`)).join(" + ")}`;
@@ -95,7 +95,7 @@ export function fitSummary(need: ResourceNeed, have: SandboxResources | undefine
 export function fitAdvice(
   serviceName: string,
   need: ResourceNeed,
-  have: SandboxResources | undefined,
+  have: WorkspaceResources | undefined,
 ): string | undefined {
   const gaps = shortfalls(need, have);
   if (gaps.length === 0) return undefined;

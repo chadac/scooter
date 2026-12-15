@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { ExecRequest, ExecResult } from "../types.js";
-import type { SandboxApiClient } from "./sandboxExec.js";
+import type { SandboxApiClient } from "./workspaceExec.js";
 
 export function createLocalSandboxApiClient(): SandboxApiClient {
   const files = new Map<string, string>();

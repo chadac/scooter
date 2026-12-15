@@ -174,7 +174,7 @@ def _still_released(k8s: ControllerK8s, name: str) -> j.Pvc | None:
     pvc = k8s.read_pvc(name)
     if pvc is None or pvc.labels.get(j.LBL_RELEASE) != "requested":
         return None
-    sandbox = j.sandbox_of(name)
+    sandbox = j.workspace_of(name)
     sb = k8s.read_sandbox(sandbox) if sandbox else None
     return None if sb is not None and not sb.suspended else pvc
 

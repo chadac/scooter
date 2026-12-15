@@ -24,7 +24,7 @@ in
 
         Merged UNDER the consumer's deployTools.workspaceManifestOverlay, so a
         deployment can still override a contrib's value by name
-        (session/sandboxOverlay.ts merges env strategically).
+        (session/workspaceOverlay.ts merges env strategically).
 
         GIT_AUTHOR_* / GIT_COMMITTER_* are rejected: they would override the
         commit identity the sandbox reads from the broker.

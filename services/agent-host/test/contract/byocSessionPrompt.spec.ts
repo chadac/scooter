@@ -18,7 +18,7 @@ import type { NewSessionParams } from "../../src/acp/client.js";
 import type { ExecBackend } from "../../src/types.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 import { sdkPrompt } from "../../src/agent/skills.js";
 
@@ -31,7 +31,7 @@ const BRIDGE_CONFIG = {
 };
 
 /** A fake agent whose newSession params are captured for inspection. */
-function makeCapturingAgent(exec: ReturnType<typeof createSandboxExecBackend>) {
+function makeCapturingAgent(exec: ReturnType<typeof createWorkspaceExecBackend>) {
   const agent = createFakeAcpAgent();
   agent.setScript([
     { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } },
@@ -58,7 +58,7 @@ async function newSessionParamsFor(
   provider: Omit<AcpProvider, "createClient">,
   config: Partial<typeof BRIDGE_CONFIG> = {},
 ) {
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   const agent = makeCapturingAgent(exec);
   const bridge = createSessionBridge({
     config: { ...BRIDGE_CONFIG, ...config },

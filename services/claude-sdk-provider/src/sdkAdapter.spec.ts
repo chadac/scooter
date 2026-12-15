@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 
-import { sdkMessageToUpdates, SANDBOX_MCP_PREFIX, type SdkMessage } from "./sdkAdapter.js";
+import { sdkMessageToUpdates, WORKSPACE_MCP_PREFIX, type SdkMessage } from "./sdkAdapter.js";
 
 describe("sdkMessageToUpdates", () => {
   // With partials off, the assistant message is the only source of text/thinking.
@@ -43,7 +43,7 @@ describe("sdkMessageToUpdates", () => {
   it("still emits tool_use from the assistant message even with partials on", () => {
     const msg: SdkMessage = {
       type: "assistant",
-      message: { content: [{ type: "text", text: "running" }, { type: "tool_use", id: "tu_x", name: `${SANDBOX_MCP_PREFIX}bash`, input: { command: "ls" } }] },
+      message: { content: [{ type: "text", text: "running" }, { type: "tool_use", id: "tu_x", name: `${WORKSPACE_MCP_PREFIX}bash`, input: { command: "ls" } }] },
     };
     // text is skipped (deltas cover it), tool_use is kept.
     expect(sdkMessageToUpdates(msg)).toEqual([
@@ -54,7 +54,7 @@ describe("sdkMessageToUpdates", () => {
   it("maps a sandbox tool_use to a tool_call, stripping the mcp__workspace__ prefix from the title", () => {
     const msg: SdkMessage = {
       type: "assistant",
-      message: { content: [{ type: "tool_use", id: "tu_1", name: `${SANDBOX_MCP_PREFIX}bash`, input: { command: "ls" } }] },
+      message: { content: [{ type: "tool_use", id: "tu_1", name: `${WORKSPACE_MCP_PREFIX}bash`, input: { command: "ls" } }] },
     };
     expect(sdkMessageToUpdates(msg)).toEqual([
       { sessionUpdate: "tool_call", toolCallId: "tu_1", title: "bash", rawInput: { command: "ls" } },
@@ -112,7 +112,7 @@ describe("sdkMessageToUpdates", () => {
       message: {
         content: [
           { type: "text", text: "I'll run it." },
-          { type: "tool_use", id: "tu_3", name: `${SANDBOX_MCP_PREFIX}bash`, input: { command: "uname" } },
+          { type: "tool_use", id: "tu_3", name: `${WORKSPACE_MCP_PREFIX}bash`, input: { command: "uname" } },
         ],
       },
     };

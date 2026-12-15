@@ -11,7 +11,7 @@ import { beforeEach, describe, it, expect } from "vitest";
 import {
   createSessionManager,
   isPlaceholderTitle,
-  type SandboxProvisioner,
+  type WorkspaceProvisioner,
   type ConversationStore,
   type RouterMeta,
 } from "../../src/session/manager.js";
@@ -24,7 +24,7 @@ import {
 import type { AguiEvent } from "../../src/bridge.js";
 import type { SessionId } from "../../src/types.js";
 
-const fakeProvisioner = (): SandboxProvisioner => ({
+const fakeProvisioner = (): WorkspaceProvisioner => ({
   create: async (id) => ({ name: `conv-${id}`, namespace: "ns" }),
   suspend: async () => {},
   resume: async (ref) => ref,

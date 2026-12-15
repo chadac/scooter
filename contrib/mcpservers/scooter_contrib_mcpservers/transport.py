@@ -143,13 +143,13 @@ class McpServers(Transport):
                 raise HTTPException(status_code=502, detail="the MCP registry is unreachable") from e
 
         @router.get("/servers")
-        async def sandbox_servers(identity: Identity = Depends(authed)) -> dict:
+        async def workspace_servers(identity: Identity = Depends(authed)) -> dict:
             # A shared conversation runs its owner's servers.
             access = await self.owners.access(identity.conversation_id) if self.owners else None
             if access is None or not access.owner:
                 return {"servers": []}
             enabled = await self._store().list(access.owner, enabled_only=True)
-            return {"servers": [s.sandbox_payload() for s in enabled]}
+            return {"servers": [s.workspace_payload() for s in enabled]}
 
         @router.post("/servers/status")
         async def report_status(body: dict = Body(...), identity: Identity = Depends(authed)) -> dict:

@@ -13,7 +13,7 @@ import type { BaseEvent } from "@ag-ui/core";
 import { userAssertionOf, type AguiEvent, type ApproverIdentity } from "../bridge.js";
 import type { SessionId, ThreadId } from "../types.js";
 import type { Router } from "../http/router.js";
-import { sandboxLabelOf, type WebServiceProxy } from "../proxy/webServiceProxy.js";
+import { workspaceLabelOf, type WebServiceProxy } from "../proxy/webServiceProxy.js";
 import type { createAcpSocket } from "../acp/conversationSocket.js";
 
 type AcpSocketHandler = ReturnType<typeof createAcpSocket>;
@@ -385,7 +385,7 @@ export function createAguiServer(): AguiServer {
 
     // A request routed from a sandbox host reaches web services and nothing else, even if the
     // router let something else through.
-    if (sandboxLabelOf(req) !== undefined) {
+    if (workspaceLabelOf(req) !== undefined) {
       if (mountedProxy && mountedProxy.matches(url.pathname)) await mountedProxy.handleHttp(req, res);
       else res.writeHead(404).end();
       return;
@@ -671,7 +671,7 @@ export function createAguiServer(): AguiServer {
         const dispatchUpgrade = (req: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => {
           const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
           const registered = upgradeHandlers.get(pathname);
-          if (registered && sandboxLabelOf(req) === undefined) {
+          if (registered && workspaceLabelOf(req) === undefined) {
             registered(req, socket, head);
           } else if (mountedAcp && mountedAcp.matches(pathname)) {
             mountedAcp.handleUpgrade(req, socket, head).catch(() => socket.destroy());

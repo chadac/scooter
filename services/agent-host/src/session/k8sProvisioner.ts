@@ -1,5 +1,5 @@
 /**
- * Production SandboxProvisioner: creates the cold per-conversation Sandbox via the
+ * Production WorkspaceProvisioner: creates the cold per-conversation Sandbox via the
  * agent-sandbox CRD, mirroring modules/conversation.nix. Each conversation gets a
  * ServiceAccount sandbox-{id} (its broker identity) and a Sandbox conv-{id} (SA +
  * workspace PVC + broker token volume); suspend/resume flip spec.operatingMode and
@@ -22,19 +22,19 @@ import {
 } from "@kubernetes/client-node";
 
 import type { SandboxRef } from "../types.js";
-import type { PendingRestart, ProvisionedRef, SandboxProvisioner, SandboxRestartResult } from "./manager.js";
+import type { PendingRestart, ProvisionedRef, WorkspaceProvisioner, WorkspaceRestartResult } from "./manager.js";
 import { formatError, logger } from "../log.js";
 import { diagnosePodWait } from "../exec/podDiagnosis.js";
-import { applyOverlay, deepMerge, parseOverlay } from "./sandboxOverlay.js";
-import { sandboxOrigin, type SandboxOrigins } from "../proxy/sandboxOrigin.js";
+import { applyOverlay, deepMerge, parseOverlay } from "./workspaceOverlay.js";
+import { workspaceOrigin, type WorkspaceOrigins } from "../proxy/workspaceOrigin.js";
 import { cpuToMillicores, memoryToBytes } from "./resourceFit.js";
 import type { ReserveFn } from "./warmStore.js";
 import type { WorkspaceVolume, WorkspaceVolumeClient } from "./workspaceVolume.js";
 import {
   InvalidResourceError,
   type RenderedResources,
-  type SandboxResources,
-  type SandboxSizePreset,
+  type WorkspaceResources,
+  type WorkspaceSizePreset,
   parsePresets,
   presetToResources,
   renderResources,
@@ -162,7 +162,7 @@ export function sameResources(a: RenderedResources | undefined, b: RenderedResou
 export interface K8sProvisionerOptions {
   namespace: string;
   /** Generic Nix sandbox image ref. */
-  sandboxImage: string;
+  workspaceImage: string;
   /** Workspace PVC size, e.g. "10Gi". */
   workspaceStorage?: string;
   /** Mount a disk-backed PVC as the writable upper of the local-overlay Nix store so runtime builds
@@ -173,21 +173,21 @@ export interface K8sProvisionerOptions {
   /** Resource requests/limits for the sandbox container; the default is requests == limits on cpu
    *  (2) and memory (4Gi) for Guaranteed QoS, so a runaway sandbox is hard-capped rather than
    *  starving its neighbours. */
-  sandboxResources?: RenderedResources;
+  workspaceResources?: RenderedResources;
   /** The deployment's named size catalog as JSON (WORKSPACE_SIZES_JSON), name -> {cpu, memory, gpu?,
    *  hint?}; empty means no presets. */
   sizePresetsJson?: string;
   /** Which preset is the default (WORKSPACE_DEFAULT_SIZE_NAME), shown in the UI; the rendered default
-   *  itself arrives as sandboxResources. */
+   *  itself arrives as workspaceResources. */
   defaultSizeName?: string;
   /** Broker token audience (projected SA token). */
   brokerAudience?: string;
   /** Run the sandbox container as a systemd-PID-1 NixOS dev environment (tmpfs on /run and /tmp);
-   *  set when sandboxImage is the agent-workspace-os image. */
+   *  set when workspaceImage is the agent-workspace-os image. */
   systemdImage?: boolean;
   /** imagePullPolicy for the sandbox pod (WORKSPACE_PULL_POLICY); default "Always", with
    *  "IfNotPresent"/"Never" for a side-loaded local cluster. */
-  sandboxPullPolicy?: "Always" | "IfNotPresent" | "Never";
+  workspacePullPolicy?: "Always" | "IfNotPresent" | "Never";
   /** A deployment's `.scooter` ConfigMap (its own injected Nix tools), mounted at
    *  /etc/scooter/deployment. */
   scooterConfigMap?: string;
@@ -208,11 +208,11 @@ export interface K8sProvisionerOptions {
   publicUrl?: string;
   /** Per-conversation service origins; when set each sandbox gets SCOOTER_SERVICES_ORIGIN, and its
    *  web services serve at /<service> instead of /c/<id>/<service>. */
-  sandboxOrigins?: SandboxOrigins;
+  workspaceOrigins?: WorkspaceOrigins;
   /** RuntimeClass for the systemd sandbox pod (e.g. "crun"): a cgroup-delegating runtime gives
    *  systemd PID 1 a writable cgroup subtree without `privileged`; unset means the cluster default,
    *  and it is ignored for the generic image. */
-  sandboxRuntimeClass?: string;
+  workspaceRuntimeClass?: string;
   /** Sandbox PVCs keyed by claim name (WORKSPACE_VOLUME_CLAIMS), each replacing the built-in claim. */
   volumeClaims?: VolumeClaims;
   /** Backoff before each image-reconcile retry (default 3s, 6s). */
@@ -229,7 +229,7 @@ export interface K8sProvisionerOptions {
   podReadyTimeoutMs?: number;
   /** Run the systemd sandbox in its own user namespace (hostUsers: false) with an unmasked /proc, so
    *  its root and SYS_ADMIN map to an unprivileged host uid and Nix's build sandbox can run. */
-  sandboxUserNamespace?: boolean;
+  workspaceUserNamespace?: boolean;
   /** When a running pod adopts a changed template (WORKSPACE_UPDATE_POLICY): "deferred" (default)
    *  patches the CR and leaves the pod until it next stops; "immediate" replaces it on resume. */
   updatePolicy?: "deferred" | "immediate";
@@ -238,18 +238,18 @@ export interface K8sProvisionerOptions {
 
 /** The size half of the provisioner (read/write a conversation's size, list the presets), keyed by
  *  the short conversation id rather than a SandboxRef. */
-export interface SandboxSizeClient {
+export interface WorkspaceSizeClient {
   /** The conversation's size read off its Sandbox CR; undefined when there is no Sandbox or no
    *  resources block. */
-  getSize(id: string): Promise<SandboxResources | undefined>;
+  getSize(id: string): Promise<WorkspaceResources | undefined>;
   /** Write the size (a preset name or raw resources), applied on the next sandbox restart;
    *  `threadId` is only needed when the Sandbox has to be created cold. */
-  setSize(id: string, spec: SandboxResources | { size: string }, threadId?: string): Promise<void>;
+  setSize(id: string, spec: WorkspaceResources | { size: string }, threadId?: string): Promise<void>;
   /** The deployment's named presets and which one is the default. */
-  getSizes(): { sizes: Record<string, SandboxSizePreset>; default: string | null };
+  getSizes(): { sizes: Record<string, WorkspaceSizePreset>; default: string | null };
 }
 
-export type K8sProvisioner = SandboxProvisioner & SandboxSizeClient & WorkspaceVolumeClient;
+export type K8sProvisioner = WorkspaceProvisioner & WorkspaceSizeClient & WorkspaceVolumeClient;
 
 export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisioner {
   const kc = opts.kubeConfig ?? defaultKubeConfig();
@@ -259,7 +259,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   const audience = opts.brokerAudience ?? "agent-broker";
   const storage = opts.workspaceStorage ?? "10Gi";
   // Default is the "medium" preset (2 CPU / 4Gi, requests == limits for Guaranteed QoS).
-  const sandboxResources = opts.sandboxResources ?? {
+  const workspaceResources = opts.workspaceResources ?? {
     requests: { cpu: "2", memory: "4Gi" },
     limits: { cpu: "2", memory: "4Gi" },
   };
@@ -267,8 +267,8 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   // The deployment's named size catalog and its default, offered by name to the agent and UI.
   const presets = parsePresets(opts.sizePresetsJson);
 
-  const sandboxName = (id: string) => `conv-${id}`;
-  /** Inverse of sandboxName: recover the conversation id from a Sandbox name. */
+  const workspaceName = (id: string) => `conv-${id}`;
+  /** Inverse of workspaceName: recover the conversation id from a Sandbox name. */
   const convIdOf = (name: string) => (name.startsWith("conv-") ? name.slice("conv-".length) : name);
   const saName = (id: string) => `sandbox-${id}`;
   // Reap-only: destroy() deletes this ConfigMap where a cluster still carries one.
@@ -320,7 +320,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
     await labelOverlay(ref, null).catch((e) =>
       log.warn("could not clear the overlay release label", { sandbox: ref.name, error: formatError(e) }),
     );
-    await ws.reserve(ref.name, imageTagOf(opts.sandboxImage));
+    await ws.reserve(ref.name, imageTagOf(opts.workspaceImage));
   };
 
   // --- image skew ---------------------------------------------------------
@@ -331,13 +331,13 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
    *  undefined; an unset image on either side is not skew. */
   const staleImage = (containers: Array<{ image?: string }>): string | undefined => {
     const have = containers[0]?.image;
-    return have && opts.sandboxImage && have !== opts.sandboxImage ? have : undefined;
+    return have && opts.workspaceImage && have !== opts.workspaceImage ? have : undefined;
   };
 
   /** The env derived from the conversation, which resume reconciles like the image: a sandbox
    *  created before a platform change (e.g. sandbox origins) otherwise keeps its old values. */
   const conversationEnv = (urlThread: string): Array<{ name: string; value: string }> => {
-    const origin = sandboxOrigin(urlThread, opts.sandboxOrigins);
+    const origin = workspaceOrigin(urlThread, opts.workspaceOrigins);
     return [
       // A shareable link to this conversation, when a public URL is configured.
       ...(opts.publicUrl
@@ -408,7 +408,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   const isRunning = (sb: SandboxCr) => (sb.spec?.operatingMode ?? "Running") !== "Suspended";
 
   const livePodUid = async (ref: SandboxRef): Promise<string | undefined> =>
-    (await sandboxPods(ref).catch(() => [] as V1Pod[])).find((p) => !p.metadata?.deletionTimestamp)?.metadata?.uid;
+    (await workspacePods(ref).catch(() => [] as V1Pod[])).find((p) => !p.metadata?.deletionTimestamp)?.metadata?.uid;
 
   /** The CR's deferred update, if its pod is still the live one. */
   const livePending = async (ref: SandboxRef, sb: SandboxCr): Promise<PendingTemplate | undefined> => {
@@ -444,7 +444,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
     const claims = sb.spec?.volumeClaimTemplates;
     // Use the CR's own claims, so a PVC never detaches.
     const overlayStore = (claims ?? []).some((v) => v.metadata?.name === "scooter-rw");
-    const m = await manifestFor(id, thread, c0?.resources ?? sandboxResources, "Running", { overlayStore });
+    const m = await manifestFor(id, thread, c0?.resources ?? workspaceResources, "Running", { overlayStore });
     if (claimNames(m.spec.volumeClaimTemplates) !== claimNames(claims)) return undefined;
     return m.spec.podTemplate as PodTemplate;
   };
@@ -465,7 +465,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
     log.warn("sandbox template skew: adopting the deployment's current image and conversation env", {
       sandbox: ref.name,
       from_image: stale,
-      to_image: stale ? opts.sandboxImage : undefined,
+      to_image: stale ? opts.workspaceImage : undefined,
       env_changed: env ? CONVERSATION_ENV : undefined,
     });
     await custom.patchNamespacedCustomObject(
@@ -477,7 +477,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
             podTemplate: {
               spec: {
                 containers: [
-                  { ...containers[0], ...(stale ? { image: opts.sandboxImage } : {}), ...(env ? { env } : {}) },
+                  { ...containers[0], ...(stale ? { image: opts.workspaceImage } : {}), ...(env ? { env } : {}) },
                   ...containers.slice(1),
                 ],
               },
@@ -545,7 +545,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   };
 
   /** The sandbox's pods; the controller strips our label, so also read by name. */
-  const sandboxPods = async (ref: SandboxRef): Promise<V1Pod[]> => {
+  const workspacePods = async (ref: SandboxRef): Promise<V1Pod[]> => {
     const namespace = refNs(ref);
     const pods = (await core.listNamespacedPod({ namespace, labelSelector: `${SANDBOX_NAME_LABEL}=${ref.name}` })).items;
     if (!pods.some((p) => p.metadata?.name === ref.name)) {
@@ -558,7 +558,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   /** Deletes the pod so the CR stays Running throughout. */
   const cyclePod = async (ref: SandboxRef): Promise<void> => {
     const namespace = refNs(ref);
-    const pods = await sandboxPods(ref);
+    const pods = await workspacePods(ref);
     const uids = new Set(pods.map((p) => p.metadata?.uid).filter(Boolean));
     for (const p of pods) {
       if (p.metadata?.name) await core.deleteNamespacedPod({ namespace, name: p.metadata.name }).catch(ignoreDeleteNotFound);
@@ -566,7 +566,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
     if (!uids.size) return;
     const deadline = Date.now() + POD_GONE_TIMEOUT_MS;
     for (;;) {
-      const now = await sandboxPods(ref).catch(() => undefined);
+      const now = await workspacePods(ref).catch(() => undefined);
       if (now && !now.some((p) => uids.has(p.metadata?.uid))) return;
       if (Date.now() > deadline) {
         log.warn("sandbox pod did not terminate before the deadline; continuing", { sandbox: ref.name, timeout_ms: POD_GONE_TIMEOUT_MS });
@@ -580,7 +580,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   const waitPodReady = async (ref: SandboxRef): Promise<{ ready: true } | { ready: false; reason: string }> => {
     const deadline = Date.now() + podReadyTimeoutMs;
     for (;;) {
-      const pods = await sandboxPods(ref).catch(() => [] as V1Pod[]);
+      const pods = await workspacePods(ref).catch(() => [] as V1Pod[]);
       const ready = pods.some(
         (p) => !p.metadata?.deletionTimestamp && p.status?.phase === "Running" && (p.status?.containerStatuses ?? []).every((c) => c.ready),
       );
@@ -624,7 +624,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
 
   /** The running pod's resources; null without a pod. */
   const podResources = async (ref: SandboxRef): Promise<RenderedResources | undefined | null> => {
-    const pod = (await sandboxPods(ref))[0];
+    const pod = (await workspacePods(ref))[0];
     if (!pod) return null; // no pod: nothing to compare against
     const containers = pod.spec?.containers ?? [];
     const c = containers.find((x) => x.name === "sandbox") ?? containers[0];
@@ -648,8 +648,8 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
     operatingMode: "Running" | "Suspended" = "Running",
     override: { overlayStore?: boolean } = {},
   ): Promise<Record<string, any>> => {
-    const m = sandboxManifest(
-      id, sandboxName(id), saName(id), opts.sandboxImage, ns, audience, storage,
+    const m = workspaceManifest(
+      id, workspaceName(id), saName(id), opts.workspaceImage, ns, audience, storage,
       opts.systemdImage ?? false,
       {
         scooterConfigMap: opts.scooterConfigMap,
@@ -659,10 +659,10 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
         overlayStore: override.overlayStore ?? opts.overlayStore ?? false,
         overlayStorage: opts.overlayStorage,
         overlayStorageClass: opts.warmStore?.storageClass,
-        pullPolicy: opts.sandboxPullPolicy,
-        sandboxRuntimeClass: opts.sandboxRuntimeClass,
+        pullPolicy: opts.workspacePullPolicy,
+        workspaceRuntimeClass: opts.workspaceRuntimeClass,
         volumeClaims: opts.volumeClaims,
-        userNamespace: opts.sandboxUserNamespace ?? false,
+        userNamespace: opts.workspaceUserNamespace ?? false,
         resources,
         overlay: await loadManifestOverlay(),
       },
@@ -677,7 +677,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   const readSize = async (id: string): Promise<RenderedResources | undefined> => {
     try {
       const sb = (await custom.getNamespacedCustomObject({
-        group: GROUP, version: VERSION, namespace: ns, plural: PLURAL, name: sandboxName(id),
+        group: GROUP, version: VERSION, namespace: ns, plural: PLURAL, name: workspaceName(id),
       })) as { spec?: { podTemplate?: { spec?: { containers?: Array<{ resources?: RenderedResources }> } } } };
       return sb.spec?.podTemplate?.spec?.containers?.[0]?.resources;
     } catch (e) {
@@ -689,10 +689,10 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   /** The size a (re)created Sandbox comes up at: the CR's own block if it has one, else the
    *  deployment default. */
   const desiredSize = async (id: string): Promise<RenderedResources | undefined> =>
-    (await readSize(id)) ?? sandboxResources;
+    (await readSize(id)) ?? workspaceResources;
 
   /** agent-sandbox names claims <template>-<sandbox>. */
-  const workspacePvc = (id: string) => `workspace-${sandboxName(id)}`;
+  const workspacePvc = (id: string) => `workspace-${workspaceName(id)}`;
 
   /** The latest resize failure, unless a success followed; best-effort. */
   const resizeFailure = async (pvc: string): Promise<{ failure?: string }> => {
@@ -708,7 +708,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
 
   return {
     refFor(id: string): SandboxRef {
-      return { name: sandboxName(id), namespace: ns };
+      return { name: workspaceName(id), namespace: ns };
     },
 
     async create(id: string, threadId?: string): Promise<ProvisionedRef> {
@@ -726,7 +726,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
         });
 
       // 2. the cold Sandbox (SA + workspace PVC + projected broker token)
-      const name = sandboxName(id);
+      const name = workspaceName(id);
       let alreadyExisted = false;
       let updatePending = false;
       // Reserve first: the Sandbox creates its overlay PVC immediately.
@@ -826,7 +826,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       const containers = sb.spec?.podTemplate?.spec?.containers ?? [];
       const out: PendingRestart = {};
       const stale = staleImage(containers);
-      if (stale) out.image = { from: stale, to: opts.sandboxImage };
+      if (stale) out.image = { from: stale, to: opts.workspaceImage };
       if (staleEnv(containers[0])) out.env = true;
       const want = await desiredTemplate(ref.name, sb).catch(() => undefined);
       if (want && sb.metadata?.annotations?.[TEMPLATE_HASH_ANNOTATION] !== templateHash(want)) {
@@ -847,7 +847,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       return Object.keys(out).length ? out : undefined;
     },
 
-    async restart(ref: SandboxRef, hooks: { onRunning?: () => void } = {}): Promise<SandboxRestartResult> {
+    async restart(ref: SandboxRef, hooks: { onRunning?: () => void } = {}): Promise<WorkspaceRestartResult> {
       const before = await readCr(ref);
       const beforeContainer = before.spec?.podTemplate?.spec?.containers?.[0];
       const wasRunning = isRunning(before);
@@ -859,9 +859,9 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       hooks.onRunning?.();
       const wait = await waitPodReady(ref);
       const toImage = (await readCr(ref).catch(() => before)).spec?.podTemplate?.spec?.containers?.[0]?.image;
-      const imageCurrent = !opts.sandboxImage || toImage === opts.sandboxImage;
+      const imageCurrent = !opts.workspaceImage || toImage === opts.workspaceImage;
       log.info("sandbox restarted", { sandbox: ref.name, from_image: fromImage, to_image: toImage, image_current: imageCurrent, ...wait });
-      const result: SandboxRestartResult = { fromImage, toImage, imageCurrent, sizeApplied, ready: wait.ready };
+      const result: WorkspaceRestartResult = { fromImage, toImage, imageCurrent, sizeApplied, ready: wait.ready };
       if (!wait.ready) result.notReadyReason = wait.reason;
       return result;
     },
@@ -900,17 +900,17 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
     // A conversation's size lives in the CR's container `resources` block, which outlives the pod;
     // patching it does not roll a running pod, so a size change takes effect on the next restart.
 
-    async getSize(id: string): Promise<SandboxResources | undefined> {
+    async getSize(id: string): Promise<WorkspaceResources | undefined> {
       const block = await readSize(id);
       if (!block) return undefined;
       const friendly = unrenderResources(block);
       return Object.keys(friendly).length ? friendly : undefined;
     },
 
-    async setSize(id: string, spec: SandboxResources | { size: string }, threadId?: string): Promise<void> {
+    async setSize(id: string, spec: WorkspaceResources | { size: string }, threadId?: string): Promise<void> {
       // A preset name resolves against the deployment catalog; raw resources are validated as
       // given.
-      let friendly: SandboxResources;
+      let friendly: WorkspaceResources;
       if ("size" in spec) {
         const preset = presets[spec.size];
         if (!preset) {
@@ -926,7 +926,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       const patchContainerResources = async (containers: Array<Record<string, unknown>>) =>
         custom.patchNamespacedCustomObject(
           {
-            group: GROUP, version: VERSION, namespace: ns, plural: PLURAL, name: sandboxName(id),
+            group: GROUP, version: VERSION, namespace: ns, plural: PLURAL, name: workspaceName(id),
             body: { spec: { podTemplate: { spec: { containers: [{ ...containers[0], resources }, ...containers.slice(1)] } } } },
           },
           // Required: the client defaults to application/json-patch+json, which expects an array of
@@ -937,13 +937,13 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       let sb: { spec?: { podTemplate?: { spec?: { containers?: Array<Record<string, unknown>> } } } };
       try {
         sb = await custom.getNamespacedCustomObject({
-          group: GROUP, version: VERSION, namespace: ns, plural: PLURAL, name: sandboxName(id),
+          group: GROUP, version: VERSION, namespace: ns, plural: PLURAL, name: workspaceName(id),
         });
       } catch (e) {
         if ((e as { code?: number })?.code !== 404) throw e;
         // No Sandbox yet (a size picked before the first turn, or after the pod was destroyed):
         // create it cold so the size has somewhere durable to live.
-        log.info("sizing a conversation with no Sandbox; creating it cold", { sandbox: sandboxName(id) });
+        log.info("sizing a conversation with no Sandbox; creating it cold", { sandbox: workspaceName(id) });
         await core
           .createNamespacedServiceAccount({ namespace: ns, body: { metadata: { name: saName(id), namespace: ns } } })
           .catch((err: { code?: number }) => {
@@ -957,11 +957,11 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       }
 
       const containers = sb.spec?.podTemplate?.spec?.containers ?? [];
-      if (!containers.length) throw new Error(`Sandbox ${sandboxName(id)} has no container to resize`);
+      if (!containers.length) throw new Error(`Sandbox ${workspaceName(id)} has no container to resize`);
       await patchContainerResources(containers);
     },
 
-    getSizes(): { sizes: Record<string, SandboxSizePreset>; default: string | null } {
+    getSizes(): { sizes: Record<string, WorkspaceSizePreset>; default: string | null } {
       return { sizes: presets, default: opts.defaultSizeName || null };
     },
 
@@ -1018,7 +1018,7 @@ export function parseVolumeClaims(raw: string | undefined): VolumeClaims | undef
 }
 
 /** The Sandbox CR body, a mirror of modules/conversation.nix. */
-export function sandboxManifest(
+export function workspaceManifest(
   id: string,
   name: string,
   sa: string,
@@ -1043,7 +1043,7 @@ export function sandboxManifest(
     pullPolicy?: "Always" | "IfNotPresent" | "Never";
     /** RuntimeClass for the systemd sandbox pod (e.g. "crun"), a cgroup-delegating runtime so
      *  systemd PID 1 gets a writable cgroup subtree without `privileged`. */
-    sandboxRuntimeClass?: string;
+    workspaceRuntimeClass?: string;
     /** hostUsers: false + procMount: Unmasked on the systemd sandbox; ignored for the generic image. */
     userNamespace?: boolean;
     /** The already-rendered k8s resources block, with arbitrary keys per side because a GPU renders
@@ -1053,7 +1053,7 @@ export function sandboxManifest(
       limits?: Record<string, string>;
     };
     /** A parsed consumer manifest overlay, deep-merged onto the generated Sandbox with Scooter's
-     *  protected fields re-asserted (sandboxOverlay.ts). */
+     *  protected fields re-asserted (workspaceOverlay.ts). */
     overlay?: Record<string, unknown>;
   } = {},
 ): object {
@@ -1086,8 +1086,8 @@ export function sandboxManifest(
           ...(overlayStore ? { terminationGracePeriodSeconds: OVERLAY_GRACE_SECONDS } : {}),
           // A cgroup-delegating runtime gives systemd PID 1 a writable cgroup subtree in the pod's
           // own cgroup namespace, so the pod does not need `privileged`.
-          ...(systemdImage && deploy.sandboxRuntimeClass
-            ? { runtimeClassName: deploy.sandboxRuntimeClass }
+          ...(systemdImage && deploy.workspaceRuntimeClass
+            ? { runtimeClassName: deploy.workspaceRuntimeClass }
             : {}),
           // Pod root and its SYS_ADMIN apply only inside the pod's user namespace, never on the host.
           ...(userNamespace ? { hostUsers: false } : {}),
@@ -1211,7 +1211,7 @@ export function sandboxManifest(
     },
   };
   // The consumer overlay is applied last: deep-merge, then Scooter's protected fields re-asserted
-  // (sandboxOverlay.ts).
+  // (workspaceOverlay.ts).
   return deploy.overlay ? applyOverlay(base as Record<string, unknown>, deploy.overlay) : base;
 }
 

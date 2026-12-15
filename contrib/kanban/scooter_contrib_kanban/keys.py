@@ -16,9 +16,9 @@ from scooter_broker_lib.autolink import router_headers
 logger = logging.getLogger(__name__)
 
 
-def sandbox_key(sandbox_name: str) -> str:
-    """Mirrors agent-host's sandboxKey: the Sandbox name without `conv-`."""
-    return sandbox_name.removeprefix("conv-")
+def workspace_key(workspace_name: str) -> str:
+    """Mirrors agent-host's workspaceKey: the Sandbox name without `conv-`."""
+    return workspace_name.removeprefix("conv-")
 
 
 @dataclass
@@ -44,5 +44,5 @@ class CardKeys:
         name = (r.json().get("sandbox") or {}).get("name") or ""
         if not name:
             return None
-        self._cache[conversation_id] = key = sandbox_key(name)
+        self._cache[conversation_id] = key = workspace_key(name)
         return key

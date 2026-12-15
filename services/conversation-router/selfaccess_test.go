@@ -110,7 +110,7 @@ func TestSelfRouteAllowlist(t *testing.T) {
 	}
 }
 
-func TestSandboxIDFromUsername(t *testing.T) {
+func TestWorkspaceIDFromUsername(t *testing.T) {
 	cases := []struct {
 		user, want string
 		ok         bool
@@ -123,9 +123,9 @@ func TestSandboxIDFromUsername(t *testing.T) {
 		{"alice", "", false},
 	}
 	for _, tc := range cases {
-		got, ok := sandboxIDFromUsername(tc.user, selfNS)
+		got, ok := workspaceIDFromUsername(tc.user, selfNS)
 		if got != tc.want || ok != tc.ok {
-			t.Errorf("sandboxIDFromUsername(%q) = %q,%v want %q,%v", tc.user, got, ok, tc.want, tc.ok)
+			t.Errorf("workspaceIDFromUsername(%q) = %q,%v want %q,%v", tc.user, got, ok, tc.want, tc.ok)
 		}
 	}
 }

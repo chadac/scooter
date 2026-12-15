@@ -185,7 +185,7 @@ fullOnly("needs a real sandbox pod and its declared web services behind the rout
 fullOnly("needs the router's sandbox listener behind a wildcard host")(
   "per-conversation service origins",
   () => {
-    test.skip(!WORKSPACE_DOMAIN, "the platform has no ingress.sandboxDomain");
+    test.skip(!WORKSPACE_DOMAIN, "the platform has no ingress.workspaceDomain");
 
     test("a sandbox host serves its conversation's services and nothing else", async ({ chat, page, request, baseURL }) => {
       test.setTimeout(300_000);

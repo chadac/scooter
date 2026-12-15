@@ -42,12 +42,12 @@ SANDBOX_PLURAL = "sandboxes"
 
 # Per-conversation object names derived from the Sandbox name, matching saName/moduleCmName in
 # k8sProvisioner.ts.
-def _sa_name(sandbox_name: str) -> str:
-    return "sandbox-" + sandbox_name.removeprefix("conv-")
+def _sa_name(workspace_name: str) -> str:
+    return "sandbox-" + workspace_name.removeprefix("conv-")
 
 
-def _module_cm_name(sandbox_name: str) -> str:
-    return sandbox_name + "-module"
+def _module_cm_name(workspace_name: str) -> str:
+    return workspace_name + "-module"
 
 # The env is not named AGENT_HOST_PORT because Kubernetes injects a service-link env of that name.
 AGENT_HOST_PORT = int(os.environ.get("REVIVE_TARGET_PORT", "8080"))
@@ -180,7 +180,7 @@ class ControllerK8s:
         except client.ApiException as e:
             _ignore_404(e)
 
-    def reclaim_sandbox_pod(self, name: str) -> None:
+    def reclaim_workspace_pod(self, name: str) -> None:
         """Suspend the Sandbox and delete its leaked pod, never the Sandbox CR itself (that would cascade the workspace PVC)."""
         core, _, _ = _apis()
         self.suspend_sandbox(name)
@@ -222,21 +222,21 @@ class ControllerK8s:
         except client.ApiException as e:
             _ignore_404(e)
 
-    def delete_sandbox_tree(self, sandbox_name: str) -> None:
+    def delete_workspace_tree(self, workspace_name: str) -> None:
         """Delete an orphaned Sandbox plus its ServiceAccount and module ConfigMap (which do not cascade), tolerating a 404 per object."""
         core, custom, _ = _apis()
         try:
             custom.delete_namespaced_custom_object(
-                SANDBOX_GROUP, SANDBOX_VERSION, self.namespace, SANDBOX_PLURAL, sandbox_name
+                SANDBOX_GROUP, SANDBOX_VERSION, self.namespace, SANDBOX_PLURAL, workspace_name
             )
         except client.ApiException as e:
             _ignore_404(e)
         try:
-            core.delete_namespaced_service_account(_sa_name(sandbox_name), self.namespace)
+            core.delete_namespaced_service_account(_sa_name(workspace_name), self.namespace)
         except client.ApiException as e:
             _ignore_404(e)
         try:
-            core.delete_namespaced_config_map(_module_cm_name(sandbox_name), self.namespace)
+            core.delete_namespaced_config_map(_module_cm_name(workspace_name), self.namespace)
         except client.ApiException as e:
             _ignore_404(e)
 

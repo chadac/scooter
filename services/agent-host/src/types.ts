@@ -101,4 +101,4 @@ export interface TerminalHandle {
 }
 
 /** Constructs an ExecBackend bound to a sandbox. */
-export declare function createSandboxExecBackend(ref: SandboxRef): ExecBackend;
+export declare function createWorkspaceExecBackend(ref: SandboxRef): ExecBackend;

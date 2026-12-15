@@ -5,7 +5,7 @@
  * permission prompt. Enforcement is the PreToolUse hook, which runs for every call.
  */
 
-/** Built-ins that run in the sandbox via the aliased MCP tools (see sandboxMcp.ts). */
+/** Built-ins that run in the sandbox via the aliased MCP tools (see workspaceMcp.ts). */
 export const ALIASED_BUILTINS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] as const;
 
 /** Built-ins that are safe as-is, where ToolSearch enumerates the deferred scooter-env tools and Skill invokes a discovered .claude/skills entry. */

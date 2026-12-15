@@ -24,7 +24,7 @@ export interface ExecLike {
 
 export interface WebServiceRegistryDeps {
   /** Resolve a conversation id to its sandbox ref. */
-  sandboxFor(conversationId: string): SandboxRef | undefined;
+  workspaceFor(conversationId: string): SandboxRef | undefined;
   /** Connect an exec client for a sandbox. */
   connect(ref: SandboxRef): Promise<ExecLike>;
 }
@@ -101,7 +101,7 @@ export function createWebServiceRegistry(
   function read(conversationId: string): Promise<WebServiceDescriptor[]> {
     const pending = reads.get(conversationId);
     if (pending) return pending;
-    const ref = deps.sandboxFor(conversationId);
+    const ref = deps.workspaceFor(conversationId);
     if (!ref) return Promise.resolve([]);
     const p: Promise<WebServiceDescriptor[]> = Promise.resolve(ref)
       .then(deps.connect)
@@ -154,7 +154,7 @@ export function createWebServiceRegistry(
       const seen = liveness.get(key);
       if (seen && now() - seen.at < runningTtlMs) return seen.value;
       const u = await unit(conversationId, name);
-      const ref = deps.sandboxFor(conversationId);
+      const ref = deps.workspaceFor(conversationId);
       if (!u || !ref) return false;
       let value = false;
       try {
@@ -170,7 +170,7 @@ export function createWebServiceRegistry(
     },
     async start(conversationId, name) {
       const u = await unit(conversationId, name);
-      const ref = deps.sandboxFor(conversationId);
+      const ref = deps.workspaceFor(conversationId);
       if (!u || !ref) throw new Error(`no web service "${name}" for ${conversationId}`);
       const exec = await deps.connect(ref);
       // Through `scooter-service` so the enabled set is persisted to
@@ -187,7 +187,7 @@ export function createWebServiceRegistry(
     },
     async stop(conversationId, name) {
       const u = await unit(conversationId, name);
-      const ref = deps.sandboxFor(conversationId);
+      const ref = deps.workspaceFor(conversationId);
       if (!u || !ref) throw new Error(`no web service "${name}" for ${conversationId}`);
       const exec = await deps.connect(ref);
       // Via `scooter-service stop` so autostart is cleared and the service stays down on the next resume.
@@ -199,7 +199,7 @@ export function createWebServiceRegistry(
     },
     async logs(conversationId, name, lines = 50) {
       const u = await unit(conversationId, name);
-      const ref = deps.sandboxFor(conversationId);
+      const ref = deps.workspaceFor(conversationId);
       if (!u || !ref) return "";
       try {
         const exec = await deps.connect(ref);
@@ -214,7 +214,7 @@ export function createWebServiceRegistry(
       }
     },
     async ready(conversationId) {
-      const ref = deps.sandboxFor(conversationId);
+      const ref = deps.workspaceFor(conversationId);
       if (!ref) return false;
       try {
         // Readiness means the exec channel is live: download() succeeds only once the pod is Running and Ready.

@@ -51,7 +51,7 @@ func postSubagent(t *testing.T, c ConversationCreator, p parentLookup, parentID,
 }
 
 // The child inherits from the parent row, not the request.
-func TestSubagentInheritsOwnerSandboxAndModel(t *testing.T) {
+func TestSubagentInheritsOwnerWorkspaceAndModel(t *testing.T) {
 	c := &fakeCreator{}
 	p := &fakeParents{rows: map[string]*ConversationRow{"parent-1": aParent("parent-1")}}
 

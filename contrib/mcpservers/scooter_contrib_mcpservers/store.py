@@ -91,7 +91,7 @@ class Server:
             "created_at": self.created_at, "updated_at": self.updated_at,
         }
 
-    def sandbox_payload(self) -> dict:
+    def workspace_payload(self) -> dict:
         return {"name": self.name, "kind": self.kind, "spec": self.spec, "args": list(self.args)}
 
 

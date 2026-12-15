@@ -16,7 +16,7 @@ import {
   noticeTail,
   type JobRecord,
 } from "../../src/session/jobManager.js";
-import type { SandboxApiClient } from "../../src/exec/sandboxExec.js";
+import type { SandboxApiClient } from "../../src/exec/workspaceExec.js";
 import type { ExecRequest, ExecResult } from "../../src/types.js";
 
 /** A fake exec client that records every execute() and lets a test script the ExecResult by joined command. */

@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   createSessionManager,
   shortId,
-  type SandboxProvisioner,
+  type WorkspaceProvisioner,
   type ConversationStore,
 } from "../../src/session/manager.js";
 import type { AguiEvent } from "../../src/bridge.js";
@@ -18,7 +18,7 @@ import type { ConversationRecord } from "../../src/session/conversationRegistry.
 
 const SELF = "agent-host-abc";
 
-const fakeProvisioner = (): SandboxProvisioner => {
+const fakeProvisioner = (): WorkspaceProvisioner => {
   const refs = new Map<string, SandboxRef>();
   return {
     create: vi.fn(async (id) => {
@@ -216,7 +216,7 @@ describe("hydrate() adopts from the conversation registry", () => {
   });
 });
 
-describe("refreshSandbox() un-freezes a hydrated snapshot", () => {
+describe("refreshWorkspace() un-freezes a hydrated snapshot", () => {
   it("a placeholder hydrated while the Sandbox was mid-create picks up the real ref once it exists", async () => {
     // Read-path hydration (the UI's first poll) can land before provisioning finishes, freezing a
     // namespace-less placeholder and "suspended" on a pod that is about to run.
@@ -235,7 +235,7 @@ describe("refreshSandbox() un-freezes a hydrated snapshot", () => {
     expect(before.sandbox.namespace).toBe("");
 
     live.push(before.sandbox.name);
-    await sessions.refreshSandbox!("delta" as SessionId);
+    await sessions.refreshWorkspace!("delta" as SessionId);
     const after = sessions.get("delta" as SessionId)!;
     expect(after.status).toBe("running");
     expect(after.sandbox).toEqual({ name: before.sandbox.name, namespace: "ns" });
@@ -251,8 +251,8 @@ describe("refreshSandbox() un-freezes a hydrated snapshot", () => {
     } as never);
     await sessions.ensureReadable("eps" as SessionId);
     const calls = (prov.reconcile as ReturnType<typeof vi.fn>).mock.calls.length;
-    await sessions.refreshSandbox!("eps" as SessionId);
-    await sessions.refreshSandbox!("eps" as SessionId);
+    await sessions.refreshWorkspace!("eps" as SessionId);
+    await sessions.refreshWorkspace!("eps" as SessionId);
     expect((prov.reconcile as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls + 1);
     expect(sessions.get("eps" as SessionId)!.sandbox.namespace).toBe("");
   });
@@ -382,7 +382,7 @@ describe("on-demand hydration reads only its own rows", () => {
       ...inMemoryStore(),
       listConversations: vi.fn(async () => metas),
       readMeta: vi.fn(async (id: string) => metas.find((m) => m.id === id)),
-      listBySandboxRef: vi.fn(async (name: string) => metas.filter((m) => !m.parentId && m.sandboxRef === name)),
+      listByWorkspaceRef: vi.fn(async (name: string) => metas.filter((m) => !m.parentId && m.sandboxRef === name)),
       listUnrecorded: vi.fn(async () => metas.filter((m) => !m.parentId && !m.sandboxRef)),
     } as unknown as ConversationStore;
     const prov = fakeProvisioner();
@@ -425,18 +425,18 @@ describe("on-demand hydration reads only its own rows", () => {
     expect(prov.reconcile).not.toHaveBeenCalled();
   });
 
-  it("getBySandboxKey finds a recorded or legacy-named conversation with no full list", async () => {
+  it("getByWorkspaceKey finds a recorded or legacy-named conversation with no full list", async () => {
     const legacyId = "0f1e2d3c-aaaa-bbbb-cccc-000000000001";
     const { store, sessions } = singleRowWorld(
       [meta("gamma", { sandboxRef: "conv-gamma" }), meta(legacyId)],
       { "conv-gamma": true, [`conv-${shortId(legacyId)}`]: false },
     );
-    expect((await sessions.getBySandboxKey("gamma"))?.id).toBe("gamma");
-    expect((await sessions.getBySandboxKey(shortId(legacyId)))?.id).toBe(legacyId);
+    expect((await sessions.getByWorkspaceKey("gamma"))?.id).toBe("gamma");
+    expect((await sessions.getByWorkspaceKey(shortId(legacyId)))?.id).toBe(legacyId);
     expect(store.listConversations).not.toHaveBeenCalled();
   });
 
-  it("getBySandboxKey answers each user's sandbox with that user's conversation", async () => {
+  it("getByWorkspaceKey answers each user's sandbox with that user's conversation", async () => {
     const carol = "0a1b2c3d-1111-4222-8333-000000000001";
     const dave = "0a1b2c3d-1111-4222-8333-000000000002";
     const { sessions } = singleRowWorld(
@@ -448,8 +448,8 @@ describe("on-demand hydration reads only its own rows", () => {
     );
     // Before and after both are hydrated.
     for (let round = 0; round < 2; round++) {
-      expect(await sessions.getBySandboxKey(shortId(dave))).toMatchObject({ id: dave, owner: "dave" });
-      expect(await sessions.getBySandboxKey(shortId(carol))).toMatchObject({ id: carol, owner: "carol" });
+      expect(await sessions.getByWorkspaceKey(shortId(dave))).toMatchObject({ id: dave, owner: "dave" });
+      expect(await sessions.getByWorkspaceKey(shortId(carol))).toMatchObject({ id: carol, owner: "carol" });
     }
   });
 });

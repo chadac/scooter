@@ -150,7 +150,7 @@ async def test_disallowed_extension_rejected(store):
 
 
 @pytest.mark.asyncio
-async def test_serve_sets_sandbox_and_frame_ancestors_csp(store):
+async def test_serve_sets_workspace_and_frame_ancestors_csp(store):
     c = _client(store, frame_ancestors="https://scooter.example.com")
     uuid = c.post("/shares", json=_inline("<h1>hi</h1>")).json()["uuid"]
     for url in (f"/s/{uuid}/", f"/s/{uuid}/v/1/"):

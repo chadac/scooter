@@ -7,7 +7,7 @@
  * exited job to the agent exactly once.
  */
 
-import type { SandboxApiClient } from "../exec/sandboxExec.js";
+import type { SandboxApiClient } from "../exec/workspaceExec.js";
 import type { SessionId } from "../types.js";
 import { CGROUP_ROOT, oomKillsFn, oomLimitFn } from "../exec/oomKills.js";
 

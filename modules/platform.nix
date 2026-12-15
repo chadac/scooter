@@ -762,7 +762,7 @@ in
           Scooter's code. Rendered to the ConfigMap `sandbox-manifest-overlay` (one key
           `overlay.yaml`) and read by the agent-host at conversation-create time.
 
-          Merge semantics (see services/agent-host/src/session/sandboxOverlay.ts): dicts merge
+          Merge semantics (see services/agent-host/src/session/workspaceOverlay.ts): dicts merge
           deep; scalars replace; LISTS strategic-merge by `name` (an env/volume/mount
           with a matching `name` is patched, others appended) — so you patch one
           container's env by restating just `{ name = "sandbox"; env = [ … ]; }`.

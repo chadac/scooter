@@ -8,7 +8,7 @@ import logging
 
 from fastapi import HTTPException, Request
 from kubernetes import client, config
-from scooter_lib.svcauth import Review, Verifier, bearer_token, parse_allowlist, sandbox_id
+from scooter_lib.svcauth import Review, Verifier, bearer_token, parse_allowlist, workspace_id
 
 from scooter_broker_lib.roles import RoleDirectory
 from scooter_broker_lib.types import Identity
@@ -81,9 +81,9 @@ async def _review(token: str) -> str:
     return verdict.username
 
 
-def _sandbox_conversation(username: str) -> str:
+def _workspace_conversation(username: str) -> str:
     """The conversation a sandbox SA is bound to; 403 for anything else."""
-    conversation_id = sandbox_id(username, settings.workspace_namespace)
+    conversation_id = workspace_id(username, settings.workspace_namespace)
     if not conversation_id:
         raise HTTPException(status_code=403, detail=f"not a sandbox SA in this namespace: {username}")
     return conversation_id
@@ -173,7 +173,7 @@ async def authenticate(request: Request) -> Identity:
                         service_account=username, relayed_user=relayed_user,
                         roles=await _roles_of(request, relayed_user))
 
-    conversation_id = _sandbox_conversation(username)
+    conversation_id = _workspace_conversation(username)
     return Identity(
         conversation_id=conversation_id,
         namespace=settings.workspace_namespace,
@@ -240,7 +240,7 @@ async def authenticate_mcp(request: Request) -> Identity:
         return acting
 
     # The sandbox itself: the SA name is the binding.
-    conversation_id = sandbox_id(username, settings.workspace_namespace)
+    conversation_id = workspace_id(username, settings.workspace_namespace)
     if not conversation_id:
         raise HTTPException(status_code=403, detail=f"not permitted on the MCP endpoint: {username}")
 
@@ -269,10 +269,10 @@ async def authenticate_mcp(request: Request) -> Identity:
 # ---------------------------------------------------------------------------
 
 
-async def sandbox_identity(token: str) -> Identity:
+async def workspace_identity(token: str) -> Identity:
     """Validate a sandbox's SA token outside a FastAPI request; only sandboxes (not approvers) are admitted."""
     username = await _review(token)
-    conversation_id = sandbox_id(username, settings.workspace_namespace)
+    conversation_id = workspace_id(username, settings.workspace_namespace)
     if not conversation_id:
         raise HTTPException(status_code=403, detail="the forge proxy serves sandboxes only")
     return Identity(conversation_id=conversation_id, namespace=settings.workspace_namespace, service_account=username)

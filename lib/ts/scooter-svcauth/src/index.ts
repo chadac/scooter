@@ -99,8 +99,8 @@ export class Verifier {
       return { kind: "service", serviceAccount: sa, user: header(headers, USER_HEADER), email: header(headers, EMAIL_HEADER) };
     }
     if (policy.services?.has(sa)) return { kind: "service", serviceAccount: sa };
-    const id = sandboxId(sa, policy.sandboxNamespace ?? "");
-    if (id) return { kind: "sandbox", serviceAccount: sa, sandboxId: id };
+    const id = workspaceId(sa, policy.workspaceNamespace ?? "");
+    if (id) return { kind: "sandbox", serviceAccount: sa, workspaceId: id };
     throw new AuthError("not-allowed", `caller not allowed: ${sa}`, sa);
   }
 }
@@ -111,7 +111,7 @@ export type Kind = "service" | "sandbox";
 export interface Principal {
   kind: Kind;
   serviceAccount: string;
-  sandboxId?: string;
+  workspaceId?: string;
   user?: string;
   email?: string;
 }
@@ -121,7 +121,7 @@ export interface Policy {
   /** May set X-Scooter-User; admitted as services too. */
   asserters?: ReadonlySet<string>;
   /** Admits `sandbox-<id>` SAs here; empty admits none. */
-  sandboxNamespace?: string;
+  workspaceNamespace?: string;
 }
 
 export type AuthErrorCode = "no-token" | "unauthenticated" | "not-allowed" | "review-failed";
@@ -157,14 +157,14 @@ export function bearerToken(headers: IncomingHttpHeaders): string | undefined {
   return v.slice(7).trim() || undefined;
 }
 
-const SANDBOX_SA = /^sandbox-([a-z0-9][a-z0-9-]*)$/;
+const WORKSPACE_SA = /^sandbox-([a-z0-9][a-z0-9-]*)$/;
 
 /** Extracts `<id>` from `sandbox-<id>`, only within namespace. */
-export function sandboxId(username: string, namespace: string): string | undefined {
+export function workspaceId(username: string, namespace: string): string | undefined {
   if (!namespace) return undefined;
   const prefix = `system:serviceaccount:${namespace}:`;
   if (!username.startsWith(prefix)) return undefined;
-  return SANDBOX_SA.exec(username.slice(prefix.length))?.[1];
+  return WORKSPACE_SA.exec(username.slice(prefix.length))?.[1];
 }
 
 export function parseAllowlist(csv: string | undefined): Set<string> {

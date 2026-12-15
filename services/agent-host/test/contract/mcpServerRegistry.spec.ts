@@ -77,7 +77,7 @@ function fakePod(opts: { manifest?: string | null; runtime?: string | null; stat
 }
 
 function make(exec: ExecLike, opts?: { ttlMs?: number; now?: () => number }) {
-  return createMcpServerRegistry({ sandboxFor: () => REF, connect: async () => exec }, opts);
+  return createMcpServerRegistry({ workspaceFor: () => REF, connect: async () => exec }, opts);
 }
 
 describe("parseMcpManifest", () => {

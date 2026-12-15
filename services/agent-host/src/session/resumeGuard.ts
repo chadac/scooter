@@ -1,4 +1,4 @@
-import type { SandboxProvisioner, SessionManager } from "./manager.js";
+import type { WorkspaceProvisioner, SessionManager } from "./manager.js";
 import type { ConversationRegistry } from "./conversationRegistry.js";
 import type { SandboxRef, SessionId } from "../types.js";
 import { logger } from "../log.js";
@@ -17,7 +17,7 @@ const log = logger("resume-guard");
  */
 export function resumeUnlessEnded(
   sessions: Pick<SessionManager, "isEnded" | "get">,
-  provisioner: Pick<SandboxProvisioner, "resume">,
+  provisioner: Pick<WorkspaceProvisioner, "resume">,
   id: SessionId,
   sandbox: SandboxRef,
   registry?: Pick<ConversationRegistry, "get">,

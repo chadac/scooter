@@ -52,7 +52,7 @@ async def user_mcp_servers_list(ctx: ToolContext = ToolContextDep) -> ToolResult
     states = {x["name"]: x["state"] for x in last[0]["servers"]} if last else {}
     servers = [
         {
-            **srv.sandbox_payload(), "enabled": srv.enabled, "description": srv.description,
+            **srv.workspace_payload(), "enabled": srv.enabled, "description": srv.description,
             "state": states.get(srv.name) if srv.enabled else "disabled",
         }
         for srv in await _store.list(user)
