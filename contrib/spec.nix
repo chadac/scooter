@@ -8,9 +8,12 @@ let
     let
       known = builtins.attrNames contribs;
       owner = file: builtins.match ".*/contrib/([^/]+)/contrib\\.nix" (toString file);
+      # False once a deployment mkForces the contrib, dropping its dependsOn too.
+      inEffect = self: lib.any (d: owner d.file == [ self ])
+        options.contribs.valueMeta.attrs.${self}.configuration.options.src.definitionsWithLocations;
       undeclared = lib.concatMap (def:
         let o = owner def.file; self = lib.head o; in
-        lib.optionals (o != null && contribs ? ${self})
+        lib.optionals (o != null && contribs ? ${self} && inEffect self)
           (map (n: "contrib/${self}/contrib.nix sets contribs.${n} but its dependsOn omits \"${n}\"")
             (lib.filter (n: n != self && !(lib.elem n contribs.${self}.dependsOn))
               (builtins.attrNames def.value))))
