@@ -1,7 +1,7 @@
 ---
 name: scooter-design-review
 type: knowledge
-version: 1.1.0
+version: 1.2.0
 triggers:
 - design
 - design doc
@@ -18,6 +18,8 @@ triggers:
 - tradeoffs
 - options for
 - adr
+- mockup
+- wireframe
 - write up a plan
 ---
 
@@ -42,6 +44,7 @@ and scannable, since the user reads and comments line by line:
 - **Proposal**: what you would do, concretely enough to be argued with.
 - **Alternatives**: each with why it lost.
 - **Open questions**: as question fields (below), not as prose.
+- **Mockups** of any screen the design changes (section 3).
 
 Leave out anything you can decide yourself. Each open question should be one
 only the user can answer.
@@ -67,7 +70,44 @@ How should the outbox treat a rolling deploy?
 - Put your recommendation first and say why in the prompt.
 - Blocks inside code fences are examples, not fields, like the one above.
 
-## 3. Send the link
+## 3. Show screens as mockups
+
+When a design changes what the user sees, put a mockup of the screen next to
+the prose about it. Write it as HTML in a `mockup` fence. The viewer renders it
+in a sandboxed frame, and the user comments on it like any other block:
+
+````markdown
+```mockup title="Card detail, blocked" width=720
+<div class="card flex items-center gap-3">
+  <strong>Fix login redirect</strong>
+  <span class="badge warn">Blocked by #42</span>
+  <button class="btn primary ml-auto">Unblock</button>
+</div>
+```
+````
+
+- `title` labels it, and comments quote it. `width` sets the viewport (`390`
+  for a phone); the frame scales down to fit. The height follows the content
+  unless you set `height`.
+- Every frame gets Scooter's theme as CSS variables (`--background`,
+  `--card`, `--border`, `--brand`, …), Tailwind (as `bg-card`,
+  `text-muted-foreground`, …) and a few classes: `card`, `badge` (`ok`,
+  `warn`, `danger`, `brand`), `btn` (`primary`, `ghost`, `danger`), `input`,
+  `sidebar`, `chat` (with `user` and `agent` messages), `muted`. Use them for
+  screens of Scooter. For anything else, bring your own CSS.
+- For a whole page, give the root `h-dvh flex flex-col` as Scooter's app does
+  and set `width` (`1440` for a desktop). The page fills a screen-shaped frame
+  edge to edge, and the user can expand it to read it at full size.
+- Show one state per mockup: empty, loading and error each get their own.
+- A long or shared mockup can be its own file, embedded as
+  `![Settings page](mockups/settings.html "width=1024")`. Its source isn't
+  shown in the doc.
+- Mockups can't make network requests, so put sample data in the HTML.
+  Relative images load from the workspace.
+- Comments land on the whole mockup. To point at one part, label it in the
+  mockup (a numbered badge, say) so the user can name it.
+
+## 4. Send the link
 
 ```bash
 FILES=$(scooter-service start files | sed -n 's/^url: //p')
@@ -81,7 +121,7 @@ land the user on a section. In chat, write a short summary: the proposal in a
 sentence or two, plus how many questions are open. Then end your turn. Don't
 wait or poll, since their remarks will wake you.
 
-## 4. When a remark wakes you
+## 5. When a remark wakes you
 
 The message names each remark's file, line, quoted text and comment, and for an
 answer the question `id`. To see a whole doc's state:

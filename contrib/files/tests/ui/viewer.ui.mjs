@@ -570,9 +570,9 @@ fetch("${url}/api/list?path=").then(() => out.push("fetch:ok"), () => out.push("
   ));
   const inkOf = () => dot.locator(".diagram svg text").first().getAttribute("fill");
   const lightInk = await inkOf();
-  await page.getByTitle("Toggle theme").click();
+  await page.emulateMedia({ colorScheme: (await page.evaluate(() => document.documentElement.classList.contains("dark"))) ? "light" : "dark" });
   check("dot follows the theme", await until(async () => (await inkOf()) !== lightInk, 5000), `${lightInk} → ${await inkOf()}`);
-  await page.getByTitle("Toggle theme").click();
+  await page.emulateMedia({ colorScheme: (await page.evaluate(() => document.documentElement.classList.contains("dark"))) ? "light" : "dark" });
 
   await mmd.hover();
   await mmd.getByTitle("Show source").click();
@@ -661,6 +661,92 @@ fetch("${url}/api/list?path=").then(() => out.push("fetch:ok"), () => out.push("
   check("asleep: the bar goes away", (await page.getByRole("status").count()) === 0);
   check("asleep: the outbox is emptied", await page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith("files-outbox"))));
   await page.unrouteAll();
+
+  // --- mockups: HTML in a fence or an embedded file, framed with Scooter's kit -----
+
+  writeFileSync(
+    join(ws, "docs/mockups.md"),
+    `# Mockups
+
+\`\`\`mockup title="Card detail" width=360
+<div class="card"><h3 id="t">Fix login</h3><span class="badge warn">Blocked</span> <img src="dot.png" alt="dot"></div>
+<pre id="probe"></pre>
+<script>
+fetch("${url}/api/list?path=").then(() => "fetch:ok", () => "fetch:blocked")
+  .then((r) => (document.getElementById("probe").textContent = r));
+</script>
+\`\`\`
+
+![Tall screen](screen.html "width=390")
+`,
+  );
+  writeFileSync(join(ws, "docs/screen.html"), `<div class="card" style="height:600px">tall</div>`);
+  await page.goto(`${url}/?path=docs/mockups.md`);
+  await page.locator("article h1").waitFor();
+  const mocks = page.locator("article [data-mockup]");
+  await until(async () => (await mocks.count()) === 2, 5000);
+  check("a mockup fence and an .html embed both render as mockups", (await mocks.count()) === 2);
+  const fenceFrame = page.frameLocator("article [data-mockup] iframe").first();
+  await fenceFrame.locator("#t").waitFor();
+  check(
+    "a mockup gets the kit's classes",
+    (await fenceFrame.locator(".card").evaluate((e) => getComputedStyle(e).borderTopStyle)) === "solid",
+  );
+  check(
+    "a relative image in a mockup loads",
+    await until(() => fenceFrame.locator("img").evaluate((i) => i.complete && i.naturalWidth === 1), 3000).catch(() => false),
+  );
+  await until(async () => (await fenceFrame.locator("#probe").textContent()).includes("fetch:"), 5000);
+  check("a mockup cannot call the viewer's API", (await fenceFrame.locator("#probe").textContent()) === "fetch:blocked");
+  const frameBox = (i) => mocks.nth(i).locator("iframe").boundingBox();
+  check("width= sets the mockup's viewport", (await frameBox(0))?.width === 360, JSON.stringify(await frameBox(0)));
+  check(
+    "a mockup's frame fits its content",
+    await until(async () => {
+      const h = (await frameBox(0))?.height ?? 0;
+      return h > 40 && h < 300;
+    }, 5000),
+    JSON.stringify(await frameBox(0)),
+  );
+  check(
+    "an embedded mockup grows to its content",
+    await until(async () => ((await frameBox(1))?.height ?? 0) >= 600, 5000),
+    JSON.stringify(await frameBox(1)),
+  );
+  check("an embedded mockup has no source toggle", (await mocks.nth(1).getByTitle("Show source").count()) === 0);
+  await mocks.nth(0).getByTitle("Show source").click();
+  check("a mockup fence's source can be shown", await until(() => mocks.nth(0).getByText("fetch:blocked").first().isVisible(), 5000));
+  await mocks.nth(0).getByTitle("Show mockup").click();
+  await mocks.nth(0).locator("span", { hasText: "Card detail" }).first().hover();
+  await page.getByLabel("Comment on this paragraph").click();
+  await page.locator("[data-comments] textarea").fill("make the badge red");
+  await page.locator("[data-comments]").getByRole("button", { name: "Comment", exact: true }).click();
+  const onMock = await until(async () => (await notes("docs/mockups.md")).some((a) => a.text === "make the badge red"), 5000);
+  const mockNote = (await notes("docs/mockups.md")).find((a) => a.text === "make the badge red");
+  check("a comment on a mockup anchors to its fence", onMock && mockNote?.line === 3, JSON.stringify(mockNote));
+
+  // A whole page fills its viewport, so its height can't come from its content.
+  const PAGE = `<div class="flex h-dvh flex-col"><header class="h-11 border-b">Scooter</header><main class="flex-1">chat</main></div>`;
+  writeFileSync(
+    join(ws, "docs/pages.md"),
+    `# Pages\n\n\`\`\`mockup title="Desktop" width=1440\n${PAGE}\n\`\`\`\n\n\`\`\`mockup title="Padded" width=800\n<div style="height:100vh;margin:8px">page</div>\n\`\`\`\n`,
+  );
+  await page.goto(`${url}/?path=docs/pages.md`);
+  const pages = page.locator("[data-mockup]");
+  await pages.nth(1).locator("iframe").waitFor();
+  await page.waitForTimeout(1500);
+  const frameH = async (i) => Number((await pages.nth(i).locator("iframe").getAttribute("style")).match(/height: ([\d.]+)px/)[1]);
+  check("a full page starts at a screen's height for its width", (await frameH(0)) === 900, String(await frameH(0)));
+  check(
+    "a full page fills its frame edge to edge",
+    (await page.frameLocator("[data-mockup] iframe").first().locator("body").evaluate((b) => getComputedStyle(b).paddingTop)) === "0px",
+  );
+  check("a page that outgrows any viewport stops growing", (await frameH(1)) < 1000, String(await frameH(1)));
+  await pages.nth(0).getByTitle("Expand").click();
+  const big = page.locator("[data-mockup-expanded] iframe");
+  check("a scaled-down mockup expands larger", ((await big.boundingBox())?.width ?? 0) > ((await pages.nth(0).locator("iframe").boundingBox())?.width ?? 0));
+  await page.keyboard.press("Escape");
+  check("Escape closes the expanded mockup", (await page.locator("[data-mockup-expanded]").count()) === 0);
 
   // --- phone: tree drawer, tap to comment, comments in a bottom sheet -------------
 

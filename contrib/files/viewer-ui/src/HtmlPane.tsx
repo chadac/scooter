@@ -51,9 +51,10 @@ const dataUrlOf = (blob: Blob) =>
     r.readAsDataURL(blob);
   });
 
-/** The document as the frame gets it: CSP first, workspace images inlined. */
-async function frameDoc(path: string, body: string): Promise<string> {
+/** The document as the frame gets it: CSP first, then `head`, workspace images inlined. */
+export async function frameDoc(path: string, body: string, head = ""): Promise<string> {
   const doc = new DOMParser().parseFromString(body, "text/html");
+  doc.head.insertAdjacentHTML("afterbegin", head);
   const meta = doc.createElement("meta");
   meta.httpEquiv = "Content-Security-Policy";
   meta.content = CSP;

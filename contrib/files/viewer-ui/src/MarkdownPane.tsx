@@ -20,6 +20,7 @@ import { Composer, Quote, ThreadCard } from "./Thread";
 import { QuestionCard } from "./Questions";
 import { CodeBlock } from "./CodeBlock";
 import { Diagram, diagramLang } from "./Diagram";
+import { Mockup, MockupFile, isMockupFile, mockupOpts } from "./Mockup";
 import { useMedia, useNarrow } from "./media";
 
 const components: Components = {
@@ -33,13 +34,20 @@ const components: Components = {
         .join("")
         .replace(/\n$/, "");
       const diagram = diagramLang(lang);
+      const meta = (code.data as { meta?: string } | undefined)?.meta ?? "";
       return (
         <div
           data-code
           data-line={rest["data-line" as keyof typeof rest] as string}
           data-line-end={rest["data-line-end" as keyof typeof rest] as string}
         >
-          {diagram ? <Diagram lang={diagram} code={text} /> : <CodeBlock lang={lang} code={text} />}
+          {lang === "mockup" ? (
+            <DocMockup html={text} meta={meta} />
+          ) : diagram ? (
+            <Diagram lang={diagram} code={text} />
+          ) : (
+            <CodeBlock lang={lang} code={text} />
+          )}
         </div>
       );
     }
@@ -72,15 +80,18 @@ function DocLink({ node: _n, href = "", ...props }: React.ComponentProps<"a"> & 
   );
 }
 
-/** Images in a document are workspace files, read through /api/raw. */
+/** A `mockup` fence, its images resolved against the document. */
+function DocMockup({ html, meta }: { html: string; meta: string }) {
+  return <Mockup path={useContext(DocPath)} html={html} opts={mockupOpts(meta)} />;
+}
+
+/** Images in a document are workspace files, read through /api/raw; `.html` ones are mockups. */
 function DocImage({ node: _n, src, ...props }: React.ComponentProps<"img"> & { node?: unknown }) {
   const path = useContext(DocPath);
   // Absolute paths go as written: the server reads /workspace/… as a host path.
-  const url =
-    typeof src === "string" && src && !isExternal(src)
-      ? rawUrl(src.startsWith("/") ? src : resolveRel(path, src))
-      : src;
-  return <img {...props} src={url} loading="lazy" />;
+  const file = typeof src === "string" && src && !isExternal(src) ? (src.startsWith("/") ? src : resolveRel(path, src)) : "";
+  if (file && isMockupFile(file)) return <MockupFile path={file} alt={props.alt} title={props.title} />;
+  return <img {...props} src={file ? rawUrl(file) : src} loading="lazy" />;
 }
 
 const Chunk = memo(function Chunk({ text, offset }: { text: string; offset: number }) {
