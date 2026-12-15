@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -342,6 +343,7 @@ def test_pull_takes_only_the_folder_asked_for(env):
     assert sync.pull(mirror, ["Home"]) == ["added wiki/Home.md"]
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_mirror_reads_a_real_git_repository(env, tmp_path):
     import subprocess
     sync, _, _, _, root = env
