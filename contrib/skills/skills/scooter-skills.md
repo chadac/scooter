@@ -7,7 +7,7 @@ No rebuild is needed: the skill is offered from your **next message**.
 - **Names.** A deployment or personal skill with the same name wins, and yours is
   left out.
 - **Skill sources.** The skills.sh packages and GitHub repos the user adds in
-  Settings → Skill sources are installed into the same directory before each
+  Settings → Skills → Skill sources are installed into the same directory before each
   message. A re-sync replaces only the skills it installed, never one you wrote.
 - **Commands.** `scooter-skills list` shows what is installed. `scooter-skills
   status` shows which sources failed and why. `scooter-skills sync --force`

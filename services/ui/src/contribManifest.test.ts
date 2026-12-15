@@ -248,6 +248,7 @@ describe("settings tabs", () => {
         "no-label": { ...TAB, label: "" },
         "no-order": { ...TAB, order: "60" },
         "no-section": { ...TAB, section: undefined },
+        "both-places": { ...TAB, parent: "skills" },
         "Bad_Id": TAB,
         // An entry outside the declaring contrib's ui/ could load another contrib's module.
         "foreign-entry": { ...TAB, entry: "aws/ui/SettingsTab.tsx" },
@@ -256,6 +257,14 @@ describe("settings tabs", () => {
     });
     await loadContribManifest();
     expect(Object.keys(contribSettingsTabs())).toEqual(["echo"]);
+  });
+
+  it("keeps a row drawn inside a built-in, with no section", async () => {
+    // The eval writes the unused one of section and parent as null.
+    serve({ settingsTabs: { echo: { ...TAB, section: null, parent: "skills" } } });
+    await loadContribManifest();
+    const { section: _, ...rest } = TAB;
+    expect(contribSettingsTabs()).toEqual({ echo: { ...rest, parent: "skills" } });
   });
 
   it("is empty when the manifest has no settingsTabs key", async () => {

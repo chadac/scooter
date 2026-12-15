@@ -150,17 +150,34 @@ let
       };
       section = mkOption {
         # SETTINGS_SECTIONS in services/ui/src/view.ts, minus admin.
-        type = types.enum [ "appearance" "sandbox" "identity" "integrations" ];
+        type = types.nullOr (types.enum [ "appearance" "sandbox" "identity" "integrations" ]);
+        default = null;
         example = "identity";
         description = ''
           The sidebar heading the tab sits under: `appearance` (Appearance), `sandbox`
           (Sandbox Customization), `identity` (Identity) or `integrations` (Integrations).
+          Set exactly one of `section` and `parent`.
+        '';
+      };
+      parent = mkOption {
+        # SETTINGS_TABS in services/ui/src/view.ts, minus admin.
+        type = types.nullOr (types.enum [ "appearance" "skills" "hooks" "tasks" "claude" ]);
+        default = null;
+        example = "skills";
+        description = ''
+          A built-in tab to draw this one inside, as a section below the built-in's own
+          content, instead of giving it a sidebar row. Its URL then opens the parent tab.
+          Use it when the tab configures the same thing as a built-in one. Set exactly
+          one of `section` and `parent`.
         '';
       };
       order = mkOption {
         type = types.int;
         default = 100;
-        description = "Sort key within its section. Built-in tabs take 10, 30 and 50; ties sort by id.";
+        description = ''
+          Sort key within its section, or among the sections in its `parent`. Built-in
+          tabs take 10, 30 and 50; ties sort by id.
+        '';
       };
       entry = mkOption {
         type = types.str;

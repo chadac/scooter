@@ -12,7 +12,9 @@ let
     { id = "claude"; label = "Bring Your Own Claude"; }
   ];
   contribTabs = lib.concatLists (lib.mapAttrsToList
-    (name: c: map (t: { id = if t.id == null then name else t.id; inherit (t) label; }) c.ui.settingsTabs)
+    # A tab drawn inside a built-in opens with that built-in.
+    (name: c: map (t: { id = if t.id == null then name else t.id; inherit (t) label; })
+      (lib.filter (t: t.parent == null) c.ui.settingsTabs))
     (lib.filterAttrs (_: c: c.enable && c.ui.enable) config.contribs));
 in
 {

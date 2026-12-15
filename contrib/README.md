@@ -900,6 +900,10 @@ ui.settingsTabs = [{
 }];
 ```
 
+- **Inside a built-in tab.** Set `parent` (`appearance`, `skills`, `hooks`, `tasks` or
+  `claude`) instead of `section` when the tab configures the same thing as a built-in.
+  It then draws as a section below that tab's own content, ordered by `order`, and has
+  no sidebar row; its URL opens the parent. Skill sources sits inside Skills this way.
 - **Id and URL.** A tab's id defaults to the contrib name, so the usual single tab
   lives at `/settings/<name>`. A second tab sets `id`, and every id must be the
   contrib name or start with `<name>-`, which keeps contribs from colliding.

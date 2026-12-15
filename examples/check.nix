@@ -1540,7 +1540,13 @@ let
     ++ (if tabsThrow (echoOn [ (echoTab // { id = "echo_Bad"; }) ]) then [ ]
         else [ "a settings tab id that is not a URL slug rendered" ])
     ++ (if tabsThrow (echoOn [ (echoTab // { section = "admin"; }) ]) then [ ]
-        else [ "a contrib settings tab rendered in the admin-only section" ]);
+        else [ "a contrib settings tab rendered in the admin-only section" ])
+    ++ (if tabsThrow (echoOn [ (echoTab // { parent = "skills"; }) ]) then [ ]
+        else [ "a settings tab with both a section and a parent rendered — the UI would drop it" ])
+    ++ (if tabsThrow (echoOn [ (removeAttrs echoTab [ "section" ]) ]) then [ ]
+        else [ "a settings tab with neither a section nor a parent rendered — it would appear nowhere" ])
+    ++ (if ((tabsWith (echoOn [ ((removeAttrs echoTab [ "section" ]) // { parent = "skills"; }) ])).echo.parent or null) == "skills" then [ ]
+        else [ "a settings tab with parent = \"skills\" did not reach the manifest with that parent" ]);
 
   # The /contrib-api relay: a tab's `api = true` reaches the agent-host as a row in
   # CONTRIB_USER_API_JSON, only while its contrib is enabled, and the broker trusts the

@@ -66,7 +66,7 @@ With the `skills` contrib enabled, a conversation also loads the skills in its o
 sandbox, at `~/.scooter/skills/<name>/SKILL.md`. You or the agent can write one there,
 and it's offered from the next message.
 
-Settings → **Skill sources** installs skill packages there in every conversation of yours:
+Settings → Skills → **Skill sources** installs skill packages there in every conversation of yours:
 
 - **skills.sh**: anything `npx skills add` accepts, such as `vercel-labs/agent-skills`.
 - **GitHub repo**: `owner/repo`, optionally with a `/path` and an `@ref`. Every `SKILL.md`

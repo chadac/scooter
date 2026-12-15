@@ -16,6 +16,7 @@ import {
   settingsTabList,
   settingsSections,
   resolveTab,
+  nestedTabIds,
 } from "./view.js";
 
 describe("settings path parsing", () => {
@@ -134,6 +135,24 @@ describe("tab list and resolution", () => {
     expect(resolveTab("echo", settingsTabList({ echo: ECHO }))).toBe("echo");
     expect(resolveTab("echo", settingsTabList({}))).toBe(DEFAULT_TAB);
     expect(resolveTab("skills", settingsTabList({}))).toBe("skills");
+  });
+
+  it("draws a tab with a parent inside it, not in the sidebar", () => {
+    const tabs = {
+      "echo-b": { contrib: "echo", label: "B", parent: "skills", order: 20 },
+      "echo-a": { contrib: "echo", label: "A", parent: "skills", order: 20 },
+      "echo-first": { contrib: "echo", label: "First", parent: "skills", order: 5 },
+    };
+    expect(settingsTabList(tabs).map((t) => t.id)).not.toContain("echo-a");
+    expect(nestedTabIds(tabs, "skills")).toEqual(["echo-first", "echo-a", "echo-b"]);
+    expect(nestedTabIds(tabs, "hooks")).toEqual([]);
+    // Its old URL opens the parent.
+    expect(resolveTab("echo-a", settingsTabList(tabs), tabs)).toBe("skills");
+  });
+
+  it("never draws a tab inside Admin or a contrib tab", () => {
+    expect(nestedTabIds({ echo: { parent: "admin", order: 1 } }, "admin")).toEqual([]);
+    expect(nestedTabIds({ "echo-x": { parent: "echo", order: 1 } }, "echo")).toEqual([]);
   });
 });
 

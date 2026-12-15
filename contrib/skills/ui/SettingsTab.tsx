@@ -1,4 +1,4 @@
-// Settings → Skill sources: skills.sh packages and GitHub repos installed in each sandbox.
+// Settings → Skills, its Skill sources section: skills.sh packages and GitHub repos installed in each sandbox.
 //
 // Calls go through contribFetch, relayed to /skills/user/<path> as the signed-in user.
 import { useCallback, useEffect, useState } from "react";
@@ -217,12 +217,12 @@ export default function SkillSourcesSettingsTab() {
   return (
     <section data-testid="skill-sources-tab" className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">Skill sources</h2>
+        <div>
+          <h2 className="font-medium">Skill sources</h2>
           <p className="text-sm text-muted-foreground">
             Skill packages from skills.sh or GitHub, installed into each conversation’s sandbox at{" "}
             <code className="font-mono text-xs">~/.scooter/skills</code>. Skills you or Scooter put there by hand are
-            picked up too. A built-in or personal skill of the same name takes precedence.
+            picked up too. A built-in skill or one of yours above with the same name takes precedence.
           </p>
         </div>
         {!adding && (

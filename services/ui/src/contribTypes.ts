@@ -55,9 +55,11 @@ export interface ContribSettingsTab {
   contrib: string;
   /** Sidebar label. */
   label: string;
-  /** Its sidebar section, an id from SETTINGS_SECTIONS in view.ts. */
-  section: string;
-  /** Sort key within its section; the built-ins take 10, 30, 50. */
+  /** Its sidebar section, an id from SETTINGS_SECTIONS in view.ts; unset when `parent` is. */
+  section?: string;
+  /** A built-in tab it is drawn inside, as a section, instead of having a sidebar row. */
+  parent?: string;
+  /** Sort key within its section or parent; the built-ins take 10, 30, 50. */
   order: number;
   /** `<contrib>/ui/<file>.tsx`, the key into the lazy module table (contribTabs.ts). */
   entry: string;

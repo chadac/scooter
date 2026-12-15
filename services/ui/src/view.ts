@@ -107,7 +107,7 @@ const sectionRank = (s: SettingsSection) => SETTINGS_SECTIONS.findIndex((x) => x
  *  eval refuses each; this is the backstop). Admin-only tabs appear only when `isAdmin`;
  *  the agent-host refuses their APIs anyway. */
 export function settingsTabList(
-  contribTabs: Record<string, { contrib: string; label: string; section: string; order: number }>,
+  contribTabs: Record<string, { contrib: string; label: string; section?: string; order: number }>,
   isAdmin = false,
 ): TabRow[] {
   const rows: TabRow[] = SETTINGS_TABS.filter((t) => isAdmin || !ADMIN_TABS.has(t.id)).map((t) => ({
@@ -117,7 +117,7 @@ export function settingsTabList(
     order: t.order,
   }));
   for (const [id, t] of Object.entries(contribTabs)) {
-    if (isBuiltinTab(id) || !isSettingsSection(t.section) || t.section === "admin") continue;
+    if (isBuiltinTab(id) || t.section === undefined || !isSettingsSection(t.section) || t.section === "admin") continue;
     rows.push({ id, label: t.label, section: t.section, order: t.order, contrib: t.contrib });
   }
   return rows.sort(
@@ -133,10 +133,29 @@ export function settingsSections(rows: readonly TabRow[]): { id: SettingsSection
   );
 }
 
-/** The tab to show for a parsed id: itself if it is in the list, else the default (a stale
- *  bookmark, a renamed tab, or a contrib this deployment does not ship). */
-export function resolveTab(tab: SettingsTab, list: readonly TabRow[]): SettingsTab {
-  return list.some((t) => t.id === tab) ? tab : DEFAULT_TAB;
+/** The tab to show for a parsed id: itself if it is in the list, its parent if it is drawn
+ *  inside one, else the default (a stale bookmark, a renamed tab, or a contrib this
+ *  deployment does not ship). */
+export function resolveTab(
+  tab: SettingsTab,
+  list: readonly TabRow[],
+  contribTabs: Record<string, { parent?: string }> = {},
+): SettingsTab {
+  const target = isBuiltinTab(tab) ? tab : (contribTabs[tab]?.parent ?? tab);
+  return list.some((t) => t.id === target) ? target : DEFAULT_TAB;
+}
+
+/** The contrib tabs drawn inside built-in tab `parent`, by `order`, then id. Never inside
+ *  Admin, whose APIs only admins may call. */
+export function nestedTabIds(
+  contribTabs: Record<string, { parent?: string; order: number }>,
+  parent: SettingsTab,
+): string[] {
+  if (!isBuiltinTab(parent) || ADMIN_TABS.has(parent)) return [];
+  return Object.entries(contribTabs)
+    .filter(([id, t]) => t.parent === parent && !isBuiltinTab(id))
+    .sort(([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([id]) => id);
 }
 
 /** The URL for a route — the single place paths are constructed. */

@@ -52,7 +52,7 @@ let
     ++ lib.mapAttrsToList
       (id: t: {
         id = "settings.${id}";
-        value = { inherit (t) contrib; label = "${t.label} settings"; description = ""; reveal = { route = "settings/${id}"; drawer = null; panelTab = null; }; };
+        value = { inherit (t) contrib; label = "${t.label} settings"; description = ""; reveal = { route = "settings/${if t.parent == null then id else t.parent}"; drawer = null; panelTab = null; }; };
       })
       (resolveSettingsTabs contribs)
     ++ lib.mapAttrsToList

@@ -49,6 +49,7 @@ import {
   settingsTabList,
   settingsSections,
   resolveTab,
+  nestedTabIds,
   isBuiltinTab,
   ADMIN_ROLE,
   type BuiltinTab,
@@ -57,6 +58,7 @@ import {
 import { contribSettingsTabs } from "./contribManifest.js";
 import { useSessions } from "./sessions.js";
 import { ContribTabBody } from "./contribTabs.js";
+import type { ContribSettingsTab } from "./contribTypes.js";
 import { AppearanceSection } from "./AppearanceSection.js";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
@@ -1527,17 +1529,29 @@ function useSettingsTabList() {
   return { contribTabs, tabs: useMemo(() => settingsTabList(contribTabs, isAdmin), [contribTabs, isAdmin]) };
 }
 
+/** A tab's own body, then the contrib tabs drawn inside it as sections. */
+function TabContent({ id, contribTabs }: { id: string; contribTabs: Record<string, ContribSettingsTab> }) {
+  const Body = isBuiltinTab(id) ? TAB_BODIES[id] : undefined;
+  const nested = nestedTabIds(contribTabs, id);
+  return (
+    <div className="flex flex-col gap-8">
+      {Body ? <Body /> : <ContribTabBody tab={contribTabs[id]} />}
+      {nested.map((n) => (
+        <div key={n} data-testid={`settings-nested-${n}`} data-tour={`settings.${n}`}>
+          <ContribTabBody tab={contribTabs[n]} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** One tab's body by id, for contrib/SettingsTab.tsx. */
 export function SettingsTabBody({ id }: { id: string }) {
   const { contribTabs, tabs } = useSettingsTabList();
   if (!tabs.some((t) => t.id === id)) {
     return <ErrorState variant="boxed" title={`There's no "${id}" settings tab here.`} />;
   }
-  if (isBuiltinTab(id)) {
-    const Body = TAB_BODIES[id];
-    return <Body />;
-  }
-  return <ContribTabBody tab={contribTabs[id]} />;
+  return <TabContent id={id} contribTabs={contribTabs} />;
 }
 
 /**
@@ -1552,10 +1566,7 @@ export function SettingsPage() {
   // and a deep link to one survives a refresh. An id that is neither built-in nor in the
   // manifest lands on the default tab.
   const { contribTabs, tabs } = useSettingsTabList();
-  const tab = resolveTab(useSettingsTab(), tabs);
-  // A built-in always wins, matching settingsTabList.
-  const contribTab = isBuiltinTab(tab) ? undefined : contribTabs[tab];
-  const Body = isBuiltinTab(tab) ? TAB_BODIES[tab] : undefined;
+  const tab = resolveTab(useSettingsTab(), tabs, contribTabs);
   const [menuOpen, setMenuOpen] = useState(false);
   const activeLabel = tabs.find((t) => t.id === tab)?.label ?? "Settings";
 
@@ -1646,7 +1657,7 @@ export function SettingsPage() {
           data-tour={`settings.${tab}`}
           className="min-h-0 flex-1 overflow-y-auto pr-1"
         >
-          {contribTab ? <ContribTabBody key={tab} tab={contribTab} /> : Body && <Body />}
+          <TabContent key={tab} id={tab} contribTabs={contribTabs} />
         </div>
       </div>
     </div>
