@@ -527,6 +527,7 @@
             contrib-imagegen = contribs.packages.imagegen.broker;
             contrib-jenkins = contribs.packages.jenkins.broker;
             contrib-kanban = contribs.packages.kanban.broker;
+            contrib-otterwiki = contribs.packages.otterwiki.broker;
             contrib-jira = contribs.packages.jira.broker;
             contrib-jira-webhooks = contribs.packages.jira.webhooks;
             contrib-k8s = contribs.packages.k8s.broker;
@@ -807,6 +808,7 @@
             contrib-imagegen = contribs.packages.imagegen.broker;
             contrib-jenkins = contribs.packages.jenkins.broker;
             contrib-kanban = contribs.packages.kanban.broker;
+            contrib-otterwiki = contribs.packages.otterwiki.broker;
             contrib-jira = contribs.packages.jira.broker;
             contrib-jira-webhooks = contribs.packages.jira.webhooks;
             contrib-k8s = contribs.packages.k8s.broker;

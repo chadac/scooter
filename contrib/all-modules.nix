@@ -37,6 +37,7 @@
     ./marimo/contrib.nix
     ./math/contrib.nix
     ./mcpservers/contrib.nix
+    ./otterwiki/contrib.nix
     ./personalization/contrib.nix
     ./settings/contrib.nix
     ./shares/contrib.nix

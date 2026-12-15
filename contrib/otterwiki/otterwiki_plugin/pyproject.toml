@@ -1,0 +1,12 @@
+[project]
+name = "scooter-otterwiki-api"
+version = "0.1.0"
+description = "A JSON API for An Otter Wiki that acts as the proxy-header user"
+requires-python = ">=3.11"
+
+[project.entry-points.otterwiki]
+scooter_api = "scooter_otterwiki_api:plugin"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"

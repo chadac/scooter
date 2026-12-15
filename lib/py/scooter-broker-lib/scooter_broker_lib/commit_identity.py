@@ -95,7 +95,8 @@ async def _first(user: str | None) -> Person | None:
     return None
 
 
-async def _person(user: str) -> Person | None:
+async def person(user: str) -> Person | None:
+    """The identity a user commits as: their chosen one, else a linked forge account."""
     return await _chosen_for(user) or await _first(user)
 
 
@@ -103,7 +104,7 @@ async def resolve(acting_user: str | None, owner: str | None = None) -> CommitId
     """The acting user with the bot as co-author, else the bot with the owner as co-author."""
     bot = await _first(None)
     if acting_user is not None:
-        user = await _person(acting_user)
+        user = await person(acting_user)
         if user is not None:
             return CommitIdentity(author=user, co_author=bot)
-    return CommitIdentity(author=bot, co_author=await _person(owner) if owner else None)
+    return CommitIdentity(author=bot, co_author=await person(owner) if owner else None)

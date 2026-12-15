@@ -1,0 +1,2 @@
+[otterwiki]
+scooter_api = scooter_otterwiki_api:plugin

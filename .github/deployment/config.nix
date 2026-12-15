@@ -38,6 +38,7 @@
     kanban.enable = true;
     marimo.enable = true;
     mcpservers.enable = true;
+    otterwiki.enable = true;
     personalization.enable = true;
     shares.enable = true;
     skills.enable = true;
