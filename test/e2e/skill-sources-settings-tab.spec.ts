@@ -1,3 +1,4 @@
+// contribs: skills
 /**
  * Tier 3 E2E for the skills contrib's settings tab: it renders from the manifest, shows
  * its error card while the broker routes are unreachable, and adds, toggles and removes a

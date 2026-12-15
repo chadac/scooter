@@ -1,3 +1,4 @@
+// contribs: commits
 /**
  * Tier 3 E2E for the commits contrib's proposal card. The broker raises it like any contrib
  * approval (POST /conversations/:id/approvals/commits, kind `commits.identity`), drawn by the

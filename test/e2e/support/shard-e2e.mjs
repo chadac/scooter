@@ -10,6 +10,9 @@
  * Usage:  node test/e2e/support/shard-e2e.mjs <N>
  *         SHARDS=<N> node test/e2e/support/shard-e2e.mjs
  *         PRIOR_REPORT=prev/report.json node test/e2e/support/shard-e2e.mjs 4
+ *         E2E_SPECS="test/e2e/a.spec.ts test/e2e/b.spec.ts" node test/e2e/support/shard-e2e.mjs
+ *
+ * E2E_SPECS set (even empty) limits the run to those specs; empty gives no shards.
  */
 
 import { readdirSync, readFileSync, existsSync } from "node:fs";
@@ -27,12 +30,15 @@ const DEFAULT_WEIGHT = 30; // seconds; a middling spec
  *  SPEC_SET=full the allowlist in test/e2e/full-specs.json that playwright.config.ts also
  *  builds the `full` project from. */
 function specFiles() {
-  if (process.env.SPEC_SET === "full") {
-    return JSON.parse(readFileSync(join(E2E_DIR, "full-specs.json"), "utf8")).sort();
-  }
-  return readdirSync(E2E_DIR)
-    .filter((f) => f.endsWith(".spec.ts"))
-    .sort(); // deterministic order, so deterministic sharding for the same inputs
+  const all =
+    process.env.SPEC_SET === "full"
+      ? JSON.parse(readFileSync(join(E2E_DIR, "full-specs.json"), "utf8")).sort()
+      : readdirSync(E2E_DIR)
+          .filter((f) => f.endsWith(".spec.ts"))
+          .sort(); // deterministic order, so deterministic sharding for the same inputs
+  if (process.env.E2E_SPECS === undefined) return all;
+  const only = new Set(process.env.E2E_SPECS.split(/\s+/).filter(Boolean).map((p) => basename(p)));
+  return all.filter((f) => only.has(f));
 }
 
 /** Committed fallback weights, { "<spec-file>": seconds }; a missing file yields {}. */
@@ -112,7 +118,7 @@ function main() {
   const weights = resolveWeights(files, prior, committed);
 
   const source = Object.keys(prior).length ? "prior-report" : Object.keys(committed).length ? "committed-defaults" : "flat-default";
-  const effN = Math.min(n, files.length) || 1; // do not create empty shards
+  const effN = Math.min(n, files.length); // do not create empty shards
   const shards = packShards(files, weights, effN)
     // Keep only non-empty shards (defensive; effN caps this already).
     .filter((s) => s.specs.length > 0);

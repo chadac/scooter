@@ -1,3 +1,4 @@
+// contribs: echo aws
 /**
  * Tier 3 E2E for the approval gate: which option a viewer may use, and what they are told
  * when they may not. This is the browser half: the panel classifies an approval by contrib

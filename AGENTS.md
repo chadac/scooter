@@ -134,6 +134,13 @@ queueing any change the fast tier cannot judge: UI or agent-host behaviour
 found in the queue costs a whole queue slot, and you have to re-queue. The
 opt-in labels below work on either tier.
 
+A full-tier change confined to contribs (`contrib/<name>/`, the specs they own,
+`nixos-tests/contrib-<name>.nix`) runs only those contribs' e2e specs and
+`dev-env-contrib-*` tests, plus those of every contrib they use or that uses them,
+alongside the core nixosTests (`scripts/ci-scope.mjs`). An e2e spec belongs to
+contribs when its first line is `// contribs: <name> …`; mark a new contrib spec
+so a change to that contrib runs it. The nightly and a release run everything.
+
 `ci-summary` evaluates the gates from the PR's **base** commit, so editing
 `ci-gates.yml` or `scripts/ci-report.mjs` in a PR has no effect on that PR's
 verdict. It takes effect only once the change is on `main`.

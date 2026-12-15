@@ -1,3 +1,4 @@
+// contribs: echo
 /**
  * Tier 3 E2E for contrib settings tabs: a tab the runtime manifest lists appears in the
  * sidebar in `order`, deep-links and survives a refresh, and a broken tab (an entry the

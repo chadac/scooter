@@ -1,3 +1,4 @@
+// contribs: k8s
 /**
  * The k8s contrib's writes and exec run as an impersonated user, on a real cluster. The
  * e2e render's broker holds only `view`, and `scooter-k8s` holds `edit` in agent-sandbox

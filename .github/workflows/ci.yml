@@ -5,6 +5,8 @@ name: CI
 # `full-ci` get the `full` tier: everything, adding the image builds, db
 # migrations, sharded e2e, the whole nixosTest matrix and the path-gated k3d jobs.
 # The opt-in flake, bench and e2e-full jobs stay label-driven on either tier.
+# A full-tier change confined to contribs runs only their e2e specs and contrib
+# nixosTests (scripts/ci-scope.mjs).
 # A change to only VERSION and CHANGELOG.md is a release: its PR gets the `skip`
 # tier and runs nothing, so it is ready once approved; its queue entry gets the
 # `release` tier, the full tier plus e2e-full and the heavy nixosTests, all required.
@@ -41,6 +43,8 @@ jobs:
       full: ${{ steps.tier.outputs.full }}
       release: ${{ steps.tier.outputs.release }}
       skip: ${{ steps.tier.outputs.skip }}
+      # Contribs a contrib-only full-tier change tests; empty runs everything.
+      contribs: ${{ steps.scope.outputs.contribs }}
       # The `e2e-target:` grep; empty unless the PR opted in.
       e2e_target: ${{ steps.e2e-target.outputs.pattern }}
       # Runner per matrix entry, weighted by each fleet's capacity.
@@ -54,6 +58,9 @@ jobs:
             scripts/ci-report.mjs
             .github/ci-gates.yml
             .github/scripts/e2e-target-pattern.sh
+            scripts/ci-scope.mjs
+            contrib/
+            test/e2e/*.spec.ts
           sparse-checkout-cone-mode: false
       - id: tier
         env:
@@ -62,6 +69,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: node scripts/ci-report.mjs tier --labels "$LABELS"
+      # A release and the nightly test everything.
+      - id: scope
+        if: steps.tier.outputs.full == 'true' && steps.tier.outputs.release != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: node scripts/ci-scope.mjs scope
       # A release runs the whole suite, never a target.
       - id: e2e-target
         if: steps.tier.outputs.release != 'true'
@@ -529,6 +544,7 @@ jobs:
       HEAVY_TESTS: "dev-env-scooter-module"
       # Include heavy tests when: the nightly, a release, OR the PR has the label.
       INCLUDE_HEAVY: ${{ github.event_name == 'workflow_dispatch' || needs.tier.outputs.release == 'true' || contains(github.event.pull_request.labels.*.name, 'full-nixos-tests') }}
+      CONTRIBS: ${{ needs.tier.outputs.contribs }}
     steps:
       - uses: actions/checkout@v5
       - uses: nixbuild/nix-quick-install-action@v30
@@ -556,6 +572,13 @@ jobs:
             tests=$(echo "$tests" | jq -c --arg core "$CORE_TESTS" \
               '($core | split(" ")) as $c | [ .[] | select( . as $t | ($c | index($t)) ) ]')
             echo "pr tier: core tests only — add the 'full-ci' label for the whole matrix"
+          fi
+          if [ -n "$CONTRIBS" ]; then
+            # shellcheck disable=SC2086 # one check name per contrib
+            keep="$CORE_TESTS dev-env-contrib-sandbox $(printf 'dev-env-contrib-%s ' $CONTRIBS)"
+            tests=$(echo "$tests" | jq -c --arg keep "$keep" \
+              '($keep | split(" ")) as $k | [ .[] | select( . as $t | ($k | index($t)) ) ]')
+            echo "contrib-only change: core tests plus the contrib tests of $CONTRIBS"
           fi
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
           echo "matrix: $tests"
@@ -1557,8 +1580,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       E2E_SHARDS: "4"
+      CONTRIBS: ${{ needs.tier.outputs.contribs }}
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v5
 
@@ -1586,14 +1611,24 @@ jobs:
           set -euo pipefail
           report=""
           [ -f prior/report.json ] && report="prior/report.json"
+          # A contrib-only change runs just the specs those contribs own.
+          if [ -n "$CONTRIBS" ]; then
+            # shellcheck disable=SC2086 # one argument per contrib
+            E2E_SPECS=$(node scripts/ci-scope.mjs specs $CONTRIBS)
+            export E2E_SPECS
+            echo "contrib-only change ($CONTRIBS): ${E2E_SPECS:-no specs}"
+          fi
           matrix=$(PRIOR_REPORT="$report" SHARDS="$E2E_SHARDS" node test/e2e/support/shard-e2e.mjs)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "shards=$(echo "$matrix" | jq '.include | length')" >> "$GITHUB_OUTPUT"
 
   # Each shard runs its assigned spec files on its own runner and webServer and
   # emits a per-shard Playwright JSON report.
   e2e-shard:
     name: e2e fast shard ${{ matrix.shard }}
     needs: [tier, e2e-distribute]
+    # No shards: the change's contribs own no spec.
+    if: needs.e2e-distribute.outputs.shards != '0'
     permissions:
       contents: read
       actions: write   # fail fast: cancel the run
@@ -1709,12 +1744,20 @@ jobs:
           MATRIX: ${{ needs.e2e-distribute.outputs.matrix }}
           SHARDS_RESULT: ${{ needs.e2e-shard.result }}
           DISTRIBUTE_RESULT: ${{ needs.e2e-distribute.result }}
+          SHARDS: ${{ needs.e2e-distribute.outputs.shards }}
+          CONTRIBS: ${{ needs.tier.outputs.contribs }}
         run: |
           set -euo pipefail
           # A cancelled distribute publishes no matrix, so there are no shards to
           # attribute a result to.
           if [ -z "${MATRIX:-}" ]; then
             echo "distribute=$DISTRIBUTE_RESULT published no matrix — nothing to report"
+            exit 0
+          fi
+          if [ "$SHARDS" = 0 ]; then
+            printf 'The change touches only contribs %s, which own no e2e spec.\n' "$CONTRIBS" > comment.md
+            node scripts/ci-report.mjs post --section e2e-fast --status skip \
+              --summary "e2e fast — no spec covers $CONTRIBS" --body comment.md --labels "$LABELS"
             exit 0
           fi
           # GitHub exposes only the aggregate result on `needs`, so per-shard pass/fail
@@ -1774,6 +1817,7 @@ jobs:
           shards=$(echo "$MATRIX" | jq '.include | length')
           if [ "$SHARDS_RESULT" = "success" ] && [ "$DISTRIBUTE_RESULT" = "success" ]; then
             status=pass; summary="e2e fast — $shards/$shards shards pass"
+            [ -n "$CONTRIBS" ] && summary="$summary (only the specs of $CONTRIBS)"
           else
             status=fail; summary="e2e fast — $(cat shard-count) failing test(s)"
           fi
@@ -1797,6 +1841,10 @@ jobs:
           # for this SHA, so cancellation passes the gate.
           if [ "${{ needs.e2e-distribute.result }}" = "cancelled" ] || [ "${{ needs.e2e-shard.result }}" = "cancelled" ]; then
             echo "e2e cancelled (run superseded) — deferring to the replacement run"
+            exit 0
+          fi
+          if [ "${{ needs.e2e-distribute.result }}" = "success" ] && [ "${{ needs.e2e-distribute.outputs.shards }}" = "0" ]; then
+            echo "no e2e spec covers this contrib-only change"
             exit 0
           fi
           if [ "${{ needs.e2e-shard.result }}" != "success" ] || [ "${{ needs.e2e-distribute.result }}" != "success" ]; then

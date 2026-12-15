@@ -1,3 +1,4 @@
+// contribs: ask-user
 /**
  * Tier 3 E2E: the agent asks the user a question and blocks until it is answered, drawn by the
  * ask-user contrib's card, drawn under the chat rather than in the Approvals tab.

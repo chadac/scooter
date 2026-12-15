@@ -1,3 +1,4 @@
+// contribs: personalization
 /**
  * Tier 3 E2E for the personalization contrib's settings tab: it renders from the
  * manifest, shows its error card while the broker routes are unreachable, and drives

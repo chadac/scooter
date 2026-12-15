@@ -1,3 +1,4 @@
+// contribs: kanban
 /**
  * Tier 3 E2E for contrib views, through kanban's /boards: a board made on /boards shows
  * its conversations as cards in its stages, a move files the conversation in the stage's

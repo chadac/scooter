@@ -1,3 +1,4 @@
+// contribs: tour
 /**
  * The tour contrib's onboarding: the sidebar's "Getting started" chip and the
  * /getting-started link. The broker's /tour/user/* routes are stubbed at the browser;

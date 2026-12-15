@@ -1,3 +1,4 @@
+// contribs: aws
 /**
  * Tier 3 E2E for the AWS approval interrupt. When the agent requests AWS access the broker
  * POSTs /conversations/:id/approvals/:contrib, which raises a bare RUN_FINISHED interrupt

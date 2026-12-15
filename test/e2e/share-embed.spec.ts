@@ -1,3 +1,4 @@
+// contribs: shares
 /**
  * E2E (fast+full): an agent-posted ```scooter-embed block renders as a sandboxed iframe.
  * The `!<cmd>` harness pipes a shell command's stdout into the assistant reply, so the

@@ -1,3 +1,4 @@
+// contribs: github
 /**
  * Tier 3 E2E for the github contrib's settings tab: one linked account per connection
  * (the root and each profile with userAuth), each on its own /user/<connection>/ routes.

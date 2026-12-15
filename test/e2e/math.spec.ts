@@ -1,3 +1,4 @@
+// contribs: math
 // E2E (fast): math renders only with math's manifest row.
 
 import type { Page } from "@playwright/test";

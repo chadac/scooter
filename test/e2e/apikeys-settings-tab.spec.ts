@@ -1,3 +1,4 @@
+// contribs: apikeys
 /**
  * Tier 3 E2E for the apikeys contrib's settings tab: a new key is shown once, then
  * listed without its secret, and revoked. The fast stack runs no broker, so the

@@ -1,3 +1,4 @@
+// contribs: tour
 /** The tour contrib's coachmark: an overlay card that reveals and spotlights one UI anchor. */
 
 import { readFileSync } from "node:fs";

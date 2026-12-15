@@ -1,3 +1,4 @@
+// contribs: settings ssh
 /**
  * The settings contrib's card. The broker raises it like any contrib approval (kind
  * `settings.show`, placed in the thread), drawn by contrib/settings/ui/SettingsCard.tsx
