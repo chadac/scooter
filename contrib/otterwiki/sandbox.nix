@@ -1,5 +1,5 @@
-# otterwiki's sandbox half: wiki-sync, which publishes the workspace's design docs
-# to the wiki as the conversation's owner and brings wiki edits back.
+# otterwiki's sandbox half: wiki-sync, which publishes the workspace's wiki/ folder
+# to the wiki as the conversation's owner, add-and-overwrite only.
 { config, lib, pkgs, ... }:
 
 let
@@ -9,12 +9,12 @@ in
 {
   options.services.scooterWikiSync = {
     enable = lib.mkEnableOption "publishing workspace docs to the wiki" // { default = true; };
-    folders = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
-      default = { designs = "Designs"; research = "Research"; };
+    folder = lib.mkOption {
+      type = lib.types.str;
+      default = "wiki";
       description = ''
-        Workspace folder -> wiki page prefix. `designs/x.md` publishes to `Designs/x`, and a
-        folder's `report.md` to the folder's own page (`research/t/report.md` to `Research/t`).
+        Workspace folder that mirrors the wiki: `<folder>/Designs/2026-12/x.md` publishes to
+        the page `Designs/2026-12/x`. Add-and-overwrite only; nothing comes back or is deleted.
       '';
     };
     quietSeconds = lib.mkOption {
@@ -30,7 +30,7 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
       environment = {
-        WIKI_SYNC_FOLDERS = builtins.toJSON cfg.folders;
+        WIKI_SYNC_FOLDER = cfg.folder;
         WIKI_SYNC_QUIET_SECONDS = toString cfg.quietSeconds;
       };
       # Units inherit no pod env, so read these from PID 1.

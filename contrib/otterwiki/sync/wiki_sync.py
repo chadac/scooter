@@ -1,10 +1,10 @@
-"""wiki-sync: publishes the workspace's design docs to the wiki, and brings wiki edits back.
+"""wiki-sync: publishes the workspace's `wiki/` folder to the wiki, add-and-overwrite only.
 
-Each Markdown file under a synced folder maps to a page (`designs/x.md` to `Designs/x`,
-`research/t/report.md` to `Research/t`). A file is published once it has been quiet for
-a while, through the broker's `/otterwiki/*`, so its owner is the author. A wiki edit
-comes back into the file when the file hasn't changed since; when both changed, the file
-wins locally, nothing is published, and the agent is told once.
+`wiki/<path>.md` is the page `<path>`, so `wiki/Designs/2026-12/x.md` is `Designs/2026-12/x`;
+where pages go is the writer's choice (the otterwiki skill says what to use). A file is
+published once it has been quiet for a while, through the broker's `/otterwiki/*`, so its
+owner is the author. Nothing comes back from the wiki and nothing is deleted. A page someone
+else edited last is not overwritten: the agent is told once, and its next save goes over it.
 
 Standard library only: it runs on the sandbox's plain python3.
 """
@@ -45,7 +45,7 @@ class WikiError(Exception):
 @dataclass(frozen=True)
 class Config:
     root: Path
-    folders: dict[str, str]
+    folder: str
     broker_url: str
     token_path: str
     conversation_id: str
@@ -54,7 +54,6 @@ class Config:
     self_token_path: str
     quiet: float = 30.0
     interval: float = 5.0
-    pull_every: float = 60.0
 
     @property
     def state_path(self) -> Path:
@@ -65,7 +64,7 @@ class Config:
         env = dict(os.environ if env is None else env)
         return cls(
             root=Path(env.get("WIKI_SYNC_ROOT", "/workspace")),
-            folders=json.loads(env.get("WIKI_SYNC_FOLDERS") or '{"designs": "Designs", "research": "Research"}'),
+            folder=env.get("WIKI_SYNC_FOLDER") or "wiki",
             broker_url=env.get("BROKER_URL", "").rstrip("/"),
             token_path=env.get("BROKER_TOKEN_PATH") or "/var/run/secrets/broker/token",
             conversation_id=env.get("CONVERSATION_ID", ""),
@@ -122,7 +121,7 @@ class Wiki:
         return self.call("GET", "whoami").get("permissions", [])
 
     def history(self, page: str) -> list[dict]:
-        return self.call("GET", f"pages/{quote(page)}/history?limit=100").get("history", [])
+        return self.call("GET", f"pages/{quote(page)}/history?limit=1").get("history", [])
 
     def put(self, page: str, content: str, base: str | None, message: str) -> dict:
         return self.call("PUT", f"pages/{quote(page)}", body={"content": content, "base_revision": base, "message": message})
@@ -148,8 +147,6 @@ def digest(data: bytes) -> str:
 @dataclass
 class Rendered:
     content: str
-    # wiki link target -> the local one it replaced, to undo on the way back.
-    links: dict[str, str] = field(default_factory=dict)
     # attachment name -> local file.
     attachments: dict[str, Path] = field(default_factory=dict)
 
@@ -164,7 +161,6 @@ class Sync:
         self._saved = ""
         self.blocked_until = 0.0
         self.ready = False
-        self.last_pull = 0.0
 
     # --- state ----------------------------------------------------------------
 
@@ -190,23 +186,18 @@ class Sync:
     def page_for(self, rel: str) -> str | None:
         """The wiki page a workspace file maps to, None when it isn't synced."""
         parts = rel.split("/")
-        prefix = self.cfg.folders.get(parts[0])
-        if prefix is None or len(parts) < 2 or not rel.endswith(".md") or any(p.startswith(".") for p in parts):
+        if parts[0] != self.cfg.folder or len(parts) < 2 or not rel.endswith(".md"):
             return None
-        rest = parts[1:]
-        if rest[-1] == "report.md" and len(rest) > 1:
-            rest = rest[:-1]
-        else:
-            rest[-1] = rest[-1][:-3]
-        return "/".join([prefix, *rest])
+        if any(p.startswith(".") for p in parts):
+            return None
+        return "/".join(parts[1:])[:-3]
 
     def files(self) -> list[str]:
-        out = []
-        for folder in self.cfg.folders:
-            base = self.cfg.root / folder
-            if base.is_dir():
-                out += [p.relative_to(self.cfg.root).as_posix() for p in base.rglob("*.md") if p.is_file()]
-        return sorted(r for r in out if self.page_for(r))
+        base = self.cfg.root / self.cfg.folder
+        if not base.is_dir():
+            return []
+        rels = (p.relative_to(self.cfg.root).as_posix() for p in base.rglob("*.md") if p.is_file())
+        return sorted(r for r in rels if self.page_for(r))
 
     def render(self, rel: str, content: str, page: str) -> Rendered:
         """The content with relative links made to work on the wiki page."""
@@ -231,18 +222,10 @@ class Sync:
                 new = f"/{quote(other)}" + (f"#{anchor}" if anchor else "")
             else:
                 return m.group(0)
-            out.links[new] = target
             return f"{bang}[{text}]({new})"
 
         out.content = normalize(_LINK.sub(link, content))
         return out
-
-    @staticmethod
-    def unrender(content: str, links: dict[str, str]) -> str:
-        def link(m: re.Match) -> str:
-            bang, text, target = m.groups()
-            return f"{bang}[{text}]({links[target]})" if target in links else m.group(0)
-        return _LINK.sub(link, content)
 
     # --- the loop -------------------------------------------------------------
 
@@ -257,14 +240,13 @@ class Sync:
         now = self.clock()
         if now < self.blocked_until:
             return
-        pull = flush is False and now - self.last_pull >= self.cfg.pull_every
         try:
             if not self.ready:
                 if "WRITE" not in self.wiki.permissions():
                     raise WikiError(403, "the conversation's owner cannot edit the wiki")
                 self.ready = True
             for rel in self.files():
-                self._one(rel, now, flush=flush, pull=pull)
+                self._one(rel, now, flush=flush)
         except WikiError as e:
             if e.status in (401, 403, 404):
                 # No wiki here, not the owner's private conversation, or the owner can't write.
@@ -278,46 +260,21 @@ class Sync:
         finally:
             self._save()
         self.blocked_until = 0.0
-        if pull:
-            self.last_pull = now
 
-    def _one(self, rel: str, now: float, *, flush: bool, pull: bool) -> None:
+    def _one(self, rel: str, now: float, *, flush: bool) -> None:
         path = self.cfg.root / rel
         raw = path.read_bytes()
         local_hash = digest(raw)
-        entry = self.state["files"].get(rel)
-        if entry and entry.get("hash") == local_hash:
-            # Back at the last synced version after a conflict: take the wiki's.
-            if entry.pop("conflict", None):
-                entry.pop("conflict_hash", None)
-                self._pull(rel, entry)
-            elif pull:
-                self._pull(rel, entry)
+        entry = self.state["files"].get(rel) or {}
+        if entry.get("hash") == local_hash or entry.get("conflict_hash") == local_hash:
             return
-        if entry and entry.get("conflict") and entry.get("conflict_hash") == local_hash:
-            return  # Told the agent; waits for its edit.
         if not flush and now - path.stat().st_mtime < self.cfg.quiet:
             return
         self._publish(rel, raw.decode(errors="replace"), local_hash, entry)
 
-    def _pull(self, rel: str, entry: dict) -> None:
-        remote = self.wiki.page(entry["page"])
-        if remote is None or remote["revision"] == entry["revision"]:
-            return
-        content = self.unrender(remote["content"], entry.get("links", {}))
-        path = self.cfg.root / rel
-        tmp = path.with_name(f".{path.name}.wiki-sync")
-        tmp.write_text(content)
-        tmp.replace(path)
-        entry.update(hash=digest(content.encode()), revision=remote["revision"])
-        logger.info("pulled %s from %s", rel, entry["page"])
-
-    def _publish(self, rel: str, content: str, local_hash: str, entry: dict | None) -> None:
-        if entry is None:
-            entry = self._claim(rel)
-            if entry is None:
-                return
-        page = entry["page"]
+    def _publish(self, rel: str, content: str, local_hash: str, entry: dict) -> None:
+        page = self.page_for(rel)
+        assert page is not None
         rendered = self.render(rel, content, page)
         base = entry.get("conflict") or entry.get("revision")
         try:
@@ -325,8 +282,18 @@ class Sync:
         except WikiError as e:
             if e.status != 409:
                 raise
-            self._conflict(rel, page, content, rendered, local_hash, entry)
-            return
+            remote = self.wiki.page(page)
+            if remote is None:
+                # Deleted in the wiki since: create it afresh next pass.
+                self.state["files"][rel] = {}
+                return
+            if normalize(remote["content"]) == rendered.content:
+                result = remote
+            elif self._ours(page):
+                result = self.wiki.put(page, rendered.content, remote["revision"], self.message("Updated", page))
+            else:
+                self._conflict(rel, page, rendered, remote, local_hash)
+                return
         for name, file in rendered.attachments.items():
             data = file.read_bytes()
             if entry.get("attachments", {}).get(name) != digest(data):
@@ -335,53 +302,26 @@ class Sync:
                 entry.setdefault("attachments", {})[name] = digest(data)
         entry.pop("conflict", None)
         entry.pop("conflict_hash", None)
-        entry.update(hash=local_hash, revision=result["revision"], links=rendered.links)
+        entry.update(hash=local_hash, revision=result["revision"])
         self.state["files"][rel] = entry
         logger.info("published %s to %s at %s", rel, page, result["revision"][:8])
 
-    def _claim(self, rel: str) -> dict | None:
-        """The page a new file publishes to: its own, or a suffixed one if someone else's holds the name."""
-        page = self.page_for(rel)
-        assert page is not None
-        existing = self.wiki.page(page)
-        if existing is not None and not self._ours(page):
-            page = f"{page}-{self.cfg.conversation_id[:8]}"
-            self.notify(
-                f"wiki-sync: the wiki already has a page named after `{rel}` that another conversation "
-                f"made, so this file publishes to `{page}` instead."
-            )
-            existing = self.wiki.page(page)
-        entry = {"page": page, "revision": existing["revision"] if existing else None}
-        self.state["files"][rel] = entry
-        return entry
-
     def _ours(self, page: str) -> bool:
+        """Whether this conversation made the page's latest revision, so it may overwrite it."""
         cid = self.cfg.conversation_id
-        return bool(cid) and any(cid in (h.get("message") or "") for h in self.wiki.history(page))
+        return bool(cid) and any(cid in (h.get("message") or "") for h in self.wiki.history(page)[:1])
 
-    def _conflict(self, rel: str, page: str, content: str, rendered: Rendered, local_hash: str, entry: dict) -> None:
-        remote = self.wiki.page(page)
-        if remote is None:
-            # Deleted in the wiki since: publish afresh next pass.
-            entry.update(revision=None)
-            entry.pop("conflict", None)
-            entry.pop("conflict_hash", None)
-            return
-        if normalize(remote["content"]) == rendered.content:
-            entry.update(hash=local_hash, revision=remote["revision"], links=rendered.links)
-            entry.pop("conflict", None)
-            entry.pop("conflict_hash", None)
-            return
-        theirs = self.unrender(remote["content"], rendered.links)
+    def _conflict(self, rel: str, page: str, rendered: Rendered, remote: dict, local_hash: str) -> None:
         diff = "".join(difflib.unified_diff(
-            theirs.splitlines(keepends=True), normalize(content).splitlines(keepends=True),
+            normalize(remote["content"]).splitlines(keepends=True), rendered.content.splitlines(keepends=True),
             f"wiki {page}@{remote['revision'][:8]}", f"workspace {rel}",
         ))
+        entry = self.state["files"].setdefault(rel, {})
         entry.update(conflict=remote["revision"], conflict_hash=local_hash)
         self.notify(
-            f"wiki-sync: `{rel}` and its wiki page `{page}` both changed, so it was not published. "
-            f"Edit `{rel}` into the version you want (merge the wiki's changes in, or keep yours); "
-            f"the next save is published over the wiki's revision.\n\n```diff\n{diff[:6000]}```"
+            f"wiki-sync: the wiki page `{page}` was last edited by someone else, so `{rel}` was not "
+            f"published over it. Edit `{rel}` into the version you want (merge their changes in, or "
+            f"keep yours); your next save replaces the page.\n\n```diff\n{diff[:6000]}```"
         )
 
 

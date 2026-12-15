@@ -28,29 +28,37 @@ return an error saying why; tell the user rather than retrying.
 Page paths are folders and names, like `Designs/Wiki sync`. When you tell the user
 about a page you wrote, send the link the tool gave you.
 
-## Your design docs are published for you
+## Writing pages as files: `/workspace/wiki/`
 
-In the owner's conversations, Markdown under `designs/` and `research/` in the
-workspace is copied to the wiki 30 seconds after your last save:
-`designs/x.md` becomes `Designs/x`, and `research/t/report.md` becomes
-`Research/t`. Images the file links to become attachments, and links to other
-synced files point at their pages. Keep writing the files as usual; don't
-`wiki_write` them as well.
+In the owner's conversations, `/workspace/wiki/` mirrors the wiki. A Markdown file
+there is published 30 seconds after your last save, at the page with the same
+path: `wiki/Designs/2026-12/Wiki sync.md` becomes `Designs/2026-12/Wiki sync`.
+Images the file links to become attachments, and links to other files under
+`wiki/` point at their pages. Don't `wiki_write` these pages as well.
 
-- An edit someone makes in the wiki comes back into the file, if you haven't
-  changed it since.
-- If you both changed it, nothing is published and you get a message with the
-  difference. Edit the file into the version you want, and that is published.
-- If the page name already belongs to someone else, your file is published
-  under a suffixed name, and you are told which.
-- Deleting the file leaves the page; removing it is a person's call.
+Where pages go, unless the user's own skills say otherwise:
+
+- A design doc goes in `wiki/Designs/<YYYY-MM>/<Title>.md`, with the month you
+  start it. Write it there from the start, not in `/workspace/designs/`, and
+  keep it there when it's revised in a later month.
+- A research report goes in `wiki/Research/<YYYY-MM>/<Topic>.md`.
+- Anything else goes where `wiki_list` shows similar pages already live.
+
+The sync only adds and overwrites pages:
+
+- Edits made in the wiki don't come back into your file. Before revising a page
+  others may have touched, `wiki_read` it and merge their changes into the file.
+- If someone else made the page's latest revision, your file isn't published over
+  it. You get one message with the difference; edit the file into the version you
+  want, and your next save replaces the page.
+- Deleting or renaming a file leaves the old page; removing it is a person's call.
 
 Git is for bulk work across many pages. Pass the broker token, which plain git
 doesn't send:
 
 ```sh
 git -c http.extraHeader="Authorization: Bearer $(cat /var/run/secrets/broker/token)" \
-  clone "$BROKER_URL/otterwiki/.git" wiki
+  clone "$BROKER_URL/otterwiki/.git" /tmp/wiki-git
 ```
 
 Pushing asks a person first.
