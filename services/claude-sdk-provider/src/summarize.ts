@@ -1,7 +1,7 @@
 /**
- * One-off conversation summarizer for manual compaction. It runs a single tool-less
- * Claude Agent SDK query() in a fresh session to condense the older part of a
- * conversation into recap text, using the conversation's own auth and model. It is a
+ * One-off conversation summarizer for manual compaction and approval summaries. It runs
+ * a single tool-less Claude Agent SDK query() in a fresh session to condense part of a
+ * conversation into prose, using the conversation's own auth and model. It is a
  * stateless completion, not part of the AcpClient surface.
  */
 
@@ -18,6 +18,8 @@ export interface SummarizeDeps {
   model: string;
   /** Absolute path to the glibc `claude` CLI; defaults to CLAUDE_CODE_COMMAND, else "claude". */
   claudeCodePath?: string;
+  /** What to write instead of a compaction recap: its system prompt and the line before the turns. */
+  brief?: { system: string; instruction: string };
   /** Injectable query() for tests; defaults to the real SDK. */
   queryImpl?: (params: { prompt: string; options: Record<string, unknown> }) =>
     AsyncIterable<{ type?: string; message?: { content?: Array<{ type?: string; text?: string }> }; [k: string]: unknown }>;
@@ -31,9 +33,11 @@ const SYSTEM =
   "ids, values). Omit chit-chat. Output ONLY the recap prose — no preamble, no bullets " +
   "about being an AI.";
 
-function turnsToPrompt(turns: SummaryTurn[]): string {
+const INSTRUCTION = "Summarize the earlier part of this conversation into a recap:";
+
+function turnsToPrompt(turns: SummaryTurn[], instruction: string): string {
   const body = turns.map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.text}`).join("\n\n");
-  return `Summarize the earlier part of this conversation into a recap:\n\n${body}`;
+  return `${instruction}\n\n${body}`;
 }
 
 /** Summarize the given turns into recap text, throwing on any failure. */
@@ -44,10 +48,10 @@ export async function summarizeConversation(turns: SummaryTurn[], deps: Summariz
     ((await import("@anthropic-ai/claude-agent-sdk")) as { query: SummarizeDeps["queryImpl"] }).query!;
 
   const q = query({
-    prompt: turnsToPrompt(turns),
+    prompt: turnsToPrompt(turns, deps.brief?.instruction ?? INSTRUCTION),
     options: {
       model: deps.model,
-      systemPrompt: SYSTEM,
+      systemPrompt: deps.brief?.system ?? SYSTEM,
       pathToClaudeCodeExecutable: deps.claudeCodePath ?? process.env.CLAUDE_CODE_COMMAND ?? "claude",
       // A pure completion: no tools, no MCP servers, no resume.
       allowedTools: [],

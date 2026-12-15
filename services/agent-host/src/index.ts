@@ -92,7 +92,8 @@ import {
   shadowedNames,
   type Skill,
 } from "./agent/skills.js";
-import { BASH_TIMEOUT_MAX_S, createSdkAcpClient } from "@scooter/claude-sdk-provider";
+import { BASH_TIMEOUT_MAX_S, createSdkAcpClient, summarizeConversation } from "@scooter/claude-sdk-provider";
+import { APPROVAL_SUMMARY_BRIEF, describeApproval } from "./session/approvalSummary.js";
 import { ensureGooseConfig } from "./agent/gooseConfig.js";
 import { catalogFromEnv, availableIds, contextLimitOf, modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
 import { createJobManager, noticeTail, type JobStatus, type JobRegistry } from "./session/jobManager.js";
@@ -1683,6 +1684,45 @@ export async function main(
   };
 
   /** Untaint, make-private, seal and workspace cards are answered here. */
+  /** Summarize a summary-less request from the conversation and store it broker-side. */
+  const describeApprovalForBroker = (conversationId: string, contrib: string, requestId: string) =>
+    describeApproval(
+      {
+        readEvents: (id) => store.readEvents(id as SessionId),
+        summarize: process.env.CLAUDE_CODE_OAUTH_TOKEN
+          ? (turns) =>
+              summarizeConversation(turns, {
+                model: sessions.get(conversationId as SessionId)?.model ?? config.model ?? "claude-sonnet-4-5",
+                oauthToken: process.env.CLAUDE_CODE_OAUTH_TOKEN!,
+                claudeCodePath: process.env.CLAUDE_CODE_COMMAND,
+                brief: APPROVAL_SUMMARY_BRIEF,
+              })
+          : undefined,
+        title: async (id) => {
+          const t = sessions.get(id as SessionId)?.title;
+          return isPlaceholderTitle(t) ? undefined : t;
+        },
+        post: async (c, id, summary) => {
+          const brokerUrl = (process.env.BROKER_URL ?? "").replace(/\/$/, "");
+          const cfg = approvalContribs[c];
+          if (!brokerUrl || !cfg) throw new Error(`no broker route for contrib '${c}'`);
+          const res = await fetch(
+            `${brokerUrl}${cfg.brokerPrefix.replace(/\/$/, "")}/${encodeURIComponent(id)}/summary`,
+            {
+              method: "POST",
+              headers: { ...(await brokerAuthHeaders()), "content-type": "application/json" },
+              body: JSON.stringify({ summary }),
+            },
+          );
+          if (!res.ok) throw new Error(`broker answered ${res.status}`);
+        },
+        warn: (msg, fields) => hostLog.warn(msg, fields),
+      },
+      conversationId,
+      contrib,
+      requestId,
+    );
+
   const resolveApproval = (
     sessionId: string,
     contrib: string,
@@ -2216,6 +2256,7 @@ export async function main(
       answerInterrupt: resumeInterrupt,
       // Relay the user's answer to the contrib that asked, shared with the revive re-raise.
       resolveApproval,
+      describeApproval: describeApprovalForBroker,
       grants,
       approvalInbox: {
         contribs: approvalContribs,
