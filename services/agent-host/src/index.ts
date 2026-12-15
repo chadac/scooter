@@ -303,7 +303,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     model: catalog.defaultId,
     availableModels: availableIds(catalog),
     agentName: process.env.AGENT_NAME ?? "Scooter",
-    skillsDir: process.env.SKILLS_DIR ?? "/etc/agent-sandbox/skills",
+    skillsDir: process.env.SKILLS_DIR ?? "/etc/scooter/skills",
     themesDir: process.env.THEMES_DIR ?? "/etc/scooter/themes",
     blockingTools: parseBlockingTools(process.env.BLOCKING_TOOLS_JSON, (m) => hostLog.warn(m)),
     sensitiveTools: parseSensitiveTools(process.env.SENSITIVE_TOOLS_JSON, (m) => hostLog.warn(m)),
@@ -699,7 +699,7 @@ export async function main(
         // A consumer patch deep-merged onto each generated Sandbox, read fresh at create time.
         manifestOverlayConfigMap: process.env.SANDBOX_MANIFEST_OVERLAY_CONFIGMAP || undefined,
         // A ConfigMap of deployment config files mounted as a flat dir at
-        // /etc/agent-sandbox/config, so multi-line config survives the controller's
+        // /etc/scooter/config, so multi-line config survives the controller's
         // newline mangling.
         configFilesConfigMap: process.env.SCOOTER_CONFIG_FILES_CONFIGMAP || undefined,
         extraTokenAudiences: (process.env.SCOOTER_TOKEN_AUDIENCES || "")

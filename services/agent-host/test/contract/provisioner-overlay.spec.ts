@@ -94,12 +94,12 @@ describe("imageTagOf — the pool version key (must match kubenix + the controll
 });
 
 describe("sandboxManifest deployment config-files ConfigMap", () => {
-  it("mounts the config-files CM read-only as a flat dir at /etc/agent-sandbox/config", () => {
+  it("mounts the config-files CM read-only as a flat dir at /etc/scooter/config", () => {
     // The kubelet mounts ConfigMap data byte-for-byte, so multi-line files survive.
     const m = render({ configFilesConfigMap: "deploy-config-files" });
     const mounts = m.spec.podTemplate.spec.containers[0].volumeMounts ?? [];
     const mount = mounts.find((v) => v.name === "deploy-config");
-    expect(mount?.mountPath).toBe("/etc/agent-sandbox/config");
+    expect(mount?.mountPath).toBe("/etc/scooter/config");
     expect(mount?.readOnly).toBe(true);
 
     const vol = (m.spec.podTemplate.spec.volumes ?? []).find((v) => v.name === "deploy-config");

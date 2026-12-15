@@ -336,8 +336,8 @@ describe("sandboxManifest(overlay) — rejects additions that escape confinement
         containers: [
           {
             name: "sandbox",
-            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/agent-sandbox/aws/accounts.json" }],
-            volumeMounts: [{ name: "aws-accounts", mountPath: "/etc/agent-sandbox/aws", readOnly: true }],
+            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/scooter/aws/accounts.json" }],
+            volumeMounts: [{ name: "aws-accounts", mountPath: "/etc/scooter/aws", readOnly: true }],
           },
         ],
         volumes: [{ name: "aws-accounts", configMap: { name: "agent-broker-aws-accounts" } }],

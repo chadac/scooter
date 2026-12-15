@@ -1,6 +1,6 @@
 /**
  * The deployment's own .scooter ConfigMap is the single converge source at
- * /etc/agent-sandbox/scooter, mounted directly. The provisioner creates no
+ * /etc/scooter/deployment, mounted directly. The provisioner creates no
  * per-conversation module ConfigMap, since anything else at that mount path would
  * shadow the deployment's tools.
  */
@@ -82,14 +82,14 @@ describe("sandboxManifest — the deployment .scooter mount", () => {
     const m = render({ scooterConfigMap: "deploy-scooter" });
     const spec = m.spec.podTemplate.spec;
     const mount = (spec.containers[0].volumeMounts ?? []).find((v) => v.name === "scooter-tools");
-    expect(mount?.mountPath).toBe("/etc/agent-sandbox/scooter");
+    expect(mount?.mountPath).toBe("/etc/scooter/deployment");
     expect((spec.volumes ?? []).find((v) => v.name === "scooter-tools")?.configMap?.name).toBe("deploy-scooter");
   });
 
   it("mounts nothing at the converge path when the deployment configures no .scooter CM", () => {
     const spec = render({}).spec.podTemplate.spec;
     const atPath = (spec.containers[0].volumeMounts ?? []).filter(
-      (v) => v.mountPath === "/etc/agent-sandbox/scooter",
+      (v) => v.mountPath === "/etc/scooter/deployment",
     );
     expect(atPath).toEqual([]);
   });
