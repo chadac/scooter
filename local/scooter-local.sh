@@ -33,6 +33,10 @@ BUILDABLE="@buildable@"
 NIX_VERSION="@nixVersion@"
 NIX_IMAGE="nixos/nix:$NIX_VERSION"
 NIX_VOLUME="scooter-local-nix-$NIX_VERSION"
+# Userns needs >= 1.33; test/support/k3d-crun.sh pins the same.
+K3S_IMAGE="@k3sImage@"
+# crun for userns sandboxes; empty when the render opts out.
+CRUN_DRV="@crunDrv@"
 
 CLUSTER="${SCOOTER_LOCAL_CLUSTER:-scooter}"
 NAMESPACE="scooter"
@@ -156,10 +160,51 @@ check_ca_mount() {
   log "      \`scooter-local destroy\` and \`up\` again to apply it (this deletes every conversation)."
 }
 
+CRUN_NODE=/usr/local/bin/crun
+
+# Sets crun_mounts; a Mac wraps crun inside the builder volume.
+crun_setup() {
+  [ -n "$CRUN_DRV" ] || return 0
+  command -v nix-store >/dev/null 2>&1 || die "nix is not on PATH, and the cluster's crun needs it."
+  local out
+  if [ "$(uname -s)" = Linux ]; then
+    out=$(nix-store --realise "$CRUN_DRV") || die "building crun failed"
+    crun_mounts=(-v "/nix/store:/nix/store:ro@server:*;agent:*"
+      -v "$(readlink -f "$out/bin/crun"):$CRUN_NODE:ro@server:*;agent:*")
+    return
+  fi
+  log "building crun in Docker..."
+  # shellcheck disable=SC2046
+  nix-store --export $(nix-store --query --requisites "$CRUN_DRV") > "$STATE/crun-drvs.nar" \
+    || die "exporting crun's derivation failed"
+  # shellcheck disable=SC2016
+  out=$(docker run --rm -v "$NIX_VOLUME:/nix" -v "$STATE:/work" "$NIX_IMAGE" sh -ec '
+    nix-store --import < /work/crun-drvs.nar >/dev/null
+    nix-store --realise "$1"' sh "$CRUN_DRV") || die "building crun in Docker failed; the output above says why."
+  rm -f "$STATE/crun-drvs.nar"
+  printf '#!/bin/sh\nexec %s/bin/crun "$@"\n' "$out" > "$STATE/crun"
+  chmod 755 "$STATE/crun"
+  crun_mounts=(-v "$NIX_VOLUME:/nix:ro@server:*;agent:*" -v "$STATE/crun:$CRUN_NODE:ro@server:*;agent:*")
+}
+
+# Clusters made before confinement have no crun.
+check_crun() {
+  [ -n "$CRUN_DRV" ] || return 0
+  docker inspect "k3d-${CLUSTER}-server-0" --format '{{range .Mounts}}{{println .Destination}}{{end}}' 2>/dev/null \
+    | grep -qxF "$CRUN_NODE" \
+    || die "cluster '$CLUSTER' predates confined sandboxes (its node has no crun); \`scooter-local destroy\` and \`up\` again to recreate it (this deletes every conversation)."
+  local _
+  for _ in $(seq 1 60); do
+    kubectl get runtimeclass crun >/dev/null 2>&1 && return
+    sleep 2
+  done
+  die "k3s did not register the crun RuntimeClass; \`docker exec k3d-${CLUSTER}-server-0 crun --version\` shows whether the node can run it."
+}
+
 cluster_up() {
   mkdir -p "$STATE/assets"
   sync_ca_bundle
-  local ca_mount=()
+  local ca_mount=() crun_mounts=()
   [ -z "${SCOOTER_LOCAL_CA_BUNDLE:-}" ] || ca_mount=(-v "$CA_COPY:$NODE_CA@server:*;agent:*")
   if cluster_exists; then
     check_ca_mount
@@ -173,10 +218,13 @@ cluster_up() {
     if port_in_use "$PORT"; then
       die "port ${PORT} on 127.0.0.1 is taken by another program; choose another, e.g. SCOOTER_LOCAL_PORT=$(free_port_after "$PORT") scooter-local up (or \`port\` in mkLocal / services.scooter-local)."
     fi
+    crun_setup
     log "creating cluster '$CLUSTER' (http://localhost:${PORT} -> the cluster's ingress)..."
     # SCOOTER_LOCAL_K3D_ARGS is word-split on purpose: it is a list of arguments.
     # shellcheck disable=SC2086
     k3d cluster create "$CLUSTER" \
+      --image "$K3S_IMAGE" \
+      "${crun_mounts[@]}" \
       --api-port "127.0.0.1:${API_PORT}" \
       -p "127.0.0.1:${PORT}:80@loadbalancer" \
       -v "$STATE/assets:/var/lib/scooter/assets@server:0" \
@@ -187,6 +235,7 @@ cluster_up() {
   k3d kubeconfig get "$CLUSTER" > "$KUBECONFIG"
   chmod 600 "$KUBECONFIG"
   wait_for_node
+  check_crun
 }
 
 wait_for_node() {

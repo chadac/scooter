@@ -6,6 +6,8 @@ prefix:
   agent.skills = scooterSkills;
   # Test-only overrides live in modules/testing.nix.
   testing.enable = true;
+  # Test k3d registers crun (test/support/k3d-crun.sh).
+  sandboxRuntimeClass = "crun";
   # Run the migration Job in the cluster/e2e renders.
   dbMigrate.enable = true;
   # Assets PVC on the single-node k3d hostPath escape hatch.

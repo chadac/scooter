@@ -15,6 +15,8 @@ NAMESPACE="${SANDBOX_NAMESPACE:-agent-sandbox}"
 # The agent-sandbox release used for the controller and CRDs; the provisioners target its v1beta1 API.
 AGENT_SANDBOX_VERSION="${AGENT_SANDBOX_VERSION:-v0.5.2}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=test/support/k3d-crun.sh
+. "$REPO_ROOT/test/support/k3d-crun.sh"
 
 log() { echo "[cluster-up] $*"; }
 
@@ -67,7 +69,10 @@ bring_up_cluster() {
       if ! k3d cluster list | grep -q "$CLUSTER_NAME"; then
         k3d registry list 2>/dev/null | grep -q "k3d-scooter-reg.localhost" \
           || k3d registry create scooter-reg.localhost --port 5800
-        k3d cluster create "$CLUSTER_NAME" --registry-use k3d-scooter-reg.localhost:5800
+        local crun_args
+        mapfile -t crun_args < <(k3d_crun_args "$REPO_ROOT")
+        [ ${#crun_args[@]} -gt 0 ] || { echo "[cluster-up] building crun failed" >&2; exit 1; }
+        k3d cluster create "$CLUSTER_NAME" --registry-use k3d-scooter-reg.localhost:5800 "${crun_args[@]}"
       fi
       # Write and export a kubeconfig of our own, since k3d's merge into ~/.kube/config can fail silently.
       k3d kubeconfig get "$CLUSTER_NAME" > "$K3D_KUBECONFIG"
@@ -152,6 +157,8 @@ apply_platform() {
     kubectl get ns "$NAMESPACE" >/dev/null 2>&1 || kubectl create ns "$NAMESPACE"
     return
   fi
+  # The render's sandboxes need crun.
+  wait_for_crun_runtimeclass || exit 1
   log "applying platform manifests ($manifests)"
   kubectl apply -f "$manifests"
   kubectl -n "$NAMESPACE" rollout status deploy/agent-host --timeout=120s || true

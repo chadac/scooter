@@ -4,7 +4,7 @@
 # - the generic app (`nix run .#local`): every provider's render, chosen at `up`;
 # - `scooter.lib.mkLocal { module }`: one render of the caller's configuration, with
 #   the provider it names (`fixedProvider`), so `up` asks for nothing but a credential.
-{ pkgs, lib, version, flake, manifests, agentSandboxVersion, fixedProvider ? "", port ? 8080, credentials ? { }, refresherPort ? 47321, localImages ? [ ], buildable ? { } }:
+{ pkgs, lib, version, flake, manifests, agentSandboxVersion, k3sImage, crunDrv, fixedProvider ? "", port ? 8080, credentials ? { }, refresherPort ? 47321, localImages ? [ ], buildable ? { } }:
 let
   # Only the build-time placeholders; the script keeps the renders' runtime ones
   # (@AGENT_HOST_CLAUDE_TAG@, @OLLAMA_HOST@, @OLLAMA_MODEL@, @LOCAL_USER@, @LOCAL_EMAIL@)
@@ -13,6 +13,8 @@ let
     "@version@" = version;
     "@flake@" = toString flake;
     "@agentSandboxVersion@" = agentSandboxVersion;
+    "@k3sImage@" = k3sImage;
+    "@crunDrv@" = crunDrv;
     "@nixVersion@" = pkgs.nix.version;
     "@fixedProvider@" = fixedProvider;
     "@defaultPort@" = toString port;

@@ -53,6 +53,9 @@ let
     ++ lib.optional (envValue provider "AUTH_ENFORCE" != null) "${provider}: AUTH_ENFORCE is set; the preset runs without an auth proxy"
     ++ lib.optional (!(pv ? hostPath)) "${provider}: the assets PV is not a hostPath"
     ++ lib.optional (identity == null) "${provider}: Middleware/local-identity missing"
+    ++ lib.optional (envValue provider "SANDBOX_USER_NAMESPACE" != "1" || envValue provider "SANDBOX_RUNTIME_CLASS" != "crun"
+        || envValue provider "SANDBOX_ALLOW_UNCONFINED" != null)
+      "${provider}: sandboxes are not user-namespaced under crun"
     ++ lib.optional (stamped.x-auth-user or null != "@LOCAL_USER@" || stamped.x-auth-email or null != "@LOCAL_EMAIL@")
       "${provider}: the identity Middleware does not stamp the user and email placeholders"
     ++ lib.optional ((find provider "Ingress" "agent-host").metadata.annotations."traefik.ingress.kubernetes.io/router.middlewares" or null

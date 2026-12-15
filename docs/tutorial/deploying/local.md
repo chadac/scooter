@@ -18,7 +18,8 @@ and takes a few minutes; later runs take about a minute.
 - **Nix** with flakes enabled ([install](https://nixos.org/download/)).
 - **Docker**: the daemon on Linux, or Docker Desktop, OrbStack or
   [colima](https://github.com/abiosoft/colima) on macOS. k3d runs the cluster as
-  containers.
+  containers. The daemon must not itself run in a user namespace (rootless Docker and
+  rootless Podman do), since each sandbox maps its own range of 65,536 user IDs.
 - **4 CPUs and 8 GB of memory** for Docker, more for several conversations at once. Each
   conversation runs in its own sandbox container with 1 CPU and 2 GB by default. On
   macOS that is the Docker VM's size, not the Mac's, and the defaults are smaller
@@ -102,7 +103,13 @@ The same platform a cluster deployment runs, configured by the `local` preset
   commits and [kanban boards](../../features/integrations.md#kanban-boards) (at `/boards`). [Setting up contribs](../contribs.md) adds the rest.
 
 Each conversation still gets its own NixOS sandbox: a container inside the k3d node, with
-its workspace on a volume that survives `down`.
+its workspace on a volume that survives `down`. As in a cluster deployment, the sandbox
+runs in its own user namespace, so its root is not root on the node: `up` runs k3s 1.35
+and gives the node crun, built with Nix (on macOS, in the Docker VM). A cluster made by
+an older `scooter-local` has no crun, and `up` stops to say so; `destroy` and `up` again
+to recreate it. A `mkLocal` configuration whose Docker cannot run user namespaces can
+opt out with `scooter.sandboxUserNamespace = false` and
+`scooter.allowUnconfinedSandbox = true`.
 
 ## What a single machine does not do
 
@@ -110,12 +117,6 @@ its workspace on a volume that survives `down`.
 that is a fixed one: everyone who can reach the port is you. The port is bound to
 `127.0.0.1`, so that is only your machine; do not forward it to a network. For other
 people, make a real deployment ([Getting started](../../getting-started.md)).
-
-**Sandboxes run unconfined.** The k3d node has no user-namespace runtime such as crun,
-so the preset sets `scooter.allowUnconfinedSandbox`: each sandbox's systemd holds
-CAP_SYS_ADMIN on the k3d node itself. That is fine for your own machine and your own
-conversations; a cluster deployment runs each sandbox in its own user namespace instead
-(`scooter.sandboxRuntimeClass`).
 
 **Webhooks and the scheduler are off**, since nothing can reach the machine from
 GitHub or Slack. Bring-your-own-Claude is off too: the model already runs on your
