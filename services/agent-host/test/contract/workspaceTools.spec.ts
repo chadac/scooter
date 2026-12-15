@@ -1,4 +1,4 @@
-/** expand_workspace and the show_sandbox_resources workspace line. */
+/** expand_workspace and the show_workspace_resources workspace line. */
 
 import { describe, it, expect, vi } from "vitest";
 
@@ -51,7 +51,7 @@ describe("expand_workspace", () => {
   });
 });
 
-describe("show_sandbox_resources workspace line", () => {
+describe("show_workspace_resources workspace line", () => {
   const show = (ws: WorkspaceToolsWiring | undefined) =>
     handleShowSandboxResources({ currentResources: async () => ({}), setResources: async () => true, workspace: ws }, "c1");
 
@@ -69,6 +69,6 @@ describe("show_sandbox_resources workspace line", () => {
   it("has one limit when there is no soft limit, and no line when growth is off", async () => {
     const one = (await show(wiring({ requested: "10Gi" }, { max: "200Gi", autoMax: "200Gi" }).deps)).content[0].text;
     expect(one).toContain("expand_workspace, up to 200Gi\n");
-    expect((await show(undefined)).content[0].text).not.toContain("workspace");
+    expect((await show(undefined)).content[0].text).not.toContain("workspace:");
   });
 });

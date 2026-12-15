@@ -234,20 +234,20 @@ describe("SDK client platform MCP tools (scooter-env)", () => {
 
     const mcp = fq.calls[0].options.mcpServers as Record<string, { type?: string; url?: string }>;
     // The sandbox server stays and scooter-env is added as an HTTP server at the per-conversation endpoint.
-    expect(mcp.sandbox).toBeDefined();
+    expect(mcp.workspace).toBeDefined();
     expect(mcp["scooter-env"]).toEqual({ type: "http", url: "http://127.0.0.1:8080/mcp?conv=c1" });
     // Its tools are auto-allowed via the server prefix.
     expect(fq.calls[0].options.allowedTools as string[]).toContain("mcp__scooter-env");
   });
 
-  it("omits scooter-env when no mcpEndpointUrl is given (sandbox tools only)", async () => {
+  it("omits scooter-env when no mcpEndpointUrl is given (workspace tools only)", async () => {
     const fq = fakeQuery();
     const client = await mkClient(fq.queryImpl);
     await client.newSession({ threadId: "c1" } as never);
     await client.prompt({ prompt: [{ type: "text", text: "hi" }] } as never);
 
     const mcp = fq.calls[0].options.mcpServers as Record<string, unknown>;
-    expect(mcp.sandbox).toBeDefined();
+    expect(mcp.workspace).toBeDefined();
     expect(mcp["scooter-env"]).toBeUndefined();
     expect(fq.calls[0].options.allowedTools as string[]).not.toContain("mcp__scooter-env");
   });
@@ -573,11 +573,11 @@ describe("named MCP servers reach the SDK — the contrib provider tools", () =>
 });
 
 
-describe("new_session MCP servers reach the SDK — the sandbox's declared servers", () => {
+describe("new_session MCP servers reach the SDK — the workspace's declared servers", () => {
   const sandboxServer = {
     type: "http",
-    name: "sandbox-time",
-    url: "http://127.0.0.1:8080/sandbox-mcp/time",
+    name: "workspace-time",
+    url: "http://127.0.0.1:8080/workspace-mcp/time",
     headers: [{ name: "Authorization", value: "Bearer tok" }],
   };
 
@@ -589,13 +589,13 @@ describe("new_session MCP servers reach the SDK — the sandbox's declared serve
     await client.prompt({ prompt: [{ type: "text", text: "hi" }] } as never);
 
     const servers = fq.calls[0].options.mcpServers as Record<string, { type: string; url: string; headers?: Record<string, string> }>;
-    expect(servers["sandbox-time"]).toEqual({
+    expect(servers["workspace-time"]).toEqual({
       type: "http",
-      url: "http://127.0.0.1:8080/sandbox-mcp/time",
+      url: "http://127.0.0.1:8080/workspace-mcp/time",
       headers: { Authorization: "Bearer tok" },
     });
-    expect(servers.sandbox, "the in-process sandbox tools stay").toBeDefined();
-    expect(fq.calls[0].options.allowedTools as string[]).toContain("mcp__sandbox-time");
+    expect(servers.workspace, "the in-process workspace tools stay").toBeDefined();
+    expect(fq.calls[0].options.allowedTools as string[]).toContain("mcp__workspace-time");
   });
 
   it("keeps the constructor's entry when new_session repeats a name", async () => {

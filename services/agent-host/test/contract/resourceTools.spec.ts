@@ -1,5 +1,5 @@
 /**
- * The show_sandbox_resources and set_sandbox_resources MCP tool handlers. Validation
+ * The show_workspace_resources and set_workspace_resources MCP tool handlers. Validation
  * lives here (a bad quantity is refused before reaching the broker); the wiring's
  * setResources writes the size spec, applied on the next restart.
  */
@@ -33,7 +33,7 @@ function wiring(over: Partial<SandboxResourceToolsWiring> = {}): {
   return { deps, set };
 }
 
-describe("show_sandbox_resources", () => {
+describe("show_workspace_resources", () => {
   it("renders the current cpu / memory (requests + limits)", async () => {
     const res = await handleShowSandboxResources(wiring().deps, "c1");
     const text = res.content[0].text;
@@ -48,7 +48,7 @@ describe("show_sandbox_resources", () => {
   });
 });
 
-describe("set_sandbox_resources", () => {
+describe("set_workspace_resources", () => {
   it("maps flat args → SandboxResources and calls setResources, noting the next-restart apply", async () => {
     const { deps, set } = wiring();
     const res = await handleSetSandboxResources(deps, "c1", { limitMemory: "8Gi", requestCpu: "2" });
@@ -85,7 +85,7 @@ describe("set_sandbox_resources", () => {
   });
 });
 
-describe("show_sandbox_resources — the deployment's size presets", () => {
+describe("show_workspace_resources — the deployment's size presets", () => {
   const sizes = {
     small: { cpu: "1", memory: "2Gi", hint: "A single service, small repos." },
     large: { cpu: "4", memory: "16Gi", hint: "Parallel builds, large test runs." },
@@ -129,10 +129,10 @@ describe("show_sandbox_resources — the deployment's size presets", () => {
   });
 });
 
-describe("restart_sandbox / stop_sandbox handlers", () => {
+describe("restart_workspace / stop_workspace handlers", () => {
   const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
 
-  it("restart_sandbox reports the image swap and size, and reminds what stopped", async () => {
+  it("restart_workspace reports the image swap and size, and reminds what stopped", async () => {
     const { deps } = wiring({
       restartSandbox: async () => ({ fromImage: "os:old", toImage: "os:new", imageCurrent: true, sizeApplied: true, ready: true }),
     });
@@ -144,17 +144,17 @@ describe("restart_sandbox / stop_sandbox handlers", () => {
     expect(text(r)).toMatch(/background jobs or web services/);
   });
 
-  it("restart_sandbox says so when the image update failed", async () => {
+  it("restart_workspace says so when the image update failed", async () => {
     const { deps } = wiring({
       restartSandbox: async () => ({ fromImage: "os:old", toImage: "os:old", imageCurrent: false, sizeApplied: false, ready: true }),
     });
     expect(text(await handleRestartSandbox(deps, "c1"))).toMatch(/image update failed/);
   });
 
-  it("restart_sandbox surfaces a 409 (another run in the sandbox) as a tool error", async () => {
+  it("restart_workspace surfaces a 409 (another run in the workspace) as a tool error", async () => {
     const { deps } = wiring({
       restartSandbox: async () => {
-        throw Object.assign(new Error("conversation c2 is running in this sandbox; restart after it finishes"), { code: 409 });
+        throw Object.assign(new Error("conversation c2 is running in this workspace; restart after it finishes"), { code: 409 });
       },
     });
     const r = await handleRestartSandbox(deps, "c1");
@@ -162,30 +162,30 @@ describe("restart_sandbox / stop_sandbox handlers", () => {
     expect(text(r)).toContain("c2 is running");
   });
 
-  it("stop_sandbox returns what the next start picks up", async () => {
+  it("stop_workspace returns what the next start picks up", async () => {
     const { deps } = wiring({
       stopSandbox: async () => ({ deferred: true, pending: { image: { from: "os:old", to: "os:new" }, size: true } }),
     });
     const t = text(await handleStopSandbox(deps, "c1"));
-    expect(t).toContain("Sandbox stopped");
-    expect(t).toMatch(/pending_restart: a newer sandbox image \(os:old -> os:new\), your recorded size change/);
+    expect(t).toContain("Workspace stopped");
+    expect(t).toMatch(/pending_restart: a newer workspace image \(os:old -> os:new\), your recorded size change/);
   });
 
-  it("set_sandbox_resources points at restart_sandbox only when restart is wired", async () => {
+  it("set_workspace_resources points at restart_workspace only when restart is wired", async () => {
     const withRestart = wiring({ restartSandbox: vi.fn() });
-    expect(text(await handleSetSandboxResources(withRestart.deps, "c1", { requestCpu: "2", limitCpu: "2" }))).toContain("restart_sandbox");
+    expect(text(await handleSetSandboxResources(withRestart.deps, "c1", { requestCpu: "2", limitCpu: "2" }))).toContain("restart_workspace");
     const without = wiring();
-    expect(text(await handleSetSandboxResources(without.deps, "c1", { requestCpu: "2", limitCpu: "2" }))).not.toContain("restart_sandbox");
+    expect(text(await handleSetSandboxResources(without.deps, "c1", { requestCpu: "2", limitCpu: "2" }))).not.toContain("restart_workspace");
   });
 });
 
-describe("wait_for_sandbox", () => {
+describe("wait_for_workspace", () => {
   const text = (r: { content: Array<{ text: string }> }) => r.content[0].text;
 
   it("reports Ready, or why the pod still isn't", async () => {
     const waitForSandbox = vi.fn(async (_id: string, ms: number) => (ms > 1000 ? "pod Pending: Insufficient cpu" : undefined));
     const { deps } = wiring({ waitForSandbox });
-    expect(text(await handleWaitForSandbox(deps, "c1", { timeout_seconds: 1 }))).toMatch(/^Sandbox ready/);
+    expect(text(await handleWaitForSandbox(deps, "c1", { timeout_seconds: 1 }))).toMatch(/^Workspace ready/);
     const slow = text(await handleWaitForSandbox(deps, "c1", {}));
     expect(slow).toContain("still starting after 120s: pod Pending: Insufficient cpu");
     expect(waitForSandbox).toHaveBeenLastCalledWith("c1", 120_000);
@@ -196,7 +196,7 @@ describe("wait_for_sandbox", () => {
   });
 });
 
-describe("stop_sandbox / restart_sandbox while a web service is in use", () => {
+describe("stop_workspace / restart_workspace while a web service is in use", () => {
   const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
   const recent = { at: Date.now() - 30_000, service: "files" };
   const guarded = (web: { at: number; service?: string } | undefined | Error) => {
@@ -219,7 +219,7 @@ describe("stop_sandbox / restart_sandbox while a web service is in use", () => {
     const { deps, stopSandbox, notifyUser } = guarded(recent);
     const r = await handleStopSandbox(deps, "c1");
     expect(r.isError).toBeFalsy();
-    expect(text(r)).toMatch(/^Not stopped: someone used the files service on this sandbox \d+s ago/);
+    expect(text(r)).toMatch(/^Not stopped: someone used the files service on this workspace \d+s ago/);
     expect(text(r)).toContain("force: true");
     expect(stopSandbox).not.toHaveBeenCalled();
     expect(notifyUser).not.toHaveBeenCalled();
@@ -235,21 +235,21 @@ describe("stop_sandbox / restart_sandbox while a web service is in use", () => {
 
   it("force stops anyway and tells the user", async () => {
     const { deps, stopSandbox, notifyUser } = guarded(recent);
-    expect(text(await handleStopSandbox(deps, "c1", { force: true }))).toContain("Sandbox stopped");
+    expect(text(await handleStopSandbox(deps, "c1", { force: true }))).toContain("Workspace stopped");
     expect(stopSandbox).toHaveBeenCalledWith("c1");
-    expect(notifyUser).toHaveBeenCalledWith("c1", "The agent force-stopped the sandbox while the files service was in use.");
+    expect(notifyUser).toHaveBeenCalledWith("c1", "The agent force-stopped the workspace while the files service was in use.");
   });
 
   it("force restarts anyway and tells the user", async () => {
     const { deps, restartSandbox, notifyUser } = guarded({ at: Date.now() });
-    expect(text(await handleRestartSandbox(deps, "c1", { force: true }))).toContain("Sandbox restarted");
+    expect(text(await handleRestartSandbox(deps, "c1", { force: true }))).toContain("Workspace restarted");
     expect(restartSandbox).toHaveBeenCalled();
-    expect(notifyUser).toHaveBeenCalledWith("c1", "The agent force-restarted the sandbox while a web service was in use.");
+    expect(notifyUser).toHaveBeenCalledWith("c1", "The agent force-restarted the workspace while a web service was in use.");
   });
 
   it("stops without a note when the last web traffic is older than the window", async () => {
     const { deps, stopSandbox, notifyUser } = guarded({ at: Date.now() - WEB_ACTIVE_WINDOW_MS - 1000, service: "files" });
-    expect(text(await handleStopSandbox(deps, "c1"))).toContain("Sandbox stopped");
+    expect(text(await handleStopSandbox(deps, "c1"))).toContain("Workspace stopped");
     expect(stopSandbox).toHaveBeenCalled();
     expect(notifyUser).not.toHaveBeenCalled();
   });
@@ -257,7 +257,7 @@ describe("stop_sandbox / restart_sandbox while a web service is in use", () => {
   it("stops when no web traffic is recorded or the read fails", async () => {
     for (const web of [undefined, new Error("db down")]) {
       const { deps, stopSandbox } = guarded(web);
-      expect(text(await handleStopSandbox(deps, "c1"))).toContain("Sandbox stopped");
+      expect(text(await handleStopSandbox(deps, "c1"))).toContain("Workspace stopped");
       expect(stopSandbox).toHaveBeenCalled();
     }
   });

@@ -40,7 +40,7 @@ describe("shared ready-pod wait", () => {
     };
     const long = pollForReadyPod(ref, { ...deps, deadlineMs: 60_000 });
     const short = pollForReadyPod(ref, { ...deps, deadlineMs: 20 });
-    await expect(short).rejects.toThrow(/call wait_for_sandbox, then retry/);
+    await expect(short).rejects.toThrow(/call wait_for_workspace, then retry/);
     ready = true;
     expect((await long).status?.phase).toBe("Running");
   });

@@ -240,7 +240,7 @@ describe("k8sProvisioner: pendingRestart reports template drift", () => {
     expect(await upgraded.pendingRestart(ref)).toBeUndefined();
   });
 
-  it("restart adopts the template, so restart_sandbox fixes an old sandbox too", async () => {
+  it("restart adopts the template, so restart_workspace fixes an old sandbox too", async () => {
     const { cluster, upgraded } = await legacySandbox();
     cluster.state.cr!.spec.operatingMode = "Running";
     cluster.state.pod = "pod-old";

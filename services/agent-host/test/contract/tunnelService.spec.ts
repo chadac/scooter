@@ -238,18 +238,18 @@ describe("tunnel service — a target that resolves asynchronously", () => {
       send: out.send,
       ...deps(fetchImpl),
       mcpHeadersFor: (conv: string) => [{ name: "Authorization", value: `Bearer ${conv}` }],
-      sandboxMcpUrlFor: (name: string) => `http://agent-host/sandbox-mcp/${name}`,
+      sandboxMcpUrlFor: (name: string) => `http://agent-host/workspace-mcp/${name}`,
       sandboxServerDeclared: () => new Promise<boolean>((r) => (release = r)),
     });
 
-    const open = svc.onFrame("conv-a", { ch: "tunnel", type: "open", id: "s1", payload: { target: "sandbox-jupyter", method: "POST", path: "/mcp", headers: { authorization: "Bearer mine" } } });
+    const open = svc.onFrame("conv-a", { ch: "tunnel", type: "open", id: "s1", payload: { target: "workspace-jupyter", method: "POST", path: "/mcp", headers: { authorization: "Bearer mine" } } });
     await svc.onFrame("conv-a", { ch: "tunnel", type: "chunk", id: "s1", payload: { data: Buffer.from('{"m":1}').toString("base64") } });
     await svc.onFrame("conv-a", { ch: "tunnel", type: "end", id: "s1", payload: {} });
     release(true);
     await open;
     await svc.drain?.();
 
-    expect(seen).toEqual([{ url: "http://agent-host/sandbox-mcp/jupyter", body: '{"m":1}', auth: "Bearer conv-a" }]);
+    expect(seen).toEqual([{ url: "http://agent-host/workspace-mcp/jupyter", body: '{"m":1}', auth: "Bearer conv-a" }]);
   });
 
   it("closes with the reason when the server turns out undeclared, even after end", async () => {
@@ -258,11 +258,11 @@ describe("tunnel service — a target that resolves asynchronously", () => {
     const svc = createTunnelService({
       send: out.send,
       ...deps(fetchImpl),
-      sandboxMcpUrlFor: (name: string) => `http://agent-host/sandbox-mcp/${name}`,
+      sandboxMcpUrlFor: (name: string) => `http://agent-host/workspace-mcp/${name}`,
       sandboxServerDeclared: async () => false,
     });
 
-    const open = svc.onFrame("conv-a", { ch: "tunnel", type: "open", id: "s1", payload: { target: "sandbox-x", method: "POST", path: "/mcp", headers: {} } });
+    const open = svc.onFrame("conv-a", { ch: "tunnel", type: "open", id: "s1", payload: { target: "workspace-x", method: "POST", path: "/mcp", headers: {} } });
     await svc.onFrame("conv-a", { ch: "tunnel", type: "end", id: "s1", payload: {} });
     await open;
     await svc.drain?.();

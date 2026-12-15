@@ -101,11 +101,11 @@ export function fitAdvice(
   if (gaps.length === 0) return undefined;
   const parts = gaps.map((g) =>
     g.dimension === "gpu"
-      ? `${g.need} GPU (this sandbox has ${g.have})`
-      : `${g.need} ${g.dimension} (this sandbox caps at ${g.have})`,
+      ? `${g.need} GPU (this workspace has ${g.have})`
+      : `${g.need} ${g.dimension} (this workspace caps at ${g.have})`,
   );
   return (
     `${serviceName} declares it needs ${parts.join(" and ")}. ` +
-    `It will still start, but may be throttled or OOM-killed — consider a larger sandbox size.`
+    `It will still start, but may be throttled or OOM-killed — consider a larger workspace size.`
   );
 }

@@ -51,7 +51,7 @@ describe("sdkMessageToUpdates", () => {
     ]);
   });
 
-  it("maps a sandbox tool_use to a tool_call, stripping the mcp__sandbox__ prefix from the title", () => {
+  it("maps a sandbox tool_use to a tool_call, stripping the mcp__workspace__ prefix from the title", () => {
     const msg: SdkMessage = {
       type: "assistant",
       message: { content: [{ type: "tool_use", id: "tu_1", name: `${SANDBOX_MCP_PREFIX}bash`, input: { command: "ls" } }] },

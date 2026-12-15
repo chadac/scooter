@@ -58,5 +58,5 @@ function age(ms: number): string {
 /** The wait as one line for an agent: "the sandbox pod has not been Ready for 40s". */
 export function formatPodWait(status: PodWaitStatus, now: number = Date.now()): string {
   const why = status.reason ? ` (${status.reason})` : "";
-  return `the sandbox pod has not been Ready for ${age(now - status.since)}${why}`;
+  return `the workspace pod has not been Ready for ${age(now - status.since)}${why}`;
 }

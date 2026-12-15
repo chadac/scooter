@@ -602,7 +602,7 @@ in
             example = "Parallel builds, large test runs.";
             description = ''
               Deployment guidance for when to pick this size, shown to the AGENT by
-              show_sandbox_resources and to the USER under the Sandbox tab's size
+              show_workspace_resources and to the USER under the Sandbox tab's size
               picker (not inside the option labels — an <option> can't wrap, so a
               hint there truncates the cpu/memory numbers). Mirrors
               agent.availableModels.<id>.hint — both pick by workload rather than
@@ -639,7 +639,7 @@ in
         Named sandbox size presets — a map of preset-name → {cpu, memory}. Each
         preset sets BOTH requests and limits to the same value (Guaranteed QoS), so
         a sandbox at that size is hard-capped and cannot burst into its neighbours'
-        resources. The agent can request a preset by name (via set_sandbox_resources),
+        resources. The agent can request a preset by name (via set_workspace_resources),
         and the UI shows a dropdown. Requests == limits for all presets.
 
         The built-in table ships only `tiny` and `medium`, because every preset is a
@@ -1264,7 +1264,7 @@ in
         When a running sandbox adopts a changed pod template (a new sandbox
         image, env or platform fields). "deferred" updates the Sandbox but
         keeps the running pod until it next stops: idle suspend,
-        restart_sandbox, the UI's Restart button or pod loss. The UI shows
+        restart_workspace, the UI's Restart button or pod loss. The UI shows
         "Update available" meanwhile. "immediate" replaces the pod on the
         conversation's next resume, ending its running processes.
       '';

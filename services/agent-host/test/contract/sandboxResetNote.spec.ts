@@ -81,7 +81,7 @@ const notes = (events: AguiEvent[]) =>
     (e) => e.type === "SYSTEM_MESSAGE" && e.source === "sandbox",
   );
 
-describe("reviving into a recreated sandbox", () => {
+describe("reviving into a recreated workspace", () => {
   it("logs a visible note and puts it ahead of the user's message in the agent's prompt", async () => {
     const root = mkdtempSync(join(tmpdir(), "reset-note-"));
     try {
@@ -106,7 +106,7 @@ describe("reviving into a recreated sandbox", () => {
     }
   });
 
-  it("says nothing when the sandbox simply resumed", async () => {
+  it("says nothing when the workspace simply resumed", async () => {
     const root = mkdtempSync(join(tmpdir(), "reset-none-"));
     try {
       const { agent, sessions, logged } = harness(root, async (ref) => ref);
@@ -134,11 +134,11 @@ describe("reviving into a pod kept behind its template", () => {
 
       expect(notes(await logged(conv.id)).map((n) => n.text)).toEqual([SANDBOX_UPDATE_NOTE]);
       const prompt = agent.prompts.at(-1) ?? "";
-      expect(prompt.indexOf("update for this sandbox is waiting")).toBeGreaterThan(-1);
-      expect(prompt.indexOf("update for this sandbox is waiting")).toBeLessThan(prompt.indexOf("keep going"));
+      expect(prompt.indexOf("update for this workspace is waiting")).toBeGreaterThan(-1);
+      expect(prompt.indexOf("update for this workspace is waiting")).toBeLessThan(prompt.indexOf("keep going"));
 
       await sessions.promptByThread("thread-update" as never, "again", undefined);
-      expect(agent.prompts.at(-1)).not.toContain("update for this sandbox is waiting");
+      expect(agent.prompts.at(-1)).not.toContain("update for this workspace is waiting");
       await logged(conv.id);
     } finally {
       rmSync(root, { recursive: true, force: true, maxRetries: 5 });
@@ -146,13 +146,13 @@ describe("reviving into a pod kept behind its template", () => {
   });
 });
 
-describe("creating a hydrated conversation's sandbox", () => {
+describe("creating a hydrated conversation's workspace", () => {
   const seed = (sandboxRef?: string) => ({
     id: "thread-seeded" as SessionId, threadId: "thread-seeded" as never, title: "", createdAt: 1, lastActivityAt: 1,
     ...(sandboxRef ? { sandboxRef } : {}),
   });
 
-  it("says nothing for a conversation that never had a sandbox", async () => {
+  it("says nothing for a conversation that never had a workspace", async () => {
     const root = mkdtempSync(join(tmpdir(), "reset-first-"));
     try {
       const { agent, provisioner, sessions, logged, store } = harness(root, async (ref) => ref);
@@ -166,7 +166,7 @@ describe("creating a hydrated conversation's sandbox", () => {
     }
   });
 
-  it("notes the reset when its recorded sandbox was reaped", async () => {
+  it("notes the reset when its recorded workspace was reaped", async () => {
     const root = mkdtempSync(join(tmpdir(), "reset-reaped-"));
     try {
       const { agent, provisioner, sessions, logged, store } = harness(root, async (ref) => ref);

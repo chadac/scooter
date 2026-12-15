@@ -25,10 +25,10 @@ describe("pod readiness wait", () => {
       deadlineMs: -1,
     }).catch((e: Error) => e);
     expect(String(err)).toMatch(/no ready pod for sandbox agent-manager\/conv-nt4eo0/);
-    expect(String(err)).toMatch(/call wait_for_sandbox, then retry/);
+    expect(String(err)).toMatch(/call wait_for_workspace, then retry/);
     const w = podWaitStatus(REF);
     expect(w).toBeDefined();
-    expect(formatPodWait(w!, w!.since + 12 * 60_000)).toBe("the sandbox pod has not been Ready for 12m");
+    expect(formatPodWait(w!, w!.since + 12 * 60_000)).toBe("the workspace pod has not been Ready for 12m");
   });
 
   it("carries the pod's diagnosis into the wait and the error", async () => {
@@ -41,7 +41,7 @@ describe("pod readiness wait", () => {
     expect(String(err)).toMatch(/conv-nt4eo0: pod Pending \(ContainerCreating\); FailedAttachVolume x3/);
     const w = podWaitStatus(REF)!;
     expect(formatPodWait(w, w.since + 40_000)).toBe(
-      "the sandbox pod has not been Ready for 40s (pod Pending (ContainerCreating); FailedAttachVolume x3: attach timed out)",
+      "the workspace pod has not been Ready for 40s (pod Pending (ContainerCreating); FailedAttachVolume x3: attach timed out)",
     );
   });
 
