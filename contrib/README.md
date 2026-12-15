@@ -971,10 +971,10 @@ contrib's broker half read the same list (`import ../ui-anchors.nix { inherit li
 on `config.contribs`). It holds:
 
 - **The core's own,** from `services/ui/src/anchors.json`: the sidebar, the composer,
-  the header's controls, the right panel's tabs and the built-in settings tabs.
+  the header's controls, the sidebar's nav, the right panel's tabs and the built-in settings tabs.
 - **One per contrib surface, without declaring anything:** `settings.<tab>`,
   `panel.<contrib>` for a Session-tab section, `sidebar.<contrib>` for a sidebar item,
-  and `view.<id>` for a view's switcher button.
+  and `view.<id>` for a view's link in the sidebar's nav.
 - **A contrib's own,** for elements inside its UI:
 
   ```nix
@@ -1095,10 +1095,11 @@ such as a roadmap at `/roadmap`:
 
 ```nix
 ui.views.roadmap = {
-  label = "Roadmap";             # in the header's view switcher, after Chat
+  label = "Roadmap";             # its link in the sidebar's nav, above Settings
   entry = "ui/Roadmap.tsx";
   api = true;                    # open the /contrib-api relays, as a tab's or panel's api does
   # switcher = false;           # reachable only by its URL, e.g. a link you send people
+  # badge = "ui/useRoadmapCount.tsx";  # default-exports a hook returning the link's red count
 };
 ```
 

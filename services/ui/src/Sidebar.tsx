@@ -6,7 +6,7 @@
  * new-session.
  */
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Bot, Check, ChevronRight, CornerDownRight, FolderPlus, Hourglass, InfinityIcon, Lock, MoreHorizontal, Plus, Star } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 
@@ -47,9 +47,23 @@ import { SourceBadge, sourceLabel, TitleBadge } from "./sourceIcon.js";
 import { reloadInto } from "./appUpdate.js";
 import { ChildIcon } from "./ChildIcon.js";
 import { ContribSidebarItems } from "./contribPanels.js";
+import { SidebarNav } from "./SidebarNav.js";
+import { AboutPopover } from "./AboutPopover.js";
+import { ThemePicker } from "./ThemePicker.js";
+import { UserBadge } from "./UserBadge.js";
+import { viewStore } from "./view.js";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+
+// In the shell's sidebar, picking a conversation returns to chat.
+const LeavesView = createContext(false);
+function useToChat(): () => void {
+  const leaves = useContext(LeavesView);
+  return () => {
+    if (leaves && viewStore.get() !== "chat") viewStore.set("chat");
+  };
+}
 
 const DOT: Record<TurnDot, { cls: string; label: string; hint: string }> = {
   question: { cls: "text-status-question", label: "Waiting on you", hint: "The agent asked a question or needs an approval." },
@@ -162,6 +176,7 @@ const SessionRow = memo(function SessionRow({
   labelMode: LabelMode;
 }) {
   const dot = turnDot(s);
+  const toChat = useToChat();
 
   return (
     <div
@@ -193,7 +208,11 @@ const SessionRow = memo(function SessionRow({
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => reloadInto(s.serverId) || sessionStore.switchTo(s.id)}
+        onClick={() => {
+          if (reloadInto(s.serverId)) return;
+          sessionStore.switchTo(s.id);
+          toChat();
+        }}
         // The row owns the hover highlight; never stack a second.
         className={cn(
           "min-w-0 flex-1 justify-start truncate hover:bg-transparent dark:hover:bg-transparent",
@@ -324,6 +343,7 @@ function FolderSectionView({
   labelMode: LabelMode;
 }) {
   const fstate = useFolders();
+  const toChat = useToChat();
   const [renaming, setRenaming] = useState(false);
   const [addingSub, setAddingSub] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -690,7 +710,10 @@ function FolderSectionView({
               <button
                 type="button"
                 data-testid="folder-new-session"
-                onClick={() => folderStore.newIn(f.id)}
+                onClick={() => {
+                  folderStore.newIn(f.id);
+                  toChat();
+                }}
                 className="flex h-6 w-full items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground/80 hover:bg-accent/60 hover:text-foreground"
               >
                 <Plus className="size-3.5" aria-hidden /> New conversation
@@ -774,9 +797,12 @@ function NewFolder() {
 // List scroll offset, surviving the remount each conversation switch causes.
 let listScrollTop = 0;
 
-// memo()'d: <RuntimeProvider> re-renders on every AG-UI event during an agent turn,
-// and the sidebar reads only sessionStore, so this limits it to store changes.
-export const Sidebar = memo(function Sidebar() {
+// memo()'d: it reads only stores, so App re-renders skip it.
+/** `app`: the shell's sidebar, with nav, foot and chat-bound rows. */
+export const Sidebar = memo(function Sidebar({ app = false }: { app?: boolean }) {
+  const toChat = () => {
+    if (app && viewStore.get() !== "chat") viewStore.set("chat");
+  };
   const state = useSessions();
   const { currentId, scope, query, providerFilter, labelMode } = state;
   // filteredSessions applies Mine/provider/query; nestSubagents groups children under
@@ -813,6 +839,7 @@ export const Sidebar = memo(function Sidebar() {
     (scope === "all" ? 1 : 0) + providerFilter.length + (labelMode !== "title" ? 1 : 0);
 
   return (
+    <LeavesView.Provider value={app}>
     <aside
       data-testid="sidebar"
       data-tour="sidebar"
@@ -825,18 +852,27 @@ export const Sidebar = memo(function Sidebar() {
         drawer === "sessions" && "translate-x-0",
       )}
     >
+      {app && (
+        <div className="flex h-11 shrink-0 items-center px-4">
+          <AboutPopover wordmark />
+        </div>
+      )}
       <div className="p-3">
         <Button
           variant="default"
           size="sm"
           data-testid="new-session"
           data-tour="sidebar.new-conversation"
-          onClick={() => folderStore.newIn(null)}
+          onClick={() => {
+            folderStore.newIn(null);
+            toChat();
+          }}
           className="w-full justify-center gap-1.5"
         >
           <Plus className="size-4" aria-hidden /> New conversation
         </Button>
       </div>
+      {app && <SidebarNav />}
       <ContribSidebarItems />
       {/* Keyword search over the title + linked-resource names. */}
       <div className="px-3 pb-2">
@@ -1030,6 +1066,15 @@ export const Sidebar = memo(function Sidebar() {
       {/* The current conversation's external resources, collapsible and hidden when
           there are none. */}
       <LinkedResources />
+      {app && (
+        <div data-testid="sidebar-foot" className="flex items-center justify-between gap-2 border-t border-sidebar-border px-3 py-2">
+          <span className="min-w-0">
+            <UserBadge />
+          </span>
+          <ThemePicker />
+        </div>
+      )}
     </aside>
+    </LeavesView.Provider>
   );
 });

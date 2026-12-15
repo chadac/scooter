@@ -2371,7 +2371,16 @@ let
             }; in
             if hidden.views.probe.switcher == false && !(hidden.anchors ? "view.probe") then [ ]
             else [ "a view with switcher = false is listed, or has a switcher anchor" ])
-        ++ (if (probe false).views or { } ? probe then [ "a disabled contrib's view is in the UI manifest" ] else [ ]))
+        ++ (if (probe false).views or { } ? probe then [ "a disabled contrib's view is in the UI manifest" ] else [ ])
+        ++ (if (probe true).views.probe.badge == null then [ ] else [ "a view without a badge has one in the UI manifest" ])
+        ++ (let badged = uiManifestOf {
+              contribs.echo.enable = nixpkgsLib.mkForce true;
+              contribs.echo.ui.views.probe = { label = "Probe"; entry = "ui/SettingsTab.tsx"; badge = "ui/ViewBadge.tsx"; };
+            }; in
+            if (badged.views.probe.badge or null) == "echo/ui/ViewBadge.tsx" then [ ]
+            else [ "a view's badge is not in the UI's mounted manifest as echo/ui/ViewBadge.tsx" ]))
+    ++ (if convUiThrow { contribs.echo.enable = nixpkgsLib.mkForce true; contribs.echo.ui.views.probe = { label = "X"; entry = "ui/SettingsTab.tsx"; badge = "ui/Missing.tsx"; }; } then [ ]
+        else [ "a view whose badge does not exist rendered" ])
     ++ (let item = enable: extra: uiManifestOf {
           contribs.echo.enable = nixpkgsLib.mkForce enable;
           contribs.echo.ui.sidebar = { label = "Probe"; entry = "ui/SettingsTab.tsx"; } // extra;

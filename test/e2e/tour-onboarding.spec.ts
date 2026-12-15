@@ -152,7 +152,7 @@ test.describe("Getting started, the link", () => {
     const made = (puts.find((p) => p.path === "conversation")?.body as { conversation_id: string }).conversation_id;
     expect(made).not.toBe(id);
     await expect(page).toHaveURL(new RegExp(`[?&]thread=${made}`));
-    await expect(page.getByTestId("view-switcher")).toHaveCount(0);
+    await expect(page.locator('[data-tour="nav.views"]')).toHaveCount(0);
   });
 });
 

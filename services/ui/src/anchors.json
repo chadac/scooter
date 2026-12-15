@@ -44,17 +44,19 @@
       "route": "chat"
     }
   },
-  "header.view-switcher": {
-    "label": "View switcher",
-    "description": "Switches between the chat and the other views this deployment offers, such as boards.",
+  "nav.views": {
+    "label": "Views in the sidebar",
+    "description": "Links to the other views this deployment offers, such as boards, under New conversation.",
     "reveal": {
-      "route": "chat"
+      "drawer": "sessions"
     }
   },
-  "header.settings": {
-    "label": "Settings button",
+  "nav.settings": {
+    "label": "Settings link",
     "description": "Opens Settings: scheduled tasks, skills, appearance and each integration's own tab.",
-    "reveal": {}
+    "reveal": {
+      "drawer": "sessions"
+    }
   },
   "settings.nav": {
     "label": "Settings tabs",

@@ -130,12 +130,14 @@ export interface ContribMarkdownSyntax {
 export interface ContribView {
   /** The contrib that declared it. */
   contrib: string;
-  /** Its name in the header's view switcher. */
+  /** Its name in the sidebar's nav. */
   label: string;
-  /** Sort key among contrib views in the switcher. */
+  /** Sort key among contrib views in the sidebar's nav. */
   order: number;
-  /** Listed in the header's view switcher; false leaves it reachable only by its URL. */
+  /** Listed in the sidebar's nav; false leaves it reachable only by its URL. */
   switcher: boolean;
+  /** `<contrib>/ui/<file>.tsx` whose default export is a hook returning the nav link's count. */
+  badge?: string;
   /** `<contrib>/ui/<file>.tsx`, the key into the lazy module table (contribTabs.tsx). */
   entry: string;
 }

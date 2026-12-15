@@ -383,6 +383,22 @@ describe("views", () => {
     expect(contribViews()).toEqual({ roadmap: { ...ROADMAP, switcher: true }, link: { ...ROADMAP, switcher: false } });
   });
 
+  it("keeps a view's badge only when it is the view's own contrib module", async () => {
+    serve({
+      views: {
+        roadmap: { ...ROADMAP, badge: "demo/ui/useCount.tsx" },
+        foreign: { ...ROADMAP, badge: "other/ui/useCount.tsx" },
+        none: { ...ROADMAP, badge: null },
+      },
+    });
+    await loadContribManifest();
+    const views = contribViews();
+    expect(views.roadmap.badge).toBe("demo/ui/useCount.tsx");
+    expect(views.foreign).toBeDefined();
+    expect("badge" in views.foreign).toBe(false);
+    expect("badge" in views.none).toBe(false);
+  });
+
   it("drops a view with a bad id, another contrib's module or no order", async () => {
     serve({
       views: {

@@ -219,8 +219,8 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await expect.poll(() => threadId(page)).not.toBeNull();
     const id = threadId(page)!;
 
-    // The header's switcher opens /boards, where a new board is made.
-    await page.getByTestId("view-switch-boards").click();
+    // The sidebar's link opens /boards, where a new board is made.
+    await page.getByTestId("nav-view-boards").click();
     await page.waitForURL((u) => u.pathname === "/boards");
     await page.getByTestId("kanban-new-board-name").fill(name);
     await page.getByTestId("kanban-new-board").click();

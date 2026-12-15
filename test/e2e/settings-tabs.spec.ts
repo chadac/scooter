@@ -28,9 +28,9 @@ test.describe("settings page tabs", () => {
   // The round-trip test opens with a completeTurn, which on the full target funds a sandbox boot.
   test.setTimeout(120_000);
 
-  test("the header toggle opens /settings and shows every tab", async ({ chat, page }) => {
+  test("the sidebar link opens /settings and shows every tab", async ({ chat, page }) => {
     await chat.open();
-    await page.locator('[data-testid="settings-toggle"]').click();
+    await page.locator('[data-testid="nav-settings"]').click();
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
 
     // A real URL, matched on pathname because the chat's ?thread= deep-link is preserved
@@ -45,7 +45,7 @@ test.describe("settings page tabs", () => {
 
   test("clicking a tab shows ONLY that panel and updates the URL", async ({ chat, page }) => {
     await chat.open();
-    await page.locator('[data-testid="settings-toggle"]').click();
+    await page.locator('[data-testid="nav-settings"]').click();
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
 
@@ -80,7 +80,7 @@ test.describe("settings page tabs", () => {
 
   test("browser BACK and FORWARD move between tabs, then back to chat", async ({ chat, page }) => {
     await chat.open();
-    await page.locator('[data-testid="settings-toggle"]').click();
+    await page.locator('[data-testid="nav-settings"]').click();
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
     await page.locator('[data-testid="settings-tab-claude"]').click();
@@ -132,7 +132,7 @@ test.describe("settings page tabs", () => {
     await chat.completeTurn("a turn before visiting settings");
     const before = await snapshot(page);
 
-    await page.locator('[data-testid="settings-toggle"]').click();
+    await page.locator('[data-testid="nav-settings"]').click();
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await page.locator('[data-testid="settings-back"]').click();
 

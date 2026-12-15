@@ -242,7 +242,6 @@ export function HeaderConversationTitle({ actions = false }: { actions?: boolean
   const editing = actions && editingId === s.id;
   return (
     <div data-testid="header-conversation" className="flex min-w-0 flex-1 items-center gap-1.5">
-      <span className="text-muted-foreground/50" aria-hidden>/</span>
       {editing ? (
         // Keyed so reopening starts from the current title, not a stale draft.
         <RenameInput key={s.id} session={s} />

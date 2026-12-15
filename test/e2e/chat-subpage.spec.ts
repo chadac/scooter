@@ -56,7 +56,7 @@ fastOnly("raises an approval through the open approvals route and fakes can-appr
     // No sidebar, no right panel, no settings: the chat and nothing else.
     await expect(page.locator('[data-testid="session-item"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="right-panel"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="settings-toggle"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="nav-settings"]')).toHaveCount(0);
 
     // "Open in Scooter" leaves a host's iframe for the full app on this conversation.
     const openApp = page.locator(chatPage.openApp);

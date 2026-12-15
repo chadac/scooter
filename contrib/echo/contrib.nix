@@ -31,6 +31,7 @@
     ui.views.echo = {
       label = "Echo";
       entry = "ui/View.tsx";
+      badge = "ui/ViewBadge.tsx";
     };
 
     # The fixture for contrib system tasks: `scooter.systemTasks.echo-greet` while echo

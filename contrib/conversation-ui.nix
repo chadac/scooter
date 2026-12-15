@@ -64,7 +64,15 @@ let
         "${where}: /${id} would shadow a route the app already serves";
       assert lib.assertMsg (!p.api || c.services.broker.enable)
         "${where}: api = true relays to this contrib's broker routes, so it needs services.broker.enable";
-      { inherit id; value = { contrib = name; inherit (p) label order switcher; entry = checkEntry where name c p.entry; }; })
+      {
+        inherit id;
+        value = {
+          contrib = name;
+          inherit (p) label order switcher;
+          entry = checkEntry where name c p.entry;
+          badge = if p.badge == null then null else checkEntry "${where}.badge" name c p.badge;
+        };
+      })
     c.ui.views;
 
   fencesOf = name: c: lib.mapAttrsToList

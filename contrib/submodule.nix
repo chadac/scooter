@@ -221,12 +221,12 @@ let
       label = mkOption {
         type = types.str;
         example = "Roadmap";
-        description = "The view's name in the header's view switcher.";
+        description = "The view's name in the sidebar's nav.";
       };
       order = mkOption {
         type = types.int;
         default = 100;
-        description = "Sort key among contrib views in the switcher, after Chat; ties sort by id.";
+        description = "Sort key among contrib views in the sidebar's nav; ties sort by id.";
       };
       entry = mkOption {
         type = types.str;
@@ -249,7 +249,18 @@ let
       switcher = mkOption {
         type = types.bool;
         default = true;
-        description = "List the view in the header's view switcher. False leaves it reachable only by its URL.";
+        description = "List the view in the sidebar's nav. False leaves it reachable only by its URL.";
+      };
+      badge = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "ui/useRoadmapCount.tsx";
+        description = ''
+          A count drawn as a red pill on the view's nav link, such as requests waiting on
+          the user. The module, relative to this contrib's directory and inside its `ui/`,
+          default-exports a React hook taking no arguments and returning a number; zero or
+          less draws nothing. Same import rules as `entry`.
+        '';
       };
     };
   };

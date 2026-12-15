@@ -5,7 +5,7 @@
  */
 
 import { Fragment, useContext } from "react";
-import { Menu, PanelRight, PictureInPicture2, Settings } from "lucide-react";
+import { Menu, PanelRight, PictureInPicture2 } from "lucide-react";
 
 import { RuntimeProvider, useConversationInterrupts } from "./RuntimeProvider.js";
 import { Sidebar } from "./Sidebar.js";
@@ -13,8 +13,6 @@ import { RightPanel } from "./RightPanel.js";
 import { ApprovalDetail, OverlayInterrupts } from "./InterruptPanel.js";
 import { SyncingIndicator } from "./RunStatusBar.js";
 import { ThreadErrorBoundary } from "./ThreadErrorBoundary.js";
-import { UserBadge } from "./UserBadge.js";
-import { ThemePicker } from "./ThemePicker.js";
 import { ToolCallView } from "./ToolCallView.js";
 import { ToolGroupOpen } from "./ToolGroupOpen.js";
 import { ToolGroupCompact } from "./ToolGroupCompact.js";
@@ -22,7 +20,7 @@ import { CompactContext } from "./density.js";
 import { SettingsPage } from "./SettingsPage.js";
 import { ContribViewHost } from "./ContribView.js";
 import { contribViews } from "./contribManifest.js";
-import { viewStore, useRoute } from "./view.js";
+import { useRoute } from "./view.js";
 import { currentConversation, useSessions } from "./sessions.js";
 import { chatPath } from "./chatRoute.js";
 import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
@@ -31,8 +29,6 @@ import { StartingPodLanding } from "./DeadPodLanding.js";
 import { useSandboxStatus } from "./SandboxPanel.js";
 import { Thread } from "@/components/assistant-ui/thread";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { AboutPopover } from "./AboutPopover.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
 // Stable identities; a fresh object re-renders every message.
@@ -98,35 +94,13 @@ function MobileDrawerBackdrop() {
   );
 }
 
-/** Chat and the contribs' alternate views; absent when no contrib ships one. `current` is
- *  "chat", a view id, or undefined in settings. */
-function ViewSwitcher({ current }: { current?: string }) {
-  const views = Object.entries(contribViews()).filter(([, v]) => v.switcher).sort(([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : 1));
-  if (views.length === 0) return null;
-  const item = (id: string, label: string, go: () => void) => (
-    <button
-      key={id}
-      type="button"
-      data-testid={`view-switch-${id}`}
-      data-tour={id === "chat" ? undefined : `view.${id}`}
-      aria-pressed={current === id}
-      onClick={() => {
-        mobileNav.close();
-        go();
-      }}
-      className={cn(
-        "rounded px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground",
-        current === id && "bg-background text-foreground shadow-xs",
-      )}
-    >
-      {label}
-    </button>
-  );
+/** The header title: a page label, else the conversation's. */
+function PageTitle({ label }: { label?: string }) {
+  if (label === undefined) return <HeaderConversationTitle actions />;
   return (
-    <nav aria-label="Views" data-testid="view-switcher" data-tour="header.view-switcher" className="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5">
-      {item("chat", "Chat", () => viewStore.set("chat"))}
-      {views.map(([id, v]) => item(id, v.label, () => viewStore.openView(id)))}
-    </nav>
+    <h1 data-testid="page-title" className="min-w-0 truncate font-semibold">
+      {label}
+    </h1>
   );
 }
 
@@ -140,99 +114,74 @@ export function App() {
   const Shell = route.viewId && contribView ? Fragment : RuntimeProvider;
   const drawer = useDrawer(); // for the header toggles' pressed state
   return (
-    <Shell>
-      {/* Above every view, so a coachmark survives entering Settings. */}
-      {Shell === RuntimeProvider && <OverlayInterrupts />}
-      <div className="flex h-dvh flex-col">
-        <header className="flex h-11 items-center justify-between gap-3 border-b bg-header px-3 pl-4 text-sm">
-          {/* Compact wordmark: mark + name. */}
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {/* Mobile-only sessions-drawer toggle, hidden at desk+ and in settings. */}
-            {chat && (
+    <div className="relative flex h-dvh">
+      {/* Outside the Shell, so changing view keeps it mounted. */}
+      <Sidebar app />
+      {/* Dim + dismiss layer behind an open mobile drawer. */}
+      <MobileDrawerBackdrop />
+      <Shell>
+        {/* Above every view, so a coachmark survives entering Settings. */}
+        {Shell === RuntimeProvider && <OverlayInterrupts />}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b bg-header px-3 pl-4 text-sm">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {/* Mobile-only sidebar-drawer toggle, hidden at desk+. */}
               <Button
                 data-testid="mobile-nav-open"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Toggle conversations"
-                title="Conversations"
+                aria-label="Toggle sidebar"
+                title="Conversations and views"
                 aria-pressed={drawer === "sessions"}
                 onClick={() => mobileNav.toggle("sessions")}
                 className="-ml-1 text-muted-foreground desk:hidden"
               >
                 <Menu />
               </Button>
-            )}
-            <AboutPopover wordmark />
-            <ViewSwitcher current={chat ? "chat" : route.viewId} />
-            {chat && <HeaderConversationTitle actions />}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {/* Mobile-only right-panel toggle, hidden at desk+. */}
+              <PageTitle label={chat ? undefined : view === "settings" ? "Settings" : contribView?.label} />
+            </div>
             {chat && (
-              <Button
-                data-testid="mobile-panel-open"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Toggle sandbox & approvals panel"
-                title="Sandbox & approvals"
-                aria-pressed={drawer === "panel"}
-                onClick={() => mobileNav.toggle("panel")}
-                className="text-muted-foreground desk:hidden"
-              >
-                <PanelRight />
-              </Button>
-            )}
-            {chat && <PopOutChatButton />}
-            {/* Light / dark / system theme toggle. */}
-            <ThemePicker />
-            {/* Settings toggles the main pane. */}
-            <Button
-              data-testid="settings-toggle"
-              data-tour="header.settings"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Settings"
-              title="Settings"
-              aria-pressed={view === "settings"}
-              onClick={() => {
-                mobileNav.close(); // settings has no drawers; don't leave one open behind it
-                viewStore.set(view === "settings" ? "chat" : "settings");
-              }}
-              className={cn("text-muted-foreground", view === "settings" && "bg-accent text-foreground")}
-            >
-              <Settings />
-            </Button>
-            {/* Signed-in user, hidden when anonymous and desktop-only. */}
-            <span className="hidden desk:flex">
-              <UserBadge />
-            </span>
-          </div>
-        </header>
-        <UpdateBanner />
-        {view === "settings" ? (
-          <div className="min-h-0 flex-1">
-            <SettingsPage />
-          </div>
-        ) : route.viewId && contribView ? (
-          <div className="min-h-0 flex-1">
-            <ContribViewHost id={route.viewId} view={contribView} />
-          </div>
-        ) : (
-          <div className="relative flex min-h-0 flex-1">
-            <Sidebar />
-            {/* Dim + dismiss layer behind an open mobile drawer. */}
-            <MobileDrawerBackdrop />
-            <main className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1">
-                {/* Provider "post" tool calls render as cards, and ToolGroupOpen keeps grouped tool calls expanded. */}
-                <ConversationArea />
+              <div className="flex shrink-0 items-center gap-2">
+                {/* Mobile-only right-panel toggle, hidden at desk+. */}
+                <Button
+                  data-testid="mobile-panel-open"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Toggle sandbox & approvals panel"
+                  title="Sandbox & approvals"
+                  aria-pressed={drawer === "panel"}
+                  onClick={() => mobileNav.toggle("panel")}
+                  className="text-muted-foreground desk:hidden"
+                >
+                  <PanelRight />
+                </Button>
+                <PopOutChatButton />
               </div>
-            </main>
-            {/* Right-side tabbed panel (Sandbox, Approvals, Subagents, Shares). */}
-            <RightPanel />
-          </div>
-        )}
-      </div>
-    </Shell>
+            )}
+          </header>
+          <UpdateBanner />
+          {view === "settings" ? (
+            <div className="min-h-0 flex-1">
+              <SettingsPage />
+            </div>
+          ) : route.viewId && contribView ? (
+            <div className="min-h-0 flex-1">
+              <ContribViewHost id={route.viewId} view={contribView} />
+            </div>
+          ) : (
+            <div className="relative flex min-h-0 flex-1">
+              <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div className="min-h-0 flex-1">
+                  {/* Provider "post" tool calls render as cards, and ToolGroupOpen keeps grouped tool calls expanded. */}
+                  <ConversationArea />
+                </div>
+              </main>
+              {/* Right-side tabbed panel (Sandbox, Approvals, Subagents, Shares). */}
+              <RightPanel />
+            </div>
+          )}
+        </div>
+      </Shell>
+    </div>
   );
 }

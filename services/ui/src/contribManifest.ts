@@ -171,7 +171,10 @@ function asView(id: string, v: unknown): ContribView | undefined {
   if (!VIEW_ID.test(id) || !isStr(r.contrib) || !isStr(r.label) || !isStr(r.entry)) return undefined;
   if (typeof r.order !== "number" || !Number.isFinite(r.order)) return undefined;
   if (!r.entry.startsWith(`${r.contrib}/ui/`)) return undefined;
-  return { contrib: r.contrib, label: r.label, order: r.order, entry: r.entry, switcher: r.switcher !== false };
+  const view: ContribView = { contrib: r.contrib, label: r.label, order: r.order, entry: r.entry, switcher: r.switcher !== false };
+  // A malformed badge drops only the badge, not the view.
+  if (isStr(r.badge) && r.badge.startsWith(`${r.contrib}/ui/`)) view.badge = r.badge;
+  return view;
 }
 
 /** Keep the rows that validate, drop the ones that don't. */

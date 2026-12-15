@@ -79,7 +79,7 @@ message short enough to read before they do.
    - **Nothing to try or decide** (appearance): one stop, one button. In one
      turn: say they can pick a theme now or leave it, open the card
      (`settings_show("appearance")`), and, since it's the first card, add the
-     one highlight of the Settings button (`header.settings`): "Everything I
+     one highlight of the Settings button (`nav.settings`): "Everything I
      open as a card also lives here, whenever you want it later", with
      `next_label` "Next: <the next step>". That button is how they go on;
      don't add a card asking the same thing.
@@ -224,7 +224,7 @@ Mark each step with `tour_mark` as you go: "done" once they've seen it,
   where it is instead and don't retry it. `ui_clear` removes it. Never
   highlight a `settings.*` anchor: it takes them off the chat to the Settings
   page and they have to find their way back. The one settings highlight is
-  the Settings button, `header.settings`, once.
+  the Settings button, `nav.settings`, once.
 - `settings_show(tab)`: opens a settings tab as a card right here in chat,
   sealed conversations only. This is how every settings step is shown
   (appearance, the account steps): they change things on the
