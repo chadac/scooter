@@ -69,9 +69,9 @@ class FakeCustomObjects:
 
 
 class FakeCore:
-    def __init__(self, host_pods=None, sandbox_pods=None):
+    def __init__(self, host_pods=None, workspace_pods=None):
         self._host_pods = host_pods or []
-        self.sandbox_pods = set(sandbox_pods or [])
+        self.workspace_pods = set(workspace_pods or [])
         self.deleted_pods: list[str] = []
         self.deleted_sas: list[str] = []
         self.deleted_cms: list[str] = []
@@ -83,9 +83,9 @@ class FakeCore:
         return client.V1PodList(items=[])
 
     def delete_namespaced_pod(self, name, namespace, **_kw):
-        if name not in self.sandbox_pods:
+        if name not in self.workspace_pods:
             raise _not_found(name)
-        self.sandbox_pods.discard(name)
+        self.workspace_pods.discard(name)
         self.deleted_pods.append(name)
 
     def patch_namespaced_pod(self, name, namespace, body, **_kw):
@@ -128,7 +128,7 @@ def _conversation_row(name, sandbox_ref, phase="Suspended", gen=2):
 def cluster(monkeypatch):
     """A ControllerK8s wired to the fake apiserver, plus handles on it and on the rows."""
     custom = FakeCustomObjects(sandboxes=[_sandbox_cr("conv-fv25vg")])
-    core = FakeCore(host_pods=[_ready_pod()], sandbox_pods=["conv-fv25vg"])
+    core = FakeCore(host_pods=[_ready_pod()], workspace_pods=["conv-fv25vg"])
     monkeypatch.setattr(k8s_mod, "_apis", lambda: (core, custom, None))
     rows = FakeRows(RowStore([_conversation_row("fv25vg", "conv-fv25vg")]))
     return ControllerK8s(namespace=NS), core, custom, rows
@@ -136,7 +136,7 @@ def cluster(monkeypatch):
 
 # --- the suspend patch addresses a served version --------------------------------------
 
-def test_suspend_sandbox_patches_the_api_version_the_cluster_serves(cluster):
+def test_suspend_workspace_patches_the_api_version_the_cluster_serves(cluster):
     k8s, _core, custom, _rows = cluster
     k8s.suspend_sandbox("conv-fv25vg")
     assert custom.sandboxes["conv-fv25vg"]["spec"]["operatingMode"] == "Suspended", (
@@ -144,13 +144,13 @@ def test_suspend_sandbox_patches_the_api_version_the_cluster_serves(cluster):
     )
 
 
-def test_every_sandbox_call_uses_one_api_version(cluster):
+def test_every_workspace_call_uses_one_api_version(cluster):
     # Pin the whole Sandbox surface to one version.
     k8s, _core, custom, _rows = cluster
     k8s.suspend_sandbox("conv-fv25vg")
     k8s.list_sandboxes()
-    k8s.reclaim_sandbox_pod("conv-fv25vg")
-    k8s.delete_sandbox_tree("conv-fv25vg")
+    k8s.reclaim_workspace_pod("conv-fv25vg")
+    k8s.delete_workspace_tree("conv-fv25vg")
     versions = {v for _verb, g, v, p in custom.requests if p == "sandboxes"}
     assert versions == {k8s_mod.SANDBOX_VERSION}, f"mixed Sandbox API versions: {versions}"
 
@@ -183,16 +183,16 @@ def test_zombie_escalation_reclaims_the_pod_but_keeps_the_workspace_pvc(cluster)
     assert core.deleted_pods == ["conv-fv25vg"], "the leaked pod must still be reclaimed, once"
 
 
-def test_reclaim_sandbox_pod_is_tolerant_of_an_already_gone_pod(cluster):
+def test_reclaim_workspace_pod_is_tolerant_of_an_already_gone_pod(cluster):
     k8s, core, _custom, _rows = cluster
-    core.sandbox_pods.clear()
-    k8s.reclaim_sandbox_pod("conv-fv25vg")
+    core.workspace_pods.clear()
+    k8s.reclaim_workspace_pod("conv-fv25vg")
     assert core.deleted_pods == []
 
 
-def test_delete_sandbox_tree_removes_the_sa_and_module_configmap(cluster):
+def test_delete_workspace_tree_removes_the_sa_and_module_configmap(cluster):
     k8s, core, custom, rows = cluster
-    k8s.delete_sandbox_tree("conv-fv25vg")
+    k8s.delete_workspace_tree("conv-fv25vg")
     assert "conv-fv25vg" not in custom.sandboxes
     assert core.deleted_sas == ["sandbox-fv25vg"]
     assert core.deleted_cms == ["conv-fv25vg-module"]

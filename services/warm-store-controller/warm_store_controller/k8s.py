@@ -125,7 +125,7 @@ class ControllerK8s:
         resp = custom.list_namespaced_custom_object(SANDBOX_GROUP, SANDBOX_VERSION, self.namespace, SANDBOX_PLURAL)
         out: dict[str, Sandbox] = {}
         for cr in resp.get("items", []):
-            sb = to_sandbox(cr)
+            sb = to_workspace(cr)
             out[sb.name] = sb
         return out
 
@@ -137,7 +137,7 @@ class ControllerK8s:
             if e.status == 404:
                 return None
             raise
-        return to_sandbox(cr)
+        return to_workspace(cr)
 
     def mounted_claims(self) -> set[str]:
         """PVC names a non-terminal pod mounts."""
@@ -478,7 +478,7 @@ def to_pvc(pvc: dict) -> Pvc:
     )
 
 
-def to_sandbox(cr: dict) -> Sandbox:
+def to_workspace(cr: dict) -> Sandbox:
     meta = cr.get("metadata", {})
     spec = cr.get("spec", {})
     image = ""

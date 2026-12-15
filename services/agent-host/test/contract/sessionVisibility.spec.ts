@@ -8,12 +8,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createSessionManager, type ConversationStore, type SandboxProvisioner } from "../../src/session/manager.js";
+import { createSessionManager, type ConversationStore, type WorkspaceProvisioner } from "../../src/session/manager.js";
 import { createFileConversationStore } from "../../src/session/fileStore.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import type { SessionId } from "../../src/types.js";
 
-const provisioner = (): SandboxProvisioner => ({
+const provisioner = (): WorkspaceProvisioner => ({
   create: vi.fn(async (id) => ({ name: `conv-${id}`, namespace: "ns" })),
   suspend: vi.fn(async () => {}),
   resume: vi.fn(async (ref) => ref),

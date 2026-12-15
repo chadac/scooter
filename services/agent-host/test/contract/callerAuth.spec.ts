@@ -15,7 +15,7 @@ import {
 } from "../../src/auth/callerAuth.js";
 
 const ROUTER = "system:serviceaccount:scooter:conversation-router";
-const SANDBOX = "system:serviceaccount:scooter:sandbox-abc";
+const WORKSPACE = "system:serviceaccount:scooter:sandbox-abc";
 
 /** An unsigned JWT-shaped token expiring at `expSec`; the fake reviewer decides validity. */
 function token(name: string, expSec = 2_000_000_000): string {
@@ -41,10 +41,10 @@ function req(headers: Record<string, string> = {}): IncomingMessage {
 
 describe("createCallerAuth", () => {
   const routerTok = token("router");
-  const sandboxTok = token("sandbox");
+  const workspaceTok = token("sandbox");
 
   const build = (mode: CallerAuthMode = "enforce", now = () => 1_000_000) => {
-    const fake = fakeReview({ [routerTok]: ROUTER, [sandboxTok]: SANDBOX });
+    const fake = fakeReview({ [routerTok]: ROUTER, [workspaceTok]: WORKSPACE });
     const auth = createCallerAuth({ mode, serviceAccounts: ROUTER, review: fake.review, now });
     return { auth, fake };
   };
@@ -60,7 +60,7 @@ describe("createCallerAuth", () => {
     const { auth } = build();
     expect(await auth.check(req())).toBe("missing");
     expect(await auth.check(req({ [CALLER_TOKEN_HEADER]: token("forged") }))).toBe("invalid");
-    expect(await auth.check(req({ [CALLER_TOKEN_HEADER]: sandboxTok }))).toBe("not-allowed");
+    expect(await auth.check(req({ [CALLER_TOKEN_HEADER]: workspaceTok }))).toBe("not-allowed");
   });
 
   it("serves a previously accepted token while TokenReview is down, until it expires", async () => {
@@ -79,7 +79,7 @@ describe("createCallerAuth", () => {
 
   it("off mode checks nothing but still strips the header", async () => {
     const { auth, fake } = build("off");
-    const r = req({ [CALLER_TOKEN_HEADER]: sandboxTok });
+    const r = req({ [CALLER_TOKEN_HEADER]: workspaceTok });
     expect(await auth.check(r)).toBe("ok");
     expect(r.headers[CALLER_TOKEN_HEADER]).toBeUndefined();
     expect(fake.state.calls).toBe(0);

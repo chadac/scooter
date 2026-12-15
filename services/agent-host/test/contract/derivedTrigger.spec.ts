@@ -7,8 +7,8 @@
 import { describe, it, expect, vi } from "vitest";
 
 import { createRemotePersonalizedProvider, humanTriggerFromLog } from "../../src/acp/remoteAgentRegistry.js";
-import { isPostableSource, SANDBOX_SOURCE } from "../../src/api/management.js";
-import { createSessionManager, type ConversationStore, type SandboxProvisioner } from "../../src/session/manager.js";
+import { isPostableSource, WORKSPACE_SOURCE } from "../../src/api/management.js";
+import { createSessionManager, type ConversationStore, type WorkspaceProvisioner } from "../../src/session/manager.js";
 import type { AguiEvent, PromptInput, SessionBridge } from "../../src/bridge.js";
 import type { ExecBackend, SessionId } from "../../src/types.js";
 
@@ -26,7 +26,7 @@ describe("humanTriggerFromLog", () => {
     expect(humanTriggerFromLog([user("u1"), sys("scheduler"), sys("background job")])).toBe(false);
   });
   it("a sandbox's own message after a UI prompt is not human", () => {
-    expect(humanTriggerFromLog([user("u1"), sys(SANDBOX_SOURCE), sys("resume")])).toBe(false);
+    expect(humanTriggerFromLog([user("u1"), sys(WORKSPACE_SOURCE), sys("resume")])).toBe(false);
   });
   it("a log with no direct trigger fails closed", () => {
     expect(humanTriggerFromLog([])).toBe(false);
@@ -64,7 +64,7 @@ describe("POST /messages cannot borrow a derived source", () => {
 });
 
 describe("SessionManager passes the inherited trigger to the bridge", () => {
-  const provisioner = (): SandboxProvisioner => ({
+  const provisioner = (): WorkspaceProvisioner => ({
     create: vi.fn(async (id) => ({ name: `conv-${id}`, namespace: "ns" })),
     suspend: vi.fn(async () => {}),
     resume: vi.fn(async (ref) => ref),

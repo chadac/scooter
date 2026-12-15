@@ -127,7 +127,7 @@ async def tools():
     mcp_tools.set_store(None)
 
 
-async def test_a_sandbox_without_an_owner_claim_reads_its_owners_profile(tools):
+async def test_a_workspace_without_an_owner_claim_reads_its_owners_profile(tools):
     await tools.add_note("alice", category="preferences", note="terse", source="user")
     assert "terse" in await mcp_tools.personalization_get(ctx=ctx("a1"))
     assert "No personalization profile" in await mcp_tools.personalization_get(ctx=ctx("unknown"))

@@ -4,7 +4,7 @@
  *
  *   browser ── /contrib-api/<name>/<rest> ──▶ agent-host ── <brokerPrefix>/user/<rest> ──▶ broker
  *   browser ── /conversations/<id>/contrib-api/<name>/<rest>
- *           ──▶ agent-host ── <brokerPrefix>/conversation/<sandboxKey>/<rest> ──▶ broker
+ *           ──▶ agent-host ── <brokerPrefix>/conversation/<workspaceKey>/<rest> ──▶ broker
  *
  * The conversation form sits under /conversations/:id, so the management API's access
  * guard has already refused a caller who may not see that conversation.

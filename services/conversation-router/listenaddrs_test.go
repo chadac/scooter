@@ -21,7 +21,7 @@ func TestValidateListenAddrsCollision(t *testing.T) {
 		cfg  config
 		want string
 	}{
-		{"self vs sandbox", config{listenAddr: ":8080", selfListenAddr: ":8081", sandboxDomain: "d", sandboxListenAddr: "0.0.0.0:8081"}, "SELF_LISTEN_ADDR and WORKSPACE_LISTEN_ADDR"},
+		{"self vs sandbox", config{listenAddr: ":8080", selfListenAddr: ":8081", workspaceDomain: "d", workspaceListenAddr: "0.0.0.0:8081"}, "SELF_LISTEN_ADDR and WORKSPACE_LISTEN_ADDR"},
 		{"main vs self", config{listenAddr: ":8080", selfListenAddr: ":8080"}, "LISTEN_ADDR and SELF_LISTEN_ADDR"},
 	}
 	for _, c := range cases {
@@ -31,7 +31,7 @@ func TestValidateListenAddrsCollision(t *testing.T) {
 		}
 	}
 	// Sandbox listener off: its address is irrelevant.
-	if err := validateListenAddrs(config{listenAddr: ":8080", selfListenAddr: ":8081", sandboxListenAddr: ":8081"}); err != nil {
+	if err := validateListenAddrs(config{listenAddr: ":8080", selfListenAddr: ":8081", workspaceListenAddr: ":8081"}); err != nil {
 		t.Errorf("disabled sandbox listener flagged: %v", err)
 	}
 }

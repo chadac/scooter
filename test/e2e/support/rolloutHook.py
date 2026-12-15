@@ -86,7 +86,7 @@ def mcp_call(thread: str, tool: str, arguments: dict) -> tuple[int, str]:
     rpc = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                       "params": {"name": tool, "arguments": arguments}})
     r = subprocess.run(
-        ["kubectl", "-n", NS, "exec", "-i", sandbox_of(thread), "-c", "sandbox", "--",
+        ["kubectl", "-n", NS, "exec", "-i", workspace_of(thread), "-c", "sandbox", "--",
          "agent-broker", "mcp/", "-X", "POST", "-H", "Content-Type: application/json",
          "-H", "Accept: application/json, text/event-stream", "--data-binary", "@-"],
         input=rpc, capture_output=True, text=True, timeout=180)
@@ -107,7 +107,7 @@ def mcp_call(thread: str, tool: str, arguments: dict) -> tuple[int, str]:
 def thread_ok(thread: str) -> bool:
     return re.fullmatch(r"[A-Za-z0-9-]+", thread) is not None
 
-def sandbox_of(thread: str) -> str:
+def workspace_of(thread: str) -> str:
     """The Sandbox name; mirrors shortId in services/agent-host/src/session/manager.ts."""
     h = 0
     for c in thread:
@@ -165,7 +165,7 @@ class Hook(BaseHTTPRequestHandler):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
             if not (thread_ok(thread) and thread_ok(body)):
                 return self._reply(400, "bad conversation id or canary")
-            r = sh("kubectl", "-n", NS, "exec", sandbox_of(thread), "-c", "sandbox", "--",
+            r = sh("kubectl", "-n", NS, "exec", workspace_of(thread), "-c", "sandbox", "--",
                    "sh", "-c", f"echo {body} > {CANARY} && sync")
             return self._reply(200 if r.returncode == 0 else 500, r.stdout + r.stderr)
 
@@ -227,7 +227,7 @@ class Hook(BaseHTTPRequestHandler):
             thread = self.path.removeprefix("/overlay/")
             if not thread_ok(thread):
                 return self._reply(400, "bad conversation id")
-            sandbox = sandbox_of(thread)
+            sandbox = workspace_of(thread)
             pvc = kget("pvc", f"scooter-rw-{sandbox}")
             pvs = (kget("pv") or {"items": []})["items"]
             bound = pvc["spec"].get("volumeName") if pvc else None
@@ -249,7 +249,7 @@ class Hook(BaseHTTPRequestHandler):
             thread = self.path.removeprefix("/pod-ready/")
             if not thread_ok(thread):
                 return self._reply(400, "bad conversation id")
-            r = sh("kubectl", "-n", NS, "get", "pod", sandbox_of(thread), "--ignore-not-found",
+            r = sh("kubectl", "-n", NS, "get", "pod", workspace_of(thread), "--ignore-not-found",
                    "-o", "jsonpath={.status.conditions[?(@.type=='Ready')].status}")
             if r.returncode != 0:
                 return self._reply(500, r.stderr)
@@ -257,13 +257,13 @@ class Hook(BaseHTTPRequestHandler):
 
         if self.path.startswith("/k8s/pod/"):
             thread = self.path.removeprefix("/k8s/pod/")
-            return self._reply(200, sandbox_of(thread)) if thread_ok(thread) else self._reply(400, "bad conversation id")
+            return self._reply(200, workspace_of(thread)) if thread_ok(thread) else self._reply(400, "bad conversation id")
 
         if self.path.startswith("/k8s/mark/"):
             thread = self.path.removeprefix("/k8s/mark/")
             if not thread_ok(thread):
                 return self._reply(400, "bad conversation id")
-            r = sh("kubectl", "-n", NS, "exec", sandbox_of(thread), "-c", "sandbox", "--", "cat", K8S_MARK)
+            r = sh("kubectl", "-n", NS, "exec", workspace_of(thread), "-c", "sandbox", "--", "cat", K8S_MARK)
             return self._reply(200 if r.returncode == 0 else 404, r.stdout.strip() or r.stderr)
 
         m = re.fullmatch(r"/k8s/configmap/([a-z0-9-]+)", self.path)
@@ -282,7 +282,7 @@ class Hook(BaseHTTPRequestHandler):
             thread = self.path.removeprefix("/canary/")
             if not thread_ok(thread):
                 return self._reply(400, "bad conversation id")
-            r = sh("kubectl", "-n", NS, "exec", sandbox_of(thread), "-c", "sandbox", "--", "cat", CANARY)
+            r = sh("kubectl", "-n", NS, "exec", workspace_of(thread), "-c", "sandbox", "--", "cat", CANARY)
             return self._reply(200 if r.returncode == 0 else 404, r.stdout.strip() or r.stderr)
 
         return self._reply(404, "unknown hook")

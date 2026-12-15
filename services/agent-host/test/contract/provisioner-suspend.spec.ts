@@ -27,7 +27,7 @@ function fakeKc(opts: { patchRejectCode?: number }) {
 const provisioner = (kc: never) =>
   createK8sProvisioner({
     namespace: "agent-manager",
-    sandboxImage: "img",
+    workspaceImage: "img",
     kubeConfig: kc,
   });
 

@@ -42,7 +42,7 @@ nix shell nixpkgs#kubectl nixpkgs#python3 -c python3 test/e2e/support/rolloutHoo
 HOOK_PID=$!
 
 # Per-conversation service origins, when the deployed platform has them on: a
-# port-forward of the router's sandbox listener, behind sandboxEdge.mjs playing the
+# port-forward of the router's sandbox listener, behind workspaceEdge.mjs playing the
 # wildcard Ingress (TLS, Host intact). The domain is read off the deployment, so a
 # platform without one (e.g. the base branch's control run) gets neither, and
 # playwright.config.ts only maps `*.<domain>` when E2E_SANDBOX_DOMAIN is set.
@@ -56,7 +56,7 @@ if [ -n "$E2E_SANDBOX_DOMAIN" ]; then
   nix shell nixpkgs#openssl -c openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
     -keyout /tmp/sandbox-edge/key.pem -out /tmp/sandbox-edge/cert.pem \
     -subj "/CN=*.${E2E_SANDBOX_DOMAIN}" >/dev/null 2>&1
-  nix shell nixpkgs#nodejs_22 -c node test/e2e/support/sandboxEdge.mjs 8897 127.0.0.1:8896 \
+  nix shell nixpkgs#nodejs_22 -c node test/e2e/support/workspaceEdge.mjs 8897 127.0.0.1:8896 \
     /tmp/sandbox-edge/cert.pem /tmp/sandbox-edge/key.pem >/tmp/sandbox-edge.log 2>&1 &
   SANDBOX_PIDS+=($!)
   export E2E_SANDBOX_DOMAIN

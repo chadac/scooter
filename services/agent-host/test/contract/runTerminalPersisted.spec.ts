@@ -10,7 +10,7 @@ import { createSessionBridge } from "../../src/bridge.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const BRIDGE_CONFIG = {
@@ -21,7 +21,7 @@ const BRIDGE_CONFIG = {
 
 /** A bridge wired to a fake ACP agent, recording everything it persists. */
 function bridgeWithPersistLog() {
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   const agent = createFakeAcpAgent();
   // A minimal complete turn: one message chunk, then a normal end_turn.
   agent.setScript([

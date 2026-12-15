@@ -9,11 +9,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createSessionManager, type SandboxProvisioner } from "../../src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner } from "../../src/session/manager.js";
 import { createFileConversationStore } from "../../src/session/fileStore.js";
 import type { AguiEvent } from "../../src/bridge.js";
 
-const fakeProvisioner = (): SandboxProvisioner => ({
+const fakeProvisioner = (): WorkspaceProvisioner => ({
   create: vi.fn(async (id) => ({ name: `conv-${id}`, namespace: "ns" })),
   suspend: vi.fn(async () => {}),
   resume: vi.fn(async (ref) => ref),

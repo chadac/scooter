@@ -65,9 +65,9 @@ func selfRoute(method, path string) (convID string, route selfRouteDef, ok bool)
 	return "", selfRouteDef{}, false
 }
 
-// sandboxIDFromUsername matches `sandbox-<id>` only within namespace.
-func sandboxIDFromUsername(username, namespace string) (string, bool) {
-	return svcauth.SandboxID(username, namespace)
+// workspaceIDFromUsername matches `sandbox-<id>` only within namespace.
+func workspaceIDFromUsername(username, namespace string) (string, bool) {
+	return svcauth.WorkspaceID(username, namespace)
 }
 
 // conversationLookup reads the row a self-access request targets; (nil, nil) means no such conversation.
@@ -134,8 +134,8 @@ func (s *selfAccess) wrap(next http.Handler) http.Handler {
 			http.Error(w, "token verification unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		sandboxID, isSandbox := sandboxIDFromUsername(username, s.namespace)
-		if !authed || !isSandbox {
+		workspaceID, isWorkspace := workspaceIDFromUsername(username, s.namespace)
+		if !authed || !isWorkspace {
 			log.Warn("rejected self-access token", slog.String("username", username), slog.Bool("authenticated", authed))
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
@@ -147,13 +147,13 @@ func (s *selfAccess) wrap(next http.Handler) http.Handler {
 			return
 		}
 		// The row's sandbox_ref names the pod that serves it (subagents share their parent's), so a pod reaches exactly the conversations it runs.
-		if row == nil || row.SandboxRef == nil || *row.SandboxRef != "conv-"+sandboxID {
-			log.Warn("sandbox does not own conversation", convAttr(convID), slog.String("sandbox", sandboxID))
+		if row == nil || row.SandboxRef == nil || *row.SandboxRef != "conv-"+workspaceID {
+			log.Warn("sandbox does not own conversation", convAttr(convID), slog.String("sandbox", workspaceID))
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		if route.sessionOnly && (row.ParentID == nil || row.Kind == nil || *row.Kind != KindSession) {
-			log.Warn("sandbox may only end a session", convAttr(convID), slog.String("sandbox", sandboxID))
+			log.Warn("sandbox may only end a session", convAttr(convID), slog.String("sandbox", workspaceID))
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}

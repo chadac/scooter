@@ -18,8 +18,8 @@ import { WebSocketHandler } from "@kubernetes/client-node/dist/web-socket-handle
 import WebSocket from "ws";
 
 import type { ExecRequest, ExecResult, SandboxRef } from "../types.js";
-import type { SandboxApiClient } from "./sandboxExec.js";
-import { describeSandboxDisruption, describeSandboxDown, sandboxOomKilledSince } from "./podDisruption.js";
+import type { SandboxApiClient } from "./workspaceExec.js";
+import { describeWorkspaceDisruption, describeWorkspaceDown, workspaceOomKilledSince } from "./podDisruption.js";
 import { CGROUP_ROOT, OOM_NOTE_HEAD, OOM_NOTE_SH, oomKillsFn, oomLimitFn } from "./oomKills.js";
 import { podWaitStatus, setPodWaitStatus } from "./podReadiness.js";
 import { diagnosePodWait } from "./podDiagnosis.js";
@@ -205,7 +205,7 @@ export interface K8sExecOptions {
 }
 
 /** Resolves a SandboxRef to a connected pod-exec client. */
-export async function connectSandbox(
+export async function connectWorkspace(
   ref: SandboxRef,
   opts: K8sExecOptions = {},
 ): Promise<SandboxApiClient> {
@@ -217,7 +217,7 @@ export async function connectSandbox(
 }
 
 /** Container's memory limit if OOM-killed since `since`, else null. */
-export async function sandboxContainerOomSince(
+export async function workspaceContainerOomSince(
   ref: SandboxRef,
   since: Date,
   opts: Pick<K8sExecOptions, "kubeConfig" | "container"> = {},
@@ -225,7 +225,7 @@ export async function sandboxContainerOomSince(
   const core = (opts.kubeConfig ?? defaultKubeConfig()).makeApiClient(CoreV1Api);
   // The controller names the pod after the Sandbox.
   const pod = await core.readNamespacedPod({ namespace: ref.namespace, name: ref.name });
-  return sandboxOomKilledSince(pod, opts.container ?? DEFAULT_CONTAINER, since);
+  return workspaceOomKilledSince(pod, opts.container ?? DEFAULT_CONTAINER, since);
 }
 
 /** The conversation pod's address for direct in-cluster HTTP/WS; `podIP` changes across suspend/resume, so re-resolve rather than cache it. */
@@ -411,7 +411,7 @@ async function pollShared(ref: SandboxRef, deps: ResolveReadyPodDeps, w: SharedP
 }
 
 /** The sandbox's pods, by label selector or else direct pod name. */
-async function listSandboxPods(core: CoreV1Api, ref: SandboxRef): Promise<Pod[]> {
+async function listWorkspacePods(core: CoreV1Api, ref: SandboxRef): Promise<Pod[]> {
   const pods = await core.listNamespacedPod({
     namespace: ref.namespace,
     labelSelector: `${SANDBOX_LABEL}=${ref.name}`,
@@ -437,18 +437,18 @@ async function resolveReadyPod(
     ensureRunning,
     deadlineMs,
     diagnose: (pods) => diagnosePodWait(core, ref.namespace, pods),
-    listCandidates: () => listSandboxPods(core, ref),
+    listCandidates: () => listWorkspacePods(core, ref),
   });
 }
 
 /** Whether a Ready pod backs the sandbox now: one lookup, no waiting. */
-export async function sandboxPodReady(ref: SandboxRef, opts: { kubeConfig?: KubeConfig } = {}): Promise<boolean> {
+export async function workspacePodReady(ref: SandboxRef, opts: { kubeConfig?: KubeConfig } = {}): Promise<boolean> {
   const core = (opts.kubeConfig ?? defaultKubeConfig()).makeApiClient(CoreV1Api);
-  return (await listSandboxPods(core, ref)).some(isReadyPod);
+  return (await listWorkspacePods(core, ref)).some(isReadyPod);
 }
 
 /** Wait up to `timeoutMs` for a Ready pod; undefined when Ready, else why not. */
-export async function waitForSandboxPod(
+export async function waitForWorkspacePod(
   ref: SandboxRef,
   opts: { timeoutMs: number; ensureRunning?: () => Promise<void>; kubeConfig?: KubeConfig },
 ): Promise<string | undefined> {
@@ -662,7 +662,7 @@ export function createK8sSandboxApiClient(
           return undefined;
         }
       }
-      const note = describeSandboxDisruption(pod, container, since) ?? (opened ? undefined : describeSandboxDown(pod, container));
+      const note = describeWorkspaceDisruption(pod, container, since) ?? (opened ? undefined : describeWorkspaceDown(pod, container));
       if (note) {
         log.info("sandbox disrupted under a command", { namespace: ref.namespace, pod_name: podName, note });
         return note;

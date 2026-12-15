@@ -23,7 +23,7 @@ def env(**kv):
                 os.environ[k] = v
 
 
-def test_tag_derived_from_sandbox_image_ref():
+def test_tag_derived_from_workspace_image_ref():
     # WORKSPACE_IMAGE carries a registry port and a git-sha tag.
     with env(WORKSPACE_IMAGE="localhost:5000/agent-workspace-os:scooter-git-abc123", WORKSPACE_IMAGE_TAG=None):
         cfg = Config.from_env()

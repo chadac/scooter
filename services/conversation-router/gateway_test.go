@@ -379,7 +379,7 @@ func TestGatewayLogsLegacyAudienceOncePerCaller(t *testing.T) {
 	}
 }
 
-func TestSandboxGatewayIgnoresAuthorization(t *testing.T) {
+func TestWorkspaceGatewayIgnoresAuthorization(t *testing.T) {
 	status, calls := 0, int32(0)
 	g, _ := testGateway(t, authProxy(t, &status, &calls).URL)
 	g.services, g.legacy = nil, nil
@@ -492,7 +492,7 @@ func TestGatewayEnforceWithoutBrowserProofFailsClosed(t *testing.T) {
 	}
 }
 
-func TestAlbModeSandboxProvesSessions(t *testing.T) {
+func TestAlbModeWorkspaceProvesSessions(t *testing.T) {
 	status, calls := 0, int32(0)
 	g, _ := testGateway(t, authProxy(t, &status, &calls).URL)
 	g.identity = identityConfig{mode: "alb-oidc", albIdentityHeader: "x-amzn-oidc-identity", albDataHeader: "x-amzn-oidc-data"}
@@ -529,8 +529,8 @@ func TestBuildGatewaysPicksProofPerListener(t *testing.T) {
 	cfg := &rest.Config{Host: "https://127.0.0.1:1"}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cases := []struct {
-		name, mode, check, sandboxCheck string
-		mainSession, sandboxSession     bool
+		name, mode, check, workspaceCheck string
+		mainSession, workspaceSession     bool
 	}{
 		{"header inherits", "header", "http://proxy/oauth2/auth", "", true, true},
 		{"header override", "header", "http://proxy/oauth2/auth", "http://sbx/oauth2/auth", true, true},
@@ -542,15 +542,15 @@ func TestBuildGatewaysPicksProofPerListener(t *testing.T) {
 			t.Setenv("AUTH_MODE", c.mode)
 			t.Setenv("AUTH_ALB_REGION", "us-east-1")
 			t.Setenv("AUTH_SESSION_CHECK_URL", c.check)
-			t.Setenv("AUTH_WORKSPACE_SESSION_CHECK_URL", c.sandboxCheck)
+			t.Setenv("AUTH_WORKSPACE_SESSION_CHECK_URL", c.workspaceCheck)
 			main, sandbox := buildGateways(cfg, log)
-			if (main.session != nil) != c.mainSession || (sandbox.session != nil) != c.sandboxSession {
+			if (main.session != nil) != c.mainSession || (sandbox.session != nil) != c.workspaceSession {
 				t.Fatalf("main session %v, sandbox session %v", main.session != nil, sandbox.session != nil)
 			}
 			if !main.browserProof() || !sandbox.browserProof() {
 				t.Fatal("a listener has no browser proof")
 			}
-			if c.sandboxCheck != "" && sandbox.session.url != c.sandboxCheck {
+			if c.workspaceCheck != "" && sandbox.session.url != c.workspaceCheck {
 				t.Fatalf("sandbox checks %q", sandbox.session.url)
 			}
 		})

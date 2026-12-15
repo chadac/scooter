@@ -162,10 +162,10 @@ async def test_send_message_posts_to_same_thread(monkeypatch):
     assert captured["json"]["messages"][0]["content"] == "a follow-up"
 
 
-def test_resolve_sandbox_is_identity():
+def test_resolve_workspace_is_identity():
     import asyncio
 
-    assert asyncio.run(ahc.resolve_sandbox_to_conversation("conv-x")) == "conv-x"
+    assert asyncio.run(ahc.resolve_workspace_to_conversation("conv-x")) == "conv-x"
 
 
 # --- status fetch distinguishes a 404 from a transient failure -------

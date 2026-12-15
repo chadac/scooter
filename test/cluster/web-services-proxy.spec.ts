@@ -15,11 +15,11 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 import { createK8sProvisioner } from "../../services/agent-host/src/session/k8sProvisioner.js";
 import { resolvePodTarget } from "../../services/agent-host/src/exec/k8sExec.js";
-import { connectSandbox } from "../../services/agent-host/src/exec/sandboxExec.js";
+import { connectWorkspace } from "../../services/agent-host/src/exec/workspaceExec.js";
 import { createWebServiceProxy } from "../../services/agent-host/src/proxy/webServiceProxy.js";
 import { ANONYMOUS_USER } from "../../services/agent-host/src/auth/identity.js";
 import { createWebServiceRegistry } from "../../services/agent-host/src/proxy/webServiceRegistry.js";
-import type { SandboxProvisioner } from "../../services/agent-host/src/session/manager.js";
+import type { WorkspaceProvisioner } from "../../services/agent-host/src/session/manager.js";
 import type { SandboxRef } from "../../services/agent-host/src/types.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
@@ -48,7 +48,7 @@ function demoServerPy(id: string): string {
 
 maybe("web-service reverse proxy (real pod)", () => {
   let cluster: Cluster;
-  let provisioner: SandboxProvisioner;
+  let provisioner: WorkspaceProvisioner;
   let ref: SandboxRef;
   let proxyServer: Server;
   let proxyPort: number;
@@ -56,7 +56,7 @@ maybe("web-service reverse proxy (real pod)", () => {
 
   beforeAll(async () => {
     cluster = await withCluster({ installController: true, namespace: NS });
-    provisioner = createK8sProvisioner({ namespace: NS, sandboxImage: IMAGE });
+    provisioner = createK8sProvisioner({ namespace: NS, workspaceImage: IMAGE });
     ref = await provisioner.create(id);
 
     // Wait for the pod to be Ready.
@@ -90,8 +90,8 @@ maybe("web-service reverse proxy (real pod)", () => {
       getByShortId: async () => undefined,
     } as never;
     const registry = createWebServiceRegistry({
-      sandboxFor: (cid) => (cid === id ? ref : undefined),
-      connect: (r) => connectSandbox(r),
+      workspaceFor: (cid) => (cid === id ? ref : undefined),
+      connect: (r) => connectWorkspace(r),
     });
     const proxy = createWebServiceProxy({
       sessions,

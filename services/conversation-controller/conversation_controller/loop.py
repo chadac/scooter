@@ -22,7 +22,7 @@ from .reconcile import (
     MarkSuspended,
     reconcile,
     find_orphans,
-    find_expired_sandboxes,
+    find_expired_workspaces,
     find_expired_overlays,
     desired_replicas,
     deletion_costs,
@@ -153,7 +153,7 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
             # Only the pod is reclaimed; deleting the Sandbox CR would cascade the workspace PVC.
             if prog.suspends >= _ZOMBIE_MAX_SUSPENDS:
                 if c.sandbox_ref:
-                    k8s.reclaim_sandbox_pod(c.sandbox_ref)
+                    k8s.reclaim_workspace_pod(c.sandbox_ref)
                 rows.set_phase(c.name, "Failed")
                 prog.resolved = True
                 logger.error(
@@ -365,39 +365,39 @@ def reap_overlays(k8s, retention_seconds: float) -> list[str]:
 
 
 # Bounds one pass so a first rollout drains a backlog gradually.
-SANDBOX_REAP_BATCH = 20
+WORKSPACE_REAP_BATCH = 20
 
 
-def reap_sandboxes(k8s, rows, retention_seconds: float, now_ms: int) -> list[str]:
+def reap_workspaces(k8s, rows, retention_seconds: float, now_ms: int) -> list[str]:
     """Delete idle suspended sandboxes and both their PVCs; the conversations stay."""
     if retention_seconds <= 0:
         return []
     cutoff = now_ms - int(retention_seconds * 1000)
-    reapable = rows.reapable_sandboxes(cutoff)
+    reapable = rows.reapable_workspaces(cutoff)
     if reapable is None:
         logger.warning("skipping sandbox reap: conversations rows unreadable", extra=_C)
         return []
-    expired = find_expired_sandboxes(k8s.list_sandboxes(), reapable, retention_seconds)
+    expired = find_expired_workspaces(k8s.list_sandboxes(), reapable, retention_seconds)
     reaped: list[str] = []
-    for name in expired[:SANDBOX_REAP_BATCH]:
+    for name in expired[:WORKSPACE_REAP_BATCH]:
         # A message may have revived it since the batch read.
-        if name not in (rows.reapable_sandboxes(cutoff, only=name) or set()):
+        if name not in (rows.reapable_workspaces(cutoff, only=name) or set()):
             continue
         try:
-            k8s.delete_sandbox_tree(name)
+            k8s.delete_workspace_tree(name)
             k8s.delete_pvc(f"scooter-rw-{name}")
             k8s.delete_pvc(f"workspace-{name}")
             reaped.append(name)
-            logger.info("reaped idle sandbox", extra={**_C, "sandbox_name": name})
+            logger.info("reaped idle sandbox", extra={**_C, "workspace_name": name})
         except Exception:  # noqa: BLE001
-            logger.exception("sandbox reap failed", extra={**_C, "sandbox_name": name, "will_retry_next_pass": True})
+            logger.exception("sandbox reap failed", extra={**_C, "workspace_name": name, "will_retry_next_pass": True})
     return reaped
 
 
 def reap_orphans(k8s, grace_seconds: float, rows) -> list[str]:
     """One reaper pass: delete the whole tree (Sandbox, ServiceAccount, module ConfigMap) of every Sandbox no conversation references that is older than the grace window, and return the reaped names."""
     sandboxes = k8s.list_sandboxes()
-    row_refs = rows.referenced_sandboxes()
+    row_refs = rows.referenced_workspaces()
     # A wrong or empty "referenced" set deletes live sandboxes, so doubt means skip the pass.
     if row_refs is None:
         logger.warning("skipping orphan reap: conversations rows unreadable", extra=_C)
@@ -412,15 +412,15 @@ def reap_orphans(k8s, grace_seconds: float, rows) -> list[str]:
     reaped: list[str] = []
     for name in orphans:
         try:
-            k8s.delete_sandbox_tree(name)
+            k8s.delete_workspace_tree(name)
             reaped.append(name)
             logger.info(
-                "reaped orphaned sandbox", extra={**_C, "sandbox_name": name, "reason": "no owning Conversation"}
+                "reaped orphaned sandbox", extra={**_C, "workspace_name": name, "reason": "no owning Conversation"}
             )
         except Exception:  # noqa: BLE001
 
             logger.exception(
                 "reap of orphaned sandbox failed",
-                extra={**_C, "sandbox_name": name, "will_retry_next_pass": True},
+                extra={**_C, "workspace_name": name, "will_retry_next_pass": True},
             )
     return reaped

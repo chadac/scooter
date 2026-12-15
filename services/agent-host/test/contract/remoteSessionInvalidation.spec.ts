@@ -11,7 +11,7 @@ import { createSessionBridge } from "../../src/bridge.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const BRIDGE_CONFIG = {
@@ -29,7 +29,7 @@ const priorLog: AguiEvent[] = [
 
 /** Clients whose first generation rejects prompts with "unknown session", modelling the old container's dead session. */
 function makeAgents() {
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   let instances = 0;
   const prompts: Array<Array<{ text?: string }>> = [];
   let newSessions = 0;
@@ -94,7 +94,7 @@ describe("remote session invalidation", () => {
 
   it("a NON-session error retries on the SAME session — no session churn", async () => {
     // The pump's backoff handles transient failures without invalidating a healthy session.
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     let clients = 0;
     let attempts = 0;
     const factory = () => {

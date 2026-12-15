@@ -139,7 +139,7 @@ function fakePod(providers: SkillProviderDef[], handlers: Record<string, () => P
     },
   };
   const registry = createSkillProviderRegistry(
-    { providers, sandboxFor: () => ({ name: "sb", namespace: "ns" }), connect: async () => exec },
+    { providers, workspaceFor: () => ({ name: "sb", namespace: "ns" }), connect: async () => exec },
     { ttlMs: 0 },
   );
   return { registry, calls };
@@ -193,7 +193,7 @@ describe("skill provider registry", () => {
     const calls: unknown[] = [];
     const registry = createSkillProviderRegistry({
       providers: [provider("p")],
-      sandboxFor: () => undefined,
+      workspaceFor: () => undefined,
       connect: async () => ({ execute: async () => (calls.push(1), ok()) }),
     });
     expect(await registry.skills("c1")).toEqual([]);
@@ -207,7 +207,7 @@ describe("skill provider registry", () => {
       {
         // The wait would hold the message for a minute if the cold check failed.
         providers: [provider("p", { waitSec: 60 })],
-        sandboxFor: () => ({ name: "sb", namespace: "ns" }),
+        workspaceFor: () => ({ name: "sb", namespace: "ns" }),
         ready: async () => podUp,
         connect: () => new Promise((resolve) => (finish = () => resolve({ execute: async () => answer(file("pdf")) }))),
       },
@@ -227,7 +227,7 @@ describe("skill provider registry", () => {
     const connected: unknown[] = [];
     const registry = createSkillProviderRegistry({
       providers: [provider("board", { command: undefined, brokerPath: "kanban/skills" })],
-      sandboxFor: () => ({ name: "sb", namespace: "ns" }),
+      workspaceFor: () => ({ name: "sb", namespace: "ns" }),
       ready: async () => false,
       connect: async () => (connected.push(1), { execute: async () => ok() }),
       fetchBroker: async (conv, path) => (fetched.push([conv, path]), JSON.stringify({ skills: [file("board-stages")] })),
@@ -256,7 +256,7 @@ describe("echo's sample provider", () => {
   it("runs under bash and is offered next to the deployment's skills", async () => {
     const registry = createSkillProviderRegistry({
       providers: [provider("echo.hello", { command: script })],
-      sandboxFor: () => ({ name: "sb", namespace: "ns" }),
+      workspaceFor: () => ({ name: "sb", namespace: "ns" }),
       connect: async () => localExec,
     });
     const files = await registry.skills("c1", "alice");

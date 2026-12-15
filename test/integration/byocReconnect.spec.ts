@@ -18,7 +18,7 @@ import {
 import "../../services/remote-agent/src/echoBackend.js";
 import { createSessionBridge, type SessionBridge } from "../../services/agent-host/src/bridge.js";
 import { createRemotePersonalizedProvider } from "../../services/agent-host/src/acp/remoteAgentRegistry.js";
-import { createSandboxExecBackend } from "../../services/agent-host/src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../services/agent-host/src/exec/workspaceExec.js";
 import { createFakeSandboxApi } from "../../services/agent-host/test/fakes/fakeSandboxApi.js";
 
 const SECRET = "integration-secret";
@@ -149,7 +149,7 @@ async function joinContainer(controllerUrl: string, opts: { pingTimeoutMs?: numb
 
 /** A conversation bridge whose only provider is the owner's container. */
 function byoConversation(controllerUrl: string, streamIdleMs?: number) {
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   const bridge: SessionBridge = createSessionBridge({
     config: {
       cwd: "/workspace",

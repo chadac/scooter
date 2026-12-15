@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 
-import { createSandboxExecBackend, type SandboxApiClient } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend, type SandboxApiClient } from "../../src/exec/workspaceExec.js";
 import type { ExecResult } from "../../src/types.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
 
@@ -10,7 +10,7 @@ describe("ExecBackend (agent-sandbox SDK)", () => {
   it("run() forwards to /execute and returns the result", async () => {
     const api = createFakeSandboxApi();
     api.whenExecute((command) => ({ stdout: `ran ${command}`, stderr: "", exitCode: 0 }));
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
 
     const res = await exec.run({ command: "echo", args: ["hi"] });
 
@@ -22,14 +22,14 @@ describe("ExecBackend (agent-sandbox SDK)", () => {
   it("readTextFile() maps to /download", async () => {
     const api = createFakeSandboxApi();
     api.setFile("/workspace/a.txt", "contents");
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
 
     expect(await exec.readTextFile("/workspace/a.txt")).toBe("contents");
   });
 
   it("writeTextFile() maps to /upload", async () => {
     const api = createFakeSandboxApi();
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
 
     await exec.writeTextFile("/workspace/b.txt", "data");
 
@@ -38,7 +38,7 @@ describe("ExecBackend (agent-sandbox SDK)", () => {
 
   it("writeBinaryFile() streams base64 (not a shell arg) and round-trips binary bytes", async () => {
     const api = createFakeSandboxApi();
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
     // NUL and high bytes that a UTF-8 string round-trip would corrupt.
     const bytes = Buffer.from([0x00, 0xff, 0x10, 0x89, 0x50, 0x4e, 0x47]);
     const b64 = bytes.toString("base64");
@@ -54,7 +54,7 @@ describe("ExecBackend (agent-sandbox SDK)", () => {
   it("spawn() streams incremental terminal output and an exit code", async () => {
     const api = createFakeSandboxApi();
     api.whenExecute(() => ({ stdout: "line1\nline2\n", stderr: "", exitCode: 0 }));
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
 
     const term = exec.spawn({ command: "seq", args: ["2"] });
     const chunks: string[] = [];
@@ -69,7 +69,7 @@ describe("ExecBackend (agent-sandbox SDK)", () => {
   it("concurrent spawns of the SAME command get DISTINCT terminal ids", () => {
     // Identical concurrent calls colliding on one id would clobber the ACP client's per-id terminal maps.
     const api = createFakeSandboxApi();
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
 
     const a = exec.spawn({ command: "bash", args: ["-c", "echo hi"] });
     const b = exec.spawn({ command: "bash", args: ["-c", "echo hi"] });
@@ -83,7 +83,7 @@ describe("ExecBackend (agent-sandbox SDK)", () => {
     const api = createFakeSandboxApi();
     let n = 0;
     api.whenExecute(() => ({ stdout: `out${n}`, stderr: "", exitCode: n++ }));
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
 
     const terms = [0, 1, 2].map(() => exec.spawn({ command: "bash", args: ["-c", "x"] }));
     const exits = await Promise.all(terms.map((t) => t.waitForExit()));
@@ -116,7 +116,7 @@ describe("ExecBackend kill before the exec starts (Stop during a sandbox cold st
 
   it("kill() settles the terminal without waiting for the pod", async () => {
     const pod = podWaitApi();
-    const exec = createSandboxExecBackend(pod.api, { commandTimeoutMs: 0 });
+    const exec = createWorkspaceExecBackend(pod.api, { commandTimeoutMs: 0 });
     const term = exec.spawn({ command: "sleep", args: ["20"] });
     const exitP = term.waitForExit();
     await term.kill();
@@ -131,7 +131,7 @@ describe("ExecBackend kill before the exec starts (Stop during a sandbox cold st
 
   it("kill() after the command finished keeps the real exit code", async () => {
     const pod = podWaitApi();
-    const exec = createSandboxExecBackend(pod.api, { commandTimeoutMs: 0 });
+    const exec = createWorkspaceExecBackend(pod.api, { commandTimeoutMs: 0 });
     const term = exec.spawn({ command: "true", args: [] });
     pod.release();
     await expect(term.waitForExit()).resolves.toEqual({ exitCode: 0 });
@@ -159,7 +159,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
   it("aborts a command that outruns the deadline and returns exit 124 + a timeout message", async () => {
     vi.useFakeTimers();
     try {
-      const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+      const exec = createWorkspaceExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
       const term = exec.spawn({ command: "grep", args: ["-r", "x", "/"] });
       const chunks: string[] = [];
       term.onOutput((c) => chunks.push(c));
@@ -180,7 +180,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
     vi.useFakeTimers();
     try {
       const api = { ...hangingApi(), waitingFor: () => "the sandbox pod has not been Ready for 5s" };
-      const exec = createSandboxExecBackend(api, { commandTimeoutMs: 5000 });
+      const exec = createWorkspaceExecBackend(api, { commandTimeoutMs: 5000 });
       const term = exec.spawn({ command: "echo", args: ["ok"] });
       const chunks: string[] = [];
       term.onOutput((c) => chunks.push(c));
@@ -205,7 +205,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
         async download() { return ""; },
         async upload() {},
       };
-      const exec = createSandboxExecBackend(api, { commandTimeoutMs: 5000 });
+      const exec = createWorkspaceExecBackend(api, { commandTimeoutMs: 5000 });
       const term = exec.spawn({ command: "echo", args: ["hi"] });
       const { exitCode } = await term.waitForExit();
       // Advancing past the deadline must not change the settled result.
@@ -219,7 +219,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
   it("a request's timeoutMs overrides the backend default, shorter or longer", async () => {
     vi.useFakeTimers();
     try {
-      const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+      const exec = createWorkspaceExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
       const short = exec.spawn({ command: "sleep", args: ["9"], timeoutMs: 1000 });
       const shortOut: string[] = [];
       short.onOutput((c) => shortOut.push(c));
@@ -253,7 +253,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
         async download() { return ""; },
         async upload() {},
       };
-      const exec = createSandboxExecBackend(api, { commandTimeoutMs: 5000 });
+      const exec = createWorkspaceExecBackend(api, { commandTimeoutMs: 5000 });
       const term = exec.spawn({ command: "sleep", args: ["60"] });
       const chunks: string[] = [];
       term.onOutput((c) => chunks.push(c));
@@ -269,7 +269,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
   it("run() gets the same default deadline as spawn()", async () => {
     vi.useFakeTimers();
     try {
-      const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+      const exec = createWorkspaceExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
       const resP = exec.run({ command: "sleep", args: ["7200"] });
       await vi.advanceTimersByTimeAsync(5000);
       const res = await resP;
@@ -283,7 +283,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
   it("run() honours a request's timeoutMs over the default", async () => {
     vi.useFakeTimers();
     try {
-      const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+      const exec = createWorkspaceExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
       let settled = false;
       const resP = exec.run({ command: "make", args: [], timeoutMs: 20_000 }).then((r) => ((settled = true), r));
       await vi.advanceTimersByTimeAsync(10_000);
@@ -296,7 +296,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
   });
 
   it("run() still ends on the caller's own abort", async () => {
-    const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
+    const exec = createWorkspaceExecBackend(hangingApi(), { commandTimeoutMs: 5000 });
     const ctl = new AbortController();
     const resP = exec.run({ command: "sleep", args: ["60"] }, ctl.signal);
     ctl.abort();
@@ -306,7 +306,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
   it("commandTimeoutMs=0 disables the timeout (a long command is not aborted by a timer)", async () => {
     vi.useFakeTimers();
     try {
-      const exec = createSandboxExecBackend(hangingApi(), { commandTimeoutMs: 0 });
+      const exec = createWorkspaceExecBackend(hangingApi(), { commandTimeoutMs: 0 });
       const term = exec.spawn({ command: "sleep", args: ["999"] });
       let settled = false;
       void term.waitForExit().then(() => (settled = true));
@@ -338,7 +338,7 @@ describe("writeBinaryFileLater", () => {
         return api.execute(req, signal);
       },
     };
-    const exec = createSandboxExecBackend(slow);
+    const exec = createWorkspaceExecBackend(slow);
     const written = exec.writeBinaryFileLater!("/workspace/uploads/a.bin", "QQ==");
     const ran = exec.run({ command: "cat", args: ["/workspace/uploads/a.bin"] });
     await Promise.resolve();
@@ -351,7 +351,7 @@ describe("writeBinaryFileLater", () => {
   it("a failed write rejects its own promise but doesn't block later calls", async () => {
     const api = createFakeSandboxApi();
     api.failUploadBinary(new Error("disk full"));
-    const exec = createSandboxExecBackend(api);
+    const exec = createWorkspaceExecBackend(api);
     await expect(exec.writeBinaryFileLater!("/workspace/uploads/a.bin", "QQ==")).rejects.toThrow("disk full");
     expect((await exec.run({ command: "true", args: [] })).exitCode).toBe(0);
   });

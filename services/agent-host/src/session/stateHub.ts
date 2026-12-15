@@ -83,13 +83,13 @@ export function createStateHub(producers: readonly StateProducer[] = []): StateH
 }
 
 /** The `sandbox` topic's value. */
-interface SandboxTopic {
+interface WorkspaceTopic {
   status: string;
   ready: boolean;
   services: unknown[];
 }
 
-export interface SandboxWatcherDeps {
+export interface WorkspaceWatcherDeps {
   /** Read every tick, so keep it in memory; "unknown" if absent. */
   status(conversationId: string): Promise<string>;
   /** Asked only while status is "running". */
@@ -102,18 +102,18 @@ export interface SandboxWatcherDeps {
 }
 
 /** The built-in `sandbox` topic: one probe loop per watched conversation. */
-export function sandboxWatcher(deps: SandboxWatcherDeps): StateProducer {
+export function workspaceWatcher(deps: WorkspaceWatcherDeps): StateProducer {
   const startingMs = deps.startingMs ?? 2_000;
   const runningMs = deps.runningMs ?? 5_000;
 
   return (conversationId, publish) => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let last: SandboxTopic | undefined;
+    let last: WorkspaceTopic | undefined;
     let inFlight: Promise<void> | undefined;
     let again = false;
 
-    const read = async (): Promise<SandboxTopic> => {
+    const read = async (): Promise<WorkspaceTopic> => {
       const status = await deps.status(conversationId).catch(() => "unknown");
       if (status !== "running") return { status, ready: false, services: [] };
       const ready = await deps.ready(conversationId).catch(() => false);
@@ -121,7 +121,7 @@ export function sandboxWatcher(deps: SandboxWatcherDeps): StateProducer {
       return { status, ready, services };
     };
 
-    const periodFor = (v: SandboxTopic) => (v.ready ? runningMs : startingMs);
+    const periodFor = (v: WorkspaceTopic) => (v.ready ? runningMs : startingMs);
 
     const tick = (): Promise<void> => {
       // A nudge mid-read re-reads after, so the action's result lands.

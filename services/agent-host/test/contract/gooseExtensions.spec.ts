@@ -89,7 +89,7 @@ describe("createAcpClient's goose sessions", () => {
       args: ["-e", fakeGoose(extra)],
       env: {},
       exec: {} as ExecBackend,
-      sandboxTools: { server: sandbox, timeoutS: 1860 },
+      workspaceTools: { server: sandbox, timeoutS: 1860 },
     });
 
   it("opens a session that has only the offered servers and the sandbox tools", async () => {

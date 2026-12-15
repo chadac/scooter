@@ -19,7 +19,7 @@ const (
 	ns          = "scooter"
 	webhooks    = "system:serviceaccount:scooter:agent-webhooks"
 	broker      = "system:serviceaccount:scooter:agent-broker"
-	sandboxUser = "system:serviceaccount:scooter:sandbox-abc123"
+	workspaceUser = "system:serviceaccount:scooter:sandbox-abc123"
 )
 
 // fakeReview knows token -> username; "boom" errors; anything else is rejected.
@@ -78,13 +78,13 @@ func TestVerifierCachesDefiniteVerdictsOnly(t *testing.T) {
 func TestResolve(t *testing.T) {
 	calls := 0
 	v := NewVerifier(fakeReview(&calls, map[string]string{
-		"webhooks": webhooks, "broker": broker, "sandbox": sandboxUser,
+		"webhooks": webhooks, "broker": broker, "sandbox": workspaceUser,
 		"stranger": "system:serviceaccount:other:sandbox-abc123",
 	}))
 	p := Policy{
 		Services:         map[string]bool{broker: true},
 		Asserters:        map[string]bool{webhooks: true},
-		SandboxNamespace: ns,
+		WorkspaceNamespace: ns,
 	}
 	user := map[string]string{UserHeader: "chadac", EmailHeader: "chad@example.com"}
 	ctx := context.Background()
@@ -101,7 +101,7 @@ func TestResolve(t *testing.T) {
 		{"a non-asserter's user header is ignored", req("broker", user),
 			Principal{Kind: KindService, ServiceAccount: broker}, nil, 0},
 		{"a sandbox is bound to its id and cannot name a user", req("sandbox", user),
-			Principal{Kind: KindSandbox, ServiceAccount: sandboxUser, SandboxID: "abc123"}, nil, 0},
+			Principal{Kind: KindSandbox, ServiceAccount: workspaceUser, WorkspaceID: "abc123"}, nil, 0},
 		{"a sandbox SA in another namespace is refused", req("stranger", nil), Principal{}, ErrNotAllowed, 403},
 		{"no token", req("", user), Principal{}, ErrNoToken, 401},
 		{"forged token", req("forged", nil), Principal{}, ErrUnauthenticated, 401},
@@ -129,9 +129,9 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-func TestSandboxIDNeedsANamespace(t *testing.T) {
-	if _, ok := SandboxID(sandboxUser, ""); ok {
-		t.Fatal("an empty SandboxNamespace must admit no sandbox")
+func TestWorkspaceIDNeedsANamespace(t *testing.T) {
+	if _, ok := WorkspaceID(workspaceUser, ""); ok {
+		t.Fatal("an empty WorkspaceNamespace must admit no sandbox")
 	}
 }
 

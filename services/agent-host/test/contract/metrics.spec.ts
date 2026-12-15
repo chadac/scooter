@@ -65,7 +65,7 @@ describe("metrics sink", () => {
     const n = noopMetrics();
     n.runStarted({ conversationId: "c", model: "m" });
     n.runFinished({ conversationId: "c", model: "m", acpSessionId: "s", durationMs: 1, outcome: "ok" });
-    n.setSandboxCounts({ running: 1, suspended: 2 });
+    n.setWorkspaceCounts({ running: 1, suspended: 2 });
     await expect(n.shutdown()).resolves.toBeUndefined();
   });
 
@@ -192,7 +192,7 @@ describe("metrics sink", () => {
 
   it("reports sandbox population as a gauge", async () => {
     const { sink, reader, exporter } = setup({ prices: {}, usageReader: undefined });
-    sink.setSandboxCounts({ running: 3, suspended: 5 });
+    sink.setWorkspaceCounts({ running: 3, suspended: 5 });
 
     const points = await collect(reader, exporter);
     const gauges = points.filter((p) => p.name === "agent_sandboxes");

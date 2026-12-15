@@ -46,7 +46,7 @@ prefix:
     };
   };
   # Per-conversation service origins, so e2e-full drives the router's sandbox listener
-  # and its direct-to-pod path. No DNS or certificate: test/e2e/support/sandboxEdge.mjs
+  # and its direct-to-pod path. No DNS or certificate: test/e2e/support/workspaceEdge.mjs
   # plays the wildcard Ingress and Chromium resolves `*.sandbox.e2e.test` to it.
   ingress.workspaceDomain = "sandbox.e2e.test";
   # echo's sample provider, since echo ships to no cluster (skill-providers.spec.ts).

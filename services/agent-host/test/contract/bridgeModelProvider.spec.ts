@@ -11,7 +11,7 @@ import type { AcpProvider } from "../../src/acp/provider.js";
 import { catalogFromEnv } from "../../src/agent/models.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const BRIDGE_CONFIG = {
@@ -28,7 +28,7 @@ const CATALOG = catalogFromEnv({
   ]),
 } as never);
 
-function sessionRecordingAgent(exec: ReturnType<typeof createSandboxExecBackend>) {
+function sessionRecordingAgent(exec: ReturnType<typeof createWorkspaceExecBackend>) {
   const agent = createFakeAcpAgent();
   agent.setScript([
     { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } },
@@ -52,7 +52,7 @@ function sessionRecordingAgent(exec: ReturnType<typeof createSandboxExecBackend>
 
 describe("per-provider model resolution", () => {
   it("a Bedrock choice reaches the goose session but NOT the byoc one — which gets ITS default", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const goose = sessionRecordingAgent(exec);
     const byoc = sessionRecordingAgent(exec);
 
@@ -78,7 +78,7 @@ describe("per-provider model resolution", () => {
   });
 
   it("no catalog (legacy deployment) passes the conversation model through untouched", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const agent = sessionRecordingAgent(exec);
     const bridge = createSessionBridge({
       config: BRIDGE_CONFIG, exec, acpClient: agent.client, model: "anything-goes",

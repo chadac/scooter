@@ -19,11 +19,11 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 import { createK8sProvisioner } from "../../services/agent-host/src/session/k8sProvisioner.js";
 import { resolvePodTarget } from "../../services/agent-host/src/exec/k8sExec.js";
-import { connectSandbox } from "../../services/agent-host/src/exec/sandboxExec.js";
+import { connectWorkspace } from "../../services/agent-host/src/exec/workspaceExec.js";
 import { createWake, createWebServiceProxy } from "../../services/agent-host/src/proxy/webServiceProxy.js";
 import { ANONYMOUS_USER } from "../../services/agent-host/src/auth/identity.js";
 import { createWebServiceRegistry } from "../../services/agent-host/src/proxy/webServiceRegistry.js";
-import { createSessionManager, type SandboxProvisioner, type SessionManager } from "../../services/agent-host/src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner, type SessionManager } from "../../services/agent-host/src/session/manager.js";
 import { createFileConversationStore } from "../../services/agent-host/src/session/fileStore.js";
 import type { ConversationRecord } from "../../services/agent-host/src/session/conversationRegistry.js";
 import type { SandboxRef, SessionId } from "../../services/agent-host/src/types.js";
@@ -46,7 +46,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
   const id = "wsbringup01";
   const base = `/c/${id}/terminal`;
   let cluster: Cluster;
-  let provisioner: SandboxProvisioner;
+  let provisioner: WorkspaceProvisioner;
   let sessions: SessionManager;
   let ref: SandboxRef;
   let stateDir: string;
@@ -55,7 +55,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
 
   beforeAll(async () => {
     cluster = await withCluster({ installController: true, namespace: NS });
-    provisioner = createK8sProvisioner({ namespace: NS, sandboxImage: IMAGE });
+    provisioner = createK8sProvisioner({ namespace: NS, workspaceImage: IMAGE });
     stateDir = mkdtempSync(join(tmpdir(), "ws-bringup-"));
 
     const record: ConversationRecord = {
@@ -82,8 +82,8 @@ maybe("web-service bring-up from the browser (real pod)", () => {
 
     // Wired as index.ts wires it.
     const registry = createWebServiceRegistry({
-      sandboxFor: (cid) => sessions.get(cid as SessionId)?.sandbox,
-      connect: (r) => connectSandbox(r),
+      workspaceFor: (cid) => sessions.get(cid as SessionId)?.sandbox,
+      connect: (r) => connectWorkspace(r),
     });
     const proxy = createWebServiceProxy({
       sessions,

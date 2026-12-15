@@ -1,7 +1,7 @@
 /** An in-memory fake of the agent-sandbox runtime API for ExecBackend tests. */
 
 import type { ExecRequest, ExecResult } from "../../src/types.js";
-import type { SandboxApiClient } from "../../src/exec/sandboxExec.js";
+import type { SandboxApiClient } from "../../src/exec/workspaceExec.js";
 
 export interface FakeSandboxApi extends SandboxApiClient {
   setFile(path: string, content: string): void;

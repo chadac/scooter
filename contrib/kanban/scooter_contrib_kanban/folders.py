@@ -17,7 +17,7 @@ import httpx
 
 from scooter_lib.svcauth import TokenSource
 
-from .keys import sandbox_key
+from .keys import workspace_key
 
 
 class FolderError(Exception):
@@ -114,7 +114,7 @@ class RouterFolders:
         sandbox = (view.get("sandbox") or {}).get("name") or ""
         return Conversation(
             id=str(view["id"]), owner=str(view["owner"]), title=str(view.get("title") or ""),
-            key=sandbox_key(sandbox) if sandbox else key,
+            key=workspace_key(sandbox) if sandbox else key,
         )
 
     async def filed(self, owner: str) -> dict[str, str]:

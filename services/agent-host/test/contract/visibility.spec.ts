@@ -109,7 +109,7 @@ function setup(initial: Partial<Conversation> = {}, opts: { readAccessFails?: bo
   const sessions = {
     get: (id: string) => convs.get(id),
     ensureReadable: vi.fn(async (id: string) => convs.has(id)),
-    getBySandboxKey: vi.fn(async (h: string) => [...convs.values()].find((c) => `short-${c.id}` === h)),
+    getByWorkspaceKey: vi.fn(async (h: string) => [...convs.values()].find((c) => `short-${c.id}` === h)),
     enqueueByThread: vi.fn(async () => {}),
     start: vi.fn(async (threadId: string, model?: string, owner?: string, o?: { visibility?: Visibility }) => {
       const c = conv({ id: threadId, threadId, model, owner, visibility: o?.visibility });
@@ -145,7 +145,7 @@ function setup(initial: Partial<Conversation> = {}, opts: { readAccessFails?: bo
     accessCheck,
     serviceCaller: async (req) => req.headers[SERVICE_HEADER] === "1",
     authorStore: opts.authorStore,
-    writeSandboxFile: async (_id, f) => `${f.dir}/${f.name}`,
+    writeWorkspaceFile: async (_id, f) => `${f.dir}/${f.name}`,
   });
   return { api, sessions, convs };
 }

@@ -36,7 +36,7 @@ function fakeKc(opts: { modePatchError?: number; sandboxGetError?: number } = {}
 }
 
 const provisioner = (kc: never) =>
-  createK8sProvisioner({ namespace: "agent-manager", sandboxImage: "img", kubeConfig: kc });
+  createK8sProvisioner({ namespace: "agent-manager", workspaceImage: "img", kubeConfig: kc });
 
 describe("k8sProvisioner.resume — a GONE Sandbox is recreated", () => {
   it("THE REGRESSION: a 404 on the mode patch recreates the Sandbox instead of throwing", async () => {
@@ -63,7 +63,7 @@ describe("k8sProvisioner.resume — a GONE Sandbox is recreated", () => {
   });
 
   it("recreating derives the conversation id from the Sandbox name", async () => {
-    // sandboxName is `conv-${id}`, so the recreate must strip that prefix.
+    // workspaceName is `conv-${id}`, so the recreate must strip that prefix.
     const { kc } = fakeKc({ modePatchError: 404 });
     const ref = await provisioner(kc).resume({ name: "conv-abc", namespace: "agent-manager" }, "thread-1");
     expect(ref.name).toBe("conv-abc");

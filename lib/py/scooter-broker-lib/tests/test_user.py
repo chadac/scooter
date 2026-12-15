@@ -37,7 +37,7 @@ def test_the_relayed_user_reaches_the_route():
     assert res.json() == {"user": "alice"}
 
 
-def test_a_sandbox_is_refused():
+def test_a_workspace_is_refused():
     ident = Identity(conversation_id="c1", namespace="ns", service_account="sandbox-c1")
     res = _app(ident).get("/echo/user/me", headers={"X-Scooter-User": "alice"})
     assert res.status_code == 403
@@ -53,6 +53,6 @@ def test_the_relayed_user_gets_a_grant_to_their_own_secrets():
     assert _app(ident).get("/echo/user/grant").json() == {"user": "alice", "via": "settings-session"}
 
 
-def test_a_sandbox_gets_no_settings_grant():
+def test_a_workspace_gets_no_settings_grant():
     ident = Identity(conversation_id="c1", namespace="ns", service_account="sandbox-c1")
     assert _app(ident).get("/echo/user/grant", headers={"X-Scooter-User": "alice"}).status_code == 403

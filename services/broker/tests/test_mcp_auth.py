@@ -146,7 +146,7 @@ async def test_fails_closed_when_no_conv_token_secret_is_configured(_as, monkeyp
 
 # --- the sandbox path -------------------------------------------------------------
 
-async def test_a_sandbox_sa_resolves_from_its_own_name(_as):
+async def test_a_workspace_sa_resolves_from_its_own_name(_as):
     """No conversation token is needed, since the SA name already binds it to one conversation."""
     _as("system:serviceaccount:scooter:sandbox-conv-9")
     identity = await auth_mod.authenticate_mcp(_request())
@@ -154,13 +154,13 @@ async def test_a_sandbox_sa_resolves_from_its_own_name(_as):
     assert identity.owner is None
 
 
-async def test_a_sandbox_may_present_a_matching_conversation_token(_as):
+async def test_a_workspace_may_present_a_matching_conversation_token(_as):
     _as("system:serviceaccount:scooter:sandbox-conv-9")
     identity = await auth_mod.authenticate_mcp(_request(_conv_token("conv-9")))
     assert identity.conversation_id == "conv-9"
 
 
-async def test_a_sandbox_from_another_namespace_is_refused(_as, monkeypatch):
+async def test_a_workspace_from_another_namespace_is_refused(_as, monkeypatch):
     _as("system:serviceaccount:somewhere-else:sandbox-conv-9")
     with pytest.raises(HTTPException) as e:
         await auth_mod.authenticate_mcp(_request())
@@ -217,7 +217,7 @@ async def test_rest_approver_alone_cannot_act_as_a_conversation(_as, monkeypatch
     assert identity.conversation_id == ""
 
 
-async def test_rest_sandbox_conversation_token_is_ignored(_as):
+async def test_rest_workspace_conversation_token_is_ignored(_as):
     """A sandbox's identity is its SA name; a token for another conversation changes nothing."""
     _as("system:serviceaccount:scooter:sandbox-conv-a")
     identity = await auth_mod.authenticate(_request(_conv_token("conv-b")))

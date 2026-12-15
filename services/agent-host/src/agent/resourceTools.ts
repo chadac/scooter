@@ -6,38 +6,38 @@
  */
 
 import type { ToolResult } from "./mcpServer.js";
-import { validateResources, InvalidResourceError, type SandboxResources } from "../session/resources.js";
-import type { SandboxSizePreset } from "../session/resources.js";
-import type { PendingRestart, SandboxRestartResult, WebActivity } from "../session/manager.js";
+import { validateResources, InvalidResourceError, type WorkspaceResources } from "../session/resources.js";
+import type { WorkspaceSizePreset } from "../session/resources.js";
+import type { PendingRestart, WorkspaceRestartResult, WebActivity } from "../session/manager.js";
 import { formatError, logger } from "../log.js";
 import { workspaceLine, type WorkspaceToolsWiring } from "./workspaceTools.js";
 
 const log = logger("resourceTools");
 
 /** What the resource tools need from the agent-host. */
-export interface SandboxResourceToolsWiring {
+export interface WorkspaceResourceToolsWiring {
   /** This conversation's stored size spec from the broker, `{}` when nothing is stored. */
-  currentResources(conversationId: string): SandboxResources | Promise<SandboxResources>;
+  currentResources(conversationId: string): WorkspaceResources | Promise<WorkspaceResources>;
   /** Write a preset name or raw resources to the broker, which applies it on the next sandbox restart; rejects if the write fails. */
-  setResources(conversationId: string, resources: SandboxResources | { size: string }): Promise<boolean>;
+  setResources(conversationId: string, resources: WorkspaceResources | { size: string }): Promise<boolean>;
   /** The named sandbox size presets and the default preset name, from the broker. */
-  availableSizes?(): Promise<{ sizes: Record<string, SandboxSizePreset>; default: string | null }>;
+  availableSizes?(): Promise<{ sizes: Record<string, WorkspaceSizePreset>; default: string | null }>;
   /** Restarts onto the current image and size; enables restart_workspace. */
-  restartSandbox?(conversationId: string): Promise<SandboxRestartResult>;
+  restartWorkspace?(conversationId: string): Promise<WorkspaceRestartResult>;
   /** Stops the pod, keeping the turn alive; enables stop_workspace. */
-  stopSandbox?(conversationId: string): Promise<{ deferred: boolean; pending?: PendingRestart }>;
+  stopWorkspace?(conversationId: string): Promise<{ deferred: boolean; pending?: PendingRestart }>;
   /** Latest web-service traffic; enables the stop/restart in-use guard. */
   webActivity?(conversationId: string): Promise<WebActivity | undefined>;
   /** Shows the user a note in the conversation. */
   notifyUser?(conversationId: string, text: string): void;
   /** Waits for a Ready pod; undefined when Ready, else why not. Enables wait_for_workspace. */
-  waitForSandbox?(conversationId: string, timeoutMs: number): Promise<string | undefined>;
+  waitForWorkspace?(conversationId: string, timeoutMs: number): Promise<string | undefined>;
   /** Lets the agent grow /workspace; enables expand_workspace. */
   workspace?: WorkspaceToolsWiring;
 }
 
 /** The set_workspace_resources tool input, either a preset name (size) or flat raw resources where an omitted dimension keeps its current value. */
-export interface SetSandboxResourcesArgs {
+export interface SetWorkspaceResourcesArgs {
   size?: string;
   requestCpu?: string;
   requestMemory?: string;
@@ -57,8 +57,8 @@ function sideLine(q: { cpu?: string; memory?: string; gpu?: number } | undefined
   return parts.length ? parts.join(", ") : "(default)";
 }
 
-/** Fold the flat tool args into the nested SandboxResources shape, dropping sides with nothing set. */
-function argsToResources(args: SetSandboxResourcesArgs): SandboxResources {
+/** Fold the flat tool args into the nested WorkspaceResources shape, dropping sides with nothing set. */
+function argsToResources(args: SetWorkspaceResourcesArgs): WorkspaceResources {
   const requests: { cpu?: string; memory?: string; gpu?: number } = {};
   const limits: { cpu?: string; memory?: string; gpu?: number } = {};
   if (args.requestCpu !== undefined) requests.cpu = args.requestCpu;
@@ -67,15 +67,15 @@ function argsToResources(args: SetSandboxResourcesArgs): SandboxResources {
   if (args.limitCpu !== undefined) limits.cpu = args.limitCpu;
   if (args.limitMemory !== undefined) limits.memory = args.limitMemory;
   if (args.limitGpu !== undefined) limits.gpu = args.limitGpu;
-  const r: SandboxResources = {};
+  const r: WorkspaceResources = {};
   if (Object.keys(requests).length) r.requests = requests;
   if (Object.keys(limits).length) r.limits = limits;
   return r;
 }
 
 /** show_workspace_resources: render the conversation's stored broker size spec. */
-export async function handleShowSandboxResources(
-  deps: SandboxResourceToolsWiring,
+export async function handleShowWorkspaceResources(
+  deps: WorkspaceResourceToolsWiring,
   conversationId: string,
 ): Promise<ToolResult> {
   const r = await deps.currentResources(conversationId);
@@ -122,17 +122,17 @@ export async function handleShowSandboxResources(
           workspace +
           presetLines +
           "\nChange them with set_workspace_resources (applies on the next workspace restart" +
-            (deps.restartSandbox ? "; call restart_workspace to apply it now)." : ")."),
+            (deps.restartWorkspace ? "; call restart_workspace to apply it now)." : ")."),
       },
     ],
   };
 }
 
 /** set_workspace_resources: validate a preset name or raw resources, then write the broker size spec, returning isError with the exact issue on a bad input. */
-export async function handleSetSandboxResources(
-  deps: SandboxResourceToolsWiring,
+export async function handleSetWorkspaceResources(
+  deps: WorkspaceResourceToolsWiring,
   conversationId: string,
-  args: SetSandboxResourcesArgs,
+  args: SetWorkspaceResourcesArgs,
 ): Promise<ToolResult> {
   if (args.size) {
     // Validate the preset exists when available sizes can be queried.
@@ -200,7 +200,7 @@ export async function handleSetSandboxResources(
 export const WEB_ACTIVE_WINDOW_MS = 2 * 60_000;
 
 /** Recent web-service use; a failed read counts as idle. */
-async function webInUse(deps: SandboxResourceToolsWiring, conversationId: string): Promise<WebActivity | undefined> {
+async function webInUse(deps: WorkspaceResourceToolsWiring, conversationId: string): Promise<WebActivity | undefined> {
   const w = await deps.webActivity?.(conversationId).catch(() => undefined);
   return w && Date.now() - w.at < WEB_ACTIVE_WINDOW_MS ? w : undefined;
 }
@@ -226,8 +226,8 @@ function inUseRefusal(w: WebActivity, action: "stopped" | "restarted", instead: 
 }
 
 /** Hint appended to set_workspace_resources when restart is available. */
-function applyNowHint(deps: SandboxResourceToolsWiring): string {
-  return deps.restartSandbox
+function applyNowHint(deps: WorkspaceResourceToolsWiring): string {
+  return deps.restartWorkspace
     ? " To apply it now, save your work and call restart_workspace (running processes, background jobs and web services stop)."
     : "";
 }
@@ -245,19 +245,19 @@ function pendingLine(p: PendingRestart | undefined): string {
 }
 
 /** restart_workspace: cycle the pod and wait for it. */
-export async function handleRestartSandbox(
-  deps: SandboxResourceToolsWiring,
+export async function handleRestartWorkspace(
+  deps: WorkspaceResourceToolsWiring,
   conversationId: string,
   args: { force?: boolean } = {},
 ): Promise<ToolResult> {
-  if (!deps.restartSandbox) return { isError: true, content: [{ type: "text", text: "Workspace restart is not available here." }] };
+  if (!deps.restartWorkspace) return { isError: true, content: [{ type: "text", text: "Workspace restart is not available here." }] };
   const inUse = await webInUse(deps, conversationId);
   if (inUse && !args.force) {
     return inUseRefusal(inUse, "restarted", "Tell the user what the restart is for and let them run it, or carry on without it.");
   }
-  let r: SandboxRestartResult;
+  let r: WorkspaceRestartResult;
   try {
-    r = await deps.restartSandbox(conversationId);
+    r = await deps.restartWorkspace(conversationId);
   } catch (e) {
     return { isError: true, content: [{ type: "text", text: `Could not restart the sandbox: ${(e as Error).message}` }] };
   }
@@ -277,19 +277,19 @@ export async function handleRestartSandbox(
 }
 
 /** stop_workspace: stop the pod; the next sandbox call restarts it. */
-export async function handleStopSandbox(
-  deps: SandboxResourceToolsWiring,
+export async function handleStopWorkspace(
+  deps: WorkspaceResourceToolsWiring,
   conversationId: string,
   args: { force?: boolean } = {},
 ): Promise<ToolResult> {
-  if (!deps.stopSandbox) return { isError: true, content: [{ type: "text", text: "Stopping the workspace is not available here." }] };
+  if (!deps.stopWorkspace) return { isError: true, content: [{ type: "text", text: "Stopping the workspace is not available here." }] };
   const inUse = await webInUse(deps, conversationId);
   if (inUse && !args.force) {
     return inUseRefusal(inUse, "stopped", "Leave it running; the idle timeout suspends it after they leave, so just end your turn.");
   }
   let r: { deferred: boolean; pending?: PendingRestart };
   try {
-    r = await deps.stopSandbox(conversationId);
+    r = await deps.stopWorkspace(conversationId);
   } catch (e) {
     return { isError: true, content: [{ type: "text", text: `Could not stop the sandbox: ${(e as Error).message}` }] };
   }
@@ -303,19 +303,19 @@ export async function handleStopSandbox(
   return { content: [{ type: "text", text: lines.join("\n") }] };
 }
 
-export const WAIT_FOR_SANDBOX_DEFAULT_SECONDS = 120;
-export const WAIT_FOR_SANDBOX_MAX_SECONDS = 600;
+export const WAIT_FOR_WORKSPACE_DEFAULT_SECONDS = 120;
+export const WAIT_FOR_WORKSPACE_MAX_SECONDS = 600;
 
 /** wait_for_workspace: block until the pod is Ready or the timeout passes. */
-export async function handleWaitForSandbox(
-  deps: SandboxResourceToolsWiring,
+export async function handleWaitForWorkspace(
+  deps: WorkspaceResourceToolsWiring,
   conversationId: string,
   args: { timeout_seconds?: number },
 ): Promise<ToolResult> {
-  if (!deps.waitForSandbox) return { isError: true, content: [{ type: "text", text: "Waiting for the workspace is not available here." }] };
-  const seconds = args.timeout_seconds ?? WAIT_FOR_SANDBOX_DEFAULT_SECONDS;
+  if (!deps.waitForWorkspace) return { isError: true, content: [{ type: "text", text: "Waiting for the workspace is not available here." }] };
+  const seconds = args.timeout_seconds ?? WAIT_FOR_WORKSPACE_DEFAULT_SECONDS;
   const started = Date.now();
-  const notReady = await deps.waitForSandbox(conversationId, seconds * 1000);
+  const notReady = await deps.waitForWorkspace(conversationId, seconds * 1000);
   if (notReady === undefined) {
     return { content: [{ type: "text", text: `Workspace ready (waited ${Math.round((Date.now() - started) / 1000)}s).` }] };
   }

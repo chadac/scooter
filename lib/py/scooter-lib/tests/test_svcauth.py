@@ -7,14 +7,14 @@ import asyncio
 import pytest
 
 from scooter_lib.svcauth import (
-    CACHE_TTL_S, AuthError, Policy, Review, TokenSource, Verifier, bearer_token, parse_allowlist, sandbox_id,
+    CACHE_TTL_S, AuthError, Policy, Review, TokenSource, Verifier, bearer_token, parse_allowlist, workspace_id,
 )
 
 NS = "scooter"
 WEBHOOKS = f"system:serviceaccount:{NS}:agent-webhooks"
 BROKER = f"system:serviceaccount:{NS}:agent-broker"
-SANDBOX = f"system:serviceaccount:{NS}:sandbox-abc123"
-KNOWN = {"wh": WEBHOOKS, "br": BROKER, "sb": SANDBOX, "other": "system:serviceaccount:other:sandbox-x"}
+WORKSPACE = f"system:serviceaccount:{NS}:sandbox-abc123"
+KNOWN = {"wh": WEBHOOKS, "br": BROKER, "sb": WORKSPACE, "other": "system:serviceaccount:other:sandbox-x"}
 
 
 class _Fake:
@@ -74,9 +74,9 @@ def test_a_plain_service_cannot_name_a_user() -> None:
     assert (p.kind, p.user, p.email) == ("service", "", "")
 
 
-def test_a_sandbox_binds_to_its_id_only_in_the_namespace() -> None:
+def test_a_workspace_binds_to_its_id_only_in_the_namespace() -> None:
     p = _resolve(_auth("sb", **USER))
-    assert (p.kind, p.sandbox_id, p.user) == ("sandbox", "abc123", "")
+    assert (p.kind, p.workspace_id, p.user) == ("sandbox", "abc123", "")
     with pytest.raises(AuthError) as e:
         _resolve(_auth("other"))
     assert (e.value.code, e.value.status) == ("not-allowed", 403)
@@ -96,9 +96,9 @@ def test_rejections(headers: dict[str, str], code: str, status: int) -> None:
 def test_helpers() -> None:
     assert bearer_token({"authorization": "bearer  t "}) == "t"
     assert bearer_token({"authorization": "Basic t"}) == ""
-    assert sandbox_id(SANDBOX, NS) == "abc123"
-    assert sandbox_id(SANDBOX, "") == ""
-    assert sandbox_id(BROKER, NS) == ""
+    assert workspace_id(WORKSPACE, NS) == "abc123"
+    assert workspace_id(WORKSPACE, "") == ""
+    assert workspace_id(BROKER, NS) == ""
 
 
 def test_token_source_rereads_a_rotated_token(tmp_path) -> None:

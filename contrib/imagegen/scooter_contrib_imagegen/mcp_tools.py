@@ -17,7 +17,7 @@ import jsonschema
 from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult
 
 from .manifest import Backend, BackendManifest, GenerateRequest, ModelManifest
-from .sandbox_io import SandboxIOError, read_reference_image, write_image
+from .workspace_io import WorkspaceIOError, read_reference_image, write_image
 from .selectors import BackendCandidate, Selector, Usage
 from .store import GenerationStore
 
@@ -121,7 +121,7 @@ def build_generate_image_tool(
         if reference_image_path:
             try:
                 reference_bytes = await read_reference_image(agent_host_url, conversation_id, reference_image_path)
-            except SandboxIOError as e:
+            except WorkspaceIOError as e:
                 return ToolResult.error(f"Could not read reference_image_path {reference_image_path!r}: {e}")
 
         single_candidate = backend is not None
@@ -170,7 +170,7 @@ def build_generate_image_tool(
                     )
                     for i, data in enumerate(images)
                 ]
-            except SandboxIOError as e:
+            except WorkspaceIOError as e:
                 # The image was made but could not be delivered; do not record usage for a
                 # generation the agent cannot see, and do not retry another backend for it.
                 return ToolResult.error(f"{candidate.name} generated the image but it could not be saved: {e}")

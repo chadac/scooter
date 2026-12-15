@@ -70,7 +70,7 @@ class Principal:
 
     kind: Kind
     service_account: str
-    sandbox_id: str = ""
+    workspace_id: str = ""
     user: str = ""
     email: str = ""
 
@@ -141,9 +141,9 @@ class Verifier:
             )
         if sa in policy.services:
             return Principal(kind="service", service_account=sa)
-        sid = sandbox_id(sa, policy.workspace_namespace)
+        sid = workspace_id(sa, policy.workspace_namespace)
         if sid:
-            return Principal(kind="sandbox", service_account=sa, sandbox_id=sid)
+            return Principal(kind="sandbox", service_account=sa, workspace_id=sid)
         raise AuthError("not-allowed", f"caller not allowed: {sa}", sa)
 
 
@@ -159,17 +159,17 @@ def bearer_token(headers: Mapping[str, str]) -> str:
     return v[len("bearer "):].strip()
 
 
-_SANDBOX_SA = re.compile(r"^sandbox-([a-z0-9][a-z0-9-]*)$")
+_WORKSPACE_SA = re.compile(r"^sandbox-([a-z0-9][a-z0-9-]*)$")
 
 
-def sandbox_id(username: str, namespace: str) -> str:
+def workspace_id(username: str, namespace: str) -> str:
     """Extracts `<id>` from `sandbox-<id>`, only within namespace; "" otherwise."""
     if not namespace:
         return ""
     prefix = f"system:serviceaccount:{namespace}:"
     if not username.startswith(prefix):
         return ""
-    m = _SANDBOX_SA.match(username[len(prefix):])
+    m = _WORKSPACE_SA.match(username[len(prefix):])
     return m.group(1) if m else ""
 
 

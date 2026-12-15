@@ -11,7 +11,7 @@ from conversation_controller.reconcile import (
     reconcile,
     find_orphans,
     find_expired_overlays,
-    find_expired_sandboxes,
+    find_expired_workspaces,
     desired_replicas,
     demand_of,
     Detach,
@@ -100,22 +100,22 @@ def test_orphan_is_unreferenced_and_past_grace():
     assert find_orphans(sbs, referenced={"conv-a"}, grace_seconds=600) == ["conv-b"]
 
 
-def test_young_unreferenced_sandbox_is_spared_by_grace():
+def test_young_unreferenced_workspace_is_spared_by_grace():
     sbs = [SandboxRef("conv-new", age_seconds=30)]
     assert find_orphans(sbs, referenced=set(), grace_seconds=600) == []
 
 
-def test_old_unreferenced_sandbox_at_grace_boundary_is_reaped():
+def test_old_unreferenced_workspace_at_grace_boundary_is_reaped():
     sbs = [SandboxRef("conv-x", age_seconds=600)]
     assert find_orphans(sbs, referenced=set(), grace_seconds=600) == ["conv-x"]
 
 
-def test_referenced_sandbox_never_reaped_regardless_of_age():
+def test_referenced_workspace_never_reaped_regardless_of_age():
     sbs = [SandboxRef("conv-a", age_seconds=999999)]
     assert find_orphans(sbs, referenced={"conv-a"}, grace_seconds=600) == []
 
 
-def test_no_sandboxes_no_orphans():
+def test_no_workspaces_no_orphans():
     assert find_orphans([], referenced=set(), grace_seconds=600) == []
 
 
@@ -241,7 +241,7 @@ def test_subagent_re_pins_when_parent_moved():
 from conversation_controller.reconcile import MarkSuspended
 
 
-def test_assigned_but_sandbox_suspended_is_marked_suspended():
+def test_assigned_but_workspace_suspended_is_marked_suspended():
     a = reconcile(
         conv(host="a", phase="Assigned", gen=1, sandbox_mode="Suspended"),
         [Pod("a", True)], {"a": 1}, cap=10,
@@ -249,7 +249,7 @@ def test_assigned_but_sandbox_suspended_is_marked_suspended():
     assert isinstance(a, MarkSuspended)
 
 
-def test_pending_but_sandbox_suspended_is_marked_suspended():
+def test_pending_but_workspace_suspended_is_marked_suspended():
     a = reconcile(
         conv(phase="Pending", sandbox_mode="Suspended"),
         [Pod("a", True)], {}, cap=10,
@@ -257,7 +257,7 @@ def test_pending_but_sandbox_suspended_is_marked_suspended():
     assert isinstance(a, MarkSuspended)
 
 
-def test_assigned_with_running_sandbox_is_untouched():
+def test_assigned_with_running_workspace_is_untouched():
     a = reconcile(
         conv(host="a", phase="Assigned", gen=1, sandbox_mode="Running"),
         [Pod("a", True)], {"a": 1}, cap=10,
@@ -265,7 +265,7 @@ def test_assigned_with_running_sandbox_is_untouched():
     assert isinstance(a, NoOp)
 
 
-def test_absent_sandbox_is_NOT_marked_suspended():
+def test_absent_workspace_is_NOT_marked_suspended():
     # The CR is registered before the Sandbox exists, so absence is not evidence of suspension.
     a = reconcile(
         conv(host="a", phase="Assigned", gen=1, sandbox_mode=None),
@@ -296,20 +296,20 @@ def test_mark_suspended_takes_a_phantom_out_of_demand():
 # A Suspended, unhosted conversation whose Sandbox still runs will never be swept by a host
 # again, so the controller is the only actor left.
 
-def test_suspended_unhosted_running_sandbox_is_a_zombie():
+def test_suspended_unhosted_running_workspace_is_a_zombie():
     a = reconcile(conv(host=None, phase="Suspended", gen=1, sandbox_mode="Running"),
                   [Pod("a", True)], {}, cap=10)
     assert isinstance(a, SuspendSandbox)
 
 
-def test_suspended_with_host_detaches_first_even_if_sandbox_runs():
+def test_suspended_with_host_detaches_first_even_if_workspace_runs():
     # Placement release comes first; the zombie check fires next tick once unhosted.
     a = reconcile(conv(host="a", phase="Suspended", gen=1, sandbox_mode="Running"),
                   [Pod("a", True)], {"a": 1}, cap=10)
     assert isinstance(a, Detach)
 
 
-def test_suspended_with_suspended_or_absent_sandbox_stays_noop():
+def test_suspended_with_suspended_or_absent_workspace_stays_noop():
     for mode in ("Suspended", None):
         a = reconcile(conv(host=None, phase="Suspended", gen=1, sandbox_mode=mode),
                       [Pod("a", True)], {}, cap=10)
@@ -351,7 +351,7 @@ def _sb(name, suspended_for=None, mode="Suspended"):
     return SandboxRef(name, age_seconds=99 * DAY, operating_mode=mode, suspended_seconds=suspended_for)
 
 
-def test_overlay_of_a_long_suspended_sandbox_expires():
+def test_overlay_of_a_long_suspended_workspace_expires():
     sbs = [_sb("conv-old", 8 * DAY), _sb("conv-new", 1 * DAY)]
     pvcs = {"scooter-rw-conv-old", "scooter-rw-conv-new", "workspace-conv-old"}
     assert find_expired_overlays(sbs, pvcs, 7 * DAY) == ["scooter-rw-conv-old"]
@@ -362,7 +362,7 @@ def test_workspace_is_never_an_overlay():
     assert find_expired_overlays(sbs, {"workspace-conv-old"}, 7 * DAY) == []
 
 
-def test_a_running_sandbox_keeps_its_overlay():
+def test_a_running_workspace_keeps_its_overlay():
     sbs = [_sb("conv-live", 30 * DAY, mode="Running")]
     assert find_expired_overlays(sbs, {"scooter-rw-conv-live"}, 7 * DAY) == []
 
@@ -377,26 +377,26 @@ def test_zero_retention_disables_the_reaper():
     assert find_expired_overlays(sbs, {"scooter-rw-conv-old"}, 0) == []
 
 
-# --- find_expired_sandboxes (the whole-sandbox retention decision) ------------
+# --- find_expired_workspaces (the whole-sandbox retention decision) ------------
 
 
-def test_sandbox_suspended_past_retention_with_reapable_rows_expires():
+def test_workspace_suspended_past_retention_with_reapable_rows_expires():
     sbs = [_sb("conv-old", 8 * DAY), _sb("conv-new", 1 * DAY)]
-    assert find_expired_sandboxes(sbs, {"conv-old", "conv-new"}, 7 * DAY) == ["conv-old"]
+    assert find_expired_workspaces(sbs, {"conv-old", "conv-new"}, 7 * DAY) == ["conv-old"]
 
 
-def test_sandbox_whose_rows_forbid_reaping_is_kept():
-    assert find_expired_sandboxes([_sb("conv-starred", 30 * DAY)], set(), 7 * DAY) == []
+def test_workspace_whose_rows_forbid_reaping_is_kept():
+    assert find_expired_workspaces([_sb("conv-starred", 30 * DAY)], set(), 7 * DAY) == []
 
 
-def test_running_sandbox_is_never_expired():
+def test_running_workspace_is_never_expired():
     sbs = [_sb("conv-live", 30 * DAY, mode="Running")]
-    assert find_expired_sandboxes(sbs, {"conv-live"}, 7 * DAY) == []
+    assert find_expired_workspaces(sbs, {"conv-live"}, 7 * DAY) == []
 
 
-def test_sandbox_with_unknown_suspend_time_is_kept():
-    assert find_expired_sandboxes([_sb("conv-x", None)], {"conv-x"}, 7 * DAY) == []
+def test_workspace_with_unknown_suspend_time_is_kept():
+    assert find_expired_workspaces([_sb("conv-x", None)], {"conv-x"}, 7 * DAY) == []
 
 
-def test_zero_sandbox_retention_disables_the_reaper():
-    assert find_expired_sandboxes([_sb("conv-old", 365 * DAY)], {"conv-old"}, 0) == []
+def test_zero_workspace_retention_disables_the_reaper():
+    assert find_expired_workspaces([_sb("conv-old", 365 * DAY)], {"conv-old"}, 0) == []

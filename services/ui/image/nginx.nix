@@ -230,7 +230,7 @@ let
     sandbox_domain="''${WORKSPACE_DOMAIN:-}"
     sandbox_domain="''${sandbox_domain%.}"
     if [ -n "$sandbox_domain" ]; then
-      CHAT_FRAME_ANCESTORS="''${SANDBOX_SCHEME:-https}://\$chat_label.$sandbox_domain"
+      CHAT_FRAME_ANCESTORS="''${WORKSPACE_SCHEME:-https}://\$chat_label.$sandbox_domain"
     else
       CHAT_FRAME_ANCESTORS="'self'"
     fi

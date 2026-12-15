@@ -122,7 +122,7 @@ export async function curlPodWithRetry(
 export interface ClusterFixtureOptions {
   namespace?: string;
   installController?: boolean;
-  sandboxImage?: string;
+  workspaceImage?: string;
 }
 
 export function clusterTestsEnabled(): boolean {

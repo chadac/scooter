@@ -113,7 +113,7 @@ def shared_client():
 
 
 @pytest.mark.parametrize("conv", ["dave-priv", "dave-shared", "dave-tainted"])
-def test_another_users_chosen_identity_never_reaches_their_sandbox(two_users, conv):
+def test_another_users_chosen_identity_never_reaches_their_workspace(two_users, conv):
     get = shared_client()
     # Warm the cache with carol's conversations first.
     assert get("carol-priv")["author"]["email"] == CAROL.email

@@ -16,7 +16,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   createSessionManager,
   shortId,
-  type SandboxProvisioner,
+  type WorkspaceProvisioner,
   type SessionManager,
 } from "../../src/session/manager.js";
 import { createFileConversationStore } from "../../src/session/fileStore.js";
@@ -25,7 +25,7 @@ import type { AguiEvent } from "../../src/bridge.js";
 import type { SessionId } from "../../src/types.js";
 import { removeRoot, trackWrites } from "../support/tempRoot.js";
 
-const fakeProvisioner = (): SandboxProvisioner => ({
+const fakeProvisioner = (): WorkspaceProvisioner => ({
   create: vi.fn(async (id) => ({ name: `conv-${id}`, namespace: "ns" })),
   suspend: vi.fn(async () => {}),
   resume: vi.fn(async (ref) => ref),
@@ -283,14 +283,14 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
     sandboxRef: `conv-${shortId(id)}`,
   });
 
-  it("getBySandboxKey still resolves a SUSPENDED conversation (the broker's only handle)", async () => {
+  it("getByWorkspaceKey still resolves a SUSPENDED conversation (the broker's only handle)", async () => {
     const root = mkdtempSync(join(tmpdir(), "susp-key-"));
     try {
       const { sessions } = harness(root);
       const conv = await sessions.start("thread-broker-1");
       await sessions.suspend(conv.id);
 
-      const found = await sessions.getBySandboxKey("thread-broker-1");
+      const found = await sessions.getByWorkspaceKey("thread-broker-1");
       expect(
         found?.id,
         "the broker addresses the conversation ONLY by its workspace key — a suspend must not orphan it",
@@ -300,7 +300,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
     }
   });
 
-  it("getBySandboxKey resolves after a REVIVE too (the id-space must not shift)", async () => {
+  it("getByWorkspaceKey resolves after a REVIVE too (the id-space must not shift)", async () => {
     const root = mkdtempSync(join(tmpdir(), "susp-key-2-"));
     try {
       const { sessions } = harness(root);
@@ -308,7 +308,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
       await sessions.suspend(conv.id);
       await sessions.revive(conv.id);
 
-      const found = await sessions.getBySandboxKey("thread-broker-2");
+      const found = await sessions.getByWorkspaceKey("thread-broker-2");
       expect(found?.id).toBe(conv.id);
       expect(found?.status, "a revived conversation must present as running").toBe("running");
     } finally {
@@ -322,7 +322,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
       const { store, sessions } = harness(root);
       await store.saveMeta!(legacyMeta("legacy-1"));
 
-      const found = await sessions.getBySandboxKey(shortId("legacy-1"));
+      const found = await sessions.getByWorkspaceKey(shortId("legacy-1"));
       expect(found?.id).toBe("legacy-1");
       expect(found?.sandbox.name).toBe(`conv-${shortId("legacy-1")}`);
     } finally {
@@ -339,7 +339,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
       await store.saveMeta!(legacyMeta("legacy-Aa"));
       await store.saveMeta!(legacyMeta("legacy-BB"));
 
-      expect(await sessions.getBySandboxKey(shortId("legacy-Aa"))).toBeUndefined();
+      expect(await sessions.getByWorkspaceKey(shortId("legacy-Aa"))).toBeUndefined();
     } finally {
       await removeRoot(root);
     }

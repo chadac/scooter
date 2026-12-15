@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 NS = "scooter"
 TAG = "bench-tag"
 POOL_CLASS = "pool"
-SANDBOX = "conv-bench"
+WORKSPACE = "conv-bench"
 NODES = ["n1", "n2", "n3"]
 STAMP = "2026-10-01T00:00:00Z"
 
@@ -78,7 +78,7 @@ def cluster(n: int) -> dict[str, list[dict]]:
             "status": {"phase": "Bound" if claim else "Available"},
         })
     pvcs.append({
-        "metadata": _meta(f"scooter-rw-{SANDBOX}", n, namespace=NS),
+        "metadata": _meta(f"scooter-rw-{WORKSPACE}", n, namespace=NS),
         "spec": {"storageClassName": POOL_CLASS},
         "status": {"phase": "Pending"},
     })
