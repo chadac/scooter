@@ -4,7 +4,7 @@ import type { V1Pod } from "@kubernetes/client-node";
 
 const KEPT = "Every running process was killed; files under /workspace were kept.";
 const SCALE_UP =
-  "This is not a flaky failure: raise memory with set_sandbox_resources, then restart_sandbox, or use less.";
+  "This is not a flaky failure: raise memory with set_workspace_resources, then restart_workspace, or use less.";
 
 // DisruptionTarget condition reasons, in words an agent can act on.
 const DISRUPTION_REASONS: Record<string, string> = {
@@ -17,26 +17,26 @@ const DISRUPTION_REASONS: Record<string, string> = {
 /** The sandbox disruption since `since`, as a note for the agent; undefined when there was none. */
 export function describeSandboxDisruption(pod: V1Pod | undefined, container: string, since: Date): string | undefined {
   if (!pod) {
-    return `The sandbox pod was deleted while this ran (its node was lost, or Scooter stopped the sandbox). ${KEPT}`;
+    return `The workspace pod was deleted while this ran (its node was lost, or Scooter stopped the workspace). ${KEPT}`;
   }
   const target = pod.status?.conditions?.find((c) => c.type === "DisruptionTarget" && c.status === "True");
   if (pod.metadata?.deletionTimestamp || target || pod.status?.reason === "Evicted") {
     const why =
       (target?.reason && DISRUPTION_REASONS[target.reason]) ??
       (pod.status?.reason === "Evicted" ? `it was evicted: ${pod.status.message ?? "no message"}` : undefined) ??
-      "it is being deleted (Scooter stopped the sandbox, or a node drain)";
-    return `The sandbox pod was shut down because ${why}. ${KEPT}`;
+      "it is being deleted (Scooter stopped the workspace, or a node drain)";
+    return `The workspace pod was shut down because ${why}. ${KEPT}`;
   }
   const term = terminatedSince(pod, container, since);
   if (!term) return undefined;
   if (term.reason === "OOMKilled") {
     return (
-      `OUT OF MEMORY: the sandbox ran out of memory${limitOf(pod, container)}: the kernel OOM-killed the whole ` +
-      `sandbox container and it restarted. ${KEPT} ${SCALE_UP}`
+      `OUT OF MEMORY: the workspace ran out of memory${limitOf(pod, container)}: the kernel OOM-killed the whole ` +
+      `workspace container and it restarted. ${KEPT} ${SCALE_UP}`
     );
   }
   return (
-    `The sandbox container restarted (reason ${term.reason ?? "unknown"}, exit code ${term.exitCode}), ` +
+    `The workspace container restarted (reason ${term.reason ?? "unknown"}, exit code ${term.exitCode}), ` +
     `most likely a node or container-runtime restart rather than your command. ${KEPT}`
   );
 }
@@ -53,7 +53,7 @@ export function describeSandboxDown(pod: V1Pod | undefined, container: string): 
   const term = status?.lastState?.terminated;
   if (!status || status.state?.running || term?.reason !== "OOMKilled") return undefined;
   return (
-    `OUT OF MEMORY: the sandbox is restarting because the kernel OOM-killed it${limitOf(pod, container)}` +
+    `OUT OF MEMORY: the workspace is restarting because the kernel OOM-killed it${limitOf(pod, container)}` +
     `${term.finishedAt ? ` at ${new Date(term.finishedAt).toISOString()}` : ""}. ${KEPT} ${SCALE_UP}`
   );
 }

@@ -1539,9 +1539,9 @@ export async function main(
         waitForSandbox: async (id: string, timeoutMs: number) => {
           const conv = sessions.get(id as SessionId);
           const sb = conv?.sandbox;
-          if (!sb) return "this conversation has no sandbox";
+          if (!sb) return "this conversation has no workspace";
           // Only revive() resumes it; don't poll for a pod.
-          if (conv.status === "suspended") return "this conversation is suspended, so its sandbox is stopped; it restarts with the next message";
+          if (conv.status === "suspended") return "this conversation is suspended, so its workspace is stopped; it restarts with the next message";
           return waitForSandboxPod(sb, { timeoutMs, ensureRunning: healingResume(id as SessionId, sb) });
         },
         workspace: workspaceToolsWiring,
@@ -1964,7 +1964,7 @@ export async function main(
           serverFor: (id, name) => sandboxMcpServers.get(id, name),
           podIPFor: async (id) => {
             const ref = sessions.get(id)?.sandbox;
-            if (!ref) throw new Error(`no sandbox for conversation ${id}`);
+            if (!ref) throw new Error(`no workspace for conversation ${id}`);
             return (await resolvePodTarget(ref)).podIP;
           },
           invalidate: (id) => sandboxMcpServers.invalidate(id),
@@ -2580,7 +2580,7 @@ export async function main(
             // failure.
             const headline = st.died
               ? `Background job \`${st.jobId}\` (${st.command}) was KILLED before it finished ` +
-                `(the sandbox restarted or the process was terminated). Its output stops wherever it died, ` +
+                `(the workspace restarted or the process was terminated). Its output stops wherever it died, ` +
                 `and it did NOT complete — re-run it if you still need the result.`
               : `Background job \`${st.jobId}\` (${st.command}) finished with exit code ${st.exitCode}.`;
             const body =

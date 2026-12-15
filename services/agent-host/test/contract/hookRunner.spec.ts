@@ -62,7 +62,7 @@ describe("matches (Claude Code matcher)", () => {
     expect(matches("", undefined)).toBe(true);
     expect(matches("*", "Bash")).toBe(true);
     expect(matches("Bash|Edit", "Edit")).toBe(true);
-    expect(matches("Bash", "mcp__sandbox__bash")).toBe(false);
+    expect(matches("Bash", "mcp__workspace__bash")).toBe(false);
     expect(matches("mcp__.*", "mcp__github__x")).toBe(true);
     expect(matches("Bash", undefined)).toBe(false);
   });

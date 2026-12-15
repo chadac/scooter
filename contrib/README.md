@@ -524,7 +524,7 @@ module system to re-derive it from and nothing that could disagree with the buil
 `examples/check.nix` renders the platform with each gate on and off and
 asserts the file follows — and fails if a contrib ships a skill that table
 doesn't cover. Skills that document the *platform* (`scooter-github.md`,
-`sandbox-shell-safety.md`) stay in the top-level `skills/`: they document no
+`workspace-shell-safety.md`) stay in the top-level `skills/`: they document no
 contrib, and there is nothing to gate them on.
 
 ### Contributing skill directories (`skillDirs`)

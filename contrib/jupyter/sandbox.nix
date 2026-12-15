@@ -110,7 +110,7 @@ let
 
   # Printed by scooter-service; mirrors scooter-jupyter.md.
   hint = ''
-    Drive notebooks with the mcp__sandbox-jupyter__* tools, never by editing .ipynb files on disk.
+    Drive notebooks with the mcp__workspace-jupyter__* tools, never by editing .ipynb files on disk.
     Kernels: "Python (notebook)" takes deps from the notebook's `# /// script` cell; "Python (workspace)" is a shared venv.
   '';
 in

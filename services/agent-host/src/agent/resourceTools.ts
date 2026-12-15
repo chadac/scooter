@@ -1,5 +1,5 @@
 /**
- * The show_sandbox_resources / set_sandbox_resources MCP tools, which let the agent
+ * The show_workspace_resources / set_workspace_resources MCP tools, which let the agent
  * see and right-size its own sandbox. These are pure handlers registered by
  * mcpServer.ts; validation lives here, and the wiring's setResources writes the
  * broker size spec, which the broker applies on the next sandbox restart.
@@ -22,21 +22,21 @@ export interface SandboxResourceToolsWiring {
   setResources(conversationId: string, resources: SandboxResources | { size: string }): Promise<boolean>;
   /** The named sandbox size presets and the default preset name, from the broker. */
   availableSizes?(): Promise<{ sizes: Record<string, SandboxSizePreset>; default: string | null }>;
-  /** Restarts onto the current image and size; enables restart_sandbox. */
+  /** Restarts onto the current image and size; enables restart_workspace. */
   restartSandbox?(conversationId: string): Promise<SandboxRestartResult>;
-  /** Stops the pod, keeping the turn alive; enables stop_sandbox. */
+  /** Stops the pod, keeping the turn alive; enables stop_workspace. */
   stopSandbox?(conversationId: string): Promise<{ deferred: boolean; pending?: PendingRestart }>;
   /** Latest web-service traffic; enables the stop/restart in-use guard. */
   webActivity?(conversationId: string): Promise<WebActivity | undefined>;
   /** Shows the user a note in the conversation. */
   notifyUser?(conversationId: string, text: string): void;
-  /** Waits for a Ready pod; undefined when Ready, else why not. Enables wait_for_sandbox. */
+  /** Waits for a Ready pod; undefined when Ready, else why not. Enables wait_for_workspace. */
   waitForSandbox?(conversationId: string, timeoutMs: number): Promise<string | undefined>;
   /** Lets the agent grow /workspace; enables expand_workspace. */
   workspace?: WorkspaceToolsWiring;
 }
 
-/** The set_sandbox_resources tool input, either a preset name (size) or flat raw resources where an omitted dimension keeps its current value. */
+/** The set_workspace_resources tool input, either a preset name (size) or flat raw resources where an omitted dimension keeps its current value. */
 export interface SetSandboxResourcesArgs {
   size?: string;
   requestCpu?: string;
@@ -73,7 +73,7 @@ function argsToResources(args: SetSandboxResourcesArgs): SandboxResources {
   return r;
 }
 
-/** show_sandbox_resources: render the conversation's stored broker size spec. */
+/** show_workspace_resources: render the conversation's stored broker size spec. */
 export async function handleShowSandboxResources(
   deps: SandboxResourceToolsWiring,
   conversationId: string,
@@ -87,7 +87,7 @@ export async function handleShowSandboxResources(
       const names = Object.keys(sizes);
       if (names.length > 0) {
         presetLines =
-          "\nAvailable size presets (pass one as set_sandbox_resources(size=...)):\n" +
+          "\nAvailable size presets (pass one as set_workspace_resources(size=...)):\n" +
           names
             .map((n) => {
               const p = sizes[n];
@@ -116,19 +116,19 @@ export async function handleShowSandboxResources(
       {
         type: "text",
         text:
-          "Your sandbox resources:\n" +
+          "Your workspace resources:\n" +
           `- requests: ${sideLine(r.requests)}\n` +
           `- limits: ${sideLine(r.limits)}\n` +
           workspace +
           presetLines +
-          "\nChange them with set_sandbox_resources (applies on the next sandbox restart" +
-            (deps.restartSandbox ? "; call restart_sandbox to apply it now)." : ")."),
+          "\nChange them with set_workspace_resources (applies on the next workspace restart" +
+            (deps.restartSandbox ? "; call restart_workspace to apply it now)." : ")."),
       },
     ],
   };
 }
 
-/** set_sandbox_resources: validate a preset name or raw resources, then write the broker size spec, returning isError with the exact issue on a bad input. */
+/** set_workspace_resources: validate a preset name or raw resources, then write the broker size spec, returning isError with the exact issue on a bad input. */
 export async function handleSetSandboxResources(
   deps: SandboxResourceToolsWiring,
   conversationId: string,
@@ -154,14 +154,14 @@ export async function handleSetSandboxResources(
     try {
       await deps.setResources(conversationId, { size: args.size });
     } catch (e) {
-      return { isError: true, content: [{ type: "text", text: `Could not set the sandbox size: ${(e as Error).message}` }] };
+      return { isError: true, content: [{ type: "text", text: `Could not set the workspace size: ${(e as Error).message}` }] };
     }
     return {
       content: [
         {
           type: "text",
           text:
-            `Recorded size preset "${args.size}" — it takes effect on the NEXT sandbox restart (not applied to the ` +
+            `Recorded size preset "${args.size}" — it takes effect on the NEXT workspace restart (not applied to the ` +
             "running pod right now). Nothing was interrupted." + applyNowHint(deps),
         },
       ],
@@ -181,14 +181,14 @@ export async function handleSetSandboxResources(
       await deps.setResources(conversationId, requested);
     } catch (e) {
       // Surface a failed broker write so the agent knows the resize did not take.
-      return { isError: true, content: [{ type: "text", text: `Could not set the sandbox size: ${(e as Error).message}` }] };
+      return { isError: true, content: [{ type: "text", text: `Could not set the workspace size: ${(e as Error).message}` }] };
     }
     return {
       content: [
         {
           type: "text",
           text:
-            "Recorded — your new sandbox size takes effect on the NEXT sandbox restart (it is not applied to the " +
+            "Recorded — your new workspace size takes effect on the NEXT workspace restart (it is not applied to the " +
             "running pod right now). Nothing was interrupted." + applyNowHint(deps),
         },
       ],
@@ -218,17 +218,17 @@ function inUseRefusal(w: WebActivity, action: "stopped" | "restarted", instead: 
       {
         type: "text",
         text:
-          `Not ${action}: someone used ${serviceLabel(w)} on this sandbox ${ago}s ago, and this would cut them off. ` +
+          `Not ${action}: someone used ${serviceLabel(w)} on this workspace ${ago}s ago, and this would cut them off. ` +
           `${instead} Don't retry; pass force: true only if it truly can't wait.`,
       },
     ],
   };
 }
 
-/** Hint appended to set_sandbox_resources when restart is available. */
+/** Hint appended to set_workspace_resources when restart is available. */
 function applyNowHint(deps: SandboxResourceToolsWiring): string {
   return deps.restartSandbox
-    ? " To apply it now, save your work and call restart_sandbox (running processes, background jobs and web services stop)."
+    ? " To apply it now, save your work and call restart_workspace (running processes, background jobs and web services stop)."
     : "";
 }
 
@@ -236,21 +236,21 @@ function applyNowHint(deps: SandboxResourceToolsWiring): string {
 function pendingLine(p: PendingRestart | undefined): string {
   if (!p) return "";
   const parts = [
-    p.image ? `a newer sandbox image (${p.image.from} -> ${p.image.to})` : null,
+    p.image ? `a newer workspace image (${p.image.from} -> ${p.image.to})` : null,
     p.size ? "your recorded size change" : null,
     p.env ? "refreshed environment settings" : null,
-    p.template?.length ? `platform sandbox changes (${p.template.join(", ")})` : null,
+    p.template?.length ? `platform workspace changes (${p.template.join(", ")})` : null,
   ].filter(Boolean);
   return parts.length ? parts.join(", ") : "";
 }
 
-/** restart_sandbox: cycle the pod and wait for it. */
+/** restart_workspace: cycle the pod and wait for it. */
 export async function handleRestartSandbox(
   deps: SandboxResourceToolsWiring,
   conversationId: string,
   args: { force?: boolean } = {},
 ): Promise<ToolResult> {
-  if (!deps.restartSandbox) return { isError: true, content: [{ type: "text", text: "Sandbox restart is not available here." }] };
+  if (!deps.restartSandbox) return { isError: true, content: [{ type: "text", text: "Workspace restart is not available here." }] };
   const inUse = await webInUse(deps, conversationId);
   if (inUse && !args.force) {
     return inUseRefusal(inUse, "restarted", "Tell the user what the restart is for and let them run it, or carry on without it.");
@@ -261,28 +261,28 @@ export async function handleRestartSandbox(
   } catch (e) {
     return { isError: true, content: [{ type: "text", text: `Could not restart the sandbox: ${(e as Error).message}` }] };
   }
-  if (inUse) deps.notifyUser?.(conversationId, `The agent force-restarted the sandbox while ${serviceLabel(inUse)} was in use.`);
+  if (inUse) deps.notifyUser?.(conversationId, `The agent force-restarted the workspace while ${serviceLabel(inUse)} was in use.`);
   const lines = [
     r.ready
-      ? "Sandbox restarted and ready."
-      : "Sandbox restart issued, but the new pod was not Ready before the wait gave up; your next command will wait for it." +
+      ? "Workspace restarted and ready."
+      : "Workspace restart issued, but the new pod was not Ready before the wait gave up; your next command will wait for it." +
         (r.notReadyReason ? ` Pod state: ${r.notReadyReason}.` : ""),
     `from_image: ${r.fromImage ?? "(unknown)"}`,
     `to_image: ${r.toImage ?? "(unknown)"}`,
     `size_applied: ${r.sizeApplied}`,
   ];
-  if (!r.imageCurrent) lines.push("The image update failed; the sandbox is still on its old image. You can try restart_sandbox again later.");
+  if (!r.imageCurrent) lines.push("The image update failed; the workspace is still on its old image. You can try restart_workspace again later.");
   lines.push("/workspace, installed modules and /nix/store persist; restart any background jobs or web services you need.");
   return { content: [{ type: "text", text: lines.join("\n") }] };
 }
 
-/** stop_sandbox: stop the pod; the next sandbox call restarts it. */
+/** stop_workspace: stop the pod; the next sandbox call restarts it. */
 export async function handleStopSandbox(
   deps: SandboxResourceToolsWiring,
   conversationId: string,
   args: { force?: boolean } = {},
 ): Promise<ToolResult> {
-  if (!deps.stopSandbox) return { isError: true, content: [{ type: "text", text: "Stopping the sandbox is not available here." }] };
+  if (!deps.stopSandbox) return { isError: true, content: [{ type: "text", text: "Stopping the workspace is not available here." }] };
   const inUse = await webInUse(deps, conversationId);
   if (inUse && !args.force) {
     return inUseRefusal(inUse, "stopped", "Leave it running; the idle timeout suspends it after they leave, so just end your turn.");
@@ -293,39 +293,39 @@ export async function handleStopSandbox(
   } catch (e) {
     return { isError: true, content: [{ type: "text", text: `Could not stop the sandbox: ${(e as Error).message}` }] };
   }
-  if (inUse) deps.notifyUser?.(conversationId, `The agent force-stopped the sandbox while ${serviceLabel(inUse)} was in use.`);
+  if (inUse) deps.notifyUser?.(conversationId, `The agent force-stopped the workspace while ${serviceLabel(inUse)} was in use.`);
   const pending = pendingLine(r.pending);
   const lines = [
-    "Sandbox stopped. Its capacity is freed; /workspace persists.",
-    "Any sandbox tool call (bash, read, …) starts it again, which costs one pod boot, so make this your last action.",
+    "Workspace stopped. Its capacity is freed; /workspace persists.",
+    "Any workspace tool call (bash, read, …) starts it again, which costs one pod boot, so make this your last action.",
   ];
-  lines.push(pending ? `pending_restart: ${pending} — applies when the sandbox next starts.` : "pending_restart: none");
+  lines.push(pending ? `pending_restart: ${pending} — applies when the workspace next starts.` : "pending_restart: none");
   return { content: [{ type: "text", text: lines.join("\n") }] };
 }
 
 export const WAIT_FOR_SANDBOX_DEFAULT_SECONDS = 120;
 export const WAIT_FOR_SANDBOX_MAX_SECONDS = 600;
 
-/** wait_for_sandbox: block until the pod is Ready or the timeout passes. */
+/** wait_for_workspace: block until the pod is Ready or the timeout passes. */
 export async function handleWaitForSandbox(
   deps: SandboxResourceToolsWiring,
   conversationId: string,
   args: { timeout_seconds?: number },
 ): Promise<ToolResult> {
-  if (!deps.waitForSandbox) return { isError: true, content: [{ type: "text", text: "Waiting for the sandbox is not available here." }] };
+  if (!deps.waitForSandbox) return { isError: true, content: [{ type: "text", text: "Waiting for the workspace is not available here." }] };
   const seconds = args.timeout_seconds ?? WAIT_FOR_SANDBOX_DEFAULT_SECONDS;
   const started = Date.now();
   const notReady = await deps.waitForSandbox(conversationId, seconds * 1000);
   if (notReady === undefined) {
-    return { content: [{ type: "text", text: `Sandbox ready (waited ${Math.round((Date.now() - started) / 1000)}s).` }] };
+    return { content: [{ type: "text", text: `Workspace ready (waited ${Math.round((Date.now() - started) / 1000)}s).` }] };
   }
   return {
     content: [
       {
         type: "text",
         text:
-          `Sandbox still starting after ${seconds}s: ${notReady}\n` +
-          "Keep working with tools that don't need it, or call wait_for_sandbox again.",
+          `Workspace still starting after ${seconds}s: ${notReady}\n` +
+          "Keep working with tools that don't need it, or call wait_for_workspace again.",
       },
     ],
   };

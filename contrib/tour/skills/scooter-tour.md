@@ -211,7 +211,7 @@ Mark each step with `tour_mark` as you go: "done" once they've seen it,
   themselves. Scooter keeps the private half; it never leaves the broker.
 - A published page is public to anyone with its link, and stays up after the
   workspace is gone.
-- The workspace's size is set per conversation; `set_sandbox_resources` changes
+- The workspace's size is set per conversation; `set_workspace_resources` changes
   it when asked. Don't scale it during the tour, just say it's possible.
 
 ## Using the tools

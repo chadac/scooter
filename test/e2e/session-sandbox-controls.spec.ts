@@ -18,7 +18,7 @@ const SMALL = { cpu: "1", memory: "2Gi" };
 /** Stubs the sandbox routes; returns the requests the UI sends. */
 async function stubSandbox(page: Page) {
   const sent: string[] = [];
-  await page.route("**/sandbox-sizes", (route) => route.fulfill(json(SIZES)));
+  await page.route("**/workspace-sizes", (route) => route.fulfill(json(SIZES)));
   await page.route("**/conversations/*/resources", (route) =>
     route.fulfill(json({ resources: { requests: SMALL, limits: SMALL }, pendingRestart: { image: true } })),
   );

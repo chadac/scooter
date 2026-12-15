@@ -21,7 +21,7 @@ export const MCP_MANIFEST_PATH = "/run/scooter/mcp-servers.json";
 export const MCP_RUNTIME_MANIFEST_PATH = "/run/scooter/mcp-servers.runtime.json";
 
 /** Prefix for sandbox-declared servers, so none can shadow the platform's own. */
-export const SANDBOX_PREFIX = "sandbox-";
+export const SANDBOX_PREFIX = "workspace-";
 
 /** Server names model APIs accept inside a tool name (`mcp__<server>__<tool>`). */
 export const MCP_NAME_RE = /^[A-Za-z0-9_-]+$/;

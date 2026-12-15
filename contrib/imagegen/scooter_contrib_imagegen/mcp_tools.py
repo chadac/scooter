@@ -40,7 +40,7 @@ def build_description(backend_configs: dict[str, dict], backends: dict[str, Back
     sections = "\n".join(_describe_backend(name, backends[name].manifest) for name in sorted(backend_configs))
     return (
         "Generate or edit an image with an external image model and save it into your "
-        "sandbox under /workspace/images/, returning the saved path(s) so you can "
+        "workspace under /workspace/images/, returning the saved path(s) so you can "
         "`view_image` what was made.\n\n"
         f"You are capped at {daily_limit} images per day, counted across every backend.\n\n"
         "Backends and the models each offers:\n"

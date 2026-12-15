@@ -65,8 +65,8 @@ export function buildFileNote(paths: string[]): string {
 /** Tells the agent which hooks a cold sandbox pod skipped. */
 export function coldHookNote(ids: string[]): string {
   return (
-    `Hooks skipped because your sandbox is still starting: ${ids.join(", ")}. ` +
-    "Tools that don't run in the sandbox work now; call wait_for_sandbox before sandbox work."
+    `Hooks skipped because your workspace is still starting: ${ids.join(", ")}. ` +
+    "Tools that don't run in the workspace work now; call wait_for_workspace before workspace work."
   );
 }
 
@@ -252,7 +252,7 @@ class SetupAbandonedError extends Error {
 // The sandbox never came up; retrying cannot help.
 class SandboxUnavailableError extends Error {
   constructor(cause: unknown) {
-    super(`The sandbox could not be started: ${errorText(cause)}`);
+    super(`The workspace could not be started: ${errorText(cause)}`);
     this.name = "SandboxUnavailableError";
   }
 }
@@ -292,7 +292,7 @@ export function providerDiagnostic(lines: readonly string[] | undefined): string
 export function deadOnArrivalMessage(diagnostic?: string): string {
   return (
     "The agent didn't respond — it started but produced nothing. This has several " +
-    "possible causes: a sandbox/platform version skew (the sandbox pod is running an " +
+    "possible causes: a sandbox/platform version skew (the workspace pod is running an " +
     "image from before the last upgrade), a model or credential error (e.g. the " +
     "Bedrock role can't be assumed), or the agent stalling on a tool permission " +
     "prompt nobody can answer. " +
@@ -1303,7 +1303,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           type: "RUN_ERROR",
           message:
             `The agent session wasn't ready within ${Math.round(setupTimeoutMs / 1000)}s ` +
-            (waiting ? `: ${waiting}. ` : "(sandbox start, MCP servers or session creation). ") +
+            (waiting ? `: ${waiting}. ` : "(workspace start, MCP servers or session creation). ") +
             "Nothing was sent to the agent; the run will be retried.",
           code: "setup_timeout",
         });
@@ -1799,8 +1799,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         emit({
           type: "RUN_ERROR",
           message:
-            `The sandbox is not ready: ${notReady}. The run was not retried; ` +
-            "send the message again once the sandbox is up, or restart it.",
+            `The workspace is not ready: ${notReady}. The run was not retried; ` +
+            "send the message again once the workspace is up, or restart it.",
           code: "sandbox_not_ready",
         });
       } else if (abandoned) {

@@ -30,7 +30,7 @@ export interface CallerAuth {
 }
 
 /** Agent MCP routes; each verifies its own conversation token. */
-const CONV_TOKEN_ROUTES = /^\/(mcp|broker-mcp|sandbox-tools-mcp|sandbox-mcp\/[^/]+)$/;
+const CONV_TOKEN_ROUTES = /^\/(mcp|broker-mcp|workspace-tools-mcp|workspace-mcp\/[^/]+)$/;
 
 /** Skips the readiness probe and conversation-token routes. */
 export function callerAuthExempt(method: string | undefined, pathname: string): boolean {

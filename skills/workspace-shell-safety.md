@@ -1,5 +1,5 @@
 ---
-name: sandbox-shell-safety
+name: workspace-shell-safety
 type: knowledge
 version: 1.0.0
 triggers:

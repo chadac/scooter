@@ -50,7 +50,7 @@ Workspaces created before the setting changes keep their old URLs until they're 
 With the `mcpservers` contrib enabled, Settings → **MCP servers** lists servers to start
 in every workspace you own: an **npm** package (run with `npx -y`), a **PyPI** package (run
 with `uv tool run`) or a **nixpkgs** attribute (run with `nix run`), each with optional
-arguments. The agent gets a server's tools as `sandbox-<name>` once it's running. A change
+arguments. The agent gets a server's tools as `workspace-<name>` once it's running. A change
 reaches running workspaces within a couple of minutes. There's no way to give these servers
 an API key yet, and anything in their arguments is readable by the agent.
 

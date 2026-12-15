@@ -37,7 +37,7 @@ describe("SDK tool hooks", () => {
   it("adds no PostToolUse and changes nothing without hooks", async () => {
     const { pre, post } = await hooksFor();
     expect(post).toBeUndefined();
-    expect(await pre({ tool_name: "mcp__sandbox__bash", tool_input: { command: "ls" } })).toEqual({ continue: true });
+    expect(await pre({ tool_name: "mcp__workspace__bash", tool_input: { command: "ls" } })).toEqual({ continue: true });
   });
 
   it("passes sandbox tools to hooks by their built-in name and honours a deny", async () => {
@@ -49,7 +49,7 @@ describe("SDK tool hooks", () => {
       },
       post: async () => ({}),
     });
-    const out = await pre({ tool_name: "mcp__sandbox__bash", tool_input: { command: "git push -f" } }, "tu1");
+    const out = await pre({ tool_name: "mcp__workspace__bash", tool_input: { command: "git push -f" } }, "tu1");
     expect(seen).toEqual(["Bash"]);
     expect(out.hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "no force-push" });
   });
@@ -59,7 +59,7 @@ describe("SDK tool hooks", () => {
       pre: async () => ({ updatedInput: { command: "ls -la" }, context: "listing is cheap" }),
       post: async () => ({}),
     });
-    const out = await pre({ tool_name: "mcp__sandbox__bash", tool_input: { command: "ls" } });
+    const out = await pre({ tool_name: "mcp__workspace__bash", tool_input: { command: "ls" } });
     expect(out.hookSpecificOutput).toEqual({
       hookEventName: "PreToolUse",
       permissionDecision: "allow",
@@ -87,7 +87,7 @@ describe("SDK tool hooks", () => {
       pre: async () => ({}),
       post: async (name, _input, response) => (name === "Edit" && response === "ok" ? { block: "lint failed", context: "2 errors" } : {}),
     });
-    const out = await post!({ tool_name: "mcp__sandbox__edit", tool_input: {}, tool_response: "ok" });
+    const out = await post!({ tool_name: "mcp__workspace__edit", tool_input: {}, tool_response: "ok" });
     expect(out).toEqual({
       continue: true,
       decision: "block",

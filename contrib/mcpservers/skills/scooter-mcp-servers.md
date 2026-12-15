@@ -3,7 +3,7 @@
 The user can list MCP servers in Settings → MCP servers: an **npm** package (run with
 `npx -y`), a **PyPI** package (run with `uv tool run`) or a **nixpkgs** attribute (run
 with `nix run`), each with optional arguments. Every workspace of theirs starts them, and
-their tools reach you as `mcp__sandbox-<name>__<tool>` from the next message after one
+their tools reach you as `mcp__workspace-<name>__<tool>` from the next message after one
 is running.
 
 - **Adding one.** Settings offers a curated catalog of common servers and a live

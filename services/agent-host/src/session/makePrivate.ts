@@ -48,7 +48,7 @@ export async function answerMakePrivate(
   await deps.makePrivate(conversationId);
   deps.tell(
     conversationId,
-    "The owner made this conversation private. Within about 10 seconds the sandbox acts as them " +
+    "The owner made this conversation private. Within about 10 seconds the workspace acts as them " +
       "(SSH key, commit identity, forge tokens) unless someone other than the owner wrote text here; " +
       "conversation_status says which.",
   );

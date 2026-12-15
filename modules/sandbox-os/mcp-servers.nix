@@ -373,7 +373,7 @@ in
         message = "mcpServers: more than ${toString maxAutoPorts} auto-port servers; assign `port` explicitly.";
       }
     ] ++ lib.mapAttrsToList (name: _: {
-      # The agent sees tools as mcp__sandbox-<name>__<tool>, which model APIs restrict.
+      # The agent sees tools as mcp__workspace-<name>__<tool>, which model APIs restrict.
       assertion = builtins.match "[A-Za-z0-9_-]+" name != null;
       message = "mcpServers.${name}: names may use only letters, digits, '_' and '-'.";
     }) enabled

@@ -16,15 +16,15 @@ export interface ToolResult {
   isError?: boolean;
 }
 
-/** The SDK exposes the server's tools to the model as `mcp__sandbox__<name>`; the alias map redirects the built-ins onto them. */
-export const SANDBOX_SERVER_NAME = "sandbox";
+/** The SDK exposes the server's tools to the model as `mcp__workspace__<name>`; the alias map redirects the built-ins onto them. */
+export const SANDBOX_SERVER_NAME = "workspace";
 export const TOOL_ALIASES: Record<string, string> = {
-  Bash: "mcp__sandbox__bash",
-  Read: "mcp__sandbox__read",
-  Edit: "mcp__sandbox__edit",
-  Write: "mcp__sandbox__write",
-  Glob: "mcp__sandbox__glob",
-  Grep: "mcp__sandbox__grep",
+  Bash: "mcp__workspace__bash",
+  Read: "mcp__workspace__read",
+  Edit: "mcp__workspace__edit",
+  Write: "mcp__workspace__write",
+  Glob: "mcp__workspace__glob",
+  Grep: "mcp__workspace__grep",
 };
 /** The built-ins hidden from the model: the local shell/file tools (aliased into the sandbox) and the native subagent tools, whose subagents never reach the UI, so the model sees only `spawn_subagent`. */
 export const DISABLED_BUILTINS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", ...SUBAGENT_BUILTINS];
@@ -234,7 +234,7 @@ export async function createSandboxMcpServer(exec: ExecBackend): Promise<{
     tools: [
       sdk.tool(
         "bash",
-        "Run a shell command in the sandbox workspace. It blocks until the command exits or times out " +
+        "Run a shell command in the workspace. It blocks until the command exits or times out " +
           `(the deployment default, normally 5 min). Set \`timeout\` (seconds, max ${BASH_TIMEOUT_MAX_S}) shorter for commands that might hang, ` +
           "or longer for a known-slow build; use run_background for anything longer.",
         {
@@ -244,15 +244,15 @@ export async function createSandboxMcpServer(exec: ExecBackend): Promise<{
         },
         (a) => h.bash(a as { command: string; cwd?: string; timeout?: number }),
       ),
-      sdk.tool("read", "Read a file from the sandbox. Images (.png, .jpg, .jpeg, .gif, .webp, up to 5 MB) are returned as images you can see, e.g. screenshots.", { path: z.string() },
+      sdk.tool("read", "Read a file from the workspace. Images (.png, .jpg, .jpeg, .gif, .webp, up to 5 MB) are returned as images you can see, e.g. screenshots.", { path: z.string() },
         (a) => h.read(a as { path: string })),
-      sdk.tool("write", "Write (create/overwrite) a file in the sandbox.", { path: z.string(), content: z.string() },
+      sdk.tool("write", "Write (create/overwrite) a file in the workspace.", { path: z.string(), content: z.string() },
         (a) => h.write(a as { path: string; content: string })),
-      sdk.tool("edit", "Replace an exact unique string in a sandbox file.", { path: z.string(), old_string: z.string(), new_string: z.string() },
+      sdk.tool("edit", "Replace an exact unique string in a workspace file.", { path: z.string(), old_string: z.string(), new_string: z.string() },
         (a) => h.edit(a as { path: string; old_string: string; new_string: string })),
-      sdk.tool("glob", "Find files by path pattern in the sandbox workspace (e.g. '**/*.ts'). Results are sorted and may be capped.", { pattern: z.string(), path: z.string().optional() },
+      sdk.tool("glob", "Find files by path pattern in the workspace (e.g. '**/*.ts'). Results are sorted and may be capped.", { pattern: z.string(), path: z.string().optional() },
         (a) => h.glob(a as { pattern: string; path?: string })),
-      sdk.tool("grep", "Search file contents in the sandbox workspace. Returns file:line:text; results may be capped.", { pattern: z.string(), path: z.string().optional(), glob: z.string().optional() },
+      sdk.tool("grep", "Search file contents in the workspace. Returns file:line:text; results may be capped.", { pattern: z.string(), path: z.string().optional(), glob: z.string().optional() },
         (a) => h.grep(a as { pattern: string; path?: string; glob?: string })),
     ],
   });

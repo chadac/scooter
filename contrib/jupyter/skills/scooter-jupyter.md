@@ -28,7 +28,7 @@ Starting it also starts the `jupyter` MCP server. Notebooks live in `/workspace`
 
 ## 2. Drive notebooks through the MCP tools
 
-Use the `mcp__sandbox-jupyter__*` tools: `use_notebook`, `read_notebook`,
+Use the `mcp__workspace-jupyter__*` tools: `use_notebook`, `read_notebook`,
 `insert_cell`, `overwrite_cell_source`, `execute_cell`,
 `insert_execute_code_cell`, `delete_cell` and the rest. They edit the live
 collaborative document, so the user sees each change.

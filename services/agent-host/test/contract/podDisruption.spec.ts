@@ -35,7 +35,7 @@ describe("describeSandboxDisruption", () => {
       since,
     );
     expect(note).toContain("ran out of memory (limit 4Gi)");
-    expect(note).toContain("set_sandbox_resources, then restart_sandbox");
+    expect(note).toContain("set_workspace_resources, then restart_workspace");
   });
 
   it("reports a non-OOM container restart with its reason", () => {
@@ -52,7 +52,7 @@ describe("describeSandboxDisruption", () => {
     expect(describeSandboxDisruption(old, "sandbox", since)).toBeUndefined();
   });
 
-  it("is silent when nothing happened to the sandbox", () => {
+  it("is silent when nothing happened to the workspace", () => {
     expect(describeSandboxDisruption(pod(), "sandbox", since)).toBeUndefined();
   });
 
@@ -70,7 +70,7 @@ describe("describeSandboxDisruption", () => {
   });
 
   it("explains a deleted pod", () => {
-    expect(describeSandboxDisruption(undefined, "sandbox", since)).toContain("sandbox pod was deleted");
+    expect(describeSandboxDisruption(undefined, "sandbox", since)).toContain("workspace pod was deleted");
   });
 });
 
@@ -86,7 +86,7 @@ describe("describeSandboxDown", () => {
     const note = describeSandboxDown(p, "sandbox");
     expect(note).toContain("OUT OF MEMORY");
     expect(note).toContain("OOM-killed it (limit 4Gi) at 2026-11-02T04:59:00.000Z");
-    expect(note).toContain("restart_sandbox");
+    expect(note).toContain("restart_workspace");
   });
 
   it("is silent once the container runs again", () => {

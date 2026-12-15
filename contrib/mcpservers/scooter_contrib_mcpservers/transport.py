@@ -39,7 +39,7 @@ MAX_QUERY_LEN = 100
 
 
 def parse_report(body: object) -> dict:
-    """A sandbox's status report, or HTTPException 400."""
+    """A workspace's status report, or HTTPException 400."""
     servers = body.get("servers") if isinstance(body, dict) else None
     error = body.get("error") if isinstance(body, dict) else None
     ok = (
@@ -154,7 +154,7 @@ class McpServers(Transport):
         @router.post("/servers/status")
         async def report_status(body: dict = Body(...), identity: Identity = Depends(authed)) -> dict:
             if not identity.conversation_id or identity.relayed_user:
-                raise HTTPException(status_code=403, detail="only a sandbox reports its servers")
+                raise HTTPException(status_code=403, detail="only a workspace reports its servers")
             await self._store().save_status(identity.conversation_id, parse_report(body))
             return {"ok": True}
 
@@ -171,7 +171,7 @@ class McpServers(Transport):
                     # No args: a viewer of a shared conversation may not see them.
                     "name": srv.name, "kind": srv.kind, "spec": srv.spec, "enabled": srv.enabled,
                     "state": states.get(srv.name) if srv.enabled else None,
-                    "tool_prefix": f"mcp__sandbox-{srv.name}__",
+                    "tool_prefix": f"mcp__workspace-{srv.name}__",
                 }
                 for srv in await self._store().list(access.owner)
             ]

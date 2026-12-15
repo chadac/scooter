@@ -24,7 +24,7 @@ const BRIDGE_CONFIG = {
 
 const server = (name: string, port: number): OfferedMcpServer => ({
   type: "http",
-  name: `sandbox-${name}`,
+  name: `workspace-${name}`,
   url: `http://127.0.0.1:${port}/mcp`,
   headers: [],
 });
@@ -88,7 +88,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
 
     expect(rec.clients(), "a changed set must create a NEW client").toBe(2);
     expect(rec.sessions(), "and a second session").toHaveLength(2);
-    const alpha = rec.sessions()[1].find((s) => s.name === "sandbox-alpha");
+    const alpha = rec.sessions()[1].find((s) => s.name === "workspace-alpha");
     expect(alpha?.url, "alpha must be re-registered at its NEW port").toContain("9701");
 
     await bridge.stop();
@@ -177,7 +177,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     await bridge.prompt({ threadId: "t1", text: "one" });
 
     expect(rec.sessions()).toHaveLength(1);
-    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["sandbox-static"]);
+    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["workspace-static"]);
 
     await bridge.stop();
   });
@@ -200,7 +200,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     });
 
     await bridge.prompt({ threadId: "t1", text: "one" });
-    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["sandbox-static"]);
+    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["workspace-static"]);
 
     await bridge.prompt({ threadId: "t1", text: "two" });
     expect(calls, "a slow resolve is shared, not stacked").toBe(1);
@@ -209,7 +209,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     release([server("static", 1234), server("kubernetes", 9700)]);
     await bridge.prompt({ threadId: "t1", text: "three" });
     expect(rec.clients(), "the sandbox's servers rebuild the session").toBe(2);
-    expect(rec.sessions()[1].map((s) => s.name)).toEqual(["sandbox-static", "sandbox-kubernetes"]);
+    expect(rec.sessions()[1].map((s) => s.name)).toEqual(["workspace-static", "workspace-kubernetes"]);
 
     await bridge.stop();
   });
@@ -262,7 +262,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     offered = [server("fetch", 9780), server("jupyter", 9700)];
     await bridge.prompt({ threadId: "t1", text: "three" });
     expect(rec.clients(), "the new server rebuilds the session").toBe(2);
-    expect(rec.sessions()[1].map((s) => s.url)).toEqual(["tunnel://sandbox-fetch", "tunnel://sandbox-jupyter"]);
+    expect(rec.sessions()[1].map((s) => s.url)).toEqual(["tunnel://workspace-fetch", "tunnel://workspace-jupyter"]);
 
     // A port move behind the same name is the proxy's business, not the session's.
     offered = [server("fetch", 9781), server("jupyter", 9700)];
