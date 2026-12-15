@@ -39,6 +39,7 @@
     ./mcpservers/contrib.nix
     ./otterwiki/contrib.nix
     ./personalization/contrib.nix
+    ./recipe/contrib.nix
     ./settings/contrib.nix
     ./shares/contrib.nix
     ./skills/contrib.nix

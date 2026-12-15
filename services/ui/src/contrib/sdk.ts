@@ -12,6 +12,10 @@ import type { Options as MarkdownOptions } from "react-markdown";
 
 import { currentConversation, useCurrentUser, useSessions } from "../sessions.js";
 import { useConversationTopic, type TopicOptions } from "../conversationState.js";
+import { useAgentImage as useAgentImageAt, type AgentImage } from "../markdownImagePolicy.js";
+
+// The agent-host API base the assets route is served under ("" in prod).
+const ASSET_BASE_URL = (import.meta.env.VITE_AGENT_HOST_URL ?? "").replace(/\/$/, "");
 
 export { Button } from "@/components/ui/button";
 export { Spinner } from "@/components/ui/spinner";
@@ -193,5 +197,17 @@ export * from "./views.js";
 export { anchors, findAnchor, revealAnchor, type AnchorReveal, type ContribAnchor } from "../anchors.js";
 
 export { Markdown } from "./Markdown.js";
+
+export type { AgentImage } from "../markdownImagePolicy.js";
+
+/**
+ * An image src the agent wrote, under the chat's image policy: the conversation's own assets
+ * and raster data: URLs show, a remote image waits for the reader (`status: "ask"`), and
+ * anything else is blocked. Loading one here loads it in the chat too.
+ */
+export function useAgentImage(src: string | undefined): AgentImage {
+  return useAgentImageAt(src, ASSET_BASE_URL);
+}
+
 export { LinkedResourcesPanel } from "../LinkedResources.js";
 export { SourceBadge } from "../sourceIcon.js";

@@ -89,3 +89,23 @@ export const remoteImageConsent = {
 export function useRemoteImageAllowed(src: string): boolean {
   return useSyncExternalStore(remoteImageConsent.subscribe, () => remoteImageConsent.has(src), () => false);
 }
+
+/** An agent-written image src under the chat's policy, as `useAgentImage` returns it. */
+export type AgentImage =
+  /** Load `src`. */
+  | { status: "show"; src: string }
+  /** A remote image the reader has not loaded yet; `load()` loads it (and every copy of it). */
+  | { status: "ask"; host: string; load: () => void }
+  /** Never loaded: a sandbox path, an svg, or another scheme. */
+  | { status: "blocked" };
+
+/** Classify `src` as the chat's markdown images do, sharing the reader's load choices. */
+export function useAgentImage(raw: string | undefined, baseUrl = ""): AgentImage {
+  const verdict = classifyImageSrc(raw, baseUrl);
+  const remote = verdict.kind === "remote" ? verdict.src : "";
+  const allowedRemote = useRemoteImageAllowed(remote);
+  if (verdict.kind === "allow") return { status: "show", src: verdict.src };
+  if (verdict.kind !== "remote") return { status: "blocked" };
+  if (allowedRemote) return { status: "show", src: verdict.src };
+  return { status: "ask", host: verdict.host, load: () => remoteImageConsent.allow(verdict.src) };
+}

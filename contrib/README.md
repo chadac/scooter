@@ -1065,6 +1065,8 @@ ui.markdownFences."scooter-embed".entry = "ui/Embed.tsx";
 - **Failure is contained.** A block that fails to load or throws shows an error card
   in place of that block only.
 
+`contrib/recipe` is the example: JSON in the fence, validated and drawn as a card.
+
 #### Markdown syntax (`ui.markdownSyntax`)
 
 A contrib can add inline syntax to messages, such as math, with remark plugins:
