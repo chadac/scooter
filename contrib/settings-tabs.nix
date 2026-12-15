@@ -7,7 +7,7 @@
 let
   # Must match SETTINGS_TABS in services/ui/src/view.ts. A contrib tab may not take one of
   # these URLs; this only bites a contrib whose name is a built-in id.
-  builtinIds = [ "tasks" "skills" "claude" "modules" "admin" ];
+  builtinIds = [ "appearance" "skills" "hooks" "tasks" "claude" "admin" ];
 
   resolveOne = name: c: tab:
     let
@@ -31,7 +31,7 @@ let
       inherit id;
       value = {
         contrib = name;
-        inherit (tab) label order;
+        inherit (tab) label section order;
         entry = "${name}/${tab.entry}";
       };
     };

@@ -5,11 +5,11 @@
 let
   # Mirrors SETTINGS_TABS in services/ui/src/view.ts, less the admin-only tab.
   builtins' = [
-    { id = "tasks"; label = "Scheduled Tasks"; }
+    { id = "appearance"; label = "Theme"; }
     { id = "skills"; label = "Skills"; }
     { id = "hooks"; label = "Hooks"; }
+    { id = "tasks"; label = "Scheduled Tasks"; }
     { id = "claude"; label = "Bring Your Own Claude"; }
-    { id = "appearance"; label = "Appearance"; }
   ];
   contribTabs = lib.concatLists (lib.mapAttrsToList
     (name: c: map (t: { id = if t.id == null then name else t.id; inherit (t) label; }) c.ui.settingsTabs)

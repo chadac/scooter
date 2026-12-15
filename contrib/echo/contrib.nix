@@ -22,7 +22,7 @@
     # disabled, so it also covers "a disabled contrib has no tab".
     ui.settingsTabs = [{
       label = "Echo";
-      order = 60;
+      section = "integrations";
       entry = "ui/SettingsTab.tsx";
       api = true;
     }];

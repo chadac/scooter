@@ -91,10 +91,10 @@ function asApproval(v: unknown): ContribApproval | undefined {
 const TAB_ID = /^[a-z][a-z0-9-]*$/;
 function asSettingsTab(id: string, v: unknown): ContribSettingsTab | undefined {
   const r = asRecord(v);
-  if (!TAB_ID.test(id) || !isStr(r.contrib) || !isStr(r.label) || !isStr(r.entry)) return undefined;
+  if (!TAB_ID.test(id) || !isStr(r.contrib) || !isStr(r.label) || !isStr(r.section) || !isStr(r.entry)) return undefined;
   if (typeof r.order !== "number" || !Number.isFinite(r.order)) return undefined;
   if (!r.entry.startsWith(`${r.contrib}/ui/`)) return undefined;
-  return { contrib: r.contrib, label: r.label, order: r.order, entry: r.entry };
+  return { contrib: r.contrib, label: r.label, section: r.section, order: r.order, entry: r.entry };
 }
 
 /** An interrupt renderer row. The kind (its key) must sit in its contrib's namespace and the

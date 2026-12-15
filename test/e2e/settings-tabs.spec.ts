@@ -18,10 +18,10 @@ async function openTabs(page: Page) {
 }
 
 const TABS = [
-  { id: "tasks", label: "Scheduled Tasks" },
+  { id: "appearance", label: "Theme" },
   { id: "skills", label: "Skills" },
+  { id: "tasks", label: "Scheduled Tasks" },
   { id: "claude", label: "Bring Your Own Claude" },
-  { id: "appearance", label: "Appearance" },
 ];
 
 test.describe("settings page tabs", () => {
@@ -40,6 +40,10 @@ test.describe("settings page tabs", () => {
     for (const t of TABS) {
       await expect(page.locator(`[data-testid="settings-tab-${t.id}"]`), t.id).toHaveText(t.label);
     }
+    // Each built-in sits under its section's heading.
+    await expect(page.locator('[data-testid="settings-section-appearance"] [data-testid="settings-tab-appearance"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-section-sandbox"] [data-testid="settings-tab-tasks"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-section-integrations"] [data-testid="settings-tab-claude"]')).toBeVisible();
     assertConsistent(await snapshot(page), "settings opened");
   });
 
@@ -75,7 +79,7 @@ test.describe("settings page tabs", () => {
     await page.goto("/settings/no-such-tab");
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
-    await expect(page.locator('[data-testid="settings-tab-tasks"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-testid="settings-tab-appearance"]')).toHaveAttribute("aria-selected", "true");
   });
 
   test("browser BACK and FORWARD move between tabs, then back to chat", async ({ chat, page }) => {
@@ -87,8 +91,8 @@ test.describe("settings page tabs", () => {
     await page.waitForURL((u) => u.pathname === "/settings/claude", { timeout: 20_000 });
 
     await page.goBack();
-    await page.waitForURL((u) => u.pathname === "/settings/tasks", { timeout: 20_000 });
-    await expect(page.locator('[data-testid="settings-tab-tasks"]')).toHaveAttribute("aria-selected", "true");
+    await page.waitForURL((u) => u.pathname === "/settings/appearance", { timeout: 20_000 });
+    await expect(page.locator('[data-testid="settings-tab-appearance"]')).toHaveAttribute("aria-selected", "true");
 
     await page.goForward();
     await page.waitForURL((u) => u.pathname === "/settings/claude", { timeout: 20_000 });
@@ -115,7 +119,7 @@ test.describe("settings page tabs", () => {
     expect(text, "a JSON parser error must never reach the user").not.toMatch(/Unexpected token|not valid JSON/i);
   });
 
-  test("the Admin Area is hidden from anyone not in the admin role", async ({ chat, page }) => {
+  test("Users and Roles is hidden from anyone not in the admin role", async ({ chat, page }) => {
     await chat.open();
     await page.goto("/settings/admin");
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });

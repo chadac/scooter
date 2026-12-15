@@ -108,7 +108,7 @@
     }
   },
   "settings.appearance": {
-    "label": "Appearance settings",
+    "label": "Theme settings",
     "description": "Theme, and light or dark mode.",
     "reveal": {
       "route": "settings/appearance"
@@ -141,7 +141,7 @@
     }
   },
   "settings.admin": {
-    "label": "Admin Area settings",
+    "label": "Users and Roles settings",
     "description": "Admins only: who holds which role, and the deployment's users.",
     "reveal": {
       "route": "settings/admin"

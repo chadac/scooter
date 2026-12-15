@@ -27,7 +27,8 @@
 
     ui.settingsTabs = [{
       label = "API keys";
-      order = 60;
+      section = "identity";
+      order = 30;
       entry = "ui/SettingsTab.tsx";
       api = true;
     }];

@@ -37,7 +37,8 @@
 
       ui.settingsTabs = [{
         label = "Personalization";
-        order = 45;
+        section = "identity";
+        order = 40;
         entry = "ui/SettingsTab.tsx";
         api = true;
       }];

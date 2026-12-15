@@ -8,7 +8,15 @@
 
 import { describe, it, expect } from "vitest";
 
-import { parsePath, pathFor, SETTINGS_TABS, DEFAULT_TAB, settingsTabList, resolveTab } from "./view.js";
+import {
+  parsePath,
+  pathFor,
+  SETTINGS_TABS,
+  DEFAULT_TAB,
+  settingsTabList,
+  settingsSections,
+  resolveTab,
+} from "./view.js";
 
 describe("settings path parsing", () => {
   it("routes the root (and chat deep-links) to chat", () => {
@@ -65,7 +73,7 @@ describe("settings path building", () => {
 
 describe("tab declaration", () => {
   it("declares the expected tabs in sidebar order", () => {
-    expect(SETTINGS_TABS.map((t) => t.id)).toEqual(["tasks", "skills", "hooks", "claude", "appearance", "admin"]);
+    expect(SETTINGS_TABS.map((t) => t.id)).toEqual(["appearance", "skills", "hooks", "tasks", "claude", "admin"]);
   });
 
   it("gives every tab a human label", () => {
@@ -74,29 +82,44 @@ describe("tab declaration", () => {
 });
 
 describe("tab list and resolution", () => {
-  const ECHO = { contrib: "echo", label: "Echo", order: 60 };
+  const ECHO = { contrib: "echo", label: "Echo", section: "integrations", order: 60 };
 
   it("is the built-ins alone without a manifest", () => {
     expect(settingsTabList({}, true).map((t) => t.id)).toEqual(SETTINGS_TABS.map((t) => t.id));
   });
 
-  it("places contrib tabs by order, ties broken by id", () => {
+  it("places contrib tabs by section, then order, ties broken by id", () => {
     const ids = settingsTabList({
       echo: ECHO,
-      "echo-b": { ...ECHO, order: 15 },
-      "echo-a": { ...ECHO, order: 15 },
+      "echo-b": { ...ECHO, section: "sandbox", order: 15 },
+      "echo-a": { ...ECHO, section: "sandbox", order: 15 },
     }, true).map((t) => t.id);
-    expect(ids).toEqual(["tasks", "echo-a", "echo-b", "skills", "hooks", "claude", "appearance", "admin", "echo"]);
+    expect(ids).toEqual(["appearance", "skills", "echo-a", "echo-b", "hooks", "tasks", "claude", "echo", "admin"]);
   });
 
-  it("hides the Admin Area from anyone not in the admin role", () => {
+  it("drops a contrib tab in Admin or an unknown section", () => {
+    const ids = settingsTabList({ echo: { ...ECHO, section: "admin" }, "echo-x": { ...ECHO, section: "nope" } }, true);
+    expect(ids.map((t) => t.id)).not.toContain("echo");
+    expect(ids.map((t) => t.id)).not.toContain("echo-x");
+  });
+
+  it("groups rows under their sections and skips empty ones", () => {
+    const sections = settingsSections(settingsTabList({}));
+    expect(sections.map((s) => [s.label, s.tabs.map((t) => t.id)])).toEqual([
+      ["Appearance", ["appearance"]],
+      ["Sandbox Customization", ["skills", "hooks", "tasks"]],
+      ["Integrations", ["claude"]],
+    ]);
+  });
+
+  it("hides Users and Roles from anyone not in the admin role", () => {
     expect(settingsTabList({}).map((t) => t.id)).not.toContain("admin");
     expect(resolveTab("admin", settingsTabList({}))).toBe(DEFAULT_TAB);
   });
 
   it("never lets a contrib row shadow a built-in", () => {
     const list = settingsTabList({ skills: { ...ECHO, label: "Hijack" } });
-    expect(list.filter((t) => t.id === "skills")).toEqual([{ id: "skills", label: "Skills", order: 20 }]);
+    expect(list.filter((t) => t.id === "skills")).toEqual([{ id: "skills", label: "Skills", section: "sandbox", order: 10 }]);
   });
 
   it("resolves a contrib tab only when the manifest lists it", () => {

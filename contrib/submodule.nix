@@ -148,10 +148,19 @@ let
         example = "Personalization";
         description = "The tab's name in the settings sidebar.";
       };
+      section = mkOption {
+        # SETTINGS_SECTIONS in services/ui/src/view.ts, minus admin.
+        type = types.enum [ "appearance" "sandbox" "identity" "integrations" ];
+        example = "identity";
+        description = ''
+          The sidebar heading the tab sits under: `appearance` (Appearance), `sandbox`
+          (Sandbox Customization), `identity` (Identity) or `integrations` (Integrations).
+        '';
+      };
       order = mkOption {
         type = types.int;
         default = 100;
-        description = "Sort key in the sidebar. Built-in tabs take 10, 20, … 50; ties sort by id.";
+        description = "Sort key within its section. Built-in tabs take 10, 30 and 50; ties sort by id.";
       };
       entry = mkOption {
         type = types.str;
@@ -489,7 +498,7 @@ let
         type = types.listOf (types.submodule settingsTabModule);
         default = [ ];
         example = literalExpression ''
-          [{ label = "Personalization"; entry = "ui/SettingsTab.tsx"; }]
+          [{ label = "Personalization"; section = "identity"; entry = "ui/SettingsTab.tsx"; }]
         '';
         description = ''
           Pages this contrib adds under /settings. Compiled into the main UI bundle

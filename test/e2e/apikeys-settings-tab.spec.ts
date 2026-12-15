@@ -7,7 +7,7 @@
 import { type Page, type Route } from "@playwright/test";
 import { test, expect } from "./fixtures.js";
 
-const TAB = { contrib: "apikeys", label: "API keys", order: 60, entry: "apikeys/ui/SettingsTab.tsx" };
+const TAB = { contrib: "apikeys", label: "API keys", section: "identity", order: 60, entry: "apikeys/ui/SettingsTab.tsx" };
 const SECRET = "sct_abcdefghijkl_" + "S".repeat(43);
 
 async function serveTab(page: Page) {

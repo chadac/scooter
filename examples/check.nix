@@ -1525,7 +1525,7 @@ let
     contribs.echo.enable = nixpkgsLib.mkForce true;
     contribs.echo.ui.settingsTabs = nixpkgsLib.mkForce tabs;
   };
-  echoTab = { label = "Echo"; entry = "ui/SettingsTab.tsx"; };
+  echoTab = { label = "Echo"; section = "integrations"; entry = "ui/SettingsTab.tsx"; };
   settingsTabProblems =
     (if (tabsWith { }) ? echo
      then [ "the echo settings tab is in the manifest while echo is disabled — tabs are not gated on the contrib's `enable`" ] else [ ])
@@ -1538,7 +1538,9 @@ let
     ++ (if tabsThrow (echoOn [ (echoTab // { entry = "ui/Missing.tsx"; }) ]) then [ ]
         else [ "a settings tab whose entry does not exist rendered — the UI would show an error card instead of failing the eval" ])
     ++ (if tabsThrow (echoOn [ (echoTab // { id = "echo_Bad"; }) ]) then [ ]
-        else [ "a settings tab id that is not a URL slug rendered" ]);
+        else [ "a settings tab id that is not a URL slug rendered" ])
+    ++ (if tabsThrow (echoOn [ (echoTab // { section = "admin"; }) ]) then [ ]
+        else [ "a contrib settings tab rendered in the admin-only section" ]);
 
   # The /contrib-api relay: a tab's `api = true` reaches the agent-host as a row in
   # CONTRIB_USER_API_JSON, only while its contrib is enabled, and the broker trusts the

@@ -233,7 +233,7 @@ describe("the app no longer hardcodes a contrib's row", () => {
 });
 
 describe("settings tabs", () => {
-  const TAB = { contrib: "echo", label: "Echo", order: 60, entry: "echo/ui/SettingsTab.tsx" };
+  const TAB = { contrib: "echo", label: "Echo", section: "integrations", order: 60, entry: "echo/ui/SettingsTab.tsx" };
 
   it("keeps a well-formed row, keyed by its id", async () => {
     serve({ settingsTabs: { echo: TAB, "echo-more": { ...TAB, label: "More" } } });
@@ -247,6 +247,7 @@ describe("settings tabs", () => {
         echo: TAB,
         "no-label": { ...TAB, label: "" },
         "no-order": { ...TAB, order: "60" },
+        "no-section": { ...TAB, section: undefined },
         "Bad_Id": TAB,
         // An entry outside the declaring contrib's ui/ could load another contrib's module.
         "foreign-entry": { ...TAB, entry: "aws/ui/SettingsTab.tsx" },

@@ -308,7 +308,8 @@ in
 
       ui.settingsTabs = lib.mkIf (anyUserAuth config) [{
         label = "GitHub";
-        order = 55;
+        section = "integrations";
+        order = 10;
         entry = "ui/SettingsTab.tsx";
         api = true;
       }];

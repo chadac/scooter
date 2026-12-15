@@ -80,7 +80,8 @@ in
         linkView.entry = "ui/LinkView.tsx";
         settingsTabs = lib.mkIf config.userAuth.enable [{
           label = "GitLab";
-          order = 56;
+          section = "integrations";
+          order = 20;
           entry = "ui/SettingsTab.tsx";
           api = true;
         }];

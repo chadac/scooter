@@ -560,7 +560,7 @@ export interface Whoami {
   limits?: { maxFileBytes?: number; maxFilesPerMessage?: number };
   /** Unfiled conversations' idle lifetime in hours, 0 forever. */
   retention?: { defaultLifetimeHours?: number };
-  /** The caller's `scooter.roles` roles; `admin` shows the Admin Area. */
+  /** The caller's `scooter.roles` roles; `admin` shows Users and Roles. */
   roles?: string[];
 }
 
@@ -1105,7 +1105,7 @@ export async function saveUserTheme(config: AgentHostConfig, choice: Partial<The
   if (!res.ok) throw new Error(`saving the theme failed: HTTP ${res.status}`);
 }
 
-/** A role as the Admin Area lists it: `locked` members come from Nix, `added` from admins. */
+/** A role as Users and Roles lists it: `locked` members come from Nix, `added` from admins. */
 export interface RoleView {
   name: string;
   description: string;

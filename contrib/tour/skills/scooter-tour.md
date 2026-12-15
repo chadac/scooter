@@ -37,7 +37,7 @@ message short enough to read before they do.
    answer, tie the pitch to their work in one line before step 1 ("For ops
    work, that means things like a dashboard of open orders that updates
    itself."). The welcome above the chat is already on their screen; go
-   further than it, don't repeat it. (An admin also has the Admin Area under
+   further than it, don't repeat it. (An admin also has Users and Roles under
    Settings; mention it, don't highlight it.)
 2. **Walk through the steps** in the order `tour_steps` gives: appearance
    first (one card, one click, and it makes the app theirs before anything

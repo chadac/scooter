@@ -37,7 +37,8 @@
 
     ui.settingsTabs = [{
       label = "Commit identity";
-      order = 48;
+      section = "identity";
+      order = 20;
       entry = "ui/SettingsTab.tsx";
       api = true;
     }];

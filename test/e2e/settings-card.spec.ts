@@ -17,7 +17,7 @@ async function serve(page: Page) {
       body: JSON.stringify({
         sources: {}, toolCards: {}, toolTitles: {}, linkProviders: [],
         approvals: { settings: { gatedOption: "done" } },
-        settingsTabs: { ssh: { contrib: "ssh", label: "SSH key", order: 50, entry: "ssh/ui/SettingsTab.tsx" } },
+        settingsTabs: { ssh: { contrib: "ssh", label: "SSH key", section: "identity", order: 50, entry: "ssh/ui/SettingsTab.tsx" } },
         interruptRenderers: { "settings.show": { contrib: "settings", entry: "settings/ui/SettingsCard.tsx", placement: "thread" } },
       }),
     }),

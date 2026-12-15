@@ -15,7 +15,7 @@ async function serve(page: Page, canApprove = true) {
       body: JSON.stringify({
         sources: {}, toolCards: {}, toolTitles: {}, linkProviders: [],
         approvals: { tour: { gatedOption: "ack", blockedTitle: "x", blockedHint: "x" } },
-        settingsTabs: { ssh: { contrib: "ssh", label: "SSH key", order: 50, entry: "ssh/ui/SettingsTab.tsx" } },
+        settingsTabs: { ssh: { contrib: "ssh", label: "SSH key", section: "identity", order: 50, entry: "ssh/ui/SettingsTab.tsx" } },
         interruptRenderers: { "tour.highlight": { contrib: "tour", entry: "tour/ui/Coachmark.tsx", placement: "overlay" } },
         anchors: {
           ...Object.fromEntries(Object.entries(CORE).map(([id, a]) => [id, { contrib: null, ...a }])),

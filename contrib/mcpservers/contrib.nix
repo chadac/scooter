@@ -25,7 +25,8 @@
     ui.settingsTabs = [{
       id = "mcpservers";
       label = "MCP servers";
-      order = 43;
+      section = "sandbox";
+      order = 40;
       entry = "ui/SettingsTab.tsx";
       api = true;
     }];

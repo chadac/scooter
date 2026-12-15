@@ -894,7 +894,8 @@ A contrib can add a page under `/settings`, written in React:
 ```nix
 ui.settingsTabs = [{
   label = "Personalization";
-  order = 50;                    # built-ins take 10, 20, 25, … 50; ties sort by id
+  section = "identity";          # appearance, sandbox, identity or integrations
+  order = 40;                    # within the section; built-ins take 10, 30, 50
   entry = "ui/SettingsTab.tsx";  # relative to this contrib's directory
 }];
 ```

@@ -10,7 +10,7 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "./fixtures.js";
 
-const ECHO = { contrib: "echo", label: "Echo", order: 15, entry: "echo/ui/SettingsTab.tsx" };
+const ECHO = { contrib: "echo", label: "Echo", section: "integrations", order: 15, entry: "echo/ui/SettingsTab.tsx" };
 
 async function serveTabs(page: Page, settingsTabs: Record<string, unknown>) {
   await page.route("**/contrib/manifest.json", (route) =>
@@ -42,8 +42,8 @@ test.describe("contrib settings tabs", () => {
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
 
-    // order 15 sits between Scheduled Tasks (10) and Skills (20); no Admin tab for a non-admin.
-    expect(await tabIds(page)).toEqual(["tasks", "echo", "skills", "hooks", "claude", "appearance"]);
+    // Sections order tabs: echo (integrations) follows Sandbox; no Admin tab for a non-admin.
+    expect(await tabIds(page)).toEqual(["appearance", "skills", "hooks", "tasks", "echo", "claude"]);
 
     await page.locator('[data-testid="settings-tab-echo"]').click();
     await page.waitForURL((u) => u.pathname === "/settings/echo");
@@ -61,7 +61,7 @@ test.describe("contrib settings tabs", () => {
       await page.goto("/settings");
       await expect(page.locator('[data-testid="settings-tab-admin"]')).toHaveCount(1, { timeout: 20_000 });
       await openTabs(page);
-      expect(await tabIds(page)).toEqual(["tasks", "echo", "skills", "hooks", "claude", "appearance", "admin"]);
+      expect(await tabIds(page)).toEqual(["appearance", "skills", "hooks", "tasks", "echo", "claude", "admin"]);
     } finally {
       await context.close();
     }
@@ -83,7 +83,7 @@ test.describe("contrib settings tabs", () => {
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
     await expect(page.locator('[data-testid="settings-tab-echo"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="settings-tab-tasks"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-testid="settings-tab-appearance"]')).toHaveAttribute("aria-selected", "true");
   });
 
   for (const [name, broken] of [

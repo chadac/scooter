@@ -29,7 +29,8 @@
     ui.settingsTabs = [{
       id = "skills-sources";
       label = "Skill sources";
-      order = 42;
+      section = "sandbox";
+      order = 20;
       entry = "ui/SettingsTab.tsx";
       api = true;
     }];

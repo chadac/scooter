@@ -1,7 +1,7 @@
 /**
  * Tier 3 E2E for user roles against the real role and identity stores. The fake stack's
  * SCOOTER_ROLES makes admin@e2e.test an admin and lists role:admin in slack-admins; callers
- * sign in with the ingress identity headers. An admin sees the Admin Area and edits role
+ * sign in with the ingress identity headers. An admin sees Users and Roles and edits role
  * members through it; anyone else sees no Admin tab and the admin APIs refuse them.
  */
 
@@ -34,7 +34,7 @@ async function rolesOf(request: APIRequestContext, base: string, headers: Header
   return ((await res.json()) as { roles: string[] }).roles;
 }
 
-fastOnly("SCOOTER_ROLES is the fake stack's")("user roles and the Admin Area", () => {
+fastOnly("SCOOTER_ROLES is the fake stack's")("user roles and Users and Roles", () => {
   test("whoami reports config roles, with role:admin expanded into slack-admins", async ({ request, baseURL }) => {
     const base = baseURL!.replace(/\/$/, "");
     expect(await rolesOf(request, base, ADMIN)).toEqual(["admin", "slack-admins"]);
@@ -43,7 +43,7 @@ fastOnly("SCOOTER_ROLES is the fake stack's")("user roles and the Admin Area", (
   });
 
   for (const [who, headers] of [["anonymous", ANON], ["a signed-in non-admin", CAROL]] as const) {
-    test(`${who} gets no Admin Area and the admin APIs refuse them`, async ({ browser, request, baseURL }) => {
+    test(`${who} gets no Users and Roles and the admin APIs refuse them`, async ({ browser, request, baseURL }) => {
       const base = baseURL!.replace(/\/$/, "");
       const page = await pageAs(browser, headers);
       try {
@@ -67,7 +67,7 @@ fastOnly("SCOOTER_ROLES is the fake stack's")("user roles and the Admin Area", (
     });
   }
 
-  test("an admin sees the Admin Area with the roles from config", async ({ browser, request, baseURL }) => {
+  test("an admin sees Users and Roles with the roles from config", async ({ browser, request, baseURL }) => {
     const base = baseURL!.replace(/\/$/, "");
     const page = await pageAs(browser, ADMIN);
     try {

@@ -8,7 +8,7 @@
 import { type Page, type Route } from "@playwright/test";
 import { test, expect } from "./fixtures.js";
 
-const TAB = { contrib: "skills", label: "Skill sources", order: 42, entry: "skills/ui/SettingsTab.tsx" };
+const TAB = { contrib: "skills", label: "Skill sources", section: "sandbox", order: 42, entry: "skills/ui/SettingsTab.tsx" };
 
 async function serveTab(page: Page) {
   await page.route("**/contrib/manifest.json", (route) =>

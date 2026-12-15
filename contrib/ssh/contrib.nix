@@ -32,7 +32,8 @@
 
     ui.settingsTabs = [{
       label = "SSH key";
-      order = 50;
+      section = "identity";
+      order = 10;
       entry = "ui/SettingsTab.tsx";
       api = true;
     }];

@@ -1,5 +1,5 @@
 /**
- * Settings page: the Scheduled Tasks, Skills, Hooks, Bring Your Own Claude, Appearance and
+ * Settings page: the Theme, Skills, Hooks, Scheduled Tasks, Bring Your Own Claude and
  * Admin tabs.
  *
  * A scheduled task cron-spawns a fresh Scooter conversation with a prompt via the
@@ -39,7 +39,17 @@ import {
   type UserSkillInput,
   type UserHookView,
 } from "./client.js";
-import { viewStore, useSettingsTab, settingsTabList, resolveTab, isBuiltinTab, ADMIN_ROLE, type BuiltinTab } from "./view.js";
+import {
+  viewStore,
+  useSettingsTab,
+  settingsTabList,
+  settingsSections,
+  resolveTab,
+  isBuiltinTab,
+  ADMIN_ROLE,
+  type BuiltinTab,
+  type TabRow,
+} from "./view.js";
 import { contribSettingsTabs } from "./contribManifest.js";
 import { useSessions } from "./sessions.js";
 import { ContribTabBody } from "./contribTabs.js";
@@ -1259,7 +1269,7 @@ function RolesSection() {
   );
 }
 
-/** Admin Area: deployment-wide administration, shown only to the `admin` role. */
+/** Users and Roles: deployment-wide administration, shown only to the `admin` role. */
 function AdminAreaSection() {
   return (
     <div data-testid="admin-area" className="flex flex-col gap-6">
@@ -1317,7 +1327,7 @@ export function SettingsPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const activeLabel = tabs.find((t) => t.id === tab)?.label ?? "Settings";
 
-  const tabButtons = tabs.map((t) => {
+  const tabButton = (t: TabRow) => {
     const active = t.id === tab;
     return (
       <Button
@@ -1334,7 +1344,7 @@ export function SettingsPage() {
         {t.label}
       </Button>
     );
-  });
+  };
 
   return (
     <div data-testid="settings-page" className="mx-auto flex h-full w-full max-w-5xl flex-col gap-4 overflow-hidden p-4 sm:p-6">
@@ -1373,12 +1383,28 @@ export function SettingsPage() {
             role="tablist"
             aria-orientation="vertical"
             className={cn(
-              "mt-1 flex-col gap-1 rounded-md border bg-background/60 p-1",
+              "mt-1 flex-col rounded-md border bg-background/60 p-1",
               menuOpen ? "flex" : "hidden",
               "desk:mt-0 desk:flex desk:border-0 desk:bg-transparent desk:p-0",
             )}
           >
-            {tabButtons}
+            {settingsSections(tabs).map((s) => (
+              <div
+                key={s.id}
+                role="group"
+                aria-labelledby={`settings-section-${s.id}`}
+                data-testid={`settings-section-${s.id}`}
+                className="flex flex-col gap-1 border-t py-3 first:border-t-0 first:pt-1"
+              >
+                <h2
+                  id={`settings-section-${s.id}`}
+                  className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80"
+                >
+                  {s.label}
+                </h2>
+                {s.tabs.map(tabButton)}
+              </div>
+            ))}
           </nav>
         </div>
 
