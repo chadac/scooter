@@ -64,6 +64,7 @@ in
       scooter.approvals.aws = {
         brokerPrefix = "/aws/aws";
         pendingPath = "/aws/aws/pending";
+        inboxPath = "/aws/aws/inbox";
       };
 
       # The sandbox's half of the same registry, from which contrib/aws/sandbox.nix renders ~/.aws/config.

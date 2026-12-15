@@ -67,6 +67,8 @@ class PermissionRequest:
     parts: list[dict[str, Any]] | None = None
     # {approver, approved_at, obligations} rows from aws_request_approvals.
     approvals: list[dict[str, Any]] = field(default_factory=list)
+    # The agent's task description, for approvers outside the conversation.
+    summary: str | None = None
 
 
 def obligation_status(req: PermissionRequest) -> list[dict[str, Any]]:

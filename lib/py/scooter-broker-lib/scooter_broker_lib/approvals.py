@@ -233,7 +233,8 @@ def _result(body: dict) -> dict[str, Any] | None:
     return r
 
 
-def _summary(text: str | None) -> str | None:
+def task_summary(text: str | None) -> str | None:
+    """`text` on one line, clipped to MAX_SUMMARY_CHARS; None when blank."""
     text = " ".join((text or "").split())
     if len(text) > MAX_SUMMARY_CHARS:
         text = text[: MAX_SUMMARY_CHARS - 1].rstrip() + "…"
@@ -319,7 +320,7 @@ class Approvals(Transport, Generic[P]):
             row = _Row(
                 id=str(uuid.uuid4()), contrib=self.contrib, conversation_id=conversation_id, owner=owner,
                 payload=json.dumps(asdict(payload)), status=PENDING, created_at=now, expires_at=expires,
-                summary=_summary(summary),
+                summary=task_summary(summary),
             )
             s.add(row)
         req = self._request(row)

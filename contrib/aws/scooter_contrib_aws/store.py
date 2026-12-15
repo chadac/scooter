@@ -55,6 +55,7 @@ class _Row(_Base):
     expires_at: Mapped[str | None] = mapped_column(String, nullable=True)
     approval_obligations: Mapped[str | None] = mapped_column(Text, nullable=True)
     parts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class _ApprovalRow(_Base):
@@ -95,6 +96,7 @@ def _to_model(row: _Row, approvals: list[_ApprovalRow] = ()) -> PermissionReques
         expires_at=row.expires_at,
         approval_obligations=json.loads(row.approval_obligations) if row.approval_obligations else None,
         parts=json.loads(row.parts) if row.parts else None,
+        summary=row.summary,
         approvals=[
             {"approver": a.approver, "approved_at": a.approved_at, "obligations": json.loads(a.obligation_ids)}
             for a in sorted(approvals, key=lambda a: a.approved_at)
@@ -133,6 +135,7 @@ def _row_kwargs(req: PermissionRequest) -> dict[str, Any]:
         "expires_at": req.expires_at,
         "approval_obligations": json.dumps(req.approval_obligations) if req.approval_obligations is not None else None,
         "parts": json.dumps(req.parts) if req.parts is not None else None,
+        "summary": req.summary,
     }
 
 
@@ -201,6 +204,17 @@ class PermissionStore:
     async def list_active(self) -> list[PermissionRequest]:
         async with self._session() as s:
             stmt = select(_Row).where(_Row.status == RequestStatus.ACTIVE.value)
+            return await _models(s, list((await s.execute(stmt)).scalars()))
+
+    async def list_open(self, limit: int) -> list[PermissionRequest]:
+        """Pending and active requests in every conversation, oldest first."""
+        async with self._session() as s:
+            stmt = (
+                select(_Row)
+                .where(_Row.status.in_([RequestStatus.PENDING.value, RequestStatus.ACTIVE.value]))
+                .order_by(_Row.requested_at)
+                .limit(limit)
+            )
             return await _models(s, list((await s.execute(stmt)).scalars()))
 
     async def list_expired_active(self, now_iso: str) -> list[PermissionRequest]:

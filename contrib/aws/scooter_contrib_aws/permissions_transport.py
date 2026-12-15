@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from .models import APPROVAL_KIND, PermissionRequest, RequestStatus, StsCredentials, approval_data, approval_message, decision_message, live_parts, waiting
-from .service import NotPending, PermissionService, RequestError
+from .service import InboxItem, NotPending, PermissionService, RequestError
 from scooter_broker_lib.types import AuthDependency, Identity, Provider, Transport
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,41 @@ def _request_view(req: PermissionRequest, creds: StsCredentials | None = None) -
             "expires_at": creds.expires_at,
         }
     return out
+
+
+# Matches deployment.nix `scooter.approvals.aws`.
+CONTRIB = "aws"
+
+
+def _epoch_ms(iso: str) -> int:
+    """An ISO timestamp in epoch milliseconds; 0 when unset."""
+    return int(datetime.fromisoformat(iso).timestamp() * 1000) if iso else 0
+
+
+def _inbox_view(item: InboxItem) -> dict[str, Any]:
+    """One Approvals-page row, shaped like scooter_broker_lib.approvals `inbox`."""
+    req = item.request
+    return {
+        "request_id": req.request_id,
+        "message": approval_message(req),
+        "kind": APPROVAL_KIND,
+        "data": approval_data(req),
+        "contrib": CONTRIB,
+        "conversation_id": req.conversation_id,
+        "owner": item.owner or "",
+        "created_at": _epoch_ms(req.requested_at),
+        # An AWS ask waits until answered, superseded or revoked.
+        "expires_at": None,
+        "summary": req.summary,
+        "mine": item.mine,
+        "can_decide": item.can_decide,
+    }
+
+
+def _summary_of(body: dict) -> str | None:
+    """The agent's task summary; anything but a string is ignored."""
+    s = body.get("summary")
+    return s if isinstance(s, str) else None
 
 
 def _id_of(body: dict) -> str | None:
@@ -121,6 +157,7 @@ class AwsPermissions(Transport):
                     policy_document=body.get("policy_document"),
                     managed_policy_arns=body.get("managed_policy_arns"),
                     conversation_url=body.get("conversation_url"),
+                    summary=_summary_of(body),
                 )
             except KeyError as e:
                 raise HTTPException(status_code=400, detail=f"missing field: {e}")
@@ -148,6 +185,7 @@ class AwsPermissions(Transport):
                     policy_document=body.get("policy_document"),
                     managed_policy_arns=body.get("managed_policy_arns"),
                     parent_request_id=body["parent_request_id"],
+                    summary=_summary_of(body),
                 )
             except KeyError as e:
                 raise HTTPException(status_code=400, detail=f"missing field: {e}")
@@ -177,6 +215,17 @@ class AwsPermissions(Transport):
             pend = [r for r in reqs if r.status in (RequestStatus.PENDING, RequestStatus.ACTIVE) and waiting(r)]
             # kind+data let the re-raised window draw the same detail card.
             return {"requests": [{**_request_view(r), "kind": APPROVAL_KIND, "data": approval_data(r)} for r in pend]}
+
+        # --- agent-host: one approver's requests across conversations ------
+        # The Approvals page lists these, private conversations' included.
+        @router.post("/aws/inbox")
+        async def inbox(identity: Identity = Depends(authed), body: dict = Body(default={})):
+            _admin_or_403(identity)
+            approver = _svc().resolve_approver(body.get("approver"), fallback="")
+            if not approver:
+                raise HTTPException(status_code=400, detail="approver required")
+            items = await _svc().inbox(approver=approver, approver_id=_id_of(body))
+            return {"requests": [_inbox_view(i) for i in items]}
 
         # --- agent: status / refresh / revoke (isolated) -------------------
         @router.get("/aws/{request_id}")

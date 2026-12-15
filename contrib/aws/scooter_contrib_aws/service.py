@@ -6,6 +6,7 @@ credential cache; see models.RequestStatus for the states a request moves throug
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 logger = logging.getLogger(__name__)
 
 from . import permissions, policy
+from scooter_broker_lib.approvals import task_summary
 from scooter_broker_lib.authz import Authorizer, NoopAuthorizer, user_object
 
 from .objects import aws_account_object
@@ -34,6 +36,9 @@ _FORCE_EXPIRE_GRACE_HOURS = 2
 
 # STS session bounds; role chaining caps it at an hour.
 _STS_MIN, _STS_MAX = 900, 3600
+
+# Open requests one inbox read considers, oldest first.
+_INBOX_LIMIT = 500
 
 
 def _now() -> str:
@@ -104,6 +109,16 @@ class ApprovalCheck:
     pending: bool = False
 
 
+@dataclass(frozen=True)
+class InboxItem:
+    """A request waiting on a person, as one approver sees it."""
+
+    request: PermissionRequest
+    owner: str | None  # the conversation's owner; None when unknown
+    mine: bool  # the approver owns the conversation
+    can_decide: bool  # the approver may both approve and deny it
+
+
 class NotPending(RequestError):
     """An approve/deny for a request that no longer awaits an answer."""
 
@@ -172,9 +187,16 @@ class PermissionService:
         managed_policy_arns: list[str] | None = None,
         conversation_url: str | None = None,
         parent_request_id: str | None = None,
+        summary: str | None = None,
     ) -> PermissionRequest:
         managed_policy_arns = managed_policy_arns or []
-        risk, summary, parts, needed = self._vet(target_account, policy_document, managed_policy_arns)
+        risk, policy_summary, parts, needed = self._vet(target_account, policy_document, managed_policy_arns)
+        summary = task_summary(summary)
+        if summary is None and parent_request_id:
+            # An escalation without its own summary keeps its parent's.
+            parent = await self._store.get(parent_request_id)
+            if parent is not None and parent.conversation_id == conversation_id:
+                summary = parent.summary
 
         req = PermissionRequest(
             request_id=uuid.uuid4().hex[:12],
@@ -185,10 +207,11 @@ class PermissionService:
             risk_level=risk,
             policy_document=policy_document,
             managed_policy_arns=managed_policy_arns,
-            policy_summary=summary,
+            policy_summary=policy_summary,
             conversation_url=conversation_url,
             parent_request_id=parent_request_id,
             requested_at=_now(),
+            summary=summary,
         )
         now = datetime.now(timezone.utc)
         await self._carry_over(req, parts, now)
@@ -647,6 +670,27 @@ class PermissionService:
             return ApprovalCheck(False, "not_eligible", status, True)
         return ApprovalCheck(True, None, status, True)
 
+    async def inbox(self, *, approver: str, approver_id: str | None = None) -> list[InboxItem]:
+        """Requests still waiting on a person that `approver` owns or may decide, oldest first."""
+        reqs = [r for r in await self._store.list_open(_INBOX_LIMIT) if self._open(r)]
+        cids = list({r.conversation_id for r in reqs})
+        owners = dict(zip(cids, await asyncio.gather(*(self._owner(c) for c in cids))))
+
+        async def item(req: PermissionRequest) -> InboxItem | None:
+            owner = owners[req.conversation_id]
+            mine = bool(approver_id) and approver_id == owner
+            # Nobody approves the same request twice.
+            can = not any(a["approver"] == approver for a in req.approvals)
+            if can:
+                try:
+                    can = bool(await self._eligible(approver, self._open(req), req.conversation_id, approver_id))
+                except Exception:
+                    logger.exception("inbox eligibility check failed", extra={"request_id": req.request_id})
+                    can = False
+            return InboxItem(req, owner, mine, can) if can or mine else None
+
+        return [i for i in await asyncio.gather(*map(item, reqs)) if i is not None]
+
     # --- standing grants (approver, from the Approvals tab) ----------------
     @property
     def role_ttl_hours(self) -> int:
@@ -702,7 +746,7 @@ class PermissionService:
             target_account=old.target_account, justification=old.justification, risk_level=risk,
             policy_document=old.policy_document, managed_policy_arns=old.managed_policy_arns,
             policy_summary=summary, conversation_url=old.conversation_url, parent_request_id=old.request_id,
-            requested_at=_now(), approval_obligations=[o.to_json() for o in needed] or None,
+            requested_at=_now(), summary=old.summary, approval_obligations=[o.to_json() for o in needed] or None,
             parts=[p.to_json() for p in parts],
         )
         await self._store.insert(new)

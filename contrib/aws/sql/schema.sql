@@ -36,6 +36,8 @@ CREATE TABLE "permission_requests" (
   "approval_obligations"  text NULL,
   -- JSON: the grant's parts, each with its capabilities, approval and expiry (permissions.GrantPart).
   "parts"                 text NULL,
+  -- The agent's task description, for approvers outside the conversation.
+  "summary"               text NULL,
   PRIMARY KEY ("request_id")
 );
 CREATE INDEX "ix_permission_requests_conversation_id" ON "permission_requests" ("conversation_id");

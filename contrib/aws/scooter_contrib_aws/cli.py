@@ -133,6 +133,12 @@ def _not_granted_message(profile: str) -> str:
 
 
 # --- request / management CLI -------------------------------------------
+SUMMARY_HELP = (
+    "the task you are working on, in a sentence or two (300 characters at most); approvers "
+    "outside a private conversation see only it and the justification"
+)
+
+
 def cli_main(argv: list[str] | None = None) -> int:
     """`scooter-aws <request|escalate|status|accounts|refresh|revoke>` — the request/management CLI."""
     ap = argparse.ArgumentParser(prog="scooter-aws")
@@ -143,6 +149,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     p_req.add_argument("--policy", help="path to an IAM policy JSON (or - for stdin)")
     p_req.add_argument("--managed", action="append", default=[], help="managed policy ARN (repeatable)")
     p_req.add_argument("--justification", required=True)
+    p_req.add_argument("--summary", default="", help=SUMMARY_HELP)
 
     # escalate has the shape of request plus the parent request id, which the broker supersedes once this is approved.
     p_esc = sub.add_parser("escalate", help="request MORE permissions, expanding an existing request")
@@ -151,6 +158,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     p_esc.add_argument("--policy", help="path to an IAM policy JSON with the ADDITIONAL scope (or - for stdin)")
     p_esc.add_argument("--managed", action="append", default=[], help="managed policy ARN (repeatable)")
     p_esc.add_argument("--justification", required=True)
+    p_esc.add_argument("--summary", default="", help=SUMMARY_HELP)
 
     sub.add_parser("accounts", help="list available account profiles")
     p_st = sub.add_parser("status", help="show a request's status")
@@ -194,6 +202,7 @@ def cli_main(argv: list[str] | None = None) -> int:
             "policy_document": policy_doc,
             "managed_policy_arns": args.managed,
             "justification": args.justification,
+            "summary": args.summary,
         }
         route = "request"
         if args.cmd == "escalate":

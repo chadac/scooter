@@ -272,3 +272,138 @@ def test_approve_requires_approver_identity(tmp_path):
             service_account="system:serviceaccount:agent-manager:agent-host", is_approver=True,
         )
         assert client.post(f"/aws/aws/{rid}/approve").status_code == 200
+
+
+class _Access:
+    def __init__(self, owner):
+        self.owner = owner
+
+
+class _Owners:
+    """conv-A is the owner's; every other conversation is someone else's."""
+
+    async def access(self, cid):
+        return _Access("owner-id" if cid == "conv-A" else "someone-else")
+
+
+def _inbox_app(tmp_path, *, is_admin=None):
+    """The AWS transport with alice@x an approver of dev's reads and conv-A owned by owner-id."""
+    authz = _FakeAuthorizer({("user:alice@x", "approver", "aws_account:dev/dev.read")})
+    store = PermissionStore(StoreConfig(dsn=f"sqlite+aiosqlite:///{tmp_path / 'inbox.db'}"))
+    service = PermissionService(
+        store=store, iam=FakeIam(), account_registry=REGISTRY,
+        config=ServiceConfig(broker_principal_arn="arn:...:broker"), authorizer=authz, owners=_Owners(),
+    )
+    transport = AwsPermissions()
+    transport.set_service(service, is_admin=is_admin)
+
+    import contextlib
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        await create_schema(store, aws_store._Base)
+        yield
+
+    app = FastAPI(lifespan=lifespan)
+    app.include_router(transport.routes(provider=None, authed=authenticate), prefix="/aws")
+    return app
+
+
+ALICE = {"id": "alice-id", "email": "alice@x"}
+OWNER = {"id": "owner-id", "email": "owner@x"}
+BOB = {"id": "bob-id", "email": "bob@x"}
+
+
+def _ask(client, cid, **extra):
+    client.app.dependency_overrides[authenticate] = _identity(cid)
+    body = {"target_account": "dev", "policy_document": POLICY, "justification": "read", **extra}
+    r = client.post("/aws/aws/request", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()["request_id"]
+
+
+def _inbox(client, approver):
+    client.app.dependency_overrides[authenticate] = _identity("agent-host")
+    r = client.post("/aws/aws/inbox", json={"approver": approver})
+    assert r.status_code == 200, r.text
+    return r.json()["requests"]
+
+
+def test_inbox_lists_requests_across_conversations_for_their_approver(tmp_path):
+    with TestClient(_inbox_app(tmp_path)) as client:
+        a = _ask(client, "conv-A", summary="Fixing the nightly deploy job")
+        b = _ask(client, "conv-B")
+
+        rows = _inbox(client, ALICE)
+        assert [r["request_id"] for r in rows] == [a, b]
+        row = rows[0]
+        assert row["contrib"] == "aws" and row["kind"] == "aws.permissions"
+        assert row["conversation_id"] == "conv-A" and row["owner"] == "owner-id"
+        assert row["summary"] == "Fixing the nightly deploy job"
+        assert row["mine"] is False and row["can_decide"] is True
+        assert row["data"]["account"] == "dev" and "Reason: read" in row["message"]
+        assert isinstance(row["created_at"], int) and row["created_at"] > 0
+        assert row["expires_at"] is None
+        assert rows[1]["owner"] == "someone-else" and rows[1]["summary"] is None
+
+
+def test_inbox_lists_the_owners_own_request_read_only(tmp_path):
+    with TestClient(_inbox_app(tmp_path)) as client:
+        a = _ask(client, "conv-A")
+        _ask(client, "conv-B")
+        rows = _inbox(client, OWNER)
+        assert [(r["request_id"], r["mine"], r["can_decide"]) for r in rows] == [(a, True, False)]
+
+
+def test_inbox_leaves_out_what_the_approver_cannot_decide(tmp_path):
+    with TestClient(_inbox_app(tmp_path)) as client:
+        a = _ask(client, "conv-A")
+        assert _inbox(client, BOB) == []
+
+        r = client.post(f"/aws/aws/{a}/approve", json={"approver": ALICE})
+        assert r.status_code == 200 and r.json()["status"] == "active"
+        assert _inbox(client, ALICE) == []
+        assert _inbox(client, OWNER) == []
+
+
+def test_inbox_drops_a_revoked_request(tmp_path):
+    with TestClient(_inbox_app(tmp_path)) as client:
+        a = _ask(client, "conv-A")
+        assert client.delete(f"/aws/aws/{a}").status_code == 200
+        assert _inbox(client, ALICE) == []
+
+
+def test_inbox_needs_an_approver_and_the_agent_host(tmp_path):
+    app = _inbox_app(tmp_path, is_admin=lambda identity: identity.is_approver)
+    with TestClient(app) as client:
+        app.dependency_overrides[authenticate] = _identity("conv-A")
+        assert client.post("/aws/aws/inbox", json={"approver": ALICE}).status_code == 403
+
+        app.dependency_overrides[authenticate] = lambda: Identity(
+            conversation_id="", namespace="agent-sandbox",
+            service_account="system:serviceaccount:agent-manager:agent-host", is_approver=True,
+        )
+        assert client.post("/aws/aws/inbox", json={}).status_code == 400
+        assert client.post("/aws/aws/inbox", json={"approver": ALICE}).json() == {"requests": []}
+
+
+def test_a_requests_summary_is_one_line_of_at_most_300_chars(tmp_path):
+    with TestClient(_inbox_app(tmp_path)) as client:
+        _ask(client, "conv-A", summary="Fixing\n  the deploy " + "x" * 400)
+        _ask(client, "conv-B", summary=42)
+        a, b = _inbox(client, ALICE)
+        assert len(a["summary"]) == 300 and a["summary"].startswith("Fixing the deploy x")
+        assert a["summary"].endswith("…")
+        assert b["summary"] is None
+
+
+def test_an_escalation_without_a_summary_keeps_its_parents(tmp_path):
+    with TestClient(_inbox_app(tmp_path)) as client:
+        parent = _ask(client, "conv-A", summary="Fixing the deploy job")
+        body = {"target_account": "dev", "policy_document": POLICY, "justification": "more",
+                "parent_request_id": parent}
+        r = client.post("/aws/aws/escalate", json=body)
+        assert r.status_code == 201, r.text
+        child = r.json()["request_id"]
+        summaries = {row["request_id"]: row["summary"] for row in _inbox(client, ALICE)}
+        assert summaries[child] == "Fixing the deploy job"

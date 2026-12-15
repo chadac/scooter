@@ -101,6 +101,22 @@ def test_escalate_posts_to_escalate_route_with_parent(monkeypatch, tmp_path, cap
     assert captured["body"]["conversation_url"] == "https://ui/?thread=conv-1"
 
 
+def test_request_sends_the_task_summary(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_call(method, path, body=None):
+        captured["body"] = body
+        return 201, {"request_id": "abc123", "status": "pending"}
+
+    monkeypatch.setattr(cli, "_call", fake_call)
+    pol = tmp_path / "p.json"
+    pol.write_text('{"Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"*"}]}')
+
+    argv = ["request", "--profile", "dev", "--policy", str(pol), "--justification", "read"]
+    assert cli.cli_main([*argv, "--summary", "Fixing the deploy job"]) == 0
+    assert captured["body"]["summary"] == "Fixing the deploy job"
+
+
 def test_escalate_requires_a_policy_or_managed(monkeypatch, capsys):
     """An escalate with no additional scope is refused."""
     monkeypatch.setattr(cli, "_call", lambda *a, **k: (201, {"request_id": "x", "status": "pending"}))
