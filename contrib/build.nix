@@ -27,16 +27,28 @@ let
     in
     lib.listToAttrs (map (s: lib.nameValuePair (lib.concatStringsSep "+" s) (perms.render name (only s) [ ])) stacks);
 
-  # What pythonDeps receives: nixpkgs plus `scooterContrib.<name>` for the contribs
-  # targeting this service, nested so a contrib cannot shadow a nixpkgs package.
-  pkgsFor = svc: python3Packages // {
+  # What pythonDeps receives: nixpkgs plus `scooterContrib.<name>` for each of
+  # c.dependsOn targeting this service, nested so it cannot shadow nixpkgs.
+  pkgsFor = c: svc: python3Packages // {
     scooterContrib = lib.mapAttrs (_: variants: variants.${svc})
-      (lib.filterAttrs (_: variants: variants ? ${svc}) packages);
+      (lib.filterAttrs (n: variants: lib.elem n c.dependsOn && variants ? ${svc}) packages);
   };
 
   # tests/ is shared across variants, so every service's deps are check inputs for each one.
-  checkDepsFor = c: svc: lib.concatMap (s: s.pythonDeps (pkgsFor svc))
+  checkDepsFor = c: svc: lib.concatMap (s: s.pythonDeps (pkgsFor c svc))
     (lib.attrValues (enabledServices c));
+
+  # Fails the build on an import of a contrib outside c.dependsOn.
+  pyModuleOf = n: "scooter_contrib_${lib.replaceStrings [ "-" ] [ "_" ] n}";
+  undeclaredImports = c: ''
+    bad=$(grep -rnE --include='*.py' '^[[:space:]]*(from|import)[[:space:]]+scooter_contrib_' . \
+      | grep -vE '(from|import)[[:space:]]+(${lib.concatStringsSep "|" (map pyModuleOf c.dependsOn ++ [ c.pyModule ])})([.[:space:],]|$)' || true)
+    if [ -n "$bad" ]; then
+      echo "imports of contribs missing from dependsOn:" >&2
+      echo "$bad" >&2
+      exit 1
+    fi
+  '';
 
   # Used when the contrib ships no pyproject.toml; Nix owns its deps either way.
   # Every enabled service's group, since tests/ exercises each one in every variant.
@@ -67,12 +79,12 @@ let
       pyproject = true;
       build-system = [ python3Packages.hatchling ];
 
-      postPatch = lib.optionalString (!builtins.pathExists (c.src + "/pyproject.toml")) ''
+      postPatch = undeclaredImports c + lib.optionalString (!builtins.pathExists (c.src + "/pyproject.toml")) ''
         cp ${defaultPyproject name c} pyproject.toml
       '';
 
       dependencies = [ python3Packages.fastapi s.surface ]
-        ++ c.services.${svc}.pythonDeps (pkgsFor svc);
+        ++ c.services.${svc}.pythonDeps (pkgsFor c svc);
 
       # A bad import fails here rather than at service startup.
       pythonImportsCheck = [ c.pyModule "${c.pyModule}.${s.entryModule}" ];

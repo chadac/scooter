@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
   contribGraph,
   contribNames,
+  dependsOnIn,
   ownersOf,
-  refsIn,
   scope,
   specContribs,
   specOwners,
@@ -17,20 +17,16 @@ import {
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-describe("refsIn", () => {
-  const names = ["ask-user", "jira", "brave"];
-
-  it("reads Python modules, Nix attrs and paths", () => {
-    const text = [
-      "from scooter_contrib_ask_user import x",
-      "pythonDeps = ps: [ ps.scooterContrib.jira ];",
-      "# see contrib/brave/contrib.nix",
-    ].join("\n");
-    expect([...refsIn(text, names)].sort()).toEqual(["ask-user", "brave", "jira"]);
+describe("dependsOnIn", () => {
+  it("reads the literal list, across lines", () => {
+    expect(dependsOnIn('  src = ./.;\n  dependsOn = [\n    "jira"\n    "brave"\n  ];')).toEqual([
+      "jira",
+      "brave",
+    ]);
   });
 
-  it("ignores names that are not contribs", () => {
-    expect([...refsIn("contribs.nope = {}; contrib/lib.nix", names)]).toEqual([]);
+  it("is empty without one", () => {
+    expect(dependsOnIn("# dependsOn = [ \"jira\" ]; in a comment\n  src = ./.;")).toEqual([]);
   });
 });
 
@@ -97,10 +93,10 @@ describe("this repo", () => {
     for (const f of tests) expect(ownersOf(`nixos-tests/${f}`, names, new Map()), f).not.toBeNull();
   });
 
-  it("sees jira's users", () => {
+  it("reads jira's users from their dependsOn", () => {
     const graph = contribGraph(ROOT, names);
-    expect([...graph.get("atlassian")]).toContain("jira");
-    expect([...graph.get("gitlab")]).toContain("jira");
+    expect([...graph.get("atlassian")]).toEqual(["jira"]);
+    expect([...graph.get("gitlab")]).toEqual(["jira"]);
   });
 });
 
