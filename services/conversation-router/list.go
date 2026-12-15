@@ -50,6 +50,8 @@ type listRow struct {
 	Kind *string `json:"kind,omitempty"`
 	// Where a session was started from, e.g. "vscode" or "web".
 	Origin *string `json:"origin,omitempty"`
+	// Deleted, with its sandbox and volumes, once its last run ends.
+	Oneshot bool `json:"oneshot,omitempty"`
 }
 
 // assembleList applies the visibility filter and enriches with links, preserving the order of metas that Store.Conversations establishes.
@@ -103,6 +105,7 @@ func makeListRow(m ConversationRow, ls []Link, now int64) listRow {
 		ParentID:       m.ParentID,
 		Kind:           m.Kind,
 		Origin:         m.Origin,
+		Oneshot:        m.Oneshot,
 		UserTitled:     deref(m.UserTitled),
 		// The UI list ignores sandbox; the owner pod's GET /conversations/:id carries the live detail.
 		Sandbox:         sandboxProjection{Name: derefStr(m.SandboxRef), Namespace: ""},

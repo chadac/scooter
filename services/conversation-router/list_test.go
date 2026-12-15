@@ -179,3 +179,20 @@ func TestAssembleListSubagent(t *testing.T) {
 		}
 	})
 }
+
+// A one-shot row says so, so a client can mark it; an ordinary row omits the field.
+func TestListRowCarriesOneshot(t *testing.T) {
+	rows := assembleList([]ConversationRow{
+		{ID: "once", ThreadID: "once", Oneshot: true},
+		{ID: "kept", ThreadID: "kept"},
+	}, nil, 1000, "", "all")
+	var got []map[string]any
+	b, _ := json.Marshal(rows)
+	_ = json.Unmarshal(b, &got)
+	if got[0]["oneshot"] != true {
+		t.Errorf("one-shot row: oneshot = %v", got[0]["oneshot"])
+	}
+	if _, ok := got[1]["oneshot"]; ok {
+		t.Errorf("ordinary row carries oneshot: %v", got[1])
+	}
+}

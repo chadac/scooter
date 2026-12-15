@@ -41,12 +41,14 @@ type ConversationRow struct {
 	Kind *string
 	// Where a session was started from, e.g. "vscode"; nil otherwise.
 	Origin *string
+	// Deleted, with its sandbox and volumes, once its last run ends.
+	Oneshot bool
 }
 
 // conversationColumns is the one projection list, shared by the SELECTs and the write path's RETURNING so they cannot drift.
 const conversationColumns = `id, thread_id, title, created_at, last_activity_at,
                              model, owner, parent_id, user_titled, phase, sandbox_ref,
-                             run_started_at, last_reply_at, visibility, kind, origin,
+                             run_started_at, last_reply_at, visibility, kind, origin, oneshot,
                              CASE WHEN sealed_at IS NULL THEN NULL ELSE COALESCE(sealed_reason, '') END`
 
 // scannable is satisfied by both pgx.Row and pgx.Rows, so one scan helper serves every read.
@@ -57,7 +59,7 @@ type scannable interface {
 func scanConversation(s scannable, c *ConversationRow) error {
 	return s.Scan(&c.ID, &c.ThreadID, &c.Title, &c.CreatedAt, &c.LastActivityAt,
 		&c.Model, &c.Owner, &c.ParentID, &c.UserTitled, &c.Phase, &c.SandboxRef,
-		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.Kind, &c.Origin, &c.SealedReason)
+		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.Kind, &c.Origin, &c.Oneshot, &c.SealedReason)
 }
 
 // Store is a read-only handle on the agent_host database, nil when no DSN is configured.

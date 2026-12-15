@@ -736,3 +736,21 @@ func TestPgAwaitingInputFillsRowsAndNotifies(t *testing.T) {
 		t.Fatalf("a cleared wait must read as nil, got %+v %v", c, err)
 	}
 }
+
+func TestPgStoreReadsOneshot(t *testing.T) {
+	pool := startPG(t)
+	s := &Store{pool: pool}
+	ctx := context.Background()
+	for id, spec := range map[string]map[string]interface{}{"once": {"oneshot": true}, "kept": {}} {
+		if _, err := pool.Exec(ctx, insertConversationSQL,
+			conversationRowOf(NewConversation{Name: id, Spec: spec}, time.Now().UnixMilli()).args()...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]bool{"once": true, "kept": false} {
+		row, err := s.ConversationByID(ctx, id)
+		if err != nil || row == nil || row.Oneshot != want {
+			t.Errorf("%s: row = %+v, err = %v, want oneshot %v", id, row, err, want)
+		}
+	}
+}
