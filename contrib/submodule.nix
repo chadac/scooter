@@ -819,6 +819,18 @@ in
             the agent-host's `BLOCKING_TOOLS_JSON` by modules/platform.nix.
           '';
         };
+        options.sensitiveTools = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          example = [ "k8s_secret_reveal" ];
+          description = ''
+            Agent tools whose results may disclose secrets. When such a tool returns a
+            `{"scooter_sensitive": {"reference", "summary", "value"}}` envelope, the agent
+            sees it all, but the conversation's history keeps only `reference` and
+            `summary`, and later echoes of the values are scrubbed. Rendered into the
+            agent-host's `SENSITIVE_TOOLS_JSON` by modules/platform.nix.
+          '';
+        };
         options.hooks = mkOption {
           type = types.attrsOf (types.submodule (import ./hook-module.nix { inherit lib; }));
           default = { };

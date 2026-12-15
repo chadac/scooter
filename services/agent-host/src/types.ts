@@ -30,6 +30,8 @@ export interface SessionConfig {
   agentName?: string;
   /** Agent tools that block on the user's answer, offered to the provider on newSession. */
   blockingTools?: Record<string, BlockingTool>;
+  /** Tools whose disclosed values history keeps only a reference of (SENSITIVE_TOOLS_JSON). */
+  sensitiveTools?: ReadonlySet<string>;
   /** Card kinds the agent may not raise itself (GATED_CARD_KINDS_JSON). */
   gatedCardKinds?: ReadonlySet<string>;
 }

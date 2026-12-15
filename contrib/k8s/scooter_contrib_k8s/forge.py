@@ -40,6 +40,11 @@ def status_body(code: int, message: str) -> dict:
             "message": message, "reason": reason, "code": code}
 
 
+def protected_message(cluster: str, namespace: str) -> str:
+    return (f"namespace {namespace} on cluster {cluster} is protected: no exec or Secret reads there "
+            f"(contribs.k8s.clusters.{cluster}.protectedNamespaces)")
+
+
 def host_for(name: str) -> str:
     return f"{name}{HOST_SUFFIX}"
 
@@ -148,6 +153,10 @@ class KubePolicy:
         if cluster not in self._clusters:
             return Verdict.deny(f"no cluster {cluster or '(none)'}")
         sub = r.subresource.partition("/")[0]
+        # No approval can expose Scooter's own pods and Secrets.
+        reads_secret = r.secret and not r.write and not r.helm_read and not redacted
+        if (sub == "exec" or reads_secret) and self._clusters[cluster].protects(r.namespace):
+            return Verdict.deny(protected_message(cluster, r.namespace))
         if sub in _STREAMS:
             # k8s_exec's own websocket; attach and port-forward have no tool.
             if sub == "exec" and via == "mcp":

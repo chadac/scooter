@@ -52,8 +52,9 @@ def _on_tools(rule: Rule) -> str:
 @mcp.tool
 async def k8s_clusters(ctx: ToolContext = ToolContextDep) -> ToolResult:
     """The clusters you can reach: each one's default namespace, the Kubernetes user writes
-    run as (null: the broker's own), and what each capability (`<cluster>.write`, ...) takes
-    from tools: allow, ask (a person approves) or deny, with its longest approval."""
+    run as (null: the broker's own), the namespaces closed to exec and Secret reads, and what
+    each capability (`<cluster>.write`, ...) takes from tools: allow, ask (a person approves)
+    or deny, with its longest approval."""
     async def run():
         perms = ctx.provider.permissions
         out = []
@@ -63,7 +64,8 @@ async def k8s_clusters(ctx: ToolContext = ToolContextDep) -> ToolResult:
                 k.id: _on_tools(perms.rule(k.id)) for k in perms.capabilities if k.id.startswith(f"{c.config.name}.")
             }
             out.append({"cluster": c.config.name, "default_namespace": c.config.default_namespace,
-                        "writes_as": c.config.impersonate, "rules": rules})
+                        "writes_as": c.config.impersonate,
+                        "protected_namespaces": list(c.config.protected_namespaces), "rules": rules})
         return out
     return await _answer(run())
 
@@ -167,9 +169,9 @@ async def k8s_logs(pod: str, cluster: str = "", namespace: str = "", container: 
 @mcp.tool
 async def k8s_secret_reveal(name: str, keys: list[str] | None = None, cluster: str = "", namespace: str = "",
                             ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """Show a Secret's values: `keys` names which (empty: all). The values land in the
-    transcript, so ask only for the keys you need. May need approval (see below), which
-    covers only the keys asked for."""
+    """Show a Secret's values: `keys` names which (empty: all). The values reach you, but the
+    conversation's history keeps only a reference, so ask only for the keys you need. May need
+    approval (see below), which covers only the keys asked for."""
     return await _answer(lambda: _svc().reveal(ctx.identity.conversation_id, cluster, name, keys or [], namespace))
 
 
@@ -207,7 +209,8 @@ async def k8s_rollout_restart(kind: str, name: str, cluster: str = "", namespace
 async def k8s_exec(pod: str, command: list[str], cluster: str = "", namespace: str = "", container: str = "",
                    ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Run one command in a pod: `command` is the argv, e.g. ["sh", "-c", "ls /data"]. No TTY
-    or stdin; it is stopped after 120s and its output capped at 64 KiB. An approval is scoped
-    by the pod's labels, the container and the argv; ask ahead with permissions_request
-    (`argv` a list of per-element globs, `labels` e.g. "app=db") for a recurring command."""
+    or stdin; it is stopped after 120s and its output capped at 64 KiB. History keeps only its
+    exit code and byte counts, not the output. An approval is scoped by the pod's labels, the
+    container and the argv; ask ahead with permissions_request (`argv` a list of per-element
+    globs, `labels` e.g. "app=db") for a recurring command."""
     return await _answer(lambda: _svc().exec(ctx.identity.conversation_id, cluster, pod, command, namespace, container))

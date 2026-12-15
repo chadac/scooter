@@ -33,6 +33,7 @@ import { errorCode, errorText, formatError, logger } from "./log.js";
 import type { HookEvent, HookFolder, HookOutcome, HookRunner } from "./hooks/types.js";
 import { USER_RELAY_SOURCES } from "./acp/remoteAgentRegistry.js";
 import { inlineImage, replaceInlineImages, toImageRef, type StageAsset } from "./session/mediaRefs.js";
+import { SecretRedactor } from "./agent/sensitiveTools.js";
 
 const log = logger("bridge");
 
@@ -721,6 +722,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   };
 
   const persistListeners = new Set<(event: AguiEvent) => void>();
+  // Redact before stamping so UI, store and recorder agree.
+  const redactor = new SecretRedactor(deps.config.sensitiveTools ?? new Set());
   const titleListeners = new Set<(title: string) => void>();
 
   // Extracts a <title>…</title> marker from the assistant's streamed text, reporting only
@@ -761,7 +764,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
 
   const emit = (event: AguiEvent) => {
     // Broadcast subscribers (UI) and persist subscribers (store) both see live events.
-    const e = stamp(event);
+    const e = stamp(redactor.apply(event));
     recordAguiOut(e);
     for (const cb of listeners) cb(e);
     for (const cb of persistListeners) cb(e);

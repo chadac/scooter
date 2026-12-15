@@ -240,6 +240,10 @@ let
   blockingTools = import ../contrib/blocking-tools.nix { inherit lib; }
     (lib.filterAttrs (_: c: c.enable) config.contribs);
 
+  # Tools whose disclosing results history keeps only a reference of.
+  sensitiveTools = lib.sort lib.lessThan (lib.unique (lib.concatMap (c: c.agent.sensitiveTools)
+    (lib.attrValues (lib.filterAttrs (_: c: c.enable) config.contribs))));
+
   # Kinds only the broker may raise: it checks `requires`.
   gatedCardKinds = builtins.attrNames (import ../contrib/card-requires.nix { inherit lib; } config.contribs);
 
@@ -2156,6 +2160,9 @@ in
                 ++ lib.optional (blockingTools != { })
                   # Agent tools that block on the user's answer, tool -> { kind, title, dismissed }.
                   { name = "BLOCKING_TOOLS_JSON"; value = builtins.toJSON blockingTools; }
+                ++ lib.optional (sensitiveTools != [ ])
+                  # Tools whose results history keeps only a reference of.
+                  { name = "SENSITIVE_TOOLS_JSON"; value = builtins.toJSON sensitiveTools; }
                 ++ lib.optional (gatedCardKinds != [ ])
                   # Kinds an agent may not raise itself.
                   { name = "GATED_CARD_KINDS_JSON"; value = builtins.toJSON gatedCardKinds; }

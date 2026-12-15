@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from scooter_contrib_k8s import objects
@@ -82,3 +84,21 @@ def test_parse_clusters():
     assert (c.impersonate, c.default_namespace) == ("k", "default")
     with pytest.raises(ValueError):
         parse_clusters('{"x": {}}')
+
+
+def test_protected_namespaces_default_to_the_control_plane_in_cluster():
+    raw = json.dumps({
+        "here": {"auth": {"type": "inCluster"}},
+        "remote": {"auth": {"type": "kubeconfig", "env": "X"}},
+        "open": {"auth": {"type": "inCluster"}, "protected_namespaces": []},
+        "custom": {"auth": {"type": "eks"}, "protected_namespaces": ["vault-*"]},
+    })
+    got = parse_clusters(raw, own_ns="scooter")
+    assert got["here"].protected_namespaces == ("scooter", "kube-system")
+    assert got["remote"].protected_namespaces == ()
+    assert got["open"].protected_namespaces == ()
+    assert got["custom"].protects("vault-prod") and not got["custom"].protects("vault")
+    assert not got["here"].protects("")
+    assert parse_clusters(raw)["here"].protected_namespaces == ("kube-system",)
+    with pytest.raises(ValueError, match="protected_namespaces"):
+        parse_clusters('{"x": {"auth": {"type": "inCluster"}, "protected_namespaces": "scooter"}}')

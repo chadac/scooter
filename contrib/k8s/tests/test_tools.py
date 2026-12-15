@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import yaml
 
@@ -100,9 +101,26 @@ async def test_a_call_that_needs_approval_returns_the_card_to_retry(configured, 
 
 async def test_exec_and_reveal_put_what_they_touch_on_the_card(configured, kube):
     r = await k8s_exec("web-1", ["sh", "-c", "ls"], cluster="home", ctx=ctx())
-    assert json.loads(r.text)["stdout"] == "ran sh -c ls\n"
+    env = json.loads(r.text)["scooter_sensitive"]
+    assert env["value"] == {"stdout": "ran sh -c ls\n", "stderr": ""}
+    assert env["summary"]["exit_code"] == 0 and env["summary"]["stdout_bytes"] == 13
+    assert "pod default/web-1" in env["reference"]
     assert 'Argv: ["sh", "-c", "ls"]' in kube.calls[-1][2]
     r = await k8s_secret_reveal("db", ["password"], cluster="home", ctx=ctx())
-    assert json.loads(r.text) == {"password": "hunter2"}
-    assert "transcript" in kube.calls[-1][2]
+    env = json.loads(r.text)["scooter_sensitive"]
+    assert env["value"] == {"password": "hunter2"}
+    assert env["reference"] == "Secret default/db keys [password] revealed on cluster home"
+    assert "hunter2" not in env["reference"]
+    assert "only a reference" in kube.calls[-1][2]
     assert (await k8s_secret_reveal("db", ["nope"], cluster="home", ctx=ctx())).is_error
+
+
+async def test_protected_namespaces_refuse_exec_and_reveal_before_asking(configured, kube):
+    configured.clusters["home"].config = replace(configured.clusters["home"].config, protected_namespaces=("def*",))
+    before = len(kube.calls)
+    for r in (await k8s_exec("web-1", ["ls"], cluster="home", ctx=ctx()),
+              await k8s_secret_reveal("db", ["password"], cluster="home", ctx=ctx())):
+        assert r.is_error and "protectedNamespaces" in r.text
+    assert len(kube.calls) == before
+    clusters = {c["cluster"]: c for c in json.loads((await k8s_clusters(ctx=ctx())).text)}
+    assert clusters["home"]["protected_namespaces"] == ["def*"]

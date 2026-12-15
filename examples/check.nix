@@ -1597,7 +1597,7 @@ let
         auth.inCluster.clusterRoles = [ "view" "edit" ];
         impersonate = { user = "scooter-k8s"; clusterRoles = [ "view" ]; namespaceRoles.agent-sandbox = [ "edit" ]; };
       };
-      prod-eu.auth.kubeconfig.secret.name = "k8s-prod";
+      prod-eu = { auth.kubeconfig.secret.name = "k8s-prod"; protectedNamespaces = [ "vault-*" ]; };
       eks-prod = {
         auth.eks = { clusterName = "prod"; region = "us-east-1"; roleArn = "arn:aws:iam::123456789012:role/scooter-k8s"; };
       };
@@ -1620,6 +1620,10 @@ let
     in builtins.concatMap (c: c.env or [ ]) ctrs;
   k8sEnv = name: builtins.filter (e: e.name == name) k8sBrokerEnv;
   k8sClusters = builtins.fromJSON ((builtins.head (k8sEnv "K8S_CLUSTERS_JSON" ++ [ { value = "{}"; } ])).value);
+  k8sHostEnv = builtins.concatMap (c: c.env or [ ])
+    (builtins.attrValues (k8sEval.config.kubernetes.resources.deployments.agent-host.spec.template.spec.containers or { }));
+  sensitiveOf = env: let m = builtins.filter (e: e.name == "SENSITIVE_TOOLS_JSON") env;
+    in if m == [ ] then null else builtins.fromJSON (builtins.head m).value;
   # contribs.billing (type = "tokenproxy") reaches the broker as config and a token file.
   tokenproxyCfg = builtins.fromJSON (builtins.head (map (e: e.value)
     (builtins.filter (e: e.name == "TOKENPROXY_PROVIDERS") brokerEnv) ++ [ "{}" ]));
@@ -2016,6 +2020,15 @@ let
         else [ "K8S_CLUSTERS_JSON does not carry an eks cluster's auth" ])
     ++ (if (k8sClusters.home.impersonate or null) == "scooter-k8s" && (k8sClusters.prod-eu.impersonate or "x") == null then [ ]
         else [ "K8S_CLUSTERS_JSON does not carry each cluster's impersonate user" ])
+    # null lets the broker default an inCluster cluster to its own namespace and kube-system.
+    ++ (if (k8sClusters.home ? protected_namespaces) && k8sClusters.home.protected_namespaces == null
+          && (k8sClusters.prod-eu.protected_namespaces or null) == [ "vault-*" ] then [ ]
+        else [ "K8S_CLUSTERS_JSON does not carry each cluster's protectedNamespaces" ])
+    # The k8s tools' disclosing results reach history as references only while it is enabled.
+    ++ (if sensitiveOf k8sHostEnv == [ "k8s_exec" "k8s_secret_reveal" ] then [ ]
+        else [ "host.env.SENSITIVE_TOOLS_JSON does not list k8s_exec and k8s_secret_reveal while k8s is enabled" ])
+    ++ (if sensitiveOf (hostEnvOf { contribs.k8s = { enable = nixpkgsLib.mkForce false; clusters = nixpkgsLib.mkForce { }; }; }) == null then [ ]
+        else [ "host.env.SENSITIVE_TOOLS_JSON is set while k8s is disabled; sensitive tools are not gated on the contrib" ])
     ++ (let r = k8sEval.config.kubernetes.resources; in
         if (builtins.head (r.clusterRoles.agent-broker-k8s-impersonate.rules or [ { } ])).resourceNames or [ ] == [ "scooter-k8s" ]
           && (r.clusterRoleBindings.agent-broker-k8s-impersonate.subjects or [ ]) != [ ]

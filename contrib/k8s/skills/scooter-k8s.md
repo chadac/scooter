@@ -130,9 +130,16 @@ reconnected after 10 minutes.
 
 ### Secrets and exec
 
-- Secret values you read, by either path, end up in the
-  transcript. Ask only for the keys you need, and never repeat the values back
-  to the user, in files you commit, or anywhere else.
+- `k8s_secret_reveal` values and `k8s_exec` output reach you, but the
+  conversation's history keeps only a reference (and exec's exit code and byte
+  counts), so a later reader or a revived conversation won't see them. Rerun
+  the call if you need them again. Ask only for the keys you need, and never
+  repeat the values back to the user, in files you commit, or anywhere else:
+  what you write is kept. `kubectl get secret` output is ordinary shell output
+  and is kept in full, so prefer `k8s_secret_reveal`.
+- Namespaces `k8s_clusters` lists as `protected_namespaces` (on the cluster
+  Scooter runs in, its own namespace and `kube-system` by default) refuse exec
+  and Secret reads outright; no approval opens them.
 - `k8s_exec` runs one argv with no TTY or stdin, e.g.
   `["sh", "-c", "ls /data"]`. It's stopped after 120s and its output is capped
   at 64 KiB.

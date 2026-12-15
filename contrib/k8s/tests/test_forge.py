@@ -247,3 +247,20 @@ def test_a_narrow_capability_decides_only_once_a_rule_raises_it():
 
 def test_exec_is_for_the_tool_alone():
     assert CAT.effect(req("GET", "/api/v1/namespaces/web/pods/p/exec", "command=ls", via="mcp")).effect == "ask"
+
+
+async def test_protected_namespaces_close_exec_and_secret_reads_to_every_path():
+    guarded = {"home": ClusterConfig(name="home", auth={"type": "inCluster"}, protected_namespaces=("scooter", "kube-*"))}
+    policy = KubePolicy(guarded, enforced=True)
+    for ns in ("scooter", "kube-system"):
+        for m, p, via in (("GET", f"/api/v1/namespaces/{ns}/pods/p/exec", "mcp"),
+                          ("GET", f"/api/v1/namespaces/{ns}/secrets/db", "forge-proxy"),
+                          ("GET", f"/api/v1/namespaces/{ns}/secrets/db", "mcp")):
+            d = await decide(policy, m, p, via=via)
+            assert not d.allowed and "protectedNamespaces" in d.reason, (ns, p, via)
+    # Reads that hide values, Helm's releases and other namespaces are untouched.
+    assert policy.evaluate("home", parse("GET", "/api/v1/namespaces/scooter/secrets/db"), redacted=True).decision.allowed
+    assert (await decide(policy, "GET", "/api/v1/namespaces/scooter/secrets/sh.helm.release.v1.api.v3")).allowed
+    assert (await decide(policy, "GET", "/api/v1/namespaces/scooter/pods")).allowed
+    assert (await decide(policy, "GET", "/api/v1/namespaces/web/pods/p/exec", via="mcp")).allowed
+    assert (await decide(policy, "GET", "/api/v1/namespaces/web/secrets/db")).allowed

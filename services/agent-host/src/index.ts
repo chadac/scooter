@@ -20,6 +20,7 @@ import { VersionApi } from "@kubernetes/client-node";
 
 import { createAguiServer, interruptResult } from "./agui/server.js";
 import { parseBlockingTools } from "./agent/blockingTools.js";
+import { parseSensitiveTools } from "./agent/sensitiveTools.js";
 import { parseGatedCardKinds } from "./agent/gatedCards.js";
 import { createGrantsRelay } from "./grants.js";
 import {
@@ -208,6 +209,8 @@ export interface AgentHostConfig {
   themesDir: string;
   /** Agent tools contribs make wait on the user, from BLOCKING_TOOLS_JSON. */
   blockingTools?: Record<string, BlockingTool>;
+  /** Tools whose disclosed values history keeps only a reference of, from SENSITIVE_TOOLS_JSON. */
+  sensitiveTools?: ReadonlySet<string>;
   /** Card kinds only the broker may raise, from GATED_CARD_KINDS_JSON. */
   gatedCardKinds?: ReadonlySet<string>;
   /** Deployment hooks, from AGENT_HOOKS_JSON. */
@@ -295,6 +298,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     skillsDir: process.env.SKILLS_DIR ?? "/etc/agent-sandbox/skills",
     themesDir: process.env.THEMES_DIR ?? "/etc/scooter/themes",
     blockingTools: parseBlockingTools(process.env.BLOCKING_TOOLS_JSON, (m) => hostLog.warn(m)),
+    sensitiveTools: parseSensitiveTools(process.env.SENSITIVE_TOOLS_JSON, (m) => hostLog.warn(m)),
     gatedCardKinds: parseGatedCardKinds(process.env.GATED_CARD_KINDS_JSON),
     hooks: parseHooks(process.env.AGENT_HOOKS_JSON, (m) => hostLog.warn(m)),
     skillProviders: parseSkillProviders(process.env.SKILL_PROVIDERS_JSON, (m) => hostLog.warn(m)),
@@ -2780,6 +2784,7 @@ export async function main(
         skillsDir: config.skillsDir,
         agentName: config.agentName,
         blockingTools: config.blockingTools,
+        sensitiveTools: config.sensitiveTools,
         gatedCardKinds: config.gatedCardKinds,
         agent: cfg.agent,
         sandbox,

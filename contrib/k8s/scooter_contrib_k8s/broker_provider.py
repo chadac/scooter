@@ -18,7 +18,7 @@ from scooter_broker_lib.types import Provider
 
 from . import mcp_tools
 from .auth import auth_for
-from .config import ClusterConfig, parse_clusters, settings
+from .config import ClusterConfig, own_namespace, parse_clusters, settings
 from .forge import ClusterLink, KubeCredential, KubePolicy, KubeTransport, host_for, status_body
 from .hooks import KubeHooks
 from .kube import Kube, KubeGateway
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 def clusters_from(raw: str) -> tuple[dict[str, ClusterConfig], dict[str, ClusterLink]]:
     """Each configured cluster that its auth can load, and its link; a broken one is logged and left out."""
     configs, links = {}, {}
-    for name, cfg in parse_clusters(raw).items():
+    for name, cfg in parse_clusters(raw, own_ns=own_namespace()).items():
         try:
             auth = auth_for(cfg.auth)
         except ValueError as e:

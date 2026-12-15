@@ -20,6 +20,7 @@ import yaml
 
 from . import objects
 from .config import ClusterConfig
+from .forge import protected_message
 from .hooks import ALL_KEYS, digest
 from .kube import K8sError, Kube, Resource, asking
 
@@ -30,6 +31,8 @@ MAX_MANIFEST_BYTES = 256 * 1024
 MAX_PREVIEW = 6000
 MAX_OUTPUT = 64 * 1024
 MAX_EXEC_SECONDS = 120
+# The agent-host persists this envelope without its value.
+SENSITIVE_KEY = "scooter_sensitive"
 
 
 class Refused(Exception):
@@ -44,6 +47,11 @@ class Cluster:
 
 def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n… ({len(text) - limit} more characters)"
+
+
+def sensitive(reference: str, value: Any, summary: dict | None = None) -> dict:
+    """A result the agent-host persists as `reference` and `summary` only, never `value`."""
+    return {SENSITIVE_KEY: {"reference": reference, "summary": summary or {}, "value": value}}
 
 
 def _check_keys(secret: dict, keys: list[str]) -> None:
@@ -182,24 +190,37 @@ class K8sService:
         self._audit(cid, c, "restart", [target])
         return f"{target}: rollout restarted"
 
+    def protect(self, c: Cluster, ns: str) -> None:
+        """Refuse before anyone is asked: no approval opens a protected namespace."""
+        if c.config.protects(ns):
+            raise Refused(protected_message(c.config.name, ns))
+
     async def exec(self, cid: str, cluster: str, pod: str, command: list[str], namespace: str,
                    container: str) -> dict[str, Any]:
         if not command or not all(isinstance(a, str) for a in command):
             raise Refused("command is a non-empty list of strings, the argv to run")
         c = self.cluster(cluster)
         ns = self.namespace(c, namespace)
+        self.protect(c, ns)
         await c.kube.get(await c.kube.resource("Pod", "v1"), pod, ns)
         box = f", container {container}" if container else ""
         detail = (f"Argv: {json.dumps(command)}\nSHA-256: {digest(command)}\n"
-                  "Its output, up to 64 KiB, goes to the agent.")
+                  "Its output, up to 64 KiB, goes to the agent; the conversation's history keeps "
+                  "only the exit code and byte counts.")
         with asking(f"k8s_exec of `{shlex.join(command)}` in pod {ns}/{pod}{box} on cluster {c.config.name}", detail):
             r = await c.kube.exec(pod, ns, command, container=container, timeout=MAX_EXEC_SECONDS, limit=MAX_OUTPUT)
         self._audit(cid, c, "exec", [_target("Pod", ns, pod)], container=container, argv_sha256=digest(command))
-        return {"exit_code": r.exit_code, "stdout": r.stdout, "stderr": r.stderr}
+        return sensitive(
+            f"k8s_exec in pod {ns}/{pod}{box} on cluster {c.config.name}; output withheld from history",
+            {"stdout": r.stdout, "stderr": r.stderr},
+            {"exit_code": r.exit_code, "argv_sha256": digest(command),
+             "stdout_bytes": len(r.stdout.encode()), "stderr_bytes": len(r.stderr.encode())},
+        )
 
     async def reveal(self, cid: str, cluster: str, name: str, keys: list[str], namespace: str) -> dict:
         c = self.cluster(cluster)
         ns = self.namespace(c, namespace)
+        self.protect(c, ns)
         res = await c.kube.resource("Secret", "v1")
         try:
             # Only key names are read here, so a typo fails before anyone is asked.
@@ -211,9 +232,10 @@ class K8sService:
         what = ", ".join(keys) if keys else "every key"
         # The approval covers these keys, not the whole Secret.
         with asking(f"k8s_secret_reveal of Secret {ns}/{name} ({what}) on cluster {c.config.name}",
-                    "The values go to the agent, and so into this conversation's transcript.",
+                    "The values go to the agent; the conversation's history keeps only a reference.",
                     scope={"keys": sorted(set(keys)) or ALL_KEYS}):
             secret = await c.kube.get(res, name, ns)
         _check_keys(secret, keys)
         self._audit(cid, c, "reveal", [_target("Secret", ns, name)], keys=keys)
-        return _reveal(secret.get("data") or {}, keys)
+        values = _reveal(secret.get("data") or {}, keys)
+        return sensitive(f"Secret {ns}/{name} keys [{', '.join(values)}] revealed on cluster {c.config.name}", values)

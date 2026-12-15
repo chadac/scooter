@@ -190,6 +190,18 @@ let
         default = "default";
         description = "Namespace the tools use when the agent names none.";
       };
+      protectedNamespaces = mkOption {
+        type = types.nullOr (types.listOf types.str);
+        default = null;
+        example = [ "scooter" "kube-system" "vault-*" ];
+        description = ''
+          Namespace globs where `k8s_exec`, kubectl exec and Secret reads are refused
+          outright, before anyone is asked; no approval or permissions rule opens them.
+          Null is the broker's own namespace plus `kube-system` on an `inCluster`
+          cluster (Scooter's control plane and database live there), and none
+          elsewhere. `[ ]` protects nothing.
+        '';
+      };
       impersonate = {
         user = mkOption {
           type = types.nullOr types.str;
@@ -292,11 +304,15 @@ in
                 }
               else { type = "kubeconfig"; env = kubeconfigEnv name; context = c.auth.kubeconfig.context; };
             default_namespace = c.defaultNamespace;
+            protected_namespaces = c.protectedNamespaces;
             impersonate = impersonateUser name c;
           }) (checked config));
         } // lib.mapAttrs' (name: c: lib.nameValuePair (kubeconfigEnv name) c.auth.kubeconfig.secret)
           (lib.filterAttrs (_: c: c.auth ? kubeconfig) config.clusters);
       };
+
+      # Their results reach the agent but only a reference reaches history.
+      agent.sensitiveTools = [ "k8s_secret_reveal" "k8s_exec" ];
 
       sandbox.module = ./sandbox.nix;
       skills."scooter-k8s.md" = ./skills/scooter-k8s.md;
