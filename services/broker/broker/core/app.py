@@ -41,7 +41,7 @@ async def _load_keyring() -> KeyRing:
         config.load_incluster_config()
     except config.ConfigException:
         config.load_kube_config()
-    return await asyncio.to_thread(load_or_create_keyring, client.CoreV1Api(), settings.sandbox_namespace)
+    return await asyncio.to_thread(load_or_create_keyring, client.CoreV1Api(), settings.workspace_namespace)
 
 
 def create_app() -> FastAPI:
@@ -121,7 +121,7 @@ def create_app() -> FastAPI:
             forge_proxy = await start_forge_proxy(
                 providers,
                 port=settings.forge_proxy_port,
-                namespace=settings.sandbox_namespace,
+                namespace=settings.workspace_namespace,
                 agent_host_url=settings.agent_host_url,
             )
             yield

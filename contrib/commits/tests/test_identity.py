@@ -108,7 +108,7 @@ class _Links:
 
 def ctx(conversation: str) -> ToolContext:
     return ToolContext(
-        identity=Identity(conversation_id=conversation, namespace="agent-sandbox", service_account="sandbox"),
+        identity=Identity(conversation_id=conversation, namespace="scooter", service_account="sandbox"),
         provider=Provider(name="commits", transports=[]),
         upstream=None,  # type: ignore[arg-type]
         links=_Links(),

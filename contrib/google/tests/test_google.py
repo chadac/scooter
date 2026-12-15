@@ -36,7 +36,7 @@ INFO = {
 
 
 def _identity(owner: str | None = None) -> Identity:
-    return Identity("conv1", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv1", owner=owner)
+    return Identity("conv1", "scooter", "system:serviceaccount:scooter:sandbox-conv1", owner=owner)
 
 
 @pytest.fixture(autouse=True)

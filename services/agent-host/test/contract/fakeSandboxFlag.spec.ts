@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { configFromEnv } from "../../src/index.js";
 
-const KEYS = ["GOOSE_BIN", "FAKE_SANDBOX", "KUBERNETES_SERVICE_HOST"] as const;
+const KEYS = ["GOOSE_BIN", "FAKE_WORKSPACE", "KUBERNETES_SERVICE_HOST"] as const;
 let saved: Record<string, string | undefined>;
 
 beforeEach(() => {
@@ -34,8 +34,8 @@ describe("fakeSandbox is independent of the fake AGENT", () => {
     expect(configFromEnv().fakeSandbox).toBe(true);
   });
 
-  it("FAKE_SANDBOX=1 forces a fake sandbox anywhere, cluster or not", () => {
-    process.env.FAKE_SANDBOX = "1";
+  it("FAKE_WORKSPACE=1 forces a fake sandbox anywhere, cluster or not", () => {
+    process.env.FAKE_WORKSPACE = "1";
     process.env.KUBERNETES_SERVICE_HOST = "10.43.0.1";
     expect(configFromEnv().fakeSandbox).toBe(true);
   });

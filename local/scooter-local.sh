@@ -491,7 +491,7 @@ render() {
 
 # Every ghcr image the render names must be published, or pods would sit in
 # ImagePullBackOff; checked before apply, the way the deploy docs do. `value:`
-# too: the sandbox image reaches the agent-host as SANDBOX_IMAGE, not as a container.
+# too: the sandbox image reaches the agent-host as WORKSPACE_IMAGE, not as a container.
 check_images() {
   local manifests="$1" missing=0 ref repo tag token name build=()
   while read -r ref; do

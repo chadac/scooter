@@ -25,12 +25,12 @@ let
       console.log(what + ": hostUsers false, not privileged");
     };
 
-    if (env.SANDBOX_USER_NAMESPACE !== "1") fail("default render does not set SANDBOX_USER_NAMESPACE=1");
-    if ("SANDBOX_ALLOW_UNCONFINED" in env) fail("default render waives confinement");
+    if (env.WORKSPACE_USER_NAMESPACE !== "1") fail("default render does not set WORKSPACE_USER_NAMESPACE=1");
+    if ("WORKSPACE_ALLOW_UNCONFINED" in env) fail("default render waives confinement");
 
     const m = sandboxManifest("t", "conv-t", "sandbox-t", "img", "ns", "aud", "10Gi", true, {
-      sandboxRuntimeClass: env.SANDBOX_RUNTIME_CLASS,
-      userNamespace: env.SANDBOX_USER_NAMESPACE === "1",
+      sandboxRuntimeClass: env.WORKSPACE_RUNTIME_CLASS,
+      userNamespace: env.WORKSPACE_USER_NAMESPACE === "1",
     });
     assertConfined("provisioner", m.spec.podTemplate.spec);
     assertConfined("mkConversation", JSON.parse(readFileSync("${fallback}", "utf8")).spec.podTemplate.spec);

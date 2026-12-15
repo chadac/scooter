@@ -266,7 +266,7 @@ export interface ManagementDeps {
   webServices?: WebServiceRegistry;
   /** Whether a running conversation's sandbox is ready; defaults to webServices, else never. */
   sandboxReady?: (id: string) => Promise<boolean>;
-  /** Per-conversation service origins (SANDBOX_DOMAIN); absent keeps services under /c/<id>/. */
+  /** Per-conversation service origins (WORKSPACE_DOMAIN); absent keeps services under /c/<id>/. */
   sandboxOrigins?: SandboxOrigins;
   /** Who wrote each conversation's text, served to the broker; absent omits `authors`, which it reads as tainted. */
   authorStore?: AuthorStore;

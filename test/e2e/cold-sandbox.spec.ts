@@ -1,7 +1,7 @@
 /**
  * A conversation never waits on its sandbox pod: a message lands at once, and only the
  * reply waits for the pod. The fast stack holds a cold-pod-* owner's fake sandbox for
- * FAKE_SANDBOX_COLD_MS (8s); the full target uses real cold pods, checked via the hook.
+ * FAKE_WORKSPACE_COLD_MS (8s); the full target uses real cold pods, checked via the hook.
  */
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
 
@@ -12,7 +12,7 @@ const HOOK = process.env.E2E_ROLLOUT_HOOK ?? "";
 /** A real pod's boot, from Sandbox create to the agent answering. */
 const BOOT_MS = 300_000;
 
-/** Matches FAKE_SANDBOX_COLD_MS in support/fakeBackend.mjs. */
+/** Matches FAKE_WORKSPACE_COLD_MS in support/fakeBackend.mjs. */
 const COLD_MS = 8_000;
 /** Well inside the hold, so passing it means nothing waited for the pod. */
 const PROMPT_MS = 3_000;

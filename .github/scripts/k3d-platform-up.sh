@@ -3,7 +3,7 @@
 # agent-sandbox controller, platform images, and the deployed platform itself.
 # Shared by the `e2e full shard` and `flake focus full` jobs so both stand up an
 # identical cluster. Leaves behind a running `scooter-ci` k3d cluster with the
-# platform rolled out in the `agent-sandbox` namespace; callers tear it down with
+# platform rolled out in the `scooter` namespace; callers tear it down with
 # `k3d cluster delete scooter-ci`.
 set -euo pipefail
 
@@ -228,30 +228,30 @@ nix shell nixpkgs#kubectl -c bash -c "
   kubectl apply -f '${manifests}'
   # The conv-token signing key, which modules/platform.nix requires; created
   # out-of-band like a real deploy, idempotently.
-  kubectl -n agent-sandbox create secret generic agent-conv-token-secret \
+  kubectl -n scooter create secret generic agent-conv-token-secret \
     --from-literal=secret=\"\$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')\" \
     --dry-run=client -o yaml | kubectl apply -f -
   # BYOC's join-token key, required once scooter.byoc.enable is on.
-  kubectl -n agent-sandbox create secret generic agent-remote-join-secret \
+  kubectl -n scooter create secret generic agent-remote-join-secret \
     --from-literal=secret=\"\$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')\" \
     --dry-run=client -o yaml | kubectl apply -f -
   # Postgres accepts TCP before it is usable (roles from agent-postgres-init,
   # schema from agent-db-migrate), so wait on both Jobs, selected by label since
   # their names carry a spec hash. The init Job's reader grants wait on the
   # migrated tables, so it completes after agent-db-migrate.
-  kubectl -n agent-sandbox rollout status deployment/agent-shared-db --timeout=180s
-  kubectl -n agent-sandbox wait --for=condition=complete job \
+  kubectl -n scooter rollout status deployment/agent-shared-db --timeout=180s
+  kubectl -n scooter wait --for=condition=complete job \
     -l app.kubernetes.io/name=agent-db-migrate --timeout=300s
-  kubectl -n agent-sandbox wait --for=condition=complete job \
+  kubectl -n scooter wait --for=condition=complete job \
     -l app.kubernetes.io/name=agent-postgres-init --timeout=120s
   # podCap=1 lands each conversation on a different pod so per-pod-view bugs are
   # visible; AGENT_HOST_MIN_REPLICAS because the controller is the autoscaler and
   # would otherwise scale the fleet back down before the tests create anything.
-  kubectl -n agent-sandbox set env deployment/conversation-controller \
+  kubectl -n scooter set env deployment/conversation-controller \
     CONVERSATION_POD_CAP=1 AGENT_HOST_MIN_REPLICAS=3
-  kubectl -n agent-sandbox scale deployment/agent-host --replicas=3
-  kubectl -n agent-sandbox rollout status deployment/conversation-controller --timeout=180s
-  kubectl -n agent-sandbox rollout status deployment/agent-host --timeout=300s
-  kubectl -n agent-sandbox rollout status deployment/conversation-router --timeout=180s
-  kubectl -n agent-sandbox rollout status deployment/conversation-controller --timeout=180s
+  kubectl -n scooter scale deployment/agent-host --replicas=3
+  kubectl -n scooter rollout status deployment/conversation-controller --timeout=180s
+  kubectl -n scooter rollout status deployment/agent-host --timeout=300s
+  kubectl -n scooter rollout status deployment/conversation-router --timeout=180s
+  kubectl -n scooter rollout status deployment/conversation-controller --timeout=180s
 "

@@ -17,8 +17,8 @@ import type { SandboxApiClient } from "../../services/agent-host/src/exec/sandbo
 import type { SandboxRef } from "../../services/agent-host/src/types.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-workspace-os:latest";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest";
 
 const sh = (script: string) => ({ command: "bash", args: ["-c", script] });
 

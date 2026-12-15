@@ -72,7 +72,7 @@ cat > /tmp/q.json <<'JSON'
   "queries": [{
     "refId": "A",
     "datasource": { "type": "loki", "uid": "<loki-uid-from-api/datasources>" },
-    "expr": "{namespace=\"agent-sandbox\", pod=~\"agent-host.*\"} |= \"error\"",
+    "expr": "{namespace=\"scooter\", pod=~\"agent-host.*\"} |= \"error\"",
     "maxLines": 200
   }],
   "from": "now-1h",
@@ -92,11 +92,11 @@ response is Loki's own shape rather than Grafana frames:
 DS=grafanacloud-logs   # from api/datasources; do NOT name this variable UID,
                        # which is readonly in the sandbox shell and fails
 agent-broker "grafana/api/datasources/proxy/uid/$DS/loki/api/v1/labels"
-agent-broker "grafana/api/datasources/proxy/uid/$DS/loki/api/v1/query_range?query=%7Bnamespace%3D%22agent-sandbox%22%7D&limit=50"
+agent-broker "grafana/api/datasources/proxy/uid/$DS/loki/api/v1/query_range?query=%7Bnamespace%3D%22scooter%22%7D&limit=50"
 ```
 
-The query must be URL-encoded: `{namespace="agent-sandbox"}` becomes
-`%7Bnamespace%3D%22agent-sandbox%22%7D`.
+The query must be URL-encoded: `{namespace="scooter"}` becomes
+`%7Bnamespace%3D%22scooter%22%7D`.
 
 **Get the datasource `uid` from `api/datasources` first** — it is stack-specific
 and guessing it returns an unhelpful error rather than a clear "no such
@@ -107,10 +107,10 @@ datasource".
 Every service logs structured JSON with a `service` field, so filter on it:
 
 ```
-{namespace="agent-sandbox"} | json | service="agent-host"
-{namespace="agent-sandbox"} | json | level="error"
-{namespace="agent-sandbox", pod=~"conv-.*"}          # a sandbox's own logs
-{namespace="agent-sandbox"} |= "<conversation-id>"   # follow one conversation
+{namespace="scooter"} | json | service="agent-host"
+{namespace="scooter"} | json | level="error"
+{namespace="scooter", pod=~"conv-.*"}          # a sandbox's own logs
+{namespace="scooter"} |= "<conversation-id>"   # follow one conversation
 ```
 
 Widen the time range before concluding nothing is there — the default window is
@@ -133,7 +133,7 @@ often narrower than the incident.
 
 This deployment has two, and they are not interchangeable:
 
-- `grafana-token` in `agent-sandbox` — **read**-scoped (`glsa_...`). The one
+- `grafana-token` in `scooter` — **read**-scoped (`glsa_...`). The one
   behind this proxy.
 - `grafana-cloud-*` in `monitoring` — **push**-only (`glc_...`), used by the
   collector to ship data. These 401 on every query endpoint.

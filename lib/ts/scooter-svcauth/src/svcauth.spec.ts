@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AuthError, CACHE_TTL_MS, TokenSource, Verifier, bearerToken, parseAllowlist, sandboxId, type ReviewFunc } from "./index.js";
 
-const NS = "agent-sandbox";
+const NS = "scooter";
 const WEBHOOKS = `system:serviceaccount:${NS}:agent-webhooks`;
 const BROKER = `system:serviceaccount:${NS}:agent-broker`;
 const SANDBOX = `system:serviceaccount:${NS}:sandbox-abc123`;

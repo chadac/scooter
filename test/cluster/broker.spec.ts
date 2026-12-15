@@ -17,8 +17,8 @@ import type { SandboxRef } from "../../services/agent-host/src/types.js";
 const enabled = clusterTestsEnabled() && process.env.RUN_BROKER_TESTS === "1";
 const maybe = enabled ? describe : describe.skip;
 
-const NS = process.env.BROKER_NS ?? "agent-sandbox";
-const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-workspace-os:latest";
+const NS = process.env.BROKER_NS ?? "scooter";
+const IMAGE = process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest";
 const SELECTOR = (id: string) => `agents.x-k8s.io/sandbox-name=conv-${id}`;
 const ready = (s: { status?: { conditions?: Array<{ type: string; status: string }> } }) =>
   !!s.status?.conditions?.some((c) => c.type === "Ready" && c.status === "True");

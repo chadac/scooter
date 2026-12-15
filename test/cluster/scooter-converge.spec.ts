@@ -14,7 +14,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-converge-test";
+const NS = "scooter-converge-test";
 const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 const POD = "converge-boot";
 const SELECTOR = "app=converge-boot";

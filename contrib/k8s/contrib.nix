@@ -226,7 +226,7 @@ let
         namespaceRoles = mkOption {
           type = types.attrsOf (types.listOf types.str);
           default = { };
-          example = { agent-sandbox = [ "edit" ]; };
+          example = { scooter = [ "edit" ]; };
           description = ''
             ClusterRoles bound to `impersonate.user` in one namespace each, by
             namespace. `edit` covers exec and Secret reads. `inCluster` only.

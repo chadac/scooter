@@ -46,7 +46,7 @@ const withResources = (resources: Obj): Obj => ({
 
 const provisioner = (kc: never, extra: Obj = {}) =>
   createK8sProvisioner({
-    namespace: "agent-sandbox",
+    namespace: "scooter",
     sandboxImage: "img",
     kubeConfig: kc,
     sizePresetsJson: JSON.stringify({
@@ -164,7 +164,7 @@ describe("k8sProvisioner size — the CR is the store", () => {
 
   it("reports NO presets (rather than throwing) when the deployment configures none", () => {
     const { kc } = fakeKc({});
-    const p = createK8sProvisioner({ namespace: "agent-sandbox", sandboxImage: "img", kubeConfig: kc });
+    const p = createK8sProvisioner({ namespace: "scooter", sandboxImage: "img", kubeConfig: kc });
     expect(p.getSizes()).toEqual({ sizes: {}, default: null });
   });
 });

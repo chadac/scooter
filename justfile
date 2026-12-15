@@ -58,7 +58,7 @@ test-unit:
 test-cluster: cluster-up
     RUN_CLUSTER_TESTS=1 RUN_BROKER_TESTS=1 RUN_WEBHOOKS_TESTS=1 \
       CLUSTER_PROVIDER={{cluster_provider}} \
-      BROKER_NS=agent-sandbox PLATFORM_NS=agent-sandbox \
+      BROKER_NS=scooter PLATFORM_NS=scooter \
       npm run test:cluster
 
 # e2e fast — Playwright through the real UI + real agent-host; agent + cluster faked.
@@ -139,12 +139,12 @@ test-cluster-randomized seed="": cluster-up
     TEST_RANDOMIZE=1 TEST_SEED="$SEED" \
       RUN_CLUSTER_TESTS=1 RUN_BROKER_TESTS=1 RUN_WEBHOOKS_TESTS=1 \
       CLUSTER_PROVIDER={{cluster_provider}} \
-      BROKER_NS=agent-sandbox PLATFORM_NS=agent-sandbox \
+      BROKER_NS=scooter PLATFORM_NS=scooter \
       npm run test:cluster
 
 # Just the broker IRSA cluster tests.
 test-broker: cluster-up
-    RUN_CLUSTER_TESTS=1 RUN_BROKER_TESTS=1 BROKER_NS=agent-sandbox \
+    RUN_CLUSTER_TESTS=1 RUN_BROKER_TESTS=1 BROKER_NS=scooter \
       CLUSTER_PROVIDER={{cluster_provider}} npm run test:cluster -- broker
 
 # The full suite: unit, then the cluster and e2e tiers, which start their own servers.
@@ -190,7 +190,7 @@ cluster-platform: cluster-up
       "webhooks-image=agent-webhooks:latest" \
       "db-migrator-image=agent-db-migrator:latest" \
       "byoc-controller-image=byoc-controller:latest" \
-      "ui-image=agent-sandbox-ui:latest"; do
+      "ui-image=agent-ui:latest"; do
       attr="${img%%=*}"; name="${img#*=}"
       echo "==> $name"
       # The TAG must survive: skopeo rejects a bare name ("reference agent-host
@@ -199,13 +199,13 @@ cluster-platform: cluster-up
     done
     k3d image import agent-host:latest agent-workspace-os:latest \
       conversation-controller:latest conversation-router:latest agent-broker:latest \
-      agent-webhooks:latest agent-db-migrator:latest agent-sandbox-ui:latest \
+      agent-webhooks:latest agent-db-migrator:latest agent-ui:latest \
       byoc-controller:latest -c {{_K3D_CLUSTER}}
     # Secrets the manifests MOUNT but do not create: a deployment supplies them
     # out of band, so a fresh cluster cannot start without them. Idempotent.
-    kubectl create ns agent-sandbox --dry-run=client -o yaml | kubectl apply -f -
+    kubectl create ns scooter --dry-run=client -o yaml | kubectl apply -f -
     for s in agent-remote-join-secret agent-conv-token-secret; do
-      kubectl -n agent-sandbox create secret generic "$s" \
+      kubectl -n scooter create secret generic "$s" \
         --from-literal=secret="local-k3d-$s" \
         --dry-run=client -o yaml | kubectl apply -f -
     done
@@ -218,22 +218,22 @@ cluster-platform: cluster-up
     done
     # Match CI: podCap=1 + 3 replicas so conversations spread across pods and
     # per-pod-view bugs are visible.
-    kubectl -n agent-sandbox set env deployment/conversation-controller CONVERSATION_POD_CAP=1
-    kubectl -n agent-sandbox scale deployment/agent-host --replicas=3
+    kubectl -n scooter set env deployment/conversation-controller CONVERSATION_POD_CAP=1
+    kubectl -n scooter scale deployment/agent-host --replicas=3
     for d in conversation-controller agent-host conversation-router ui; do
-      kubectl -n agent-sandbox rollout status "deployment/$d" --timeout=300s
+      kubectl -n scooter rollout status "deployment/$d" --timeout=300s
     done
-    kubectl -n agent-sandbox annotate deployment/ui "scooter.dev/fingerprint=$(just _fingerprint)" --overwrite >/dev/null
+    kubectl -n scooter annotate deployment/ui "scooter.dev/fingerprint=$(just _fingerprint)" --overwrite >/dev/null
     echo "platform up — now run: just e2e-full"
 
 
 # cluster-up.sh names the cluster too; keep the two in step or a local run targets
 # a cluster that does not exist.
-_K3D_CLUSTER := env_var_or_default("K3D_CLUSTER", "agent-sandbox")
+_K3D_CLUSTER := env_var_or_default("K3D_CLUSTER", "scooter")
 
 # attr=image:deployment; the deployment is named explicitly because it cannot be
-# derived from the image name (agent-sandbox-ui's deployment is "ui").
-_PLATFORM_IMAGES := "agent-host-image=agent-host:agent-host conversation-controller-image=conversation-controller:conversation-controller conversation-router-image=conversation-router:conversation-router broker-image=agent-broker:agent-broker webhooks-image=agent-webhooks:agent-webhooks ui-image=agent-sandbox-ui:ui"
+# derived from the image name (agent-ui's deployment is "ui").
+_PLATFORM_IMAGES := "agent-host-image=agent-host:agent-host conversation-controller-image=conversation-controller:conversation-controller conversation-router-image=conversation-router:conversation-router broker-image=agent-broker:agent-broker webhooks-image=agent-webhooks:agent-webhooks ui-image=agent-ui:ui"
 
 # Print the content fingerprint of every platform image: the nix derivation path is
 # content-addressed and evaluates without building, is stored on the deployment as
@@ -260,10 +260,10 @@ cluster-redeploy:
     # would otherwise point at the wrong cluster.
     export KUBECONFIG="${KUBECONFIG_OVERRIDE:-${K3D_KUBECONFIG:-/tmp/scooter-k3d.kubeconfig}}"
     [ -s "$KUBECONFIG" ] || export KUBECONFIG="${HOME}/.kube/config"
-    kubectl -n agent-sandbox get deployment/ui >/dev/null 2>&1 || {
+    kubectl -n scooter get deployment/ui >/dev/null 2>&1 || {
       echo "no platform in the cluster — run: just cluster-platform" >&2; exit 1; }
     want=$(just _fingerprint)
-    have=$(kubectl -n agent-sandbox get deployment/ui -o jsonpath='{.metadata.annotations.scooter\.dev/fingerprint}' 2>/dev/null || true)
+    have=$(kubectl -n scooter get deployment/ui -o jsonpath='{.metadata.annotations.scooter\.dev/fingerprint}' 2>/dev/null || true)
     changed=()
     while IFS='=' read -r attr fp; do
       [ -z "$attr" ] && continue
@@ -293,23 +293,23 @@ cluster-redeploy:
       echo "==> migrations changed — rerunning the migrate Job"
       nix run ".#db-migrator-image.copyTo" -- "docker-daemon:agent-db-migrator:latest"
       k3d image import agent-db-migrator:latest -c {{_K3D_CLUSTER}}
-      kubectl -n agent-sandbox delete job -l app.kubernetes.io/name=agent-db-migrate --ignore-not-found >/dev/null
+      kubectl -n scooter delete job -l app.kubernetes.io/name=agent-db-migrate --ignore-not-found >/dev/null
       kubectl apply -f "$(nix build .#platform-manifests --no-link --print-out-paths)" >/dev/null
-      kubectl -n agent-sandbox wait --for=condition=complete job -l app.kubernetes.io/name=agent-db-migrate --timeout=300s
+      kubectl -n scooter wait --for=condition=complete job -l app.kubernetes.io/name=agent-db-migrate --timeout=300s
     fi
     # imagePullPolicy is IfNotPresent on side-loaded images, so a restart is what
     # actually picks up the new layers — `set image` would be a no-op at :latest.
     for pair in {{_PLATFORM_IMAGES}}; do
       rest="${pair#*=}"; dep="deployment/${rest#*:}"
-      kubectl -n agent-sandbox rollout restart "$dep" >/dev/null || true
+      kubectl -n scooter rollout restart "$dep" >/dev/null || true
     done
     for pair in {{_PLATFORM_IMAGES}}; do
       rest="${pair#*=}"; dep="deployment/${rest#*:}"
-      kubectl -n agent-sandbox rollout status "$dep" --timeout=300s >/dev/null || true
+      kubectl -n scooter rollout status "$dep" --timeout=300s >/dev/null || true
     done
     # Stamp only after the rollouts succeed, or a redeploy that failed to restart
     # anything still reports "current".
-    kubectl -n agent-sandbox annotate deployment/ui "scooter.dev/fingerprint=$want" --overwrite >/dev/null
+    kubectl -n scooter annotate deployment/ui "scooter.dev/fingerprint=$want" --overwrite >/dev/null
     echo "redeployed"
 # Run the cluster-project specs against the local platform (port-forwards the UI).
 alias e2e-cluster := e2e-full
@@ -322,12 +322,12 @@ e2e-full *ARGS:
     # would otherwise point at the wrong cluster.
     export KUBECONFIG="${KUBECONFIG_OVERRIDE:-${K3D_KUBECONFIG:-/tmp/scooter-k3d.kubeconfig}}"
     [ -s "$KUBECONFIG" ] || export KUBECONFIG="${HOME}/.kube/config"
-    kubectl -n agent-sandbox get deployment/ui >/dev/null 2>&1 || {
+    kubectl -n scooter get deployment/ui >/dev/null 2>&1 || {
       echo "no platform in the cluster — run: just cluster-platform" >&2; exit 1; }
     # A cluster running old images reports green while testing code you did not
     # write; the derivation path is content-addressed and evaluates in under a second.
     want=$(just _fingerprint)
-    have=$(kubectl -n agent-sandbox get deployment/ui -o jsonpath='{.metadata.annotations.scooter\.dev/fingerprint}' 2>/dev/null || true)
+    have=$(kubectl -n scooter get deployment/ui -o jsonpath='{.metadata.annotations.scooter\.dev/fingerprint}' 2>/dev/null || true)
     if [ "$want" != "$have" ]; then
       echo "" >&2
       if [ -z "$have" ]; then
@@ -344,7 +344,7 @@ e2e-full *ARGS:
       echo "" >&2
       [ "${E2E_ALLOW_STALE:-}" = "1" ] || { echo "refusing to run (E2E_ALLOW_STALE=1 to override)" >&2; exit 1; }
     fi
-    kubectl -n agent-sandbox port-forward svc/ui 8899:8080 >/tmp/scooter-pf.log 2>&1 &
+    kubectl -n scooter port-forward svc/ui 8899:8080 >/tmp/scooter-pf.log 2>&1 &
     PF=$!
     trap 'kill "$PF" 2>/dev/null || true' EXIT
     # Wait on a real GET, not the port bind: the forward accepts before nginx serves.
@@ -374,24 +374,24 @@ e2e-full *ARGS:
     # container when one restarted; --since-time bounds time and the wipe above
     # bounds which pods.
     mkdir -p "$out/pods"
-    for pod in $(kubectl -n agent-sandbox get pods -o name 2>/dev/null); do
+    for pod in $(kubectl -n scooter get pods -o name 2>/dev/null); do
       name="${pod#pod/}"
       # Since the run started, so stale failures from earlier runs do not read as
       # current.
-      kubectl -n agent-sandbox logs "$pod" --since-time="$started" --tail=-1 --prefix \
+      kubectl -n scooter logs "$pod" --since-time="$started" --tail=-1 --prefix \
         --all-containers >"$out/pods/$name.log" 2>&1 || true
-      kubectl -n agent-sandbox logs "$pod" --tail=-1 --all-containers --previous \
+      kubectl -n scooter logs "$pod" --tail=-1 --all-containers --previous \
         >"$out/pods/$name.previous.log" 2>/dev/null || rm -f "$out/pods/$name.previous.log"
     done
     # Cluster state a log alone cannot explain: what exists, what is wedged, and why.
-    kubectl -n agent-sandbox get pods,deploy,svc,conversations -o wide >"$out/state.txt" 2>&1 || true
-    kubectl -n agent-sandbox get conversations -o yaml >"$out/conversations.yaml" 2>&1 || true
-    kubectl -n agent-sandbox get events --sort-by=.lastTimestamp >"$out/events.txt" 2>&1 || true
-    kubectl -n agent-sandbox describe pods >"$out/describe-pods.txt" 2>&1 || true
+    kubectl -n scooter get pods,deploy,svc,conversations -o wide >"$out/state.txt" 2>&1 || true
+    kubectl -n scooter get conversations -o yaml >"$out/conversations.yaml" 2>&1 || true
+    kubectl -n scooter get events --sort-by=.lastTimestamp >"$out/events.txt" 2>&1 || true
+    kubectl -n scooter describe pods >"$out/describe-pods.txt" 2>&1 || true
     # The node's view: allocatable vs requested and taints/conditions, which is the
     # only place a sandbox Pending on Insufficient cpu shows.
     kubectl describe nodes >"$out/node.txt" 2>&1 || true
-    kubectl get sandboxes.agents.x-k8s.io -n agent-sandbox -o yaml >"$out/sandboxes.yaml" 2>&1 || true
+    kubectl get sandboxes.agents.x-k8s.io -n scooter -o yaml >"$out/sandboxes.yaml" 2>&1 || true
     echo ""
     echo "logs: $out/  (run.log, pods/*.log, state.txt, events.txt, conversations.yaml, describe-pods.txt, node.txt, sandboxes.yaml)"
     du -sh "$out" 2>/dev/null | awk '{print "      total: "$1}'

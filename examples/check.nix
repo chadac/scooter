@@ -146,8 +146,8 @@ let
   # A sandbox can reach the broker but not the agent-host, so sandbox-shaping config
   # must stay off the broker.
   sandboxShapingEnv = [
-    "SANDBOX_IMAGE" "SANDBOX_PULL_POLICY" "SANDBOX_RUNTIME_CLASS" "SANDBOX_VOLUME_CLAIMS" "SANDBOX_RESOURCES"
-    "SANDBOX_SIZES_JSON" "SANDBOX_MANIFEST_OVERLAY_CONFIGMAP" "SANDBOX_WORKSPACE_MAX_STORAGE" "SANDBOX_WORKSPACE_AUTO_MAX_STORAGE"
+    "WORKSPACE_IMAGE" "WORKSPACE_PULL_POLICY" "WORKSPACE_RUNTIME_CLASS" "WORKSPACE_VOLUME_CLAIMS" "WORKSPACE_RESOURCES"
+    "WORKSPACE_SIZES_JSON" "WORKSPACE_MANIFEST_OVERLAY_CONFIGMAP" "WORKSPACE_VOLUME_MAX_STORAGE" "WORKSPACE_VOLUME_AUTO_MAX_STORAGE"
     "SCOOTER_CONFIGMAP" "SCOOTER_CONFIG_FILES_CONFIGMAP" "SCOOTER_TOKEN_AUDIENCES" "SCOOTER_ENV"
   ];
   oneEntrypointProblems =
@@ -155,10 +155,10 @@ let
       (builtins.filter (n: builtins.any (e: e.name == n) brokerEnv) sandboxShapingEnv)
     ++ (if (res.roles or { }) ? agent-broker-sandbox
         then [ "roles.agent-broker-sandbox — the broker must not hold Sandbox/SA/PVC RBAC" ] else [ ])
-    ++ (if builtins.any (e: e.name == "SANDBOX_PULL_POLICY") hostEnv then [ ]
-        else [ "host.env.SANDBOX_PULL_POLICY (a side-loaded cluster ImagePullBackOffs every sandbox)" ])
-    ++ (if builtins.any (e: e.name == "SANDBOX_SIZES_JSON") hostEnv then [ ]
-        else [ "host.env.SANDBOX_SIZES_JSON (the size picker and the agent's resize tools see no presets)" ]);
+    ++ (if builtins.any (e: e.name == "WORKSPACE_PULL_POLICY") hostEnv then [ ]
+        else [ "host.env.WORKSPACE_PULL_POLICY (a side-loaded cluster ImagePullBackOffs every sandbox)" ])
+    ++ (if builtins.any (e: e.name == "WORKSPACE_SIZES_JSON") hostEnv then [ ]
+        else [ "host.env.WORKSPACE_SIZES_JSON (the size picker and the agent's resize tools see no presets)" ]);
 
   # The fields a seamless rollout depends on: surge strategy and an emptyDir state
   # volume.
@@ -811,7 +811,7 @@ let
      else [ "auth.userAssertionSecret did not reach router.env.USER_ASSERTION_SECRET" ])
     ++ (if uaRef brokerEnv == [ uaSecret ] then [ ]
         else [ "auth.userAssertionSecret did not reach broker.env.USER_ASSERTION_SECRET: forged approvers pass" ])
-    ++ (if builtins.elem { name = "USER_ASSERTION_SERVICE_ACCOUNTS"; value = "system:serviceaccount:agent-sandbox:agent-webhooks"; } routerEnv then [ ]
+    ++ (if builtins.elem { name = "USER_ASSERTION_SERVICE_ACCOUNTS"; value = "system:serviceaccount:scooter:agent-webhooks"; } routerEnv then [ ]
         else [ "router.env.USER_ASSERTION_SERVICE_ACCOUNTS must name only agent-webhooks" ])
     ++ (if renders { scooter.auth.userAssertionSecret = nixpkgsLib.mkForce null; }
         then [ "auth.enforce rendered without userAssertionSecret: nobody could prove who approved" ]
@@ -1039,10 +1039,10 @@ let
     ++ (if convUiThrow { contribs.atlassian.ui.tools.confluence_comment.source = nixpkgsLib.mkForce "atlassian-nope"; } then [ ]
         else [ "a tool card naming a missing source row rendered" ]);
 
-  # scooter.workspace.volumes reaches the provisioner as SANDBOX_VOLUME_CLAIMS: defaults keep the
+  # scooter.workspace.volumes reaches the provisioner as WORKSPACE_VOLUME_CLAIMS: defaults keep the
   # overlay claim on the warm pool, an override and the renamed workspaceStorageClass land on
   # the workspace claim, and an overlay class off the pool fails the render.
-  claimsOf = e: builtins.fromJSON (builtins.head (builtins.filter (x: x.name == "SANDBOX_VOLUME_CLAIMS")
+  claimsOf = e: builtins.fromJSON (builtins.head (builtins.filter (x: x.name == "WORKSPACE_VOLUME_CLAIMS")
     e.config.kubernetes.resources.deployments.agent-host.spec.template.spec.containers.agent-host.env)).value;
   withVolumes = m: evalPlatform { module = { imports = [ ./kubenix-config.nix m ]; }; };
   defaultClaims = claimsOf platform;
@@ -1058,9 +1058,9 @@ let
     (claimsOf (withVolumes { scooter.workspace.volumes.overlay.spec.storageClassName = "elsewhere"; })) true);
   volumeProblems =
     (if defaultClaims.workspace or null == { metadata.name = "workspace"; spec = { accessModes = [ "ReadWriteOnce" ]; resources.requests.storage = "10Gi"; }; }
-     then [ ] else [ "SANDBOX_VOLUME_CLAIMS.workspace is not the 10Gi RWO default" ])
+     then [ ] else [ "WORKSPACE_VOLUME_CLAIMS.workspace is not the 10Gi RWO default" ])
     ++ (if (defaultClaims.scooter-rw.spec.storageClassName or null) == platform.config.scooter.warmStore.storageClass
-        then [ ] else [ "SANDBOX_VOLUME_CLAIMS.scooter-rw is off the warm-store pool class" ])
+        then [ ] else [ "WORKSPACE_VOLUME_CLAIMS.scooter-rw is off the warm-store pool class" ])
     ++ (if setClaims.workspace.spec.storageClassName or null == "gp3" && setClaims.workspace.metadata.labels.tier or null == "fast"
           && setClaims.workspace.spec.resources.requests.storage or null == "10Gi"
         then [ ] else [ "scooter.workspace.volumes.workspace did not merge onto the default claim" ])
@@ -1068,9 +1068,9 @@ let
         else [ "scooter.workspaceStorageClass no longer reaches the workspace claim" ])
     ++ (if !offPool.success then [ ]
         else [ "an overlay claim class off the warm-store pool rendered instead of failing" ])
-    ++ (if !(hasName hostEnv "SANDBOX_WORKSPACE_MAX_STORAGE") then [ ]
-        else [ "SANDBOX_WORKSPACE_MAX_STORAGE set by default (expand_workspace must be opt-in)" ])
-    ++ (if growVal "SANDBOX_WORKSPACE_MAX_STORAGE" == "200Gi" && growVal "SANDBOX_WORKSPACE_AUTO_MAX_STORAGE" == "50Gi"
+    ++ (if !(hasName hostEnv "WORKSPACE_VOLUME_MAX_STORAGE") then [ ]
+        else [ "WORKSPACE_VOLUME_MAX_STORAGE set by default (expand_workspace must be opt-in)" ])
+    ++ (if growVal "WORKSPACE_VOLUME_MAX_STORAGE" == "200Gi" && growVal "WORKSPACE_VOLUME_AUTO_MAX_STORAGE" == "50Gi"
           && !(setClaims.workspace ? maxStorage) && !(growClaims.workspace ? maxStorage)
         then [ ] else [ "scooter.workspace.volumes.workspace.{maxStorage,autoMaxStorage} did not reach the agent-host env alone" ]);
 
@@ -1466,14 +1466,14 @@ let
           [ "the agent-host Service exposes a `sandbox` port with no ingress.workspaceDomain" ] else [ ])
       ++ (if (builtins.head (sbIngress.spec.tls or [ { } ])).secretName or "" != "sandbox-wildcard-tls" then
           [ "sandbox-services Ingress does not use workspaceTlsSecretName" ] else [ ]))
-    ++ (if envIn "conversation-router" "SANDBOX_LISTEN_ADDR" != ":8082" then
-    [ "the conversation-router does not get SANDBOX_LISTEN_ADDR, so its sandbox listener is not the port the Service targets" ] else [ ])
-    ++ (if envIn "conversation-router" "SANDBOX_DOMAIN" != "sandbox.example.com" then
-    [ "the conversation-router does not get SANDBOX_DOMAIN, so it never routes sandbox hosts" ] else [ ])
-    ++ (if envIn "agent-host" "SANDBOX_DOMAIN" != "sandbox.example.com" then
-    [ "the agent-host does not get SANDBOX_DOMAIN, so sandboxes never learn their origin" ] else [ ])
-    ++ (if envIn "ui" "SANDBOX_DOMAIN" != "sandbox.example.com" then
-    [ "the ui does not get SANDBOX_DOMAIN, so no sandbox can frame its own /chat/<id>" ] else [ ]);
+    ++ (if envIn "conversation-router" "WORKSPACE_LISTEN_ADDR" != ":8082" then
+    [ "the conversation-router does not get WORKSPACE_LISTEN_ADDR, so its sandbox listener is not the port the Service targets" ] else [ ])
+    ++ (if envIn "conversation-router" "WORKSPACE_DOMAIN" != "sandbox.example.com" then
+    [ "the conversation-router does not get WORKSPACE_DOMAIN, so it never routes sandbox hosts" ] else [ ])
+    ++ (if envIn "agent-host" "WORKSPACE_DOMAIN" != "sandbox.example.com" then
+    [ "the agent-host does not get WORKSPACE_DOMAIN, so sandboxes never learn their origin" ] else [ ])
+    ++ (if envIn "ui" "WORKSPACE_DOMAIN" != "sandbox.example.com" then
+    [ "the ui does not get WORKSPACE_DOMAIN, so no sandbox can frame its own /chat/<id>" ] else [ ]);
   allWorkloads = builtins.concatMap
     (kind: builtins.attrValues (tlsRes.${kind} or { }))
     [ "deployments" "statefulSets" "jobs" "cronJobs" ];
@@ -1603,7 +1603,7 @@ let
     contribs.k8s.clusters = {
       home = {
         auth.inCluster.clusterRoles = [ "view" "edit" ];
-        impersonate = { user = "scooter-k8s"; clusterRoles = [ "view" ]; namespaceRoles.agent-sandbox = [ "edit" ]; };
+        impersonate = { user = "scooter-k8s"; clusterRoles = [ "view" ]; namespaceRoles.scooter = [ "edit" ]; };
       };
       prod-eu = { auth.kubeconfig.secret.name = "k8s-prod"; protectedNamespaces = [ "vault-*" ]; };
       eks-prod = {
@@ -2043,7 +2043,7 @@ let
           && (r.clusterRoleBindings.agent-broker-k8s-helm-releases.subjects or [ ]) != [ ]
           && (r.clusterRoles.agent-broker-k8s-helm-releases.rules or [ ]) == [ { apiGroups = [ "" ]; resources = [ "secrets" ]; verbs = [ "get" "list" ]; } ]
           && (r.clusterRoleBindings.k8s-user-scooter-k8s-view.subjects or [ ]) == [ { kind = "User"; apiGroup = "rbac.authorization.k8s.io"; name = "scooter-k8s"; } ]
-          && (r.roleBindings.agent-sandbox-k8s-user-scooter-k8s-edit.metadata.namespace or "") == "agent-sandbox" then [ ]
+          && (r.roleBindings.scooter-k8s-user-scooter-k8s-edit.metadata.namespace or "") == "scooter" then [ ]
         else [ "k8s impersonate did not render the broker's impersonate role and the user's bindings" ])
     ++ (if !(builtins.tryEval (builtins.deepSeq (sysEval { contribs.k8s = { enable = nixpkgsLib.mkForce true;
           clusters.far = { auth.kubeconfig.secret.name = "k"; impersonate = { user = "u"; clusterRoles = [ "edit" ]; }; }; }; })
@@ -2551,13 +2551,16 @@ let
       imports = [ ./kubenix-config.nix ];
       scooter.ingress.sandboxDomain = lib.mkForce "old.example.com";
       scooter.sandboxPod.extraEnv = [ { name = "OLD_ALIAS"; value = "1"; } ];
+      scooter.images.agent-sandbox-ui.ref.tag = lib.mkForce "pinned";
     };
   };
   sandboxAliasProblems =
     (if sandboxAliasEval.config.scooter.ingress.workspaceDomain == "old.example.com"
         && builtins.any (e: e.name == "OLD_ALIAS") sandboxAliasEval.config.scooter.workspace.pod.extraEnv
      then [ ] else [ "a scooter.sandbox* alias no longer reaches its scooter.workspace* option" ])
-    ++ (if builtins.length sandboxAliasEval.config.warnings == 2 then [ ]
+    ++ (if sandboxAliasEval.config.scooter.images.agent-ui.ref.tag == "pinned" then [ ]
+        else [ "scooter.images.agent-sandbox-ui no longer reaches scooter.images.agent-ui" ])
+    ++ (if builtins.length sandboxAliasEval.config.warnings == 3 then [ ]
         else [ "the scooter.sandbox* aliases stopped warning (scooter.warnings has ${toString (builtins.length sandboxAliasEval.config.warnings)})" ]);
 
   allProblems = sandboxAliasProblems ++ commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ onboardingProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ recipeProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;

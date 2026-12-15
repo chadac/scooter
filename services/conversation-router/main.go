@@ -50,20 +50,20 @@ type config struct {
 	// The sandbox self-access listener's address (SELF_LISTEN_ADDR); empty disables it.
 	selfListenAddr string
 	// Whether sandbox hosts are proxied straight to the pod (sandboxdirect.go) rather than
-	// through the agent-host. SANDBOX_DIRECT=0 turns it off.
+	// through the agent-host. WORKSPACE_DIRECT=0 turns it off.
 	sandboxDirect bool
 }
 
 func configFromEnv() config {
 	return config{
-		namespace:         env("NAMESPACE", "agent-sandbox"),
+		namespace:         env("NAMESPACE", "scooter"),
 		upstreamPort:      atoi(env("UPSTREAM_PORT", "8080")),
 		listenAddr:        env("LISTEN_ADDR", ":8080"),
 		clusterIPService:  env("AGENT_HOST_SERVICE", "agent-host"),
-		sandboxDomain:     env("SANDBOX_DOMAIN", ""),
-		sandboxListenAddr: env("SANDBOX_LISTEN_ADDR", ":8082"),
+		sandboxDomain:     env("WORKSPACE_DOMAIN", ""),
+		sandboxListenAddr: env("WORKSPACE_LISTEN_ADDR", ":8082"),
 		selfListenAddr:    env("SELF_LISTEN_ADDR", ""),
-		sandboxDirect:     env("SANDBOX_DIRECT", "1") != "0",
+		sandboxDirect:     env("WORKSPACE_DIRECT", "1") != "0",
 	}
 }
 
@@ -680,7 +680,7 @@ func validateListenAddrs(cfg config) error {
 		ls = append(ls, listener{"SELF_LISTEN_ADDR", cfg.selfListenAddr})
 	}
 	if cfg.sandboxDomain != "" {
-		ls = append(ls, listener{"SANDBOX_LISTEN_ADDR", cfg.sandboxListenAddr})
+		ls = append(ls, listener{"WORKSPACE_LISTEN_ADDR", cfg.sandboxListenAddr})
 	}
 	seen := map[string]string{}
 	for _, l := range ls {
@@ -736,6 +736,9 @@ func sleep(ctx context.Context, d time.Duration) {
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	if v := legacyValue(k, os.Getenv); v != "" {
 		return v
 	}
 	return def

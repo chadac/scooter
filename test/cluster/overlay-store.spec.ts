@@ -14,7 +14,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 // A dedicated namespace so this spec never conflicts with the other image-boot spec.
-const NS = "agent-sandbox-overlay-test";
+const NS = "scooter-overlay-test";
 const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 const POD = "overlay-store-boot";
 const SELECTOR = "app=overlay-store-boot";

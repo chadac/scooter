@@ -8,8 +8,8 @@
 
 # Port-forward the `ui` Service (nginx: static build + API proxy), so one origin
 # serves the app and the API as in the browser's real topology.
-nix shell nixpkgs#kubectl -c kubectl -n agent-sandbox rollout status deployment/ui --timeout=180s
-nix shell nixpkgs#kubectl -c kubectl -n agent-sandbox port-forward svc/ui 8899:8080 >/tmp/pf.log 2>&1 &
+nix shell nixpkgs#kubectl -c kubectl -n scooter rollout status deployment/ui --timeout=180s
+nix shell nixpkgs#kubectl -c kubectl -n scooter port-forward svc/ui 8899:8080 >/tmp/pf.log 2>&1 &
 PF_PID=$!
 
 # Cluster sampler: every 15s, the node's Allocated-resources table and the pod
@@ -17,7 +17,7 @@ PF_PID=$!
 ( while true; do
     echo "== $(date -u +%H:%M:%S)"
     nix shell nixpkgs#kubectl -c bash -c '
-      kubectl get pods -n agent-sandbox -o wide 2>/dev/null | grep -v Completed
+      kubectl get pods -n scooter -o wide 2>/dev/null | grep -v Completed
       kubectl describe nodes 2>/dev/null | grep -A8 "Allocated resources"'
     sleep 15
   done >/tmp/cluster-sampler.log 2>&1 ) &
@@ -31,7 +31,7 @@ SAMPLER_PID=$!
 # overwrite the PR's.
 mkdir -p /tmp/platform-logs
 PLATFORM_LOG=/tmp/platform-logs/$(date -u +%H%M%S)-platform.log
-nix shell nixpkgs#stern -c stern -n agent-sandbox \
+nix shell nixpkgs#stern -c stern -n scooter \
   --selector 'app in (agent-host,conversation-router,conversation-controller)' \
   --timestamps --color never >"$PLATFORM_LOG" 2>&1 &
 LOGS_PID=$!
@@ -47,10 +47,10 @@ HOOK_PID=$!
 # platform without one (e.g. the base branch's control run) gets neither, and
 # playwright.config.ts only maps `*.<domain>` when E2E_SANDBOX_DOMAIN is set.
 SANDBOX_PIDS=()
-E2E_SANDBOX_DOMAIN=$(nix shell nixpkgs#kubectl -c kubectl -n agent-sandbox get deployment/conversation-router \
-  -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="SANDBOX_DOMAIN")].value}' 2>/dev/null || true)
+E2E_SANDBOX_DOMAIN=$(nix shell nixpkgs#kubectl -c kubectl -n scooter get deployment/conversation-router \
+  -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="WORKSPACE_DOMAIN")].value}' 2>/dev/null || true)
 if [ -n "$E2E_SANDBOX_DOMAIN" ]; then
-  nix shell nixpkgs#kubectl -c kubectl -n agent-sandbox port-forward svc/agent-host 8896:8082 >/tmp/pf-sandbox.log 2>&1 &
+  nix shell nixpkgs#kubectl -c kubectl -n scooter port-forward svc/agent-host 8896:8082 >/tmp/pf-sandbox.log 2>&1 &
   SANDBOX_PIDS+=($!)
   mkdir -p /tmp/sandbox-edge
   nix shell nixpkgs#openssl -c openssl req -x509 -newkey rsa:2048 -nodes -days 2 \

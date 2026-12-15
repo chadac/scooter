@@ -14,7 +14,7 @@ let
     (map (n: ../../contrib + "/${n}/ui") (builtins.attrNames (builtins.readDir ../../contrib)));
 in
 buildNpmPackage {
-  pname = "agent-sandbox-ui";
+  pname = "agent-ui";
   version = "0.0.0";
   src = fs.toSource {
     root = ../..;
@@ -47,5 +47,5 @@ buildNpmPackage {
     runHook postInstall
   '';
 
-  meta.description = "agent-sandbox UI — assistant-ui + AG-UI runtime (static site)";
+  meta.description = "Scooter UI — assistant-ui + AG-UI runtime (static site)";
 }

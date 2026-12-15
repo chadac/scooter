@@ -71,7 +71,7 @@ jobs:
           # Every image is nix2container, pushed with `<attr>.copyTo`; names follow
           # the agent-* convention deploy.sh and the kubenix module use.
           - { name: agent-host, attr: agent-host-image, unfree: false }
-          - { name: agent-sandbox-ui, attr: ui-image, unfree: false }
+          - { name: agent-ui, attr: ui-image, unfree: false }
           - { name: agent-broker, attr: broker-image, unfree: false }
           - { name: agent-scheduler, attr: scheduler-image, unfree: false }
           - { name: agent-webhooks, attr: webhooks-image, unfree: false }
@@ -166,7 +166,7 @@ jobs:
       matrix:
         include:
           - { image: agent-host, attr: agent-host-image }
-          - { image: agent-sandbox-ui, attr: ui-image }
+          - { image: agent-ui, attr: ui-image }
           - { image: agent-broker, attr: broker-image }
           - { image: agent-scheduler, attr: scheduler-image }
           - { image: agent-webhooks, attr: webhooks-image }

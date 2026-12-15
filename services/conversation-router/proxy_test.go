@@ -31,7 +31,7 @@ func TestAguiThreadIDMissing(t *testing.T) {
 }
 
 func TestResolveTarget(t *testing.T) {
-	cfg := config{namespace: "agent-sandbox", upstreamPort: 8080, clusterIPService: "agent-host"}
+	cfg := config{namespace: "scooter", upstreamPort: 8080, clusterIPService: "agent-host"}
 	fallback := FallbackURL(cfg.clusterIPService, cfg.namespace, cfg.upstreamPort)
 	fb := fallback.String()
 	s := newMemStore("conv-assigned", "conv-new")
@@ -65,7 +65,7 @@ func TestResolveTarget(t *testing.T) {
 }
 
 func TestResolveTargetPassiveReadLeavesSuspendedUnclaimed(t *testing.T) {
-	cfg := config{namespace: "agent-sandbox", upstreamPort: 8080, clusterIPService: "agent-host"}
+	cfg := config{namespace: "scooter", upstreamPort: 8080, clusterIPService: "agent-host"}
 	fallback := FallbackURL(cfg.clusterIPService, cfg.namespace, cfg.upstreamPort)
 	s := newMemStore("conv-s")
 	s.suspend("conv-s")

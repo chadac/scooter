@@ -17,8 +17,8 @@ from broker.providers.echo import recorder  # noqa: E402
 def _fake_identity() -> Identity:
     return Identity(
         conversation_id="conv-abc123",
-        namespace="agent-sandbox",
-        service_account="system:serviceaccount:agent-sandbox:sandbox-conv-abc123",
+        namespace="scooter",
+        service_account="system:serviceaccount:scooter:sandbox-conv-abc123",
     )
 
 
@@ -37,7 +37,7 @@ def test_whoami_returns_validated_identity():
     assert resp.status_code == 200
     body = resp.json()
     assert body["conversation_id"] == "conv-abc123"
-    assert body["namespace"] == "agent-sandbox"
+    assert body["namespace"] == "scooter"
     assert body["service_account"].endswith("sandbox-conv-abc123")
 
 

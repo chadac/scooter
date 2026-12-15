@@ -13,7 +13,7 @@ describe("agent-tools: web_fetch SSRF guard", () => {
     "http://169.254.169.254/latest/meta-data/",
     "http://127.0.0.1:8080/",
     "http://10.0.0.5/",
-    "http://agent-broker.agent-sandbox.svc.cluster.local/",
+    "http://agent-broker.scooter.svc.cluster.local/",
   ])("refuses %s", async (url) => {
     const out = await handleWebFetch({}, { url });
     expect(out.isError).toBe(true);

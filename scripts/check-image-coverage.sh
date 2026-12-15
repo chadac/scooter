@@ -35,7 +35,7 @@ done
 [ "$fail" = 0 ] && echo "  (none)"
 
 # Compare on the attr side, since attr names differ from image names (ui-image ->
-# agent-sandbox-ui).
+# agent-ui).
 echo "published images missing from the size benchmark:"
 missing_bench=0
 while read -r img attr; do
