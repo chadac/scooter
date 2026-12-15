@@ -440,8 +440,8 @@ export interface SessionBridge {
    *  own prompt. */
   onPersist(cb: (event: AguiEvent) => void): () => void;
   /** Subscribe to the agent-assigned title, extracted from a <title>…</title> marker in
-   *  the message stream. */
-  onTitle(cb: (title: string) => void): () => void;
+   *  the message stream; `rename` marks every marker after this bridge's first. */
+  onTitle(cb: (title: string, rename: boolean) => void): () => void;
 }
 
 export interface BridgeDeps {
@@ -724,17 +724,17 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   const persistListeners = new Set<(event: AguiEvent) => void>();
   // Redact before stamping so UI, store and recorder agree.
   const redactor = new SecretRedactor(deps.config.sensitiveTools ?? new Set());
-  const titleListeners = new Set<(title: string) => void>();
+  const titleListeners = new Set<(title: string, rename: boolean) => void>();
 
-  // Extracts a <title>…</title> marker from the assistant's streamed text, reporting only
-  // the first title.
+  // Extracts <title>…</title> markers from the assistant's streamed text.
   const titleExtractor = createTitleExtractor();
   // Set by a <title> marker, whose async save may still be in flight at stop.
   let markedTitle = false;
   const emitTitle = (title: string) => {
     if (!title) return;
+    const rename = markedTitle;
     markedTitle = true;
-    for (const cb of titleListeners) cb(title);
+    for (const cb of titleListeners) cb(title, rename);
   };
 
   // Stamp `ts` once, before the event forks to the broadcast and persist paths, so both

@@ -450,8 +450,9 @@ export interface SessionManager {
   list(): Conversation[];
   /** Set the title from the agent's <title> marker and return the persist promise; a no-op once the
    *  conversation is named, which `force` (a deliberate rename through set_conversation_title)
-   *  overrides — a user rename locks the title against both. */
-  setTitle(id: SessionId, title: string, opts?: { force?: boolean }): Promise<void>;
+   *  overrides, as does `rename` (a later marker) while the agent's own name stands. A user
+   *  rename locks the title against all three. */
+  setTitle(id: SessionId, title: string, opts?: { force?: boolean; rename?: boolean }): Promise<void>;
   /** Pull the router-owned star and title into memory; throws on a failed read. */
   refreshRouterMeta(id: SessionId): Promise<void>;
   /** Set a top-level conversation's visibility and every descendant's (they share its pod);
@@ -548,6 +549,8 @@ interface Entry {
   modelStale?: boolean;
   /** No recorded Sandbox, so a fresh one is no reset. */
   neverProvisioned?: boolean;
+  /** The title the agent last set (in memory), which a later marker may replace. */
+  agentTitle?: string;
 }
 
 // Runs searched for a trigger before reading the whole log.
@@ -2036,9 +2039,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (entry.userTitled) return;
       // A conversation is named only once; `force` is the deliberate rename.
       const prefix = placeholderPrefix(entry.title);
-      if (!force && prefix === undefined) return;
+      // A later marker may rename only a name the agent itself gave.
+      const ownRename = opts?.rename === true && entry.agentTitle === entry.title;
+      if (!force && !ownRename && prefix === undefined) return;
       // An unnamed session keeps its creator's prefix, e.g. "vscode: ".
       entry.title = (prefix ?? "") + title;
+      entry.agentTitle = entry.title;
       // The durable write drives the live sidebar: the conversations row's trigger fires NOTIFY and
       // the conversation-router pushes the upsert.
       return saveMeta(entry);

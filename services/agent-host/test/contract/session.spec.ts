@@ -527,6 +527,34 @@ describe("SessionManager", () => {
       expect(sessions.get("t")?.title).toBe("The subject really changed");
     });
 
+    it("a later marker (rename) replaces a name the agent gave", async () => {
+      const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore() });
+      await sessions.start("t");
+      await sessions.setTitle("t", "First reply's title");
+      await sessions.setTitle("t", "A better title", { rename: true });
+      expect(sessions.get("t")?.title).toBe("A better title");
+      await sessions.setTitle("t", "Better still", { rename: true });
+      expect(sessions.get("t")?.title).toBe("Better still");
+    });
+
+    it("a later marker does NOT replace a name the agent didn't give", async () => {
+      const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore() });
+      await sessions.start("t");
+      // Named by its creator, not by the agent.
+      await sessions.spawnChild("t" as SessionId, "c", { prompt: "x", title: "Review the parser PR" });
+      await sessions.setTitle("c" as SessionId, "Agent's idea", { rename: true });
+      expect(sessions.get("c")?.title).toBe("Review the parser PR");
+    });
+
+    it("a later marker does NOT replace the user's own rename", async () => {
+      const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore() });
+      await sessions.start("t");
+      await sessions.setTitle("t", "First reply's title");
+      routerWrite("t" as SessionId, { title: "My name for this", userTitled: true });
+      await sessions.setTitle("t", "Agent's idea", { rename: true });
+      expect(sessions.get("t")?.title).toBe("My name for this");
+    });
+
     it("force does NOT override the user's own rename", async () => {
       const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore() });
       await sessions.start("t");

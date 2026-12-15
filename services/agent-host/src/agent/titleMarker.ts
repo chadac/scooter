@@ -1,9 +1,10 @@
 /**
  * Title-marker extraction from a streaming assistant message. The agent begins a
  * new conversation with `<title>Concise task title</title>`; this stateful scanner
- * detects the marker even when split across deltas, reports the title once, and
- * strips it from the text shown to the user, buffering only a possible partial tag
- * at the tail so normal text passes through with near-zero latency.
+ * detects the marker even when split across deltas, reports the title, and strips it
+ * from the text shown to the user, buffering only a possible partial tag at the tail
+ * so normal text passes through with near-zero latency. After the first title, a
+ * marker counts only when it opens a message, so prose mentioning the tag stays text.
  */
 
 const OPEN = "<title>";
@@ -12,9 +13,9 @@ const CLOSE = "</title>";
 const MAX_TITLE = 200;
 
 export interface TitleExtractor {
-  /** Feed a text delta, returning the text to display and, exactly once, the extracted title. */
+  /** Feed a text delta, returning the text to display and any title it completed. */
   push(delta: string): { text: string; title?: string };
-  /** Release held-back text; `abandoned` if <title> never closed. */
+  /** End the message, releasing held-back text; `abandoned` if <title> never closed. */
   flush(): { text: string; abandoned: boolean };
 }
 
@@ -25,6 +26,9 @@ export function createTitleExtractor(): TitleExtractor {
   let inTitle = false;
   let titleBuf = "";
   let reported = false;
+  // Whether this message has shown any non-whitespace text.
+  let started = false;
+  const hasText = (s: string): boolean => /\S/.test(s);
 
   /** Length of the longest suffix of `s` that is a proper prefix of `tag`. */
   const partialTagSuffix = (s: string, tag: string): number => {
@@ -72,25 +76,33 @@ export function createTitleExtractor(): TitleExtractor {
             titleBuf += buf.slice(0, close);
             buf = buf.slice(close + CLOSE.length);
             inTitle = false;
-            if (!reported) {
-              title = titleBuf.trim();
-              reported = true;
-            }
+            title = titleBuf.trim();
+            reported = true;
             titleBuf = "";
           }
           continue;
         }
 
-        // One title per conversation; later tags are just text.
-        const open = reported ? -1 : buf.indexOf(OPEN);
-        if (open === -1 && reported) {
+        // A later marker counts only before any text in its message.
+        if (reported && (started || hasText(out))) {
           out += buf;
           buf = "";
-        } else if (open === -1) {
+          continue;
+        }
+        const open = buf.indexOf(OPEN);
+        if (open === -1) {
           // No opening tag, so emit everything except a possible partial OPEN tail.
           const hold = partialTagSuffix(buf, OPEN);
-          out += buf.slice(0, buf.length - hold);
-          pending = buf.slice(buf.length - hold);
+          const head = buf.slice(0, buf.length - hold);
+          if (reported && hasText(head)) {
+            out += buf;
+          } else {
+            out += head;
+            pending = buf.slice(buf.length - hold);
+          }
+          buf = "";
+        } else if (reported && hasText(buf.slice(0, open))) {
+          out += buf;
           buf = "";
         } else {
           out += buf.slice(0, open);
@@ -99,6 +111,7 @@ export function createTitleExtractor(): TitleExtractor {
         }
       }
 
+      started ||= hasText(out);
       return title !== undefined ? { text: out, title } : { text: out };
     },
 
@@ -106,6 +119,7 @@ export function createTitleExtractor(): TitleExtractor {
       const abandoned = inTitle;
       const text = (inTitle ? abandon() : "") + pending;
       pending = "";
+      started = false;
       return { text, abandoned };
     },
   };

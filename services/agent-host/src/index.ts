@@ -1029,9 +1029,8 @@ export async function main(
       // Exec + ACP client are connected lazily/asynchronously; the bridge is
       // created synchronously and starts the connection in start().
       const bridge = makeBridge(conversationId, sandbox, config, model, metrics, owner, pickedProvider, sandboxReady);
-      // The agent titles the conversation by emitting <title>…</title> as its
-      // first action; the bridge extracts it -> set it on the conversation.
-      bridge.onTitle((title) => sessions.setTitle(conversationId, title));
+      // The agent names the conversation with a <title>…</title> marker; a later one renames.
+      bridge.onTitle((title, rename) => sessions.setTitle(conversationId, title, { rename }));
       return bridge;
     },
     // After a revive rebuilds the bridge, re-raise any approval interrupts a rollout dropped,

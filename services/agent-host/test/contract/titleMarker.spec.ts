@@ -1,6 +1,6 @@
 /**
  * Title-marker extraction from a streaming message: the agent emits <title>…</title>
- * first, and the bridge extracts the title once and strips the marker from the
+ * first, and the bridge extracts the title and strips the marker from the
  * displayed text even when it is split across streamed deltas.
  */
 
@@ -98,6 +98,25 @@ describe("title-marker extraction", () => {
     const r = run(["<title>First</title>ok. ", "Mention <title>Second</title> here"]);
     expect(r.title).toBe("First");
     expect(r.text).toBe("ok. Mention <title>Second</title> here");
+  });
+
+  it("reports a later title that opens a message and strips it", () => {
+    const ex = createTitleExtractor();
+    expect(ex.push("<title>First</title>Working.")).toEqual({ text: "Working.", title: "First" });
+    ex.flush();
+    const a = ex.push("\n<ti");
+    const b = ex.push("tle>Second</title>");
+    const c = ex.push("\n\nDone.");
+    expect(a.text + b.text + c.text).toBe("\n\n\nDone.");
+    expect(b.title).toBe("Second");
+  });
+
+  it("treats a later tag after text in its message as text", () => {
+    const ex = createTitleExtractor();
+    ex.push("<title>First</title>");
+    ex.flush();
+    expect(ex.push("Use `").text).toBe("Use `");
+    expect(ex.push("<title>X</title>` in HTML.")).toEqual({ text: "<title>X</title>` in HTML." });
   });
 
   it("flush releases an unclosed title and a held partial tag", () => {

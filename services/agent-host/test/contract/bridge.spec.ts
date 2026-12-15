@@ -394,6 +394,39 @@ describe("ACP -> AG-UI bridge", () => {
     expect(shown).not.toContain("<title>");
   });
 
+  it("strips a later turn's <title> marker and reports it as a rename", async () => {
+    const agent = createFakeAcpAgent();
+    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const bridge = createSessionBridge({
+      config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
+      exec,
+      acpClient: acpClientFromTransport(agent.transport, exec),
+    });
+    const titles: Array<[string, boolean]> = [];
+    bridge.onTitle((t, rename) => titles.push([t, rename]));
+    const broadcast = collect(bridge);
+    await bridge.start();
+
+    agent.setScript([
+      { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<title>Reduce CPU requests</title>" } } },
+      { finish: { stopReason: "end_turn" } },
+    ]);
+    await bridge.prompt({ threadId: "t1", text: "reduce the defaults" });
+    agent.setScript([
+      { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<title>Shrink sandbox defaults</title>" } } },
+      { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } } },
+      { finish: { stopReason: "end_turn" } },
+    ]);
+    await bridge.prompt({ threadId: "t1", text: "it's server-config specific" });
+
+    expect(titles).toEqual([["Reduce CPU requests", false], ["Shrink sandbox defaults", true]]);
+    const shown = broadcast
+      .filter((e): e is { type: "TEXT_MESSAGE_CONTENT"; messageId: string; delta: string } => e.type === "TEXT_MESSAGE_CONTENT")
+      .map((e) => e.delta)
+      .join("");
+    expect(shown).toBe("Done.");
+  });
+
   it("maps tool_call + tool_call_update to ToolCall start/args/result", async () => {
     const agent = createFakeAcpAgent();
     agent.setScript([
