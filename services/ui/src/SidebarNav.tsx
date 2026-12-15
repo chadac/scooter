@@ -1,16 +1,18 @@
 /**
- * The sidebar's nav: a link per listed contrib view, Approvals, then Settings. A view may
- * register a badge, a hook returning a count, drawn as a red pill on its link.
+ * The sidebar's nav: a link per listed contrib view, Needs attention, Approvals, then
+ * Settings. A view may register a badge, a hook returning a count, drawn as a red pill
+ * on its link.
  */
 
 import { Component, Suspense, lazy, type ComponentType, type ReactNode } from "react";
-import { Inbox, LayoutGrid, Settings } from "lucide-react";
+import { BellRing, Inbox, LayoutGrid, Settings } from "lucide-react";
 
 import type { ContribView } from "./contribTypes.js";
 import { badgeCount, useApprovalInbox } from "./approvalInbox.js";
 import { contribViews } from "./contribManifest.js";
 import { contribModuleLoader } from "./contribTabs.js";
 import { mobileNav } from "./mobileNav.js";
+import { needsAttention, useSessions } from "./sessions.js";
 import { useRoute, viewStore } from "./view.js";
 import { cn } from "@/lib/utils";
 
@@ -116,6 +118,22 @@ function NavLink({ testId, anchor, icon, label, active, onClick, badge }: NavLin
   );
 }
 
+/** Needs attention, badged with the conversations waiting on the user. */
+function AttentionLink({ active }: { active: boolean }) {
+  const waiting = needsAttention(useSessions()).length;
+  return (
+    <NavLink
+      testId="nav-attention"
+      anchor="nav.attention"
+      icon={<BellRing />}
+      label="Needs attention"
+      active={active}
+      onClick={() => viewStore.set("attention")}
+      badge={<NavBadge count={waiting} />}
+    />
+  );
+}
+
 /** Approvals, badged with the requests the user can answer. */
 function ApprovalsLink({ active }: { active: boolean }) {
   const waiting = badgeCount(useApprovalInbox().requests);
@@ -132,7 +150,7 @@ function ApprovalsLink({ active }: { active: boolean }) {
   );
 }
 
-/** The nav for `views`; `current` is "settings", "approvals" or a view id. */
+/** The nav for `views`; `current` is a built-in page or a view id. */
 export function SidebarNavView({ views, current }: { views: Record<string, ContribView>; current?: string }) {
   const listed = navViews(views);
   return (
@@ -153,6 +171,7 @@ export function SidebarNavView({ views, current }: { views: Record<string, Contr
           ))}
         </div>
       )}
+      <AttentionLink active={current === "attention"} />
       <ApprovalsLink active={current === "approvals"} />
       <NavLink
         testId="nav-settings"
@@ -169,6 +188,6 @@ export function SidebarNavView({ views, current }: { views: Record<string, Contr
 /** The nav for this deployment's views, following the route. */
 export function SidebarNav() {
   const route = useRoute();
-  const current = route.view === "settings" || route.view === "approvals" ? route.view : route.viewId;
+  const current = route.view === "contrib" ? route.viewId : route.view;
   return <SidebarNavView views={contribViews()} current={current} />;
 }

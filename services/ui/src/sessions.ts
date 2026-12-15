@@ -805,6 +805,13 @@ export function visibleSessions(state: State): Session[] {
   return state.sessions.filter((s) => s.owner === state.currentUser || !isServerBacked(s));
 }
 
+/** The user's own conversations waiting on their answer, longest-waiting first. */
+export function needsAttention(state: State): Session[] {
+  return visibleSessions({ ...state, scope: "mine" })
+    .filter((s) => turnDot(s) === "question")
+    .sort((a, b) => (a.awaitingInputAt ?? 0) - (b.awaitingInputAt ?? 0));
+}
+
 /** Whether a session links to any selected provider (no chips selected passes everything). */
 function matchesProviders(s: Session, providers: LinkProvider[]): boolean {
   if (providers.length === 0) return true;

@@ -33,9 +33,9 @@ describe("SidebarNavView", () => {
   const html = (current?: string, views: Record<string, ContribView> = VIEWS) =>
     renderToStaticMarkup(createElement(SidebarNavView, { views, current }));
 
-  it("draws a link per listed view, then Approvals and Settings", () => {
+  it("draws a link per listed view, then Needs attention, Approvals and Settings", () => {
     const out = html();
-    const order = ["nav-view-first", "nav-view-alpha", "nav-view-zeta", "nav-approvals", "nav-settings"].map((t) => out.indexOf(t));
+    const order = ["nav-view-first", "nav-view-alpha", "nav-view-zeta", "nav-attention", "nav-approvals", "nav-settings"].map((t) => out.indexOf(t));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(out).not.toContain("nav-view-hidden");
@@ -47,6 +47,7 @@ describe("SidebarNavView", () => {
     expect(out).toMatch(/data-testid="nav-view-alpha"[^>]*aria-current="page"/);
     expect(html("settings")).toMatch(/data-testid="nav-settings"[^>]*aria-current="page"/);
     expect(html("approvals")).toMatch(/data-testid="nav-approvals"[^>]*aria-current="page"/);
+    expect(html("attention")).toMatch(/data-testid="nav-attention"[^>]*aria-current="page"/);
   });
 
   it("keeps Settings and drops the views anchor when no view is listed", () => {
