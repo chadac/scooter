@@ -1,0 +1,42 @@
+name: owner-approve
+
+# Approves chadac's own PRs as chadac-bot; others still need a human review.
+#
+# Safe with a secret: pull_request_target runs this file as it is on main, and
+# nothing here checks out or runs PR code or reads PR text. CHADAC_BOT_TOKEN
+# lives in the `chadac-bot` environment, which only main may deploy to.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: owner-approve-${{ github.event.pull_request.number }}
+
+jobs:
+  approve:
+    # Sender check stops maintainer pushes to chadac's branch getting approved.
+    if: >-
+      github.event.pull_request.head.repo.full_name == 'chadac/scooter' &&
+      github.event.pull_request.user.login == 'chadac' &&
+      github.event.sender.login == 'chadac'
+    runs-on: ubuntu-latest
+    environment: chadac-bot
+    steps:
+      - name: Approve
+        env:
+          GH_TOKEN: ${{ secrets.CHADAC_BOT_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          approved=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" \
+            --jq "[.[] | select(.user.login == \"chadac-bot\" and .state == \"APPROVED\" and .commit_id == \"$HEAD_SHA\")] | length")
+          if [ "$approved" -gt 0 ]; then
+            echo "Already approved at $HEAD_SHA."
+          else
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+              -f commit_id="$HEAD_SHA" -f event=APPROVE \
+              -f body="Auto-approved: opened by chadac."
+          fi
