@@ -27,3 +27,30 @@ return an error saying why; tell the user rather than retrying.
 
 Page paths are folders and names, like `Designs/Wiki sync`. When you tell the user
 about a page you wrote, send the link the tool gave you.
+
+## Your design docs are published for you
+
+In the owner's conversations, Markdown under `designs/` and `research/` in the
+workspace is copied to the wiki 30 seconds after your last save:
+`designs/x.md` becomes `Designs/x`, and `research/t/report.md` becomes
+`Research/t`. Images the file links to become attachments, and links to other
+synced files point at their pages. Keep writing the files as usual; don't
+`wiki_write` them as well.
+
+- An edit someone makes in the wiki comes back into the file, if you haven't
+  changed it since.
+- If you both changed it, nothing is published and you get a message with the
+  difference. Edit the file into the version you want, and that is published.
+- If the page name already belongs to someone else, your file is published
+  under a suffixed name, and you are told which.
+- Deleting the file leaves the page; removing it is a person's call.
+
+Git is for bulk work across many pages. Pass the broker token, which plain git
+doesn't send:
+
+```sh
+git -c http.extraHeader="Authorization: Bearer $(cat /var/run/secrets/broker/token)" \
+  clone "$BROKER_URL/otterwiki/.git" wiki
+```
+
+Pushing asks a person first.

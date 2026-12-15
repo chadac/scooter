@@ -136,6 +136,7 @@ in
 
     config = {
       src = ./.;
+      sandbox.module = ./sandbox.nix;
       services.broker = {
         enable = true;
         env = lib.mkIf config.server.enable {
@@ -150,20 +151,42 @@ in
 
       # A deployment may tighten these, never loosen them.
       permissions = {
-        capabilities = {
+        capabilities = let api = "/-/api/v1"; in {
           read = {
-            description = "Search, list and read wiki pages and their history.";
+            description = "Search, list and read wiki pages and their history, or clone and pull it with git.";
             tools = [ "wiki_search" "wiki_list" "wiki_read" "wiki_history" "wiki_changes" ];
+            match = [
+              { method = "GET"; path = "${api}/**"; }
+              { kind = "git"; method = "GET"; }
+              { kind = "git"; git.service = "upload-pack"; }
+            ];
           };
-          write = { description = "Create or replace a wiki page."; tools = [ "wiki_write" ]; };
-          rename = { description = "Move a wiki page to a new path."; tools = [ "wiki_rename" ]; };
-          delete = { description = "Delete a wiki page (it stays in history)."; tools = [ "wiki_delete" ]; };
+          write = {
+            description = "Create or replace a wiki page, or add an attachment to one.";
+            tools = [ "wiki_write" ];
+            match = [ { method = "PUT"; path = "${api}/pages/**"; } ];
+          };
+          rename = {
+            description = "Move a wiki page to a new path.";
+            tools = [ "wiki_rename" ];
+            match = [ { method = "POST"; path = "${api}/pages/**/rename"; } ];
+          };
+          delete = {
+            description = "Delete a wiki page (it stays in history).";
+            tools = [ "wiki_delete" ];
+            match = [ { method = "DELETE"; path = "${api}/pages/**"; } ];
+          };
+          push = {
+            description = "Push commits to the wiki with git, which can change many pages at once.";
+            match = [ { kind = "git"; method = "POST"; git.service = "receive-pack"; } ];
+          };
         };
         rules = {
           read = lib.mkDefault "allow";
           write = lib.mkDefault "allow";
           rename = lib.mkDefault "ask";
           delete = lib.mkDefault "ask";
+          push = lib.mkDefault "ask";
         };
       };
     };

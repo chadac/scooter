@@ -1,40 +1,25 @@
 """The agent's wiki tools, each a call to the wiki's scooter-api plugin.
 
-Reads act as the conversation's owner. Writes do too, but only in the owner's
-untainted private conversation, where Scooter already acts as them; the wiki's own
-roles then decide what that person may do. Commits carry the owner's commit identity.
+They act as the conversation's owner (see `acting`), and commits carry the owner's
+commit identity.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from urllib.parse import quote
 
 from fastmcp import FastMCP
 
-from scooter_broker_lib import commit_identity
 from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult
-from scooter_broker_lib.owner import TAINTED_HINT, OwnerResolver
+
+from .acting import API_HEADER, Refused, Wiki
+
+__all__ = ["API_HEADER", "Wiki", "configure"]
 
 mcp = FastMCP(name="otterwiki")
 
-API_HEADER = "X-Scooter-Api"
 TRAILER = "Scooter-Conversation"
-# Otter Wiki needs an email; reads need no real one.
-NO_EMAIL = "{user}@users.scooter.invalid"
-
-
-@dataclass(frozen=True)
-class Wiki:
-    owners: OwnerResolver | None
-    user_header: str
-    email_header: str
-    public_url: str = ""
-
-    def link(self, page: str) -> str:
-        return f"{self.public_url}/{quote(page)}" if self.public_url else page
-
 
 _wiki: Wiki | None = None
 
@@ -44,38 +29,10 @@ def configure(wiki: Wiki | None) -> None:
     _wiki = wiki
 
 
-class Refused(Exception):
-    """Why this conversation cannot make the call; the message is for the agent."""
-
-
 async def _headers(ctx: ToolContext, *, write: bool) -> dict[str, str]:
-    if _wiki is None or _wiki.owners is None:
+    if _wiki is None:
         raise Refused("the wiki tools are not configured on this broker")
-    access = await _wiki.owners.access(ctx.identity.conversation_id)
-    owner = access.owner if access else None
-    if not owner:
-        raise Refused("this conversation has no known owner, so the wiki cannot tell who is asking")
-    person = await commit_identity.person(owner)
-    if write:
-        if access is None or access.acting_user != owner:
-            hint = f" {TAINTED_HINT}" if access is not None and access.visibility == "private" else ""
-            raise Refused(
-                "wiki edits are made as the conversation's owner, so they work only in the owner's "
-                f"private conversation that nobody else has written in.{hint}"
-            )
-        if person is None:
-            raise Refused(
-                "the owner has no commit identity, which wiki edits are authored as; "
-                "call commit_identity_get to see or propose one"
-            )
-    headers = {
-        _wiki.user_header: owner,
-        _wiki.email_header: person.email if person else NO_EMAIL.format(user=owner),
-        "Accept": "application/json",
-    }
-    if write:
-        headers[API_HEADER] = "1"
-    return headers
+    return {**await _wiki.headers(ctx.identity.conversation_id, write=write), "Accept": "application/json"}
 
 
 async def _call(
