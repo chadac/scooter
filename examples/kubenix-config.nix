@@ -85,7 +85,7 @@
       mcp.enable = true;
     };
 
-    # Config files mounted byte-for-byte as a flat dir at /etc/agent-sandbox/config.
+    # Config files mounted byte-for-byte as a flat dir at /etc/scooter/config.
     deployTools.configFiles = {
       "nix.conf" = ''
         extra-substituters = http://atticd.nix-cache.svc.cluster.local:8080/itops

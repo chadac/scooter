@@ -17,7 +17,7 @@ in
     extraEnv = mkOption {
       type = types.listOf (types.attrsOf types.anything);
       default = [ ];
-      example = literalExpression ''[ { name = "AWS_ACCOUNTS_FILE"; value = "/etc/agent-sandbox/aws/accounts.json"; } ]'';
+      example = literalExpression ''[ { name = "AWS_ACCOUNTS_FILE"; value = "/etc/scooter/aws/accounts.json"; } ]'';
       description = ''
         Extra env entries on the sandbox container. A contrib must own its prefix:
         a name declared twice is not an error and k8s silently keeps the last.

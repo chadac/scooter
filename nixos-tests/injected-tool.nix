@@ -27,14 +27,14 @@ pkgs.testers.runNixOSTest {
       enable = true;
       tools.injected-tool = {
         package = "injected-tool";
-        flake = "/etc/agent-sandbox/scooter";
+        flake = "/etc/scooter/deployment";
       };
     };
     devEnvNix = { enable = true; nixpkgs = lib.mkForce "path:${pkgs.path}"; };
 
     # The mounted .scooter dir as a real directory, plus the closures the in-VM build needs offline.
     systemd.tmpfiles.rules = [
-      "C+ /etc/agent-sandbox/scooter 0755 root root - ${scooterDir}"
+      "C+ /etc/scooter/deployment 0755 root root - ${scooterDir}"
     ];
     system.extraDependencies = [ pkgs.path scooterDir demoTool ];
 
@@ -47,12 +47,12 @@ pkgs.testers.runNixOSTest {
     # The injected tool is on PATH as a stub.
     machine.succeed("command -v injected-tool")
 
-    # The first call builds `path:/etc/agent-sandbox/scooter#injected-tool` from the mounted dir and runs it.
+    # The first call builds `path:/etc/scooter/deployment#injected-tool` from the mounted dir and runs it.
     out = machine.succeed("injected-tool")
     assert "injected-tool-from-mounted-dir-ok" in out, f"injected tool didn't run: {out!r}"
 
     # Without the .scooter dir the stub errors.
-    machine.succeed("rm -rf /etc/agent-sandbox/scooter")
+    machine.succeed("rm -rf /etc/scooter/deployment")
     machine.fail("injected-tool")
   '';
 }
