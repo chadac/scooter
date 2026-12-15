@@ -8,14 +8,14 @@
 let
   scooterFixture = ./fixtures/scooter;
 
-  # An out-of-tree contrib, composed as pkgs/sandbox-os does.
-  contribSandbox = import ../contrib/sandbox-modules.nix {
+  # An out-of-tree contrib, composed as pkgs/workspace-os does.
+  contribSandbox = import ../contrib/workspace-modules.nix {
     inherit lib;
     extraModules = [ ./fixtures/contrib-ext/contrib.nix ];
   };
 
   # The exact inputs the in-pod build feeds base-config.nix, from the helper runtime-converge.nix uses.
-  reconvergeInputs = import ../modules/sandbox-os/runtime-converge/reconverge-inputs.nix {
+  reconvergeInputs = import ../modules/workspace-os/runtime-converge/reconverge-inputs.nix {
     inherit pkgs lib;
     contribSrcs = contribSandbox.outOfTreeSrcs;
   };

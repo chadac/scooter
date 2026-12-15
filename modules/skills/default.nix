@@ -12,7 +12,7 @@
 # The directory is split between the agent and the sandbox:
 #   - the agent gets SKILL.md (modules/platform.nix ships it in the skills ConfigMap);
 #   - the sandbox gets the whole directory at /etc/scooter/skills/<name>
-#     (./sandbox.nix), where the agent's shell runs its scripts.
+#     (./workspace.nix), where the agent's shell runs its scripts.
 #
 # A `source` names only the repo; its commit and narHash are pinned in ./skills.lock
 # (`just lock-skills`), so the declaration stays lib-only. Lib-only, so the kubenix
@@ -20,7 +20,7 @@
 # re-converge never evaluates this file: it has no network, and pinned or not,
 # `fetchTree` still goes to the network (Why: PR #827). It reads the copies the
 # image baked into the vendored tree instead
-# (modules/sandbox-os/runtime-converge/reconverge-inputs.nix), with the same content
+# (modules/workspace-os/runtime-converge/reconverge-inputs.nix), with the same content
 # and name, so the same store path, and a self-modify neither fetches nor churns /etc.
 { config, lib, ... }:
 

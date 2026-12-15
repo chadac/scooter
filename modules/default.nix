@@ -8,12 +8,14 @@ let
 in
 {
   imports = [
-    ./sandbox-template.nix
+    ./workspace-template.nix
     ./conversation.nix
     # conversation.nix renders the contributed sandbox-pod parts, so their options
     # must be declared in this tree too.
-    ./sandbox-pod.nix
+    ./workspace-pod.nix
     ./agent-host.nix
+    # TODO(remove next release): the old scooter.sandboxImage name.
+    (lib.mkRenamedOptionModule [ "scooter" "sandboxImage" ] [ "scooter" "workspace" "image" ])
   ];
 
   options.scooter = {
@@ -23,9 +25,9 @@ in
       description = "Namespace for the platform + sandboxes.";
     };
 
-    sandboxImage = mkOption {
+    workspace.image = mkOption {
       type = types.str;
-      description = "OCI ref of the NixOS systemd-PID-1 dev sandbox image (pkgs/sandbox-os).";
+      description = "OCI ref of the NixOS systemd-PID-1 dev sandbox image (pkgs/workspace-os).";
     };
 
     agentHostImage = mkOption {

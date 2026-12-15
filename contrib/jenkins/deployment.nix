@@ -21,7 +21,7 @@ in
     scooter.broker.extraVolumeMounts = [
       { name = "jenkins-session"; mountPath = "/var/run/scooter/jenkins"; readOnly = true; }
     ];
-    scooter.sandboxPod.extraEnv = [
+    scooter.workspace.pod.extraEnv = [
       { name = "JENKINS_URL"; value = lib.removeSuffix "/" ccfg.url; }
     ];
   };

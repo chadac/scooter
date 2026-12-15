@@ -70,7 +70,7 @@ in
       UV_PYTHON_DOWNLOADS = "never";
     });
 
-    # `pkgs.uv` is the uv-nix stub (modules/sandbox-os/stubs.nix): each notebook gets a
+    # `pkgs.uv` is the uv-nix stub (modules/workspace-os/stubs.nix): each notebook gets a
     # uv-managed venv with patched wheels, so native deps import, and --sandbox makes it
     # self-contained with its inline PEP 723 deps.
     command =

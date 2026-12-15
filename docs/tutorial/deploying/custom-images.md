@@ -101,7 +101,7 @@ let pullSecrets = [ { name = "regcred"; } ]; in
   ];
 
   # Every sandbox pod the agent-host creates at runtime.
-  scooter.deployTools.sandboxManifestOverlay.spec.podTemplate.spec.imagePullSecrets =
+  scooter.deployTools.workspaceManifestOverlay.spec.podTemplate.spec.imagePullSecrets =
     pullSecrets;
 }
 ```

@@ -463,9 +463,9 @@ in
 
     # The sandbox half: the CA/hosts ConfigMap (optional, so pods start before the
     # broker first publishes it) and the env that points HTTPS clients at the in-pod
-    # shim (modules/sandbox-os/forge-proxy.nix). The bundle paths exist from boot:
+    # shim (modules/workspace-os/forge-proxy.nix). The bundle paths exist from boot:
     # activation appends the forge CA to the system bundle before systemd starts.
-    scooter.sandboxPod = {
+    scooter.workspace.pod = {
       extraVolumes = [
         { name = "forge-ca"; configMap = { name = "scooter-forge-ca"; optional = true; }; }
       ];

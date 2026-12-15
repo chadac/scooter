@@ -2,7 +2,7 @@
 {
   contribs.docker = {
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
     skills."scooter-docker.md" = ./skills/scooter-docker.md;
   };
 }

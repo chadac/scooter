@@ -21,7 +21,7 @@ in
   # Render nothing unless the contrib is enabled and its service is deployed.
   config = lib.mkIf (config.scooter.broker.enable && ccfg.enable) {
     # Tell the `acme` CLI in every sandbox where the instance is.
-    scooter.sandboxPod.extraEnv = [
+    scooter.workspace.pod.extraEnv = [
       { name = "ACME_SITE_URL"; value = ccfg.siteUrl; }
     ];
   };
@@ -46,7 +46,7 @@ containers:
 | a volume on the broker | `scooter.broker.extraVolumes` and `scooter.broker.extraVolumeMounts` |
 | a rollout when your config changes | `scooter.broker.podAnnotations` (put a hash of the ConfigMap in it) |
 | a cloud identity (e.g. IRSA) | `scooter.broker.serviceAccountAnnotations` |
-| env or volumes in every workspace | `scooter.sandboxPod.extraEnv`, `extraVolumes`, `extraVolumeMounts` |
+| env or volumes in every workspace | `scooter.workspace.pod.extraEnv`, `extraVolumes`, `extraVolumeMounts` |
 | human approvals | `scooter.approvals.<name>` ([Broker provider](broker.md#human-approvals)) |
 | anything new of your own | `kubernetes.resources.*` |
 

@@ -13,7 +13,7 @@
 
   # The writable overlay Nix store, without which `nix profile install`, lazy-tool
   # builds and the re-converge cannot write the store (see
-  # modules/sandbox-os/overlay-store.nix).
+  # modules/workspace-os/overlay-store.nix).
   programs.overlayStore.enable = true;
 
   # The built-in web services are declared by default so they are startable on

@@ -5,7 +5,7 @@ let
   python = pkgs.python3.withPackages (ps: [ ps.marimo ]);
 in
 assert lib.assertMsg (python.pkgs.marimo.version == pkgs.marimo.version)
-  "check.nix must test the marimo version sandbox.nix pins";
+  "check.nix must test the marimo version workspace.nix pins";
 pkgs.runCommand "marimo-agent-panel-check" {
   nativeBuildInputs = [ python pkgs.curl ];
 } ''

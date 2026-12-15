@@ -3,8 +3,8 @@
   contribs.ext-demo = {
     enable = true;
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
     # A store copy, vendored like an external flake.lock.
-    sandbox.stubs.flakeLock = builtins.path { path = ../../../flake.lock; name = "flake.lock"; };
+    workspace.stubs.flakeLock = builtins.path { path = ../../../flake.lock; name = "flake.lock"; };
   };
 }

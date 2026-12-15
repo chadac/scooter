@@ -419,17 +419,17 @@ let
   allNamespaces = builtins.attrNames (platform.options.scooter or { });
   exampleText = builtins.readFile ./kubenix-config.nix;
   # Exempt: on-by-default or implicitly provisioned services, a one-shot upgrade
-  # path, deployment-specific image/identity/runtime knobs (incl. the cluster-dependent
-  # sandboxUserNamespace, which needs Kubernetes >= 1.33), readOnly derived options
-  # (defaultSandboxSizeName, dbSpec), and the contrib seams (db, sandboxPod,
-  # approvals) that the seam checks below cover more strongly.
+  # path, deployment-specific image/identity knobs, readOnly derived options (dbSpec),
+  # the contrib seams (db, approvals) that the seam checks below cover more strongly,
+  # and renamed aliases.
   coverageExempt = [
     "conversationController" "postgres" "legacyStateMigration"
-    "sandboxRuntimeClass" "sandboxUserNamespace" "workspaceStorageClass" "serviceAccountRoleArn"
-    # the unconfined-sandbox escape hatch, which a reference config must not set
-    "allowUnconfinedSandbox"
-    "agentHostImage" "sandboxImage" "uiImage" "defaultSandboxSizeName"
-    "db" "dbSpec" "sandboxPod" "approvals"
+    "workspaceStorageClass" "serviceAccountRoleArn"
+    # TODO(remove next release): renamed to scooter.workspace.*
+    "sandboxImage" "sandboxRuntimeClass" "sandboxUserNamespace" "allowUnconfinedSandbox" "sandboxGpuResource"
+    "sandboxSizes" "sandboxResources" "sandboxUpdatePolicy" "sandboxPod" "sandbox"
+    "agentHostImage" "uiImage"
+    "db" "dbSpec" "approvals"
     # internal output of modules/contrib-db.nix, not a deployer setting
     "contribDbEnv"
     # internal output of modules/schema-gate.nix
@@ -527,14 +527,14 @@ let
       { job = "agent-postgres-init"; bumped = bumpedInit; what = "postgres.kubectlImage"; }
     ]);
 
-  # Exactly one sandboxSizes preset may set `default = true`, enforced by a `throw`
+  # Exactly one workspace.sizes preset may set `default = true`, enforced by a `throw`
   # that only fires when something reads the option, so pin both directions.
   renderSizes = sizes:
     let
       e = evalPlatform {
         module = { lib, ... }: {
           imports = [ ./kubenix-config.nix ];
-          scooter.sandboxSizes = lib.mkForce sizes;
+          scooter.workspace.sizes = lib.mkForce sizes;
         };
       };
     in (builtins.tryEval (builtins.deepSeq e.config.kubernetes.resources true)).success;
@@ -656,13 +656,13 @@ let
   # Pod-level GIT_AUTHOR_* / GIT_COMMITTER_* outrank the broker's commit identity.
   gitEnv = [ { name = "GIT_AUTHOR_NAME"; value = "bot[bot]"; } ];
   gitIdentityEnvProblems =
-    (if renders { scooter.sandboxPod.extraEnv = [ { name = "GIT_SSL_CAINFO"; value = "/ca.crt"; } ]; } then [ ]
-     else [ "a sandboxPod.extraEnv GIT_SSL_CAINFO failed to render — the git-identity guard rejects more than GIT_AUTHOR_* / GIT_COMMITTER_*" ])
-    ++ (if renders { scooter.sandboxPod.extraEnv = gitEnv; }
-        then [ "sandboxPod.extraEnv GIT_AUTHOR_NAME rendered — every commit, the owner's included, would be authored as that name instead of the broker's identity" ]
+    (if renders { scooter.workspace.pod.extraEnv = [ { name = "GIT_SSL_CAINFO"; value = "/ca.crt"; } ]; } then [ ]
+     else [ "a workspace.pod.extraEnv GIT_SSL_CAINFO failed to render — the git-identity guard rejects more than GIT_AUTHOR_* / GIT_COMMITTER_*" ])
+    ++ (if renders { scooter.workspace.pod.extraEnv = gitEnv; }
+        then [ "workspace.pod.extraEnv GIT_AUTHOR_NAME rendered — every commit, the owner's included, would be authored as that name instead of the broker's identity" ]
         else [ ])
-    ++ (if renders { scooter.deployTools.sandboxManifestOverlay.spec.podTemplate.spec.containers = [ { name = "sandbox"; env = gitEnv; } ]; }
-        then [ "a sandboxManifestOverlay GIT_AUTHOR_NAME rendered — every commit, the owner's included, would be authored as that name instead of the broker's identity" ]
+    ++ (if renders { scooter.deployTools.workspaceManifestOverlay.spec.podTemplate.spec.containers = [ { name = "sandbox"; env = gitEnv; } ]; }
+        then [ "a workspaceManifestOverlay GIT_AUTHOR_NAME rendered — every commit, the owner's included, would be authored as that name instead of the broker's identity" ]
         else [ ]);
 
   # The router stamps spec.owner on create, so it needs the agent-host's identity
@@ -909,16 +909,16 @@ let
   sandboxSeamProblems =
     (if contribPodSpec != null then [ ]
      else [ ("configMaps.sandbox-manifest-overlay has no contrib.yaml — contrib/aws/deployment.nix"
-             + " did not reach the sandbox pod through scooter.sandboxPod, so no sandbox"
+             + " did not reach the sandbox pod through scooter.workspace.pod, so no sandbox"
              + " renders ~/.aws/config and `scooter-aws` has no profiles") ])
     ++ (if contribPodSpec == null || contribCtr != null then [ ]
         else [ "contrib.yaml patches no container named `sandbox` — it would merge onto nothing" ])
     ++ (if contribCtr == null || hasName (contribCtr.volumeMounts or [ ]) "aws-accounts" then [ ]
-        else [ "sandboxPod.extraVolumeMounts aws-accounts missing — the sandbox has no account registry to read" ])
+        else [ "workspace.pod.extraVolumeMounts aws-accounts missing — the sandbox has no account registry to read" ])
     ++ (if contribPodSpec == null || hasName (contribPodSpec.volumes or [ ]) "aws-accounts" then [ ]
-        else [ "sandboxPod.extraVolumes aws-accounts missing — the mount above has no source, so every sandbox pod stays Pending" ])
+        else [ "workspace.pod.extraVolumes aws-accounts missing — the mount above has no source, so every sandbox pod stays Pending" ])
     ++ (if contribCtr == null || hasName (contribCtr.env or [ ]) "AWS_ACCOUNTS_FILE" then [ ]
-        else [ "sandboxPod.extraEnv AWS_ACCOUNTS_FILE missing — the mount is there but nothing tells the sandbox where it is" ])
+        else [ "workspace.pod.extraEnv AWS_ACCOUNTS_FILE missing — the mount is there but nothing tells the sandbox where it is" ])
     ++ (let off = contribOverlayOf awsOffPlatform; in
         if off == null || !(hasName (off.volumes or [ ]) "aws-accounts") then [ ]
         else [ ("aws-off: sandbox-manifest-overlay still mounts aws-accounts — the sandbox seam is"
@@ -926,15 +926,15 @@ let
     # The forge proxy is always on: every sandbox trusts the forge CA (optional, so pods start
     # before the broker first publishes it) and sends HTTPS through the in-pod shim.
     ++ (if contribPodSpec != null && builtins.any (v: v.name == "forge-ca" && (v.configMap.optional or false)) (contribPodSpec.volumes or [ ]) then [ ]
-        else [ "sandboxPod.extraVolumes forge-ca (optional ConfigMap scooter-forge-ca) missing — no sandbox trusts the forge CA" ])
+        else [ "workspace.pod.extraVolumes forge-ca (optional ConfigMap scooter-forge-ca) missing — no sandbox trusts the forge CA" ])
     ++ (if contribCtr != null && hasName (contribCtr.env or [ ]) "HTTPS_PROXY" && hasName (contribCtr.env or [ ]) "FORGE_PROXY_ADDR" then [ ]
-        else [ "sandboxPod.extraEnv HTTPS_PROXY / FORGE_PROXY_ADDR missing — sandbox git/gh/glab bypass the forge proxy" ])
+        else [ "workspace.pod.extraEnv HTTPS_PROXY / FORGE_PROXY_ADDR missing — sandbox git/gh/glab bypass the forge proxy" ])
     ++ (if contribCtr != null && hasName (contribCtr.env or [ ]) "SSH_AUTH_SOCK" then [ ]
-        else [ "sandboxPod.extraEnv SSH_AUTH_SOCK missing with ssh on — sandbox ssh never reaches the broker-backed agent" ])
+        else [ "workspace.pod.extraEnv SSH_AUTH_SOCK missing with ssh on — sandbox ssh never reaches the broker-backed agent" ])
     ++ (let off = contribOverlayOf awsOffPlatform;
             ctrs = if off == null then [ ] else builtins.filter (c: c.name == "sandbox") off.containers;
         in if !(builtins.any (c: hasName (c.env or [ ]) "SSH_AUTH_SOCK") ctrs) then [ ]
-        else [ "ssh-off: sandboxPod.extraEnv still sets SSH_AUTH_SOCK — contrib/ssh/deployment.nix is not gated on the contrib" ])
+        else [ "ssh-off: workspace.pod.extraEnv still sets SSH_AUTH_SOCK — contrib/ssh/deployment.nix is not gated on the contrib" ])
     # apikeys wiring: present when on, absent when off.
     ++ (let
           wiring = r:
@@ -956,11 +956,11 @@ let
         ++ (if !off.token && !off.brokerUrl && off.verifiers == [ ] then [ ]
             else [ "apikeys-off: webhooks or broker still carry apikeys wiring — contrib/apikeys/deployment.nix is not gated" ]))
     ++ (if contribCtr != null && hasName (contribCtr.env or [ ]) "CLOUDSDK_AUTH_ACCESS_TOKEN_FILE" then [ ]
-        else [ "sandboxPod.extraEnv CLOUDSDK_AUTH_ACCESS_TOKEN_FILE missing with gcp on — sandbox gcloud has no token to send" ])
+        else [ "workspace.pod.extraEnv CLOUDSDK_AUTH_ACCESS_TOKEN_FILE missing with gcp on — sandbox gcloud has no token to send" ])
     ++ (let off = contribOverlayOf awsOffPlatform;
             ctrs = if off == null then [ ] else builtins.filter (c: c.name == "sandbox") off.containers;
         in if !(builtins.any (c: hasName (c.env or [ ]) "CLOUDSDK_AUTH_ACCESS_TOKEN_FILE") ctrs) then [ ]
-        else [ "gcp-off: sandboxPod.extraEnv still sets CLOUDSDK_AUTH_ACCESS_TOKEN_FILE — contrib/gcp/deployment.nix is not gated on the contrib" ]);
+        else [ "gcp-off: workspace.pod.extraEnv still sets CLOUDSDK_AUTH_ACCESS_TOKEN_FILE — contrib/gcp/deployment.nix is not gated on the contrib" ]);
 
   # Atlassian: one OAuth app reaches the broker and Jira's webhooks, the product
   # toggles reach the forge proxy, and contribs.jira only ships through it.
@@ -1000,14 +1000,14 @@ let
     ++ (if secretOf (envOf platform "agent-webhooks") "ATLASSIAN_CLIENT_ID" != null then [ ]
         else [ "webhooks.env.ATLASSIAN_CLIENT_ID missing — Jira's webhook replies have no OAuth client" ])
     ++ (if contribCtr != null && hasName (contribCtr.env or [ ]) "ATLASSIAN_CLOUD_ID" then [ ]
-        else [ "sandboxPod.extraEnv ATLASSIAN_CLOUD_ID missing with atlassian on — the skill's URLs have no cloud id" ])
+        else [ "workspace.pod.extraEnv ATLASSIAN_CLOUD_ID missing with atlassian on — the skill's URLs have no cloud id" ])
     ++ (let env = envOf jiraOff "agent-broker"; in
         if valueOf env "ATLASSIAN_PRODUCTS" == "confluence" && !(hasName env "JIRA_SITE_URL") then [ ]
         else [ "atlassian.jira.enable = false still proxies Jira or ships contribs.jira" ])
     ++ (if !(hasName awsOffBrokerEnv "ATLASSIAN_PRODUCTS") && !(hasName awsOffBrokerEnv "JIRA_SITE_URL") then [ ]
         else [ "atlassian-off: the broker still gets Atlassian or Jira env" ])
     ++ (if !(builtins.any (c: hasName (c.env or [ ]) "ATLASSIAN_CLOUD_ID") offCtrs) then [ ]
-        else [ "atlassian-off: sandboxPod.extraEnv still sets ATLASSIAN_CLOUD_ID — contrib/atlassian/deployment.nix is not gated on the contrib" ])
+        else [ "atlassian-off: workspace.pod.extraEnv still sets ATLASSIAN_CLOUD_ID — contrib/atlassian/deployment.nix is not gated on the contrib" ])
     ++ (if valueOf tokenEnv "ATLASSIAN_AUTH" == "token" && valueOf tokenEnv "ATLASSIAN_PRODUCTS" == "jira confluence"
           && valueOf tokenEnv "ATLASSIAN_JIRA_FLAVOR" == "dc"
           && valueOf tokenEnv "ATLASSIAN_CONFLUENCE_SITE_URL" == "https://confluence.corp.example.com"
@@ -1039,7 +1039,7 @@ let
     ++ (if convUiThrow { contribs.atlassian.ui.tools.confluence_comment.source = nixpkgsLib.mkForce "atlassian-nope"; } then [ ]
         else [ "a tool card naming a missing source row rendered" ]);
 
-  # scooter.sandbox.volumes reaches the provisioner as SANDBOX_VOLUME_CLAIMS: defaults keep the
+  # scooter.workspace.volumes reaches the provisioner as SANDBOX_VOLUME_CLAIMS: defaults keep the
   # overlay claim on the warm pool, an override and the renamed workspaceStorageClass land on
   # the workspace claim, and an overlay class off the pool fails the render.
   claimsOf = e: builtins.fromJSON (builtins.head (builtins.filter (x: x.name == "SANDBOX_VOLUME_CLAIMS")
@@ -1047,15 +1047,15 @@ let
   withVolumes = m: evalPlatform { module = { imports = [ ./kubenix-config.nix m ]; }; };
   defaultClaims = claimsOf platform;
   setClaims = claimsOf (withVolumes {
-    scooter.sandbox.volumes.workspace = { spec.storageClassName = "gp3"; metadata.labels.tier = "fast"; };
+    scooter.workspace.volumes.workspace = { spec.storageClassName = "gp3"; metadata.labels.tier = "fast"; };
   });
   legacyClaims = claimsOf (withVolumes { scooter.workspaceStorageClass = "legacy"; });
-  growPlatform = withVolumes { scooter.sandbox.volumes.workspace = { maxStorage = "200Gi"; autoMaxStorage = "50Gi"; }; };
+  growPlatform = withVolumes { scooter.workspace.volumes.workspace = { maxStorage = "200Gi"; autoMaxStorage = "50Gi"; }; };
   growClaims = claimsOf growPlatform;
   growEnv = growPlatform.config.kubernetes.resources.deployments.agent-host.spec.template.spec.containers.agent-host.env;
   growVal = name: let m = builtins.filter (e: e.name == name) growEnv; in if m == [ ] then "" else (builtins.head m).value;
   offPool = builtins.tryEval (builtins.deepSeq
-    (claimsOf (withVolumes { scooter.sandbox.volumes.overlay.spec.storageClassName = "elsewhere"; })) true);
+    (claimsOf (withVolumes { scooter.workspace.volumes.overlay.spec.storageClassName = "elsewhere"; })) true);
   volumeProblems =
     (if defaultClaims.workspace or null == { metadata.name = "workspace"; spec = { accessModes = [ "ReadWriteOnce" ]; resources.requests.storage = "10Gi"; }; }
      then [ ] else [ "SANDBOX_VOLUME_CLAIMS.workspace is not the 10Gi RWO default" ])
@@ -1063,7 +1063,7 @@ let
         then [ ] else [ "SANDBOX_VOLUME_CLAIMS.scooter-rw is off the warm-store pool class" ])
     ++ (if setClaims.workspace.spec.storageClassName or null == "gp3" && setClaims.workspace.metadata.labels.tier or null == "fast"
           && setClaims.workspace.spec.resources.requests.storage or null == "10Gi"
-        then [ ] else [ "scooter.sandbox.volumes.workspace did not merge onto the default claim" ])
+        then [ ] else [ "scooter.workspace.volumes.workspace did not merge onto the default claim" ])
     ++ (if legacyClaims.workspace.spec.storageClassName or null == "legacy" then [ ]
         else [ "scooter.workspaceStorageClass no longer reaches the workspace claim" ])
     ++ (if !offPool.success then [ ]
@@ -1072,7 +1072,7 @@ let
         else [ "SANDBOX_WORKSPACE_MAX_STORAGE set by default (expand_workspace must be opt-in)" ])
     ++ (if growVal "SANDBOX_WORKSPACE_MAX_STORAGE" == "200Gi" && growVal "SANDBOX_WORKSPACE_AUTO_MAX_STORAGE" == "50Gi"
           && !(setClaims.workspace ? maxStorage) && !(growClaims.workspace ? maxStorage)
-        then [ ] else [ "scooter.sandbox.volumes.workspace.{maxStorage,autoMaxStorage} did not reach the agent-host env alone" ]);
+        then [ ] else [ "scooter.workspace.volumes.workspace.{maxStorage,autoMaxStorage} did not reach the agent-host env alone" ]);
 
   # Sandbox self-access: the router serves the listener, a Service fronts it, and every sandbox
   # gets the token audience and the URL to reach it.
@@ -1114,7 +1114,7 @@ let
     ++ builtins.concatMap (app: if npPortsTo app == [ ] then [ ] else [ "sandbox-isolation lets sandboxes reach ${app}" ]) [ "agent-host" "agent-shared-db" "agent-webhooks" "agent-scheduler" "ui" ]
     # Only the agent-host reaches a sandbox's MCP ports; the router gets everything else.
     ++ (let
-          mcp = import ../modules/sandbox-os/mcp-port-range.nix;
+          mcp = import ../modules/workspace-os/mcp-port-range.nix;
           from = r: map (p: p.podSelector.matchLabels.app or null) (r.from or [ ]);
           got = map (r: { apps = from r; ports = r.ports or null; }) sandboxNp.spec.ingress;
           want = [
@@ -1434,13 +1434,13 @@ let
   };
   tlsRes = tlsPlatform.config.kubernetes.resources;
   # Every container of every workload kind.
-  # Per-conversation service origins: with ingress.sandboxDomain set, a wildcard Ingress
+  # Per-conversation service origins: with ingress.workspaceDomain set, a wildcard Ingress
   # goes straight to the router, and the router and agent-host both learn the domain.
   sandboxRes = (evalPlatform {
     module = { lib, ... }: {
       imports = [ ./kubenix-config.nix ];
-      scooter.ingress.sandboxDomain = "sandbox.example.com";
-      scooter.ingress.sandboxTlsSecretName = "sandbox-wildcard-tls";
+      scooter.ingress.workspaceDomain = "sandbox.example.com";
+      scooter.ingress.workspaceTlsSecretName = "sandbox-wildcard-tls";
     };
   }).config.kubernetes.resources;
   envIn = dep: name:
@@ -1451,9 +1451,9 @@ let
   sbIngress = sandboxRes.ingresses.sandbox-services or null;
   sandboxOriginProblems =
     (if (res.ingresses or { }) ? sandbox-services then
-    [ "the sandbox-services Ingress renders with no ingress.sandboxDomain" ] else [ ])
+    [ "the sandbox-services Ingress renders with no ingress.workspaceDomain" ] else [ ])
     ++ (if sbIngress == null then
-    [ "ingress.sandboxDomain set but no sandbox-services Ingress rendered" ]
+    [ "ingress.workspaceDomain set but no sandbox-services Ingress rendered" ]
     else
       let rule = builtins.head sbIngress.spec.rules; in
       (if rule.host != "*.sandbox.example.com" then [ "sandbox-services Ingress host is ${rule.host}, not *.sandbox.example.com" ] else [ ])
@@ -1463,9 +1463,9 @@ let
       ++ (if !(builtins.any (p: p.name == "sandbox" && p.targetPort == "sandbox") (sandboxRes.services.agent-host.spec.ports or [ ])) then
           [ "the agent-host Service has no `sandbox` port for the wildcard Ingress" ] else [ ])
       ++ (if builtins.any (p: p.name == "sandbox") (res.services.agent-host.spec.ports or [ ]) then
-          [ "the agent-host Service exposes a `sandbox` port with no ingress.sandboxDomain" ] else [ ])
+          [ "the agent-host Service exposes a `sandbox` port with no ingress.workspaceDomain" ] else [ ])
       ++ (if (builtins.head (sbIngress.spec.tls or [ { } ])).secretName or "" != "sandbox-wildcard-tls" then
-          [ "sandbox-services Ingress does not use sandboxTlsSecretName" ] else [ ]))
+          [ "sandbox-services Ingress does not use workspaceTlsSecretName" ] else [ ]))
     ++ (if envIn "conversation-router" "SANDBOX_LISTEN_ADDR" != ":8082" then
     [ "the conversation-router does not get SANDBOX_LISTEN_ADDR, so its sandbox listener is not the port the Service targets" ] else [ ])
     ++ (if envIn "conversation-router" "SANDBOX_DOMAIN" != "sandbox.example.com" then
@@ -1889,7 +1889,7 @@ let
         else [ "broker.env.GITHUB_PROFILE_{WORK,OSS}_TOKEN are not the profiles' tokens" ])
     ++ (if sandboxEnv "GH_TOKEN" == "scooter-forge-proxy" && sandboxEnv "GH_ENTERPRISE_TOKEN" == "scooter-forge-proxy"
           && sandboxEnv "GH_HOST" == null && sandboxEnv "SCOOTER_GH_HOSTS" == "github.com ghe.example.com" then [ ]
-        else [ "sandboxPod.extraEnv: gh lacks a placeholder for github.com or the GHES host, or SCOOTER_GH_HOSTS is wrong" ])
+        else [ "workspace.pod.extraEnv: gh lacks a placeholder for github.com or the GHES host, or SCOOTER_GH_HOSTS is wrong" ])
     ++ (if githubUserAuthOnProfileOnly then [ ]
         else [ "github.profiles: userAuth on a profile alone lost its client secret, its user_auth flag or the OAuth callback" ])
     ++ (if githubProfilesRenders { a = ghes; b = dotcom { owners = [ "x" ]; }; c = dotcom { owners = [ ]; }; } then [ ]
@@ -2061,7 +2061,7 @@ let
         else [ "k8s with no clusters bound roles, or without impersonate rendered its role" ])
     ++ (let
           kc = builtins.fromJSON (k8sEval.config.kubernetes.resources.configMaps.agent-k8s-kubeconfig.data.kubeconfig or "{}");
-          pod = k8sEval.config.scooter.sandboxPod;
+          pod = k8sEval.config.scooter.workspace.pod;
         in
         if builtins.elem { name = "prod-eu"; cluster = { server = "https://prod-eu.k8s.scooter"; certificate-authority = "/etc/ssl/certs/ca-certificates.crt"; }; } (kc.clusters or [ ])
           && (kc.users or [ ]) == [ { name = "scooter"; user.token = "scooter-forge-proxy"; } ]
@@ -2545,7 +2545,22 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ onboardingProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ recipeProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
+  # TODO(remove next release): the scooter.sandbox* aliases still reach the new options, with a warning.
+  sandboxAliasEval = evalPlatform {
+    module = { lib, ... }: {
+      imports = [ ./kubenix-config.nix ];
+      scooter.ingress.sandboxDomain = lib.mkForce "old.example.com";
+      scooter.sandboxPod.extraEnv = [ { name = "OLD_ALIAS"; value = "1"; } ];
+    };
+  };
+  sandboxAliasProblems =
+    (if sandboxAliasEval.config.scooter.ingress.workspaceDomain == "old.example.com"
+        && builtins.any (e: e.name == "OLD_ALIAS") sandboxAliasEval.config.scooter.workspace.pod.extraEnv
+     then [ ] else [ "a scooter.sandbox* alias no longer reaches its scooter.workspace* option" ])
+    ++ (if builtins.length sandboxAliasEval.config.warnings == 2 then [ ]
+        else [ "the scooter.sandbox* aliases stopped warning (scooter.warnings has ${toString (builtins.length sandboxAliasEval.config.warnings)})" ]);
+
+  allProblems = sandboxAliasProblems ++ commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ onboardingProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ recipeProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

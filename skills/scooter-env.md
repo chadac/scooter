@@ -77,7 +77,7 @@ Anything else you name is built/downloaded during the switch. That is fine for
 small tools and slow for large ones — `scooter-rebuild status` will sit in
 `building` for a while. There is no per-module way to make an arbitrary package
 lazy right now; the lazy set is declared when the image is built
-(modules/sandbox-os/stubs.nix).
+(modules/workspace-os/stubs.nix).
 
 Enable a background systemd service:
 ```nix

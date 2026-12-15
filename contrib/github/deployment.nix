@@ -11,11 +11,11 @@ in
   config = lib.mkIf (config.scooter.broker.enable && ccfg.enable) {
     # Placeholder tokens; the forge proxy swaps in each host's real one. gh reads
     # GH_TOKEN for github.com and GH_ENTERPRISE_TOKEN for every other host.
-    scooter.sandboxPod.extraEnv =
+    scooter.workspace.pod.extraEnv =
       lib.optional (lib.elem "github.com" hosts) { name = "GH_TOKEN"; value = "scooter-forge-proxy"; }
       ++ lib.optional (lib.any (h: h != "github.com") hosts) { name = "GH_ENTERPRISE_TOKEN"; value = "scooter-forge-proxy"; }
       ++ lib.optional (ccfg.host != "github.com") { name = "GH_HOST"; value = ccfg.host; }
-      # The gh wrapper (./sandbox.nix) picks GH_HOST from a clone's remote among these.
+      # The gh wrapper (./workspace.nix) picks GH_HOST from a clone's remote among these.
       ++ [
         { name = "SCOOTER_GH_DEFAULT_HOST"; value = ccfg.host; }
         { name = "SCOOTER_GH_HOSTS"; value = lib.concatStringsSep " " hosts; }

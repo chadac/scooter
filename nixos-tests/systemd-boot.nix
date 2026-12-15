@@ -1,4 +1,4 @@
-# nixosTest: the sandbox-os config boots as a real systemd system, reaching
+# nixosTest: the workspace-os config boots as a real systemd system, reaching
 # default.target with journald up and nix usable.
 
 { pkgs, lib, sandboxModule }:

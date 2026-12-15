@@ -2,7 +2,7 @@
 {
   contribs.jupyter = {
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
     skills."scooter-jupyter.md" = ./skills/scooter-jupyter.md;
   };
 }

@@ -2,7 +2,7 @@
 # switch-to-configuration, rebuilding its own toplevel from the base config plus
 # any mounted or local modules. The image ships the base-config builder
 # (runtime-converge/base-config.nix), the pinned nixpkgs and the vendored
-# modules/sandbox-os source as store paths so the in-pod build is offline, and the
+# modules/workspace-os source as store paths so the in-pod build is offline, and the
 # scooter-apply-module / scooter-env-status / scooter-rebuild tools.
 
 { config, lib, pkgs, nixStubs, ... }:
@@ -29,7 +29,7 @@ let
     if builtins ? currentSystem then builtins.storePath p
     else builtins.appendContext p { ${p} = { path = true; }; };
   effTree = if cfg.modulesTree != null then storeRef cfg.modulesTree else modulesTree;
-  effModulesSrc = if cfg.modulesTree != null then "${storeRef cfg.modulesTree}/modules/sandbox-os" else modulesSrc;
+  effModulesSrc = if cfg.modulesTree != null then "${storeRef cfg.modulesTree}/modules/workspace-os" else modulesSrc;
 
   # Every module a re-converge layers on top of the base config, as one list of
   # store paths a self-modify replays verbatim.
@@ -412,16 +412,16 @@ in
       # first self-modify.
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      example = [ "contrib/aws/sandbox.nix" ];
+      example = [ "contrib/aws/workspace.nix" ];
       description = "Repo-relative module files always layered into the runtime re-converge, resolved against the baked tree.";
     };
 
     modulesTree = lib.mkOption {
-      # The vendored sandbox-os source tree the in-pod build needs; base-config.nix
+      # The vendored workspace-os source tree the in-pod build needs; base-config.nix
       # sets it to the already-baked path on re-converge so nothing is re-derived.
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Store path of the baked sandbox-os source tree; null = re-derive it (image build).";
+      description = "Store path of the baked workspace-os source tree; null = re-derive it (image build).";
     };
 
     contribSrcs = lib.mkOption {
@@ -437,7 +437,7 @@ in
       type = lib.types.attrsOf lib.types.raw;
       default = { };
       internal = true;
-      description = "The stub sets the image's overlay composes (contrib/sandbox-modules.nix), listed in the baked tree.";
+      description = "The stub sets the image's overlay composes (contrib/workspace-modules.nix), listed in the baked tree.";
     };
 
     stubArgs = lib.mkOption {

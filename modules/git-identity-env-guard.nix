@@ -9,7 +9,7 @@ if bad == [ ] then env
 else throw ''
   ${where} sets ${lib.concatMapStringsSep ", " (e: e.name) bad} on the sandbox.
   Git ranks these above the commit identity the sandbox polls from the broker
-  (GET /git/identity, see modules/sandbox-os/git-identity.nix), so the owner's
+  (GET /git/identity, see modules/workspace-os/git-identity.nix), so the owner's
   private conversations would commit as whoever is named here. Remove them:
   the broker already names the bot wherever the bot should author.
 ''

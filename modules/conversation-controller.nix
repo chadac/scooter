@@ -89,7 +89,7 @@ in
         turn is lost. Workspaces are never touched. 0 disables.
       '';
     };
-    sandboxRetentionSeconds = mkOption {
+    workspaceRetentionSeconds = mkOption {
       type = types.int;
       default = 28 * 86400;
       description = ''
@@ -423,7 +423,7 @@ in
                   { name = "REAP_ORPHANED_SANDBOXES"; value = if ccfg.reapOrphans then "1" else "0"; }
                   { name = "ORPHAN_GRACE_SECONDS"; value = toString ccfg.orphanGraceSeconds; }
                   { name = "OVERLAY_RETENTION_SECONDS"; value = toString ccfg.overlayRetentionSeconds; }
-                  { name = "SANDBOX_RETENTION_SECONDS"; value = toString ccfg.sandboxRetentionSeconds; }
+                  { name = "SANDBOX_RETENTION_SECONDS"; value = toString ccfg.workspaceRetentionSeconds; }
                   # Agent-host autoscaler (leader-only, single writer of agent-host replicas).
                   { name = "AUTOSCALE_AGENT_HOST"; value = if ccfg.autoscale then "1" else "0"; }
                   { name = "AGENT_HOST_MIN_REPLICAS"; value = toString ccfg.minReplicas; }
@@ -511,7 +511,7 @@ in
                 ports = builtins.seq routerPorts [{ containerPort = 8080; name = "agui"; }]
                   ++ lib.optional ccfg.selfAccess.enable { containerPort = ccfg.selfAccess.port; name = "self"; }
                   # The sandbox-host listener: the only port the public wildcard Ingress reaches.
-                  ++ lib.optional (cfg.ingress.sandboxDomain != "") { containerPort = sandboxPort; name = "sandbox"; };
+                  ++ lib.optional (cfg.ingress.workspaceDomain != "") { containerPort = sandboxPort; name = "sandbox"; };
                 env = [
                   { name = "NAMESPACE"; value = cfg.namespace; }
                   callerTokenEnv
@@ -520,9 +520,9 @@ in
                   { name = "AGENT_HOST_SERVICE"; value = "agent-host-pods"; }
                   { name = "UPSTREAM_PORT"; value = "8080"; }
                   { name = "LISTEN_ADDR"; value = ":8080"; }
-                  # Requests to <label>.<sandboxDomain> are a conversation's web services,
+                  # Requests to <label>.<workspaceDomain> are a conversation's web services,
                   # served only on SANDBOX_LISTEN_ADDR; the main listener refuses those hosts.
-                  { name = "SANDBOX_DOMAIN"; value = cfg.ingress.sandboxDomain; }
+                  { name = "SANDBOX_DOMAIN"; value = cfg.ingress.workspaceDomain; }
                   { name = "SANDBOX_LISTEN_ADDR"; value = ":${toString sandboxPort}"; }
                   # Read-only handle on the agent_host database via the router's own role.
                   # Bypasses PgBouncer: the router's push loops LISTEN.
@@ -586,8 +586,8 @@ in
                 ]
                 ++ lib.optional (cfg.auth.sessionCheckUrl != null)
                   { name = "AUTH_SESSION_CHECK_URL"; value = cfg.auth.sessionCheckUrl; }
-                ++ lib.optional (cfg.auth.sandboxSessionCheckUrl != null)
-                  { name = "AUTH_SANDBOX_SESSION_CHECK_URL"; value = cfg.auth.sandboxSessionCheckUrl; }
+                ++ lib.optional (cfg.auth.workspaceSessionCheckUrl != null)
+                  { name = "AUTH_SANDBOX_SESSION_CHECK_URL"; value = cfg.auth.workspaceSessionCheckUrl; }
                 ++ lib.optional (cfg.auth.albRegion != null)
                   { name = "AUTH_ALB_REGION"; value = cfg.auth.albRegion; }
                 ++ lib.optional (cfg.auth.sessionCookies != [ "_oauth2_proxy" "AWSELBAuthSessionCookie" ])

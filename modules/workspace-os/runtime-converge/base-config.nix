@@ -2,13 +2,13 @@
 # own system toplevel at runtime from the base config plus a deployment's
 # module, then `switch-to-configuration` to it.
 #
-# It mirrors the pkgs/sandbox-os evaluation so the converged toplevel matches the
+# It mirrors the pkgs/workspace-os evaluation so the converged toplevel matches the
 # booted one except for the injected module, which keeps systemd constant and the
 # switch from re-execing PID 1. `nixpkgs` and `modulesPath` are store paths baked
 # into the image, so the in-pod build needs no network.
 
 { nixpkgs            # store path of the pinned nixpkgs source
-, modulesPath        # store path of modules/sandbox-os
+, modulesPath        # store path of modules/workspace-os
 , extraModules ? [ ] # the deployment's modules to inject
 , system ? builtins.currentSystem
 }:
@@ -37,7 +37,7 @@ let
   # modulesPath.
   modulesPathArg = toString modulesPath; # context preserved, as with nixpkgsArg
   modulesPathStr = builtins.unsafeDiscardStringContext modulesPathArg;
-  modulesSubdir = "/modules/sandbox-os";
+  modulesSubdir = "/modules/workspace-os";
   rootLen = builtins.stringLength modulesPathStr - builtins.stringLength modulesSubdir;
   modulesTreeRoot = builtins.substring 0 rootLen modulesPathStr;
   # The vendored nix-stubs bits stub-set.nix needs to rebuild the stub overlay,
@@ -62,7 +62,7 @@ let
         then builtins.mapAttrs (name: _: dir + "/${name}") (builtins.readDir dir)
         else { };
       # The image's derivation, so shims keep their store paths.
-      nix-stubs = import (stubBitsRoot + "/modules/sandbox-os/nix-stubs-package.nix") {
+      nix-stubs = import (stubBitsRoot + "/modules/workspace-os/nix-stubs-package.nix") {
         inherit system;
         nixpkgs = nixpkgsPath;
         src = stubBitsRoot + "/nix-stubs";
