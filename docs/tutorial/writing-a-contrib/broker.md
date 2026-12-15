@@ -2,7 +2,7 @@
 
 The broker sits between the agent and every external API. A contrib's broker half is a
 **provider**: a name, a credential, and one or more **transports**, which are the routes
-the broker mounts under `/<name>/`. The agent calls them from its sandbox with the
+the broker mounts under `/<name>/`. The agent calls them from its workspace with the
 `agent-broker` CLI, and the broker adds the credential to the outbound request. The
 agent never holds the token.
 
@@ -45,7 +45,7 @@ providers.
 calls get a clear `404` instead of an upstream `401` that looks like a bug. Its
 [skill](skills.md) can then say "a 404 means this deployment hasn't enabled Acme".
 
-From the sandbox, the agent can now run:
+From the workspace, the agent can now run:
 
 ```bash
 agent-broker acme/v1/issues/ENG-42 | jq .title
@@ -63,7 +63,7 @@ source can mint short-lived tokens or choose one per conversation.
 | A fixed token in a custom header | `StaticTokenSource(token=…, kind="header", header_name="PRIVATE-TOKEN")` (as `contrib/gitlab` does) |
 | Tokens minted on demand | Your own `CredentialSource`. `contrib/github` mints GitHub App installation tokens and `contrib/jira` runs an OAuth client-credentials flow |
 
-`identity` is the caller the broker verified from the sandbox's signed token: its
+`identity` is the caller the broker verified from the workspace's signed token: its
 `conversation_id`, `owner` and service account. Use it for per-user decisions. Never trust
 an identity the agent passes as an argument.
 
@@ -75,7 +75,7 @@ catch-all.
 | Transport | What it mounts |
 |---|---|
 | `HttpProxy(upstream=…)` | `/<name>/<path>`, forwarded to `upstream/<path>` with the credential |
-| `ForgeHosts(hosts=…)` | Nothing under the prefix: registers hosts with the forge proxy, so `git`/`gh`/`glab` against them are authenticated in the sandbox |
+| `ForgeHosts(hosts=…)` | Nothing under the prefix: registers hosts with the forge proxy, so `git`/`gh`/`glab` against them are authenticated in the workspace |
 | `McpTools(server=…, upstream=…)` | Typed agent tools ([Agent tools](tools.md)) |
 | Your own `Transport` | Any FastAPI router: implement `routes(provider, authed) -> APIRouter` |
 

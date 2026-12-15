@@ -1,7 +1,7 @@
 # Bring your own Claude
 
 Users can serve their own conversations with **their own Claude subscription** — the model runs
-on their machine, while the conversation, its sandbox, and every tool call stay in the cluster.
+on their machine, while the conversation, its workspace, and every tool call stay in the cluster.
 
 ## How it works
 
@@ -17,7 +17,7 @@ laptop container  ──wss──▶  BYOC controller  ◀──http──  agen
 - The controller holds every container socket, so **any** host replica can drive **any**
   container. Conversations route to the user's container when it is online and fall back to
   the platform's floor model when it is not.
-- Tool calls tunnel back into the cloud sandbox — the user's machine never executes the
+- Tool calls tunnel back into the cloud workspace — the user's machine never executes the
   agent's commands.
 
 ## Enabling it

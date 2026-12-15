@@ -85,9 +85,9 @@ async function reach(url: string, init?: RequestInit): Promise<Response> {
   try {
     r = await fetch(url, init);
   } catch {
-    throw new Asleep("the sandbox is not reachable");
+    throw new Asleep("the workspace is not reachable");
   }
-  if (r.status === 502 || r.status === 503) throw new Asleep(`the sandbox is asleep (${r.status})`);
+  if (r.status === 502 || r.status === 503) throw new Asleep(`the workspace is asleep (${r.status})`);
   return r;
 }
 

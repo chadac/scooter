@@ -21,7 +21,7 @@ triggers:
 
 # Offering web services (marimo, a terminal, VS Code) to the user
 
-You can run a **web service inside your sandbox** and the user opens it in their
+You can run a **web service inside your workspace** and the user opens it in their
 browser. The platform reverse-proxies (HTTP **and** WebSocket) into your pod — the
 user needs no port-forward. Where it lives depends on the deployment:
 
@@ -124,7 +124,7 @@ services already do this. VS Code takes its owner's theme when it starts.
 
 Prefer **`scooter-service start <name>`** (not raw `systemctl start`). It starts the
 unit AND records the service in `/workspace/.scooter/services.json` on the workspace
-PVC — so after the sandbox hibernates and resumes, a boot oneshot
+PVC — so after the workspace hibernates and resumes, a boot oneshot
 (`scooter-service-restore`) brings the service back automatically. Raw `systemctl
 start` would run once and be lost on the next resume. `scooter-service stop <name>`
 clears that intent (a service the user stopped stays stopped across a resume).
@@ -152,7 +152,7 @@ and installs, so poll the `curl` before you tell the user it is ready.
 - **marimo** (the `notebook` service) — data exploration, a computed report, teaching a concept
   interactively. The flagship: you pair on it with marimo-pair (scooter-marimo
   skill).
-- **a web terminal** (ttyd/wetty) — when the user wants to poke around the sandbox
+- **a web terminal** (ttyd/wetty) — when the user wants to poke around the workspace
   themselves.
 - **web VS Code** (code-server; the `vscode` service, when contrib/code-server is
   enabled) — when the user wants to browse/edit the workspace

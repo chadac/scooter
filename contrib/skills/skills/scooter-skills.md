@@ -1,4 +1,4 @@
-# Skills in your sandbox (scooter-skills)
+# Skills in your workspace (scooter-skills)
 
 You can give yourself a skill by writing `~/.scooter/skills/<name>/SKILL.md`, with
 frontmatter `name` and `description` and then markdown, plus any scripts beside it.

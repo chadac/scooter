@@ -13,17 +13,17 @@ triggers:
 
 # Handoffs and recall (scooter-handoff)
 
-You can hand a task to a new conversation with its own sandbox, and search and read
+You can hand a task to a new conversation with its own workspace, and search and read
 past conversations: shared ones, and your user's own private ones.
 
 ## Hand a task to a new conversation
 
 `handoff_spawn(brief, title, model)` asks to open a new top-level conversation for
 your user, with `brief` as its first message. It is not a subagent: it gets its own
-sandbox and its own place in the sidebar, and nothing reports back to you.
+workspace and its own place in the sidebar, and nothing reports back to you.
 
 - **Default to `spawn_subagent`.** Hand off only when the user asks for it, or agrees
-  when you offer because the work outlives this turn, needs a clean sandbox, or the
+  when you offer because the work outlives this turn, needs a clean workspace, or the
   user should drive it separately.
 - **`folder` files the new conversation** in one of the user's folders, by id. For a
   kanban card, that is a stage id from `kanban_list_cards`.

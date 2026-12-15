@@ -6,15 +6,15 @@ import type { Session } from "./sessions.js";
 import { cn } from "@/lib/utils";
 
 const ORIGINS: Record<string, { Icon: typeof Bot; label: string }> = {
-  vscode: { Icon: Code2, label: "A VS Code chat in this sandbox" },
-  web: { Icon: MessageSquare, label: "A chat started from the web in this sandbox" },
+  vscode: { Icon: Code2, label: "A VS Code chat in this workspace" },
+  web: { Icon: MessageSquare, label: "A chat started from the web in this workspace" },
 };
 
 /** What a child's icon shows, or undefined for a top-level conversation. */
 export function childBadge(s: Pick<Session, "kind" | "origin">): { Icon: typeof Bot; label: string } | undefined {
   if (s.kind === "subagent") return { Icon: Bot, label: "A subagent the agent spawned" };
   if (s.kind !== "session") return undefined;
-  return ORIGINS[s.origin ?? ""] ?? { Icon: MessageSquare, label: s.origin ? `A ${s.origin} chat in this sandbox` : "A chat in this sandbox" };
+  return ORIGINS[s.origin ?? ""] ?? { Icon: MessageSquare, label: s.origin ? `A ${s.origin} chat in this workspace` : "A chat in this workspace" };
 }
 
 export function ChildIcon({ session, className }: { session: Pick<Session, "kind" | "origin">; className?: string }) {

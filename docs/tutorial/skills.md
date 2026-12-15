@@ -24,7 +24,7 @@ Two details catch people out:
 
 - **Scooter's platform skills are not included by default.** These are the skills in the
   repo's top-level [`skills/`](https://github.com/chadac-me/scooter/tree/main/skills)
-  directory. They teach the agent how to use its sandbox, the broker CLI, web services,
+  directory. They teach the agent how to use its workspace, the broker CLI, web services,
   scheduling and so on. `scooter.agent.skills` starts empty, so you add them yourself
   from `inputs.scooter.lib.scooterSkills` (see below). Almost every deployment wants them.
 - **Contrib skills follow the contrib.** Enable `contribs.grafana` and the agent learns

@@ -32,7 +32,7 @@ the user wants something done *repeatedly* or *later* without them asking each t
 Monday, open a PR bumping dependencies", "at the end of each day, write a standup
 note".
 
-These are **MCP tools** — prefer them over trying to hand-roll cron in the sandbox
+These are **MCP tools** — prefer them over trying to hand-roll cron in the workspace
 (a `crontab` in the pod dies on suspend; scheduled tasks are durable and run on the
 platform). Match the tool to your live tool list by purpose:
 
@@ -109,4 +109,4 @@ GitHub proxy). If any are failing, post a short summary to Slack channel C0123."
 - **Clean up.** Offer to delete or disable a task once its purpose is done.
 
 If you don't see scheduling tools in your tool list, this deployment has no
-scheduler — say so rather than faking a cron in the sandbox.
+scheduler — say so rather than faking a cron in the workspace.

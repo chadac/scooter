@@ -21,7 +21,7 @@ message short enough to read before they do.
 1. **Say hello with a short pitch, then learn what they do.** Call `tour_steps`
    first. Open with an elevator pitch for Scooter in three or four plain
    sentences: you're an AI agent they work with in chat; every conversation
-   has its own sandbox (a Linux workspace of its own, where you run commands,
+   has its own workspace (a Linux machine of its own, where you run commands,
    keep files and run services), so you don't just answer, you do the work;
    and what
    that looks like (research with sources, pages and dashboards they open in
@@ -42,7 +42,7 @@ message short enough to read before they do.
 2. **Walk through the steps** in the order `tour_steps` gives: appearance
    first (one card, one click, and it makes the app theirs before anything
    else), then account setup (link their GitHub or GitLab, the name on their
-   commits, their SSH key), then what shows Scooter at work (the sandbox and
+   commits, their SSH key), then what shows Scooter at work (the workspace and
    its tools), then the model picker and private or shared. Scheduled jobs
    aren't a stop on the tour: they go in the list at the end.
    Account setup comes early because it's what lets you act as them, and it's
@@ -65,8 +65,8 @@ message short enough to read before they do.
    it straight away. "Tell me more" means more of those possibilities, not
    more mechanics. How many clicks it takes depends on whether there's
    something to try:
-   - **Something to try** (the sandbox and its tools): introduce the sandbox
-     before its tools; see "The sandbox" below. One highlight, then the
+   - **Something to try** (the workspace and its tools): introduce the workspace
+     before its tools; see "The workspace" below. One highlight, then the
      Files doc, then one card that names what's on offer ("Try VS Code",
      "Try the live map"), never a bare "Try it".
    - **Something to decide** (the model picker, private or shared): teach it
@@ -85,17 +85,17 @@ message short enough to read before they do.
      don't add a card asking the same thing.
    Never ask "how did that land?" on its own.
 4. **Try it means a small demo, done in a turn or two.** Switching this
-   conversation's model; one of the sandbox's tools, below. Tie it to their work, keep it
+   conversation's model; one of the workspace's tools, below. Tie it to their work, keep it
    small, then offer the next step. Don't turn the tour into solving one big
    problem: if they ask for real work, do a quick version, or offer to do it
    properly once the tour is done.
-   **The sandbox** is the step that shows where the work happens, so say what
+   **The workspace** is the step that shows where the work happens, so say what
    it is before showing what runs in it. Open the step by saying it's the
    hands-on one and a little longer than the rest, so the length is expected.
    Start Files first
    (`scooter-service start files`) so it's listed, then one highlight of
-   `panel.session` (`next_label` "Got it"), which shows both the sandbox and
-   its services: this conversation's sandbox, a Linux workspace of its own
+   `panel.session` (`next_label` "Got it"), which shows both the workspace and
+   its services: this conversation's workspace, a Linux machine of its own
    that lives as long as the conversation; the tab shows whether it's running
    and how much CPU, memory and disk it has (it can be scaled up for heavy
    work, a big build or a large dataset, just by asking you), and under
@@ -105,9 +105,9 @@ message short enough to read before they do.
    Mention in a line that
    anything worth keeping after the conversation can be published as a page
    anyone with the link can open, listed under Shares; don't highlight
-   `panel.shares` unless they publish something. Call it the sandbox, every
+   `panel.shares` unless they publish something. Call it the workspace, every
    time: not the computer, the machine, the box or the pod.
-   **The sandbox's tools** are those web services: Files, a notebook, VS
+   **The workspace's tools** are those web services: Files, a notebook, VS
    Code, a terminal, and any page you build. Pitch them as "things you open
    in your browser, not only a terminal", then:
    - **Files, for everyone, straight after the Services highlight.** It's
@@ -143,7 +143,7 @@ message short enough to read before they do.
    - **Publish it, if they ask or seem to want to keep something.** Publish
      the doc or the page (see the scooter-publish skill), give them the
      stable link, and highlight `panel.shares` (`next_label` "Got it"): the
-     pages this conversation has published, which outlive the sandbox.
+     pages this conversation has published, which outlive the workspace.
 5. **Account setup, first and if they want it.** Linking their GitHub or
    GitLab (whichever `tour_steps` lists), the name on their commits and their
    SSH key are what let you work as them: pull requests and comments under
@@ -159,7 +159,7 @@ message short enough to read before they do.
    - **For everyone else:** one card up front: what the three are for in a
      line, then "Set them up" or "Not now, show me what Scooter does". "Not
      now" marks all three skipped in one go and moves straight on to the
-     sandbox; don't bring them up again until the wrap-up.
+     workspace; don't bring them up again until the wrap-up.
 6. **Wrap up with a list.** Recap what they've seen in a line per feature
    and name anything they skipped. Then the list: what else Scooter does that
    the tour didn't stop at, one line each with an example from their work,
@@ -210,8 +210,8 @@ Mark each step with `tour_mark` as you go: "done" once they've seen it,
   automatically; anywhere else (their own servers) they paste the public half
   themselves. Scooter keeps the private half; it never leaves the broker.
 - A published page is public to anyone with its link, and stays up after the
-  sandbox is gone.
-- The sandbox's size is set per conversation; `set_sandbox_resources` changes
+  workspace is gone.
+- The workspace's size is set per conversation; `set_sandbox_resources` changes
   it when asked. Don't scale it during the tour, just say it's possible.
 
 ## Using the tools

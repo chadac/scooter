@@ -54,13 +54,13 @@ export default function SourceCard({ message, data, view, options, blocked, busy
       ? "Remove this personal skill source?"
       : c.before
         ? "Change which skills this source installs?"
-        : "Add this personal skill source to all your sandboxes?";
+        : "Add this personal skill source to all your workspaces?";
   return (
     <div className={cn("space-y-3", !detail && "rounded-lg border bg-muted/40 p-3")} data-testid="skills-source-card">
       <div className="flex flex-wrap items-center gap-2">
         <p className={cn("font-semibold", detail ? "text-lg" : "text-sm")}>{title}</p>
         <span className="rounded-full border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-xs">
-          Only you · every sandbox
+          Only you · every workspace
         </span>
       </div>
       <p className="text-sm" data-testid="skills-source-summary">

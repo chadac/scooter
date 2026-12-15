@@ -19,7 +19,7 @@ triggers:
 
 # Package Management in This Environment
 
-This sandbox uses **Nix**. Traditional package managers (`apt`, `apt-get`,
+This workspace uses **Nix**. Traditional package managers (`apt`, `apt-get`,
 `brew`, `yum`, `dnf`, `pacman`, `apk`) are **not available**. Use Nix instead.
 
 ## Installing packages
@@ -48,7 +48,7 @@ nix profile upgrade '.*'
 ## The Nix store is shared
 
 Anything you add to `/nix` (builds, `nix profile install`, fetched sources) may be
-handed to another conversation's sandbox after this one suspends. Keep tokens,
+handed to another conversation's workspace after this one suspends. Keep tokens,
 keys and private data out of it:
 
 - no secrets in derivation inputs, build scripts or `fetch*` URLs;

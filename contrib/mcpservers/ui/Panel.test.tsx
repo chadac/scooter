@@ -53,7 +53,7 @@ describe("ServerList", () => {
 
   it("says the sandbox has not reported before its first sync", () => {
     const html = render({ servers: [row({ state: null })], reported_at: null });
-    expect(html).toContain('data-state="waiting for the sandbox"');
+    expect(html).toContain('data-state="waiting for the workspace"');
     expect(html).toContain("not reported yet");
   });
 });

@@ -78,9 +78,9 @@ const DOT: Record<TurnDot, { cls: string; label: string; hint: string }> = {
   question: { cls: "text-status-question", label: "Waiting on you", hint: "The agent asked a question or needs an approval." },
   active: { cls: "bg-success", label: "Agent working", hint: "A turn is in progress." },
   unread: { cls: "bg-status-active", label: "Unread reply", hint: "The agent replied since you last looked." },
-  "unread-idle": { cls: "bg-warning", label: "Unread reply, sandbox suspended", hint: "The agent replied, then its sandbox was suspended." },
-  idle: { cls: "bg-muted-foreground", label: "Sandbox running", hint: "Nothing unread; the agent is idle but its sandbox is still up." },
-  failed: { cls: "bg-destructive", label: "Sandbox failed", hint: "The sandbox could not run." },
+  "unread-idle": { cls: "bg-warning", label: "Unread reply, workspace suspended", hint: "The agent replied, then its workspace was suspended." },
+  idle: { cls: "bg-muted-foreground", label: "Workspace running", hint: "Nothing unread; the agent is idle but its workspace is still up." },
+  failed: { cls: "bg-destructive", label: "Workspace failed", hint: "The workspace could not run." },
 };
 
 export function StatusDot({ dot }: { dot: TurnDot }) {

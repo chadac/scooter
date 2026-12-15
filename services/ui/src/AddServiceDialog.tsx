@@ -37,7 +37,7 @@ export function addServiceError(form: AddServiceForm, existing: readonly string[
 export function addServicePrompt(form: AddServiceForm): string {
   const name = form.name.trim();
   return [
-    "Please add a web service to this sandbox.",
+    "Please add a web service to this workspace.",
     "",
     `- Name: \`${name}\``,
     `- Description: ${form.description.trim()}`,
@@ -84,7 +84,7 @@ export function AddServiceDialog({
         <form onSubmit={submit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>Add a web service</DialogTitle>
-            <DialogDescription>Describe it, and Scooter sets it up in this sandbox.</DialogDescription>
+            <DialogDescription>Describe it, and Scooter sets it up in this workspace.</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-1">

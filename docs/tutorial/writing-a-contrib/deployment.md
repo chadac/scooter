@@ -3,7 +3,7 @@
 A contrib whose settings are only environment variables needs no deployment half: its
 `services.<svc>.env` in [`contrib.nix`](declaration.md) puts them on the broker and
 webhooks containers. `deployment.nix` is for everything else a contrib renders into
-Kubernetes: env in every sandbox, a mounted ConfigMap, an IAM annotation. It's a
+Kubernetes: env in every workspace, a mounted ConfigMap, an IAM annotation. It's a
 **kubenix module** in the same evaluation as the rest of the platform, so it can read
 the whole `scooter.*` tree and write to the seams the services expose.
 
@@ -46,7 +46,7 @@ containers:
 | a volume on the broker | `scooter.broker.extraVolumes` and `scooter.broker.extraVolumeMounts` |
 | a rollout when your config changes | `scooter.broker.podAnnotations` (put a hash of the ConfigMap in it) |
 | a cloud identity (e.g. IRSA) | `scooter.broker.serviceAccountAnnotations` |
-| env or volumes in every sandbox | `scooter.sandboxPod.extraEnv`, `extraVolumes`, `extraVolumeMounts` |
+| env or volumes in every workspace | `scooter.sandboxPod.extraEnv`, `extraVolumes`, `extraVolumeMounts` |
 | human approvals | `scooter.approvals.<name>` ([Broker provider](broker.md#human-approvals)) |
 | anything new of your own | `kubernetes.resources.*` |
 
