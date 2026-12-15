@@ -28,3 +28,59 @@ test("Needs attention lists a conversation waiting on the user", async ({ chat, 
   await expect(page).not.toHaveURL(/\/attention/);
   await expect(page.locator('[data-testid="interrupt-request"], [data-testid="question-request"]')).toBeVisible();
 });
+
+test("Needs attention shows approvals inline and answers them", async ({ chat, page }) => {
+  const now = Date.now();
+  let rows: Array<Record<string, unknown>> = [
+    {
+      contrib: "k8s", requestId: "r-k8s", message: "rollout restart on prod/checkout",
+      owner: "marcus", ownerName: "Marcus Lee", createdAt: now - 3 * 60_000, expiresAt: now + 3600_000,
+      summary: "Pods are stuck on the old ConfigMap.", mine: false, canDecide: true,
+      conversation: { id: "c-marcus", title: "Checkout 502s after cert rotation", visibility: "shared" },
+    },
+  ];
+  await page.route("**/approval-inbox", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ requests: rows, unavailable: [] }) }),
+  );
+  await page.route("**/approval-inbox/*/*", async (route) => {
+    rows = rows.filter((r) => !route.request().url().endsWith(`/${String(r.requestId)}`));
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"answered":true}' });
+  });
+
+  await chat.open();
+  await chat.send("??Which database should we use?");
+  await expect(page.getByTestId("nav-attention").getByTestId("nav-badge")).toHaveText("2", { timeout: 30_000 });
+  await page.getByTestId("nav-attention").click();
+  const convId = await page.getByTestId("attention-row").getAttribute("data-conversation-id");
+  rows.push({
+    contrib: "permissions", requestId: "r-mine", message: "Write to the nixpkgs-pin branch",
+    owner: "me", createdAt: now - 60_000, expiresAt: null, summary: "Bumping the nixpkgs pin.", mine: true, canDecide: true,
+    conversation: { id: convId, title: "mine", visibility: "shared" },
+  });
+  await page.reload();
+
+  const needs = page.getByTestId("attention-needs-you");
+  await expect(needs.getByTestId("approval-row")).toContainText("Marcus Lee");
+  const row = page.getByTestId("attention-yours").getByTestId("attention-row");
+  await expect(row).toHaveCount(1);
+  const inline = row.getByTestId("approval-row");
+  await expect(inline).toContainText("Write to the nixpkgs-pin branch");
+  await inline.getByRole("button", { name: "Details" }).click();
+  await expect(inline).toContainText("Bumping the nixpkgs pin.");
+  const shots = process.env.ATTENTION_SHOTS;
+  if (shots) {
+    await page.screenshot({ path: `${shots}/attention-approvals.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: `${shots}/attention-approvals-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(needs.getByTestId("approval-row")).toBeInViewport();
+    await page.screenshot({ path: `${shots}/attention-approvals-phone.png`, fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+
+  await needs.getByRole("button", { name: "Approve" }).click();
+  await expect(needs).toHaveCount(0);
+  await expect(row.getByTestId("approval-row")).toHaveCount(1);
+});

@@ -87,25 +87,32 @@ export function ApprovalsPage() {
   );
 }
 
+export function GroupHeading({ title, hint, count }: { title: string; hint: string; count: number }) {
+  return (
+    <h2 className="mb-2 flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      {title}
+      <span className="rounded-full bg-muted px-1.5 text-foreground">{count}</span>
+      <span className="font-normal normal-case tracking-normal">{hint}</span>
+    </h2>
+  );
+}
+
 function Group({ title, hint, rows, testId }: { title: string; hint: string; rows: InboxRequest[]; testId: string }) {
   if (rows.length === 0) return null;
   return (
     <section className="mt-6" data-testid={testId}>
-      <h2 className="mb-2 flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {title}
-        <span className="rounded-full bg-muted px-1.5 text-foreground">{rows.length}</span>
-        <span className="font-normal normal-case tracking-normal">{hint}</span>
-      </h2>
+      <GroupHeading title={title} hint={hint} count={rows.length} />
       <ul className="flex flex-col gap-2">
         {rows.map((r) => (
-          <Row key={`${r.contrib}/${r.requestId}`} req={r} />
+          <ApprovalRow key={`${r.contrib}/${r.requestId}`} req={r} />
         ))}
       </ul>
     </section>
   );
 }
 
-function Row({ req }: { req: InboxRequest }) {
+/** One request and its answers; `nested` leaves out its conversation. */
+export function ApprovalRow({ req, nested = false }: { req: InboxRequest; nested?: boolean }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -138,13 +145,16 @@ function Row({ req }: { req: InboxRequest }) {
             <p className="min-w-0 whitespace-pre-wrap break-words text-sm">{req.message}</p>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span title={req.ownerEmail ?? req.owner}>{req.mine ? "You" : (req.ownerName ?? req.ownerEmail ?? req.owner)}</span>
-            {isPrivate && (
+            {!nested && (
+              <span title={req.ownerEmail ?? req.owner}>{req.mine ? "You" : (req.ownerName ?? req.ownerEmail ?? req.owner)}</span>
+            )}
+            {!nested && isPrivate && (
               <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 text-foreground">
                 <Lock className="size-3" aria-hidden /> Private
               </span>
             )}
-            {conv &&
+            {!nested &&
+              conv &&
               (canOpen ? (
                 <button type="button" className="underline-offset-2 hover:underline" onClick={() => openInChat(conv.id)}>
                   “{conv.title}”
@@ -152,7 +162,7 @@ function Row({ req }: { req: InboxRequest }) {
               ) : (
                 <span>“{conv.title}”</span>
               ))}
-            {conv?.origin && <span>{conv.origin}</span>}
+            {!nested && conv?.origin && <span>{conv.origin}</span>}
             <span>
               Waiting {shortSpan(now - req.createdAt)}
               {req.expiresAt !== null && (

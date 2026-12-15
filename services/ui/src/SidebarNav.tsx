@@ -12,7 +12,7 @@ import { badgeCount, useApprovalInbox } from "./approvalInbox.js";
 import { contribViews } from "./contribManifest.js";
 import { contribModuleLoader } from "./contribTabs.js";
 import { mobileNav } from "./mobileNav.js";
-import { needsAttention, useSessions } from "./sessions.js";
+import { attentionCount, useAttention } from "./attention.js";
 import { useRoute, viewStore } from "./view.js";
 import { cn } from "@/lib/utils";
 
@@ -118,9 +118,9 @@ function NavLink({ testId, anchor, icon, label, active, onClick, badge }: NavLin
   );
 }
 
-/** Needs attention, badged with the conversations waiting on the user. */
+/** Needs attention, badged with everything waiting on the user. */
 function AttentionLink({ active }: { active: boolean }) {
-  const waiting = needsAttention(useSessions()).length;
+  const waiting = attentionCount(useAttention());
   return (
     <NavLink
       testId="nav-attention"
