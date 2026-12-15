@@ -172,4 +172,4 @@ The handler reads `ACME_ENABLED` and `ACME_WEBHOOK_SECRET`. The webhooks service
 provider settings from the Secret named by `scooter.webhooks.secretName`, so document both
 keys for operators. See [the deployment half](deployment.md#webhooks-settings).
 
-Next: [the sandbox module](sandbox.md).
+Next: [the workspace module](sandbox.md).

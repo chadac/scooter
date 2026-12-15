@@ -1255,7 +1255,7 @@ function HooksSection() {
       <div>
         <h2 className="font-medium">Hooks</h2>
         <p className="text-sm text-muted-foreground">
-          Scripts that run in the sandbox while Scooter works, such as making sure it pushes its
+          Scripts that run in the workspace while Scooter works, such as making sure it pushes its
           work before stopping. Yours run after the deployment&rsquo;s, in your own conversations.
           Changes apply to conversations you start afterwards.
         </p>

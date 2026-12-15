@@ -21,8 +21,8 @@ triggers:
 Many repositories ship an **`AGENTS.md`** (or **`CLAUDE.md`**) at their root — a
 file written specifically for a coding agent: build/test commands, conventions,
 gotchas, "always do X", "never touch Y". It is the single most useful context for
-working in that repo. Your sandbox mounts the workspace at `/workspace`, and goose
-can't auto-discover these files (it runs outside the sandbox), so **you must read
+working in that repo. Your files live at `/workspace`, and goose
+can't auto-discover these files (it runs outside the workspace), so **you must read
 them yourself.**
 
 ## When

@@ -220,7 +220,7 @@ export default function SkillSourcesSettingsTab() {
         <div>
           <h2 className="font-medium">Skill sources</h2>
           <p className="text-sm text-muted-foreground">
-            Skill packages from skills.sh or GitHub, installed into each conversation’s sandbox at{" "}
+            Skill packages from skills.sh or GitHub, installed into each conversation’s workspace at{" "}
             <code className="font-mono text-xs">~/.scooter/skills</code>. Skills you or Scooter put there by hand are
             picked up too. A built-in skill or one of yours above with the same name takes precedence.
           </p>

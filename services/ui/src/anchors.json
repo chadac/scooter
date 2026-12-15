@@ -9,7 +9,7 @@
   },
   "sidebar.new-conversation": {
     "label": "New conversation button",
-    "description": "Starts a fresh conversation with its own sandbox.",
+    "description": "Starts a fresh conversation with its own workspace.",
     "reveal": {
       "route": "chat",
       "drawer": "sessions"
@@ -81,14 +81,14 @@
   },
   "settings.skills": {
     "label": "Skills settings",
-    "description": "Your own skills, offered to the agent in every sandbox.",
+    "description": "Your own skills, offered to the agent in every workspace.",
     "reveal": {
       "route": "settings/skills"
     }
   },
   "settings.hooks": {
     "label": "Hooks settings",
-    "description": "Checks the deployment runs in the sandbox while the agent works, each of which you can turn on or off.",
+    "description": "Checks the deployment runs in the workspace while the agent works, each of which you can turn on or off.",
     "reveal": {
       "route": "settings/hooks"
     }
@@ -109,7 +109,7 @@
   },
   "panel.session": {
     "label": "Session tab",
-    "description": "The sandbox's status, its web services, other chats in this conversation and each integration's section.",
+    "description": "The workspace's status, its web services, other chats in this conversation and each integration's section.",
     "reveal": {
       "route": "chat",
       "drawer": "panel",
@@ -126,7 +126,7 @@
   },
   "panel.services": {
     "label": "Services",
-    "description": "Web services running in the sandbox (a terminal, notebooks, VS Code), each opened in a browser tab.",
+    "description": "Web services running in the workspace (a terminal, notebooks, VS Code), each opened in a browser tab.",
     "reveal": {
       "route": "chat",
       "drawer": "panel",

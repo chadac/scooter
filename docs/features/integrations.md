@@ -14,7 +14,7 @@ run on the platform's floor model.
 
 ## The broker
 
-A per-conversation **permissions broker** vends scoped credentials into the sandbox — git
+A per-conversation **permissions broker** vends scoped credentials into the workspace — git
 credentials, cloud (AWS) access — with a policy and audit layer between the agent and anything
 sensitive. Third-party providers plug in as Python modules behind core-enforced middleware.
 
@@ -31,27 +31,27 @@ The direction of travel is
 entry-point-first: every integration eventually ships as a contrib package, with the in-tree
 scan retained only for development.
 
-## Web services from the sandbox
+## Web services from the workspace
 
-Long-running services the agent starts in its sandbox (a dev server, a notebook, a terminal)
+Long-running services the agent starts in its workspace (a dev server, a notebook, a terminal)
 are proxied out through the platform with per-conversation URLs, and survive suspend/resume:
-enabled services restart when the sandbox wakes.
+enabled services restart when the workspace wakes.
 
 By default they're served under `https://<host>/c/<conversation-id>/<service>/`, on the
 same origin as the Scooter UI. Setting `scooter.ingress.sandboxDomain` gives each
 conversation its own origin instead, `https://<label>.<sandboxDomain>/<service>/` (the
-label is the first 8 characters of the conversation id), so a page a sandbox serves can't
+label is the first 8 characters of the conversation id), so a page a workspace serves can't
 script the Scooter UI or another conversation's services. That needs a wildcard DNS record
 and certificate for `*.<sandboxDomain>`, authenticated by the ingress like the main host.
-Sandboxes created before the setting changes keep their old URLs until they're recreated.
+Workspaces created before the setting changes keep their old URLs until they're recreated.
 
 ## MCP servers from Settings
 
 With the `mcpservers` contrib enabled, Settings → **MCP servers** lists servers to start
-in every sandbox you own: an **npm** package (run with `npx -y`), a **PyPI** package (run
+in every workspace you own: an **npm** package (run with `npx -y`), a **PyPI** package (run
 with `uv tool run`) or a **nixpkgs** attribute (run with `nix run`), each with optional
 arguments. The agent gets a server's tools as `sandbox-<name>` once it's running. A change
-reaches running sandboxes within a couple of minutes. There's no way to give these servers
+reaches running workspaces within a couple of minutes. There's no way to give these servers
 an API key yet, and anything in their arguments is readable by the agent.
 
 ## Kanban boards

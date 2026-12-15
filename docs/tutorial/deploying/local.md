@@ -19,13 +19,13 @@ and takes a few minutes; later runs take about a minute.
 - **Docker**: the daemon on Linux, or Docker Desktop, OrbStack or
   [colima](https://github.com/abiosoft/colima) on macOS. k3d runs the cluster as
   containers. The daemon must not itself run in a user namespace (rootless Docker and
-  rootless Podman do), since each sandbox maps its own range of 65,536 user IDs.
+  rootless Podman do), since each workspace maps its own range of 65,536 user IDs.
 - **4 CPUs and 8 GB of memory** for Docker, more for several conversations at once. Each
-  conversation runs in its own sandbox container with 1 CPU and 2 GB by default. On
+  conversation runs in its own workspace container with 1 CPU and 2 GB by default. On
   macOS that is the Docker VM's size, not the Mac's, and the defaults are smaller
   (colima's is 2 CPUs and 2 GiB). `up` warns when Docker has less; resize the VM first:
   `colima start --cpu 6 --memory 16`, or Settings → Resources in Docker Desktop and
-  OrbStack. A sandbox reserves its whole size, and the platform takes about 2 CPUs, so
+  OrbStack. A workspace reserves its whole size, and the platform takes about 2 CPUs, so
   a VM fits roughly one conversation per CPU beyond those two: 4 at 6 CPUs, 14 at 16.
 - **A free port** for the UI, 8080 by default. Other development servers often hold it;
   `up` stops with a free one to use instead (see [Your port](#your-port)).
@@ -34,7 +34,7 @@ and takes a few minutes; later runs take about a minute.
       a long-lived token;
     - an **Anthropic API key** from [console.anthropic.com](https://console.anthropic.com/);
     - **[Ollama](https://ollama.com/)** on the same machine, with a model pulled. Nothing
-      leaves your machine, but a model has to be good at tool use to drive a sandbox;
+      leaves your machine, but a model has to be good at tool use to drive a workspace;
       try a coding model of 7B parameters or more;
     - a **GitHub Copilot seat**: a GitHub token of a user with Copilot (`gh auth token`
       prints the gh CLI's). See [GitHub Copilot](../../features/models.md#github-copilot)
@@ -45,7 +45,7 @@ and takes a few minutes; later runs take about a minute.
 | Command | What it does |
 |---|---|
 | `scooter-local up` | Create or start the cluster and deploy. Asks for the provider and its credential the first time. Safe to re-run. |
-| `scooter-local down` | Stop the cluster. Conversations, sandboxes and uploaded files are kept; `up` brings them back. |
+| `scooter-local down` | Stop the cluster. Conversations, workspaces and uploaded files are kept; `up` brings them back. |
 | `scooter-local destroy` | Delete the cluster and everything in it. |
 | `scooter-local status` | The cluster's state, its pods, the URL, and any stale [credential](#credentials-from-the-host). |
 | `scooter-local sync` | Refresh the Secrets in [`scooter.local.credentials`](#credentials-from-the-host) from their sources. |
@@ -102,8 +102,8 @@ The same platform a cluster deployment runs, configured by the `local` preset
   (DuckDuckGo), file attachments, personal skills, personalization, hand-off, shares,
   commits and [kanban boards](../../features/integrations.md#kanban-boards) (at `/boards`). [Setting up contribs](../contribs.md) adds the rest.
 
-Each conversation still gets its own NixOS sandbox: a container inside the k3d node, with
-its workspace on a volume that survives `down`. As in a cluster deployment, the sandbox
+Each conversation still gets its own NixOS workspace: a container inside the k3d node, with
+its workspace on a volume that survives `down`. As in a cluster deployment, the workspace
 runs in its own user namespace, so its root is not root on the node: `up` runs k3s 1.35
 and gives the node crun, built with Nix (on macOS, in the Docker VM). A cluster made by
 an older `scooter-local` has no crun, and `up` stops to say so; `destroy` and `up` again
@@ -122,13 +122,13 @@ people, make a real deployment ([Getting started](../../getting-started.md)).
 GitHub or Slack. Bring-your-own-Claude is off too: the model already runs on your
 subscription.
 
-**Everything is on one disk**: Postgres and the sandbox volumes live in the k3d node's
+**Everything is on one disk**: Postgres and the workspace volumes live in the k3d node's
 Docker volume, and the uploads in the state directory. `destroy` removes all of it.
 
-**No GPU on macOS.** Sandboxes run in Docker's Linux VM, which cannot reach the Mac's
-GPU, so a sandbox size with `gpu` set never schedules there. Ollama on the Mac itself uses
+**No GPU on macOS.** Workspaces run in Docker's Linux VM, which cannot reach the Mac's
+GPU, so a workspace size with `gpu` set never schedules there. Ollama on the Mac itself uses
 Metal.
-To let code in a sandbox use that Ollama, open the port to the host (sandboxes can't
+To let code in a workspace use that Ollama, open the port to the host (workspaces can't
 reach private addresses by default) and pass the address in.
 k3d's own `host.k3d.internal` entry is gone after k3s restarts, so pin it with
 `local.dns.hosts`. On colima the host is `192.168.5.2`; elsewhere,
@@ -150,7 +150,7 @@ scooter = {
 ## Declare it instead
 
 `nix run …#local` takes no configuration. To pin the provider, pick models, turn on
-contribs, or size the sandboxes, write the configuration down and build `scooter-local`
+contribs, or size the workspaces, write the configuration down and build `scooter-local`
 for it.
 
 ### From a flake
@@ -366,7 +366,7 @@ cluster.
 - **`Docker has 2 CPUs and 2 GiB`**: the Docker VM is too small; resize it as the
   warning says, then `up` again.
 - **`deploy/agent-host did not become ready`**, with `http2: client connection lost` or
-  probes timing out, or new sandboxes `Pending` on `Insufficient cpu` / `Insufficient
+  probes timing out, or new workspaces `Pending` on `Insufficient cpu` / `Insufficient
   memory`: the Docker VM is out of room even if `up` did not warn. Give it more. colima
   applies a new size only on `colima stop` and `colima start`; when it is declared in
   home-manager (`services.colima.profiles.default`), restate `isService` and `isActive`,
@@ -384,7 +384,7 @@ cluster.
 - **Boards or settings answer 401**: the request reached Scooter without an identity.
   Check that `scooter-local kubectl get middleware local-identity -o yaml` names your
   user, and that `up` finished after upgrading.
-- **A change does not show in an old conversation**: a conversation keeps the sandbox
+- **A change does not show in an old conversation**: a conversation keeps the workspace
   settings it was created with. Start a new one after changing contribs or the
   provider.
 - **The agent answers nothing** with Ollama: `ollama serve` must be running and the

@@ -53,13 +53,13 @@ describe("providedSkill", () => {
     expect(s.description).toBe("Use for pdf.");
     const rendered = renderSkillFile(s);
     expect(rendered).toMatch(/^---\nname: pdf\n/);
-    expect(rendered).toContain("`/workspace/.skills/pdf`, in your sandbox");
-    expect(rendered.indexOf("in your sandbox")).toBeLessThan(rendered.indexOf("# pdf"));
+    expect(rendered).toContain("`/workspace/.skills/pdf`, in your workspace");
+    expect(rendered.indexOf("in your workspace")).toBeLessThan(rendered.indexOf("# pdf"));
   });
 
   it("adds no note for a skill without a directory", () => {
     const { dir: _dir, ...f } = file("pdf");
-    expect(renderSkillFile(providedSkill(f))).not.toContain("in your sandbox");
+    expect(renderSkillFile(providedSkill(f))).not.toContain("in your workspace");
   });
 });
 

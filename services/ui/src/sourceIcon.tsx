@@ -48,7 +48,7 @@ const BUILTIN_SOURCES: Record<string, SourceRow> = {
   broker: { label: "Broker", mark: KeyRoundIcon, color: "currentColor" },
   subagent: { label: "Subagent", mark: BotIcon, color: "currentColor" },
   hook: { label: "Hook", mark: ShieldCheckIcon, color: "currentColor" },
-  sandbox: { label: "Sandbox", mark: BoxIcon, color: "currentColor" },
+  sandbox: { label: "Workspace", mark: BoxIcon, color: "currentColor" },
 };
 
 /** Built-ins plus the deployment's contribs merged on top, resolved per call because

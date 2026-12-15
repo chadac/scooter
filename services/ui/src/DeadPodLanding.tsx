@@ -15,7 +15,7 @@ export function StartingPodLanding() {
       <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" aria-hidden />
       <h2 className="text-lg font-medium">Starting the conversation…</h2>
       <p className="max-w-md text-sm text-muted-foreground">
-        Bringing the sandbox back up — this takes a few seconds.
+        Bringing the workspace back up — this takes a few seconds.
       </p>
     </div>
   );

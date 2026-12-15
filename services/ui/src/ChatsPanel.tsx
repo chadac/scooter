@@ -34,7 +34,7 @@ export function ChatsPanelView({ members, currentId, onOpen, onStop, onNew }: Ch
         className="self-start"
         data-testid="chats-new-session"
         disabled={!onNew}
-        title={onNew ? "A new chat over this sandbox's files" : "Resume this conversation to start a session"}
+        title={onNew ? "A new chat over this workspace's files" : "Resume this conversation to start a session"}
         onClick={() => onNew?.()}
       >
         <Plus aria-hidden />

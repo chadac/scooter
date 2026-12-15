@@ -11,7 +11,7 @@ description: >-
 # Web app review
 
 The **Review** web service puts this conversation on the left and an app running in
-your sandbox on the right. The user browses the app as usual, and with the toolbar
+your workspace on the right. The user browses the app as usual, and with the toolbar
 above it they can pin a note on an element (**Point**, `C`) or on a rectangle they
 drag (**Area**, `R`). Each note wakes you with the route, the element and a
 screenshot.
@@ -27,7 +27,7 @@ Review is off until it has an app. `review target` does everything in one step: 
 writes `/etc/scooter/modules/web-review-target.nix` (`webReview.target`), runs
 `scooter-rebuild switch`, which turns Review on and lists it in the user's Services
 panel, and (re)starts Review. Prefer a way that starts the app with Review, so it
-comes back by itself after the sandbox suspends or restarts:
+comes back by itself after the workspace suspends or restarts:
 
 - Let Review run the dev server. It runs as the unit `webservice-review-dev` with
   `REVIEW_BASE`, `REVIEW_PUBLIC_URL` and `PORT` in its environment, and your `PATH`:
@@ -61,7 +61,7 @@ Framework settings for the base path:
 | Create React App | `PUBLIC_URL`, and `basename` on the router |
 | Flask, Django, Express | mount the app under the base, or honour `X-Forwarded-Prefix` |
 
-The browser never reaches the sandbox's `localhost`. The proxy rewrites redirects,
+The browser never reaches the workspace's `localhost`. The proxy rewrites redirects,
 cookies and absolute `http://localhost:<port>` URLs in pages, scripts and styles, so
 an app that leaks one still works. Don't give the user a bare port.
 

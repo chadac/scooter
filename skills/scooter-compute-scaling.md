@@ -30,16 +30,16 @@ triggers:
 - nix build
 ---
 
-# Scale your sandbox's compute BEFORE heavy work (anticipate, don't react)
+# Scale your workspace's compute BEFORE heavy work (anticipate, don't react)
 
-Your sandbox runs with a fixed CPU + memory size, set by your deployment —
+Your workspace runs with a fixed CPU + memory size, set by your deployment —
 `show_sandbox_resources` reports the actual numbers, and the platform's own fallback
 is `cpu: 2`, `memory: 4Gi`. **Whatever the value, requests == limits (Guaranteed
 QoS).** That means the size is a HARD cap: you are throttled at your CPU limit and
 **OOM-killed** past your memory limit. It also means you can't "borrow" spare
 capacity from the node — you get
 exactly what you reserved, and so does everyone else (that isolation is deliberate:
-it stops one runaway sandbox from starving its neighbours).
+it stops one runaway workspace from starving its neighbours).
 
 So if you're about to do something heavy, **size up first**. Don't wait to get
 killed and retry.
@@ -47,7 +47,7 @@ killed and retry.
 ## The one thing that makes this a "before" skill
 
 `set_sandbox_resources` **records** a new size that takes effect on the **NEXT
-sandbox restart** — it does NOT resize the pod you're running in right now. So a
+workspace restart** — it does NOT resize the pod you're running in right now. So a
 resize you request in the middle of a build does nothing for that build. The value
 is entirely in *anticipating*: set the size, apply it, then run the heavy work.
 
@@ -59,7 +59,7 @@ first and restart what you need afterwards. Without a restart the size applies o
 the next idle suspend→resume.
 
 Both `restart_sandbox` and `stop_sandbox` are refused while the user is using one of
-the sandbox's web services (Files, a notebook, VS Code, a terminal), so you don't cut
+the workspace's web services (Files, a notebook, VS Code, a terminal), so you don't cut
 them off. That refusal is fine: for a stop, just end your turn and the idle timeout
 frees the pod after they leave; for a restart, tell the user what it's for. Pass
 `force: true` only when it truly can't wait (the pod is wedged, say). The user is
@@ -86,13 +86,13 @@ cap was too low: raise `memory`, `restart_sandbox`, retry — don't just re-run 
 
 When a heavy phase is done and the conversation goes back to light editing/chat,
 size back down to the default your deployment reports so you're not holding a big
-reservation idle. Bigger sandboxes are more expensive and reduce how many can be
+reservation idle. Bigger workspaces are more expensive and reduce how many can be
 packed on a node.
 
-When you're finished with the sandbox altogether, `stop_sandbox` frees its capacity
+When you're finished with the workspace altogether, `stop_sandbox` frees its capacity
 right away instead of after the idle timeout. Make it your **last** action: any later
-sandbox tool call starts the pod again (one pod boot). It reports any pending image
-or size change, which applies when the sandbox next starts.
+workspace tool call starts the pod again (one pod boot). It reports any pending image
+or size change, which applies when the workspace next starts.
 
 ## How
 

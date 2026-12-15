@@ -151,8 +151,8 @@ export function App() {
                   data-testid="mobile-panel-open"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Toggle sandbox & approvals panel"
-                  title="Sandbox & approvals"
+                  aria-label="Toggle workspace & approvals panel"
+                  title="Workspace & approvals"
                   aria-pressed={drawer === "panel"}
                   onClick={() => mobileNav.toggle("panel")}
                   className="text-muted-foreground desk:hidden"

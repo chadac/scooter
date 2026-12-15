@@ -3,11 +3,11 @@
 A Nix-powered agent platform layered over the Kubernetes
 [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) controller: agent-sandbox
 provides the execution **body** (pods, warm pools, suspend/resume); Scooter adds the **brain**
-(an off-the-shelf ACP agent driven from outside the sandbox) and a **conversation UI**.
+(an off-the-shelf ACP agent driven from outside the workspace) and a **conversation UI**.
 
 ## What it does
 
-- **Sandboxes are dev environments, not containers** - Unlike other
+- **Workspaces are dev environments, not containers** - Unlike other
   projects, you don't need to manage the dev container. Agents install
   tools as needed and the platform optimizes its cache to make that as
   fast as possible.

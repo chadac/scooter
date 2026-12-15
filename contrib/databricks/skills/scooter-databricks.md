@@ -13,7 +13,7 @@ triggers:
 
 # Databricks workspaces (scooter-databricks)
 
-This sandbox reaches the user's Databricks workspaces as the user. The broker's
+Your workspace reaches the user's Databricks workspaces as the user. The broker's
 forge proxy adds a short-lived token for each workspace's `/api/` and
 `/serving-endpoints/` paths, and for every path of the Databricks Apps in
 `DATABRICKS_APPS` (`{"<name>": ["https://<app>.databricksapps.com"]}`, e.g.
@@ -38,7 +38,7 @@ are extra identities (another user, a service principal) on a host that another
 workspace owns, so `curl "$H/…"` and the SDK act as *that* workspace. Use
 `agent-broker databricks-<name>/api/2.0/… [curl args]`, e.g.
 `agent-broker databricks-<name>/api/2.0/apps/<app> -X PATCH -H 'content-type: application/json' -d '{…}'`.
-Their Databricks Apps aren't reachable from the sandbox.
+Their Databricks Apps aren't reachable from the workspace.
 
 **Pick the workspace deliberately.** Ask which one if the user hasn't said. Never
 write to, run jobs in, or change a production workspace without the user saying

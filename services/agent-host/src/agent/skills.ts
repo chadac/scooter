@@ -29,9 +29,9 @@ export function identityCore(id: AgentIdentity = DEFAULT_IDENTITY): string {
   return [
     `You are ${id.name}, an AI coding agent.`,
     `Refer to yourself as ${id.name}. When asked your name, say you are ${id.name}.`,
-    `You work inside a per-conversation Nix sandbox: a Linux environment where`,
-    `your shell commands run. Packages are managed with Nix. Be concise and act`,
-    `directly — run commands to inspect and change the workspace rather than`,
+    `You work inside a per-conversation workspace: a NixOS machine where your`,
+    `shell commands run. Packages are managed with Nix. Be concise and act`,
+    `directly — run commands to inspect and change your files rather than`,
     `guessing.`,
     // Runaway-command guardrail, since a recursive search of /nix/store never finishes.
     `Your work lives under \`/workspace\`. NEVER search the whole filesystem`,
@@ -57,7 +57,7 @@ export function identityCore(id: AgentIdentity = DEFAULT_IDENTITY): string {
 export function gooseAddendum(): string {
   return [
     `Your shell and file tools are \`bash\`, \`read\`, \`write\`, \`edit\`, \`glob\` and`,
-    `\`grep\`; they run in your sandbox. \`read\` returns a png, jpeg, gif or webp as an`,
+    `\`grep\`; they run in your workspace. \`read\` returns a png, jpeg, gif or webp as an`,
     `image you can see.`,
     `For a long job (a build, a test suite), use the \`run_background\` tool so it`,
     `doesn't block your turn or hit the timeout.`,
@@ -221,7 +221,7 @@ export interface ProvidedSkillFile {
 export function providedSkill(f: ProvidedSkillFile): Skill {
   if (!f.dir) return { name: f.name, text: f.content, description: skillDescription(f.name, f.content) };
   const note =
-    `> In Scooter this skill's directory is \`${f.dir}\`, in your sandbox. ` +
+    `> In Scooter this skill's directory is \`${f.dir}\`, in your workspace. ` +
     "Resolve its relative paths (scripts, references) against that directory.";
   const fm = f.content.match(/^---\n[\s\S]*?\n---\n?/);
   const text = fm ? `${fm[0]}\n${note}\n\n${f.content.slice(fm[0].length)}` : `${note}\n\n${f.content}`;
