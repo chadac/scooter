@@ -103,6 +103,6 @@ run them, costing the image only their build recipe. Today that set is `uv`,
 call pauses while the tool arrives, and later calls are instant.
 
 The set is declared when the image is built
-(`modules/sandbox-os/stubs.nix` in the scooter repo). A module you write in the
+(`modules/workspace-os/stubs.nix` in the scooter repo). A module you write in the
 workspace cannot add to it: any other package you install is built or downloaded
 then and there, not on first use.

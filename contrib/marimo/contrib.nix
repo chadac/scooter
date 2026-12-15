@@ -6,7 +6,7 @@
 {
   contribs.marimo = {
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
     skills."scooter-marimo.md" = ./skills/scooter-marimo.md;
     # Pinned in modules/skills/skills.lock (`just lock-skills`).
     skillDirs.marimo-pair = {

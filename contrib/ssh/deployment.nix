@@ -2,7 +2,7 @@
 { config, lib, ... }:
 
 {
-  config.scooter.sandboxPod.extraEnv = lib.mkIf (config.scooter.broker.enable && config.contribs.ssh.enable) [
+  config.scooter.workspace.pod.extraEnv = lib.mkIf (config.scooter.broker.enable && config.contribs.ssh.enable) [
     { name = "SSH_AUTH_SOCK"; value = "/run/scooter-ssh-agent/agent.sock"; }
   ];
 }

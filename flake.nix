@@ -99,7 +99,7 @@
           lib = nixpkgs.lib;
           inherit version agentSandboxVersion k3sImage;
           # Opted-out renders keep plain runc.
-          crunDrv = if render.config.scooter.sandboxRuntimeClass == "crun" then crunDrvFor system else "";
+          crunDrv = if render.config.scooter.workspace.runtimeClass == "crun" then crunDrvFor system else "";
           flake = self;
           manifests = { ${provider} = render.config.kubernetes.resultYAML; };
           fixedProvider = provider;
@@ -154,14 +154,14 @@
 
           # The sandbox image, with the shipped build's inputs unless overridden.
           # Stub sets follow the contribs, so each test gets matching pkgs.
-          sandboxPkgsFor = deploymentModules: import build.config.buildPkgs.path {
+          workspacePkgsFor = deploymentModules: import build.config.buildPkgs.path {
             inherit system;
             overlays = [ (build.config.stubOverlayFor deploymentModules) ];
           };
-          mkSandboxOs = args: import ./pkgs/sandbox-os/image.nix ({
+          mkSandboxOs = args: import ./pkgs/workspace-os/image.nix ({
             inherit lib;
             inherit (build.config) n2c nixStubs deploymentModules;
-            pkgs = if args ? deploymentModules then sandboxPkgsFor args.deploymentModules else build.config.sandboxPkgs;
+            pkgs = if args ? deploymentModules then workspacePkgsFor args.deploymentModules else build.config.workspacePkgs;
           } // args);
 
           # What the test renders ship
@@ -244,7 +244,7 @@
               agentHost = p.scooter-agent-host;
               broker = p.scooter-broker;
               # Default config plus runtime class, with the mkConversation fallback.
-              confinementPlatform = evalPlatform { module = { imports = [ ./modules/conversation.nix ]; scooter.sandboxRuntimeClass = "crun"; }; };
+              confinementPlatform = evalPlatform { module = { imports = [ ./modules/conversation.nix ]; scooter.workspace.runtimeClass = "crun"; }; };
             }
             else { };
 
@@ -252,7 +252,7 @@
           contribSandbox =
             let
               # What this repo ships first; a fixture layers on top.
-              derive = extraModules: import ./contrib/sandbox-modules.nix {
+              derive = extraModules: import ./contrib/workspace-modules.nix {
                 inherit lib;
                 extraModules = build.config.deploymentModules ++ extraModules;
               };
@@ -280,9 +280,9 @@
                     img.nixos.config.system.extraDependencies);
                   layers = map (f: "${tree}/${f}")
                     img.nixos.config.programs.scooterModule.extraReconvergeModuleFiles;
-                in (import "${tree}/modules/sandbox-os/runtime-converge/base-config.nix" {
-                  nixpkgs = builtins.path { path = build.config.sandboxPkgs.path; name = "source"; };
-                  modulesPath = "${tree}/modules/sandbox-os";
+                in (import "${tree}/modules/workspace-os/runtime-converge/base-config.nix" {
+                  nixpkgs = builtins.path { path = build.config.workspacePkgs.path; name = "source"; };
+                  modulesPath = "${tree}/modules/workspace-os";
                   inherit system;
                   extraModules = layers
                     ++ [{ programs.scooterModule.extraReconvergeModules = layers; }];
@@ -328,21 +328,21 @@
 
               # A stub set ships only while its contrib is enabled.
               isStub = p: p ? real;
-              withoutGcp = sandboxPkgsFor (build.config.deploymentModules
+              withoutGcp = workspacePkgsFor (build.config.deploymentModules
                 ++ [{ contribs.gcp.enable = lib.mkForce false; }]);
             in
-            assert isStub build.config.sandboxPkgs.google-cloud-sdk;
+            assert isStub build.config.workspacePkgs.google-cloud-sdk;
             assert !isStub withoutGcp.google-cloud-sdk;
             # A set another contrib still uses stays.
             assert isStub withoutGcp.awscli2;
-            assert builtins.elem "contrib-ext/ext-demo/sandbox.nix"
+            assert builtins.elem "contrib-ext/ext-demo/workspace.nix"
               extCfg.programs.scooterModule.extraReconvergeModuleFiles;
             assert sandboxWithEcho.nixos.config.environment.etc ? "scooter/contrib-echo";
-            assert echoOnly == [ "contrib/echo/sandbox.nix" ];
+            assert echoOnly == [ "contrib/echo/workspace.nix" ];
             assert shipped.nixos.config.programs.scooterModule.extraReconvergeModuleFiles
-              == [ "pkgs/sandbox-os/container.nix" ] ++ (derive [ ]).treeRelative ++ [ "skill-dirs/module.nix" ];
+              == [ "pkgs/workspace-os/container.nix" ] ++ (derive [ ]).treeRelative ++ [ "skill-dirs/module.nix" ];
             # marimo ships as a contrib: its service, and marimo-pair's directory for the agent's shell.
-            assert builtins.elem "contrib/marimo/sandbox.nix" (derive [ ]).treeRelative;
+            assert builtins.elem "contrib/marimo/workspace.nix" (derive [ ]).treeRelative;
             assert notebookCfg.enable;
             # marimo shares the agent's HOME, so its ~/.config is on the workspace PVC.
             assert shipped.nixos.config.systemd.services.webservice-notebook.environment.HOME == "/workspace";
@@ -356,14 +356,14 @@
             assert notebookCfg.displayName == "Notebook" && notebookCfg.visibleInMenu && !notebookCfg.stripBasePath;
             assert !(shipped.nixos.config.webServices ? marimo) || !shipped.nixos.config.webServices.marimo.enable;
             # commits switches on the git-identity poller in the sandbox.
-            assert builtins.elem "contrib/commits/sandbox.nix" (derive [ ]).treeRelative;
+            assert builtins.elem "contrib/commits/workspace.nix" (derive [ ]).treeRelative;
             assert shipped.nixos.config.programs.scooterGitIdentity.enable;
             # skills ships the scooter-skills CLI its skill provider runs.
-            assert builtins.elem "contrib/skills/sandbox.nix" (derive [ ]).treeRelative;
+            assert builtins.elem "contrib/skills/workspace.nix" (derive [ ]).treeRelative;
             assert lib.any (p: (p.name or "") == "scooter-skills")
               shipped.nixos.config.environment.systemPackages;
             # mcpservers ships its sync service and the units it starts.
-            assert builtins.elem "contrib/mcpservers/sandbox.nix" (derive [ ]).treeRelative;
+            assert builtins.elem "contrib/mcpservers/workspace.nix" (derive [ ]).treeRelative;
             assert shipped.nixos.config.systemd.services ? "scooter-mcp-servers-sync";
             assert shipped.nixos.config.systemd.services ? "mcp-user@";
             assert shipped.nixos.config.systemd.services ? "scooter-aws-config";
@@ -399,8 +399,8 @@
               shippedTree=$(dirname "$(dirname "$(${pkgs.jq}/bin/jq -r 'map(select(endswith("/skill-dirs/module.nix")))[0]' ${shippedListFile})")")
               test -f "$shippedTree/skill-dirs/marimo-pair/scripts/execute-code.sh"
               # Both halves are in the baked list.
-              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/aws/sandbox.nix")) | any' ${listFile} >/dev/null
-              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/echo/sandbox.nix")) | any' ${listFile} >/dev/null
+              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/aws/workspace.nix")) | any' ${listFile} >/dev/null
+              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/echo/workspace.nix")) | any' ${listFile} >/dev/null
               # aws's sandbox half embeds the CLI source from its own tree.
               test -f ${tree}/contrib/aws/scooter_contrib_aws/cli.py
 
@@ -440,7 +440,7 @@
             dev-env-contrib-sandbox = contribSandbox;
             dev-env-marimo-agent-panel = import ./contrib/marimo/tests/check.nix {
               inherit lib;
-              pkgs = build.config.sandboxPkgs;
+              pkgs = build.config.workspacePkgs;
             };
           };
 
@@ -873,7 +873,7 @@
               (builtins.readDir ./contrib);
           in
           {
-            base = set "modules/sandbox-os";
+            base = set "modules/workspace-os";
             # The out-of-tree fixture, locked here so CI checks it.
             ext-demo = set "nixos-tests/fixtures/contrib-ext";
           } // builtins.mapAttrs (name: _: set "contrib/${name}") contribs;

@@ -11,7 +11,7 @@ pkgs.testers.runNixOSTest {
   name = "dev-env-contrib-files";
 
   nodes.machine = {
-    imports = [ sandboxModule ../contrib/files/sandbox.nix ];
+    imports = [ sandboxModule ../contrib/files/workspace.nix ];
 
     # As the container runtime delivers it: on PID 1's environ, not in the systemd
     # manager environment.

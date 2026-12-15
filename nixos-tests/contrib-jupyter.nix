@@ -6,7 +6,7 @@ pkgs.testers.runNixOSTest {
   name = "dev-env-contrib-jupyter";
 
   nodes.machine = {
-    imports = [ sandboxModule ../contrib/jupyter/sandbox.nix ];
+    imports = [ sandboxModule ../contrib/jupyter/workspace.nix ];
     # Delivered on PID 1's environ, as in a pod.
     boot.kernelParams = [ "CONVERSATION_ID=conv-jup" "CONVERSATION_URL=https://app.example/?thread=conv-jup" ];
     systemd.tmpfiles.rules = [ "d /workspace 0755 root root -" ];

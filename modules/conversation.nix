@@ -11,22 +11,22 @@ let
   cfg = config.scooter;
 
   # The provisioner's pod confinement: own user namespace, delegating runtime.
-  podConfinement = lib.optionalAttrs cfg.sandboxUserNamespace { hostUsers = false; }
-    // lib.optionalAttrs (cfg.sandboxRuntimeClass != null) { runtimeClassName = cfg.sandboxRuntimeClass; };
+  podConfinement = lib.optionalAttrs cfg.workspace.userNamespace { hostUsers = false; }
+    // lib.optionalAttrs (cfg.workspace.runtimeClass != null) { runtimeClassName = cfg.workspace.runtimeClass; };
 
   # Shape of one conversation's resources, keyed by conversationId.
-  mkConversation = { id, sandboxImage ? cfg.sandboxImage, brokerAudience ? "agent-broker", overlayStore ? false
-    # From scooter.sandbox.volumes, keyed by claim name.
-  , volumeClaims ? cfg.sandbox.renderedVolumeClaims
+  mkConversation = { id, workspaceImage ? cfg.workspace.image, brokerAudience ? "agent-broker", overlayStore ? false
+    # From scooter.workspace.volumes, keyed by claim name.
+  , volumeClaims ? cfg.workspace.renderedVolumeClaims
     # The default size preset rendered with requests == limits (Guaranteed QoS), including a GPU under its extended-resource name on both sides.
-  , sandboxResources ? let
+  , workspaceResources ? let
       defaultPreset =
-        if cfg.defaultSandboxSizeName == null
+        if cfg.workspace.defaultSizeName == null
         # Mirrors the broker's PLATFORM_DEFAULT so both Sandbox-creating paths agree.
         then { cpu = "2"; memory = "4Gi"; gpu = null; }
-        else cfg.sandboxSizes.${cfg.defaultSandboxSizeName};
+        else cfg.workspace.sizes.${cfg.workspace.defaultSizeName};
       side = { cpu = defaultPreset.cpu; memory = defaultPreset.memory; }
-        // lib.optionalAttrs (defaultPreset.gpu != null) { ${cfg.sandboxGpuResource} = toString defaultPreset.gpu; };
+        // lib.optionalAttrs (defaultPreset.gpu != null) { ${cfg.workspace.gpuResource} = toString defaultPreset.gpu; };
     in { requests = side; limits = side; }
   }: {
     # Unique per conversation; the broker identity.
@@ -49,15 +49,15 @@ let
           automountServiceAccountToken = false;
           containers = [{
             name = "sandbox";
-            image = sandboxImage;
+            image = workspaceImage;
             # Mirrors the platform pullPolicy the agent-host provisioner reads from SANDBOX_PULL_POLICY.
             imagePullPolicy = cfg.pullPolicy;
-            resources = sandboxResources;
+            resources = workspaceResources;
             ports = [{ containerPort = 8888; }];
             # Mirrors the provisioner: SYS_ADMIN for stage-2 mounts, never `privileged`.
             securityContext = {
               capabilities.add = [ "SYS_ADMIN" ];
-            } // lib.optionalAttrs cfg.sandboxUserNamespace { procMount = "Unmasked"; };
+            } // lib.optionalAttrs cfg.workspace.userNamespace { procMount = "Unmasked"; };
             volumeMounts = [
               { name = "workspace"; mountPath = "/workspace"; }
               { name = "broker-token"; mountPath = "/var/run/secrets/broker"; readOnly = true; }
@@ -67,7 +67,7 @@ let
             ] ++ lib.optionals overlayStore [
               # The local-overlay store's writable upper, a disk-backed PVC where runtime nix builds persist across suspend/resume.
               { name = "scooter-rw"; mountPath = "/nix/.scooter-rw"; }
-            ] ++ cfg.sandboxPod.extraVolumeMounts
+            ] ++ cfg.workspace.pod.extraVolumeMounts
             ++ lib.optionals (cfg.deployTools.configFiles or { } != { }) [
               # Deployment config files as a flat read-only dir, so multi-line config survives the CRD controller.
               { name = "deploy-config"; mountPath = "/etc/agent-sandbox/config"; readOnly = true; }
@@ -77,7 +77,7 @@ let
               { name = "BROKER_TOKEN_PATH"; value = "/var/run/secrets/broker/token"; }
               # `git config --global` and exec'd git commands must share a writable $HOME for the broker credential helper.
               { name = "HOME"; value = "/workspace"; }
-            ] ++ cfg.sandboxPod.extraEnv;
+            ] ++ cfg.workspace.pod.extraEnv;
           }];
           volumes = [
             {
@@ -87,7 +87,7 @@ let
             # tmpfs for systemd's /run and /tmp.
             { name = "run"; emptyDir.medium = "Memory"; }
             { name = "tmp"; emptyDir.medium = "Memory"; }
-          ] ++ cfg.sandboxPod.extraVolumes
+          ] ++ cfg.workspace.pod.extraVolumes
           ++ lib.optionals (cfg.deployTools.configFiles or { } != { }) [
             { name = "deploy-config"; configMap.name = "deploy-config-files"; }
           ];

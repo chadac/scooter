@@ -92,7 +92,7 @@ overrides it silently — `just e2e` rejects the flag outright.
 
 Rules of thumb:
 - After **any** change to `agent-host/`, run `just test-unit` before moving on.
-- After changes touching provisioning (`modules/`, `pkgs/sandbox-os/`,
+- After changes touching provisioning (`modules/`, `pkgs/workspace-os/`,
   session/provisioner code), run `just test-cluster`.
 - After UI or end-to-end flow changes, run `just test-e2e`. Iterate with
   `just e2e <spec>`, but a green subset is **not** evidence the branch is green —
@@ -539,7 +539,7 @@ min total. Add it when the flake needs contention to fire, not by default.
   approach was rejected, PR numbers, measurements): that goes in the PR body. A
   file or class header may run to a short paragraph when the invariant needs it.
 - **Stubbed packages are shims until first run.** Anything in
-  `modules/sandbox-os/stubs.nix` realizes itself through `nix-store` and the nix
+  `modules/workspace-os/stubs.nix` realizes itself through `nix-store` and the nix
   cache on first call. A systemd unit that runs one needs `config.nix.package` in
   its `path`, and must run it once before entering a namespace without network.
   To test the cold path, delete the real outputs from the store first: a warm
@@ -555,7 +555,7 @@ min total. Add it when the flake needs contention to fire, not by default.
 | `services/webhooks/`, `services/scheduler/` | Python/FastAPI: spawn conversations from provider threads / fire cron-scheduled tasks |
 | `services/ui/` | assistant-ui frontend + AG-UI client library |
 | `services/claude-sdk-provider/` | Claude Agent SDK provider (an alternative brain to goose) |
-| `pkgs/sandbox-os/` | the NixOS systemd-PID-1 dev sandbox image (exec via K8s API) |
+| `pkgs/workspace-os/` | the NixOS systemd-PID-1 dev sandbox image (exec via K8s API) |
 | `pkgs/broker-tools/` | broker CLIs (`agent-broker` / `scooter-aws*`), prebuilt into the sandbox |
 | `modules/` | kubenix: per-conversation cold `Sandbox` (SA + 2 PVCs), agent-host, broker, webhooks, scheduler, warm pool |
 | `skills/` | Markdown agent skills that document the PLATFORM (`scooter-intro`, `scooter-env`, `agent-tools`, …) — a skill documenting a contrib lives in that contrib, gated on it |

@@ -59,7 +59,7 @@ let
     inherit (claim) spec;
   };
 
-  overlay = cfg.sandbox.volumes.overlay.spec;
+  overlay = cfg.workspace.volumes.overlay.spec;
   # Pool PVs only bind a claim of the same class and size.
   poolMismatch = lib.optionals ws.enable (
     lib.optional (overlay.storageClassName != ws.storageClass)
@@ -70,10 +70,10 @@ in
 {
   imports = [
     (lib.mkRenamedOptionModule [ "scooter" "workspaceStorageClass" ]
-      [ "scooter" "sandbox" "volumes" "workspace" "spec" "storageClassName" ])
+      [ "scooter" "workspace" "volumes" "workspace" "spec" "storageClassName" ])
   ];
 
-  options.scooter.sandbox.volumes = {
+  options.scooter.workspace.volumes = {
     workspace = mkOption {
       type = types.submodule [ (claimModule ''
         Spec of the claim mounted at /workspace. Set `storageClassName` when the
@@ -101,14 +101,14 @@ in
     };
   };
 
-  options.scooter.sandbox.renderedVolumeClaims = mkOption {
+  options.scooter.workspace.renderedVolumeClaims = mkOption {
     type = types.attrsOf types.anything;
     readOnly = true;
     internal = true;
     description = "The claims as the provisioner reads them, keyed by claim name.";
   };
 
-  config.scooter.sandbox = {
+  config.scooter.workspace = {
     volumes.workspace.spec = {
       accessModes = mkDefault [ "ReadWriteOnce" ];
       resources.requests.storage = mkDefault "10Gi";
@@ -120,10 +120,10 @@ in
     };
     renderedVolumeClaims =
       if poolMismatch != [ ] then
-        throw "scooter.sandbox.volumes.overlay must match the warm-store pool: ${lib.concatStringsSep "; " poolMismatch}"
+        throw "scooter.workspace.volumes.overlay must match the warm-store pool: ${lib.concatStringsSep "; " poolMismatch}"
       else {
-        workspace = render "workspace" cfg.sandbox.volumes.workspace;
-        scooter-rw = render "scooter-rw" cfg.sandbox.volumes.overlay;
+        workspace = render "workspace" cfg.workspace.volumes.workspace;
+        scooter-rw = render "scooter-rw" cfg.workspace.volumes.overlay;
       };
   };
 }

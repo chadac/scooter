@@ -71,7 +71,7 @@ in
     config = {
       src = ./.;
       links.typeAliases = lib.importJSON ./scooter_contrib_gitlab/link_type_aliases.json;
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
 
       # The UI row: the GitLab chip, icon and card.
       ui = {

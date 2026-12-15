@@ -14,7 +14,7 @@ in
     scooter.broker.extraVolumeMounts = [
       { name = "databricks-tokens"; mountPath = "/var/run/scooter/databricks"; readOnly = true; }
     ];
-    scooter.sandboxPod.extraEnv = [
+    scooter.workspace.pod.extraEnv = [
       { name = "DATABRICKS_WORKSPACES"; value = builtins.toJSON (lib.mapAttrs (_: w: w.host) ccfg.workspaces); }
       { name = "DATABRICKS_APPS"; value = builtins.toJSON (lib.mapAttrs (_: w: w.apps) ccfg.workspaces); }
       { name = "DATABRICKS_PATH_ONLY"; value = builtins.toJSON (lib.attrNames (lib.filterAttrs (_: w: !w.forge) ccfg.workspaces)); }

@@ -55,8 +55,8 @@ let
 in
 {
   config = lib.mkIf (cfg.broker.enable && ccfg.enable) {
-    # contrib/k8s/sandbox.nix copies it to ~/.kube/config at boot.
-    scooter.sandboxPod = lib.mkIf (names != [ ]) {
+    # contrib/k8s/workspace.nix copies it to ~/.kube/config at boot.
+    scooter.workspace.pod = lib.mkIf (names != [ ]) {
       extraVolumeMounts = [{ name = "k8s-kubeconfig"; mountPath = "/etc/scooter/k8s"; readOnly = true; }];
       extraVolumes = [{ name = "k8s-kubeconfig"; configMap.name = "agent-k8s-kubeconfig"; }];
     };

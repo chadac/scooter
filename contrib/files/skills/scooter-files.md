@@ -80,7 +80,7 @@ Two things worth using in a link, because they land the user where you mean:
 
 - A heading anchor: `?path=docs/design.md#failure-modes` opens that section.
 - Links *inside* a rendered document resolve against the workspace, so a user who
-  follows a doc's reference to `../contrib/files/sandbox.nix` stays in the viewer.
+  follows a doc's reference to `../contrib/files/workspace.nix` stays in the viewer.
 
 ## Designing with the user
 

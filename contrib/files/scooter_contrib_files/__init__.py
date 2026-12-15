@@ -2,7 +2,7 @@
 
 Three parts, and the annotations are the last two:
 
-  viewer/            the sandbox-side web service (sandbox.nix); stdlib only, not packaged
+  viewer/            the sandbox-side web service (workspace.nix); stdlib only, not packaged
   store.py           the `annotations` table in this contrib's own `contrib_files` database
   annotations_transport.py + broker_provider.py   the broker routes the viewer pushes to
 

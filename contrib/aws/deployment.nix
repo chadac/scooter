@@ -67,8 +67,8 @@ in
         inboxPath = "/aws/aws/inbox";
       };
 
-      # The sandbox's half of the same registry, from which contrib/aws/sandbox.nix renders ~/.aws/config.
-      scooter.sandboxPod = {
+      # The sandbox's half of the same registry, from which contrib/aws/workspace.nix renders ~/.aws/config.
+      scooter.workspace.pod = {
         extraVolumeMounts = [
           { name = "aws-accounts"; mountPath = "/etc/agent-sandbox/aws"; readOnly = true; }
         ];

@@ -1,4 +1,4 @@
-# What aws is; its deployment half is ./deployment.nix and its sandbox half ./sandbox.nix.
+# What aws is; its deployment half is ./deployment.nix and its sandbox half ./workspace.nix.
 { lib, ... }:
 
 let
@@ -103,7 +103,7 @@ in
         pythonDeps = ps: [ ps.boto3 ];
       };
 
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
       skills."scooter-aws.md" = ./skills/scooter-aws.md;
 
       # A grant needs a human to say yes; only the UI half is here, with the defaults

@@ -1,7 +1,7 @@
 # files' declaration: a sandbox-side viewer over the workspace, the broker-side
 # store its review surface syncs to, and the skill that teaches the agent to open
 # it for the user. Its deployment half is ./deployment.nix and its sandbox half
-# ./sandbox.nix. `enable` stays opt-in like every other contrib; this repo's own
+# ./workspace.nix. `enable` stays opt-in like every other contrib; this repo's own
 # builds turn it on in .github/deployment/config.nix.
 { lib, ... }:
 
@@ -42,7 +42,7 @@
       };
 
       # The broker half is the annotation store; the viewer itself runs in the
-      # sandbox (./sandbox.nix) on the stdlib and is not packaged.
+      # sandbox (./workspace.nix) on the stdlib and is not packaged.
       services.broker = {
         enable = true;
         # The SQLite driver behind StoreConfig's local default, which is also what
@@ -52,7 +52,7 @@
         env.FILES_ANNOTATIONS_ENABLED = lib.mkIf config.annotations.enable "true";
       };
 
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
       skills."scooter-files.md" = ./skills/scooter-files.md;
       skills."scooter-design-review.md" = ./skills/scooter-design-review.md;
     };

@@ -63,7 +63,7 @@ in
       skills."scooter-acme.md" = ./skills/scooter-acme.md;
 
       # A NixOS module added to the sandbox image.
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
 
       # Brand row and tool cards in the chat UI.
       ui.source = { label = "Acme"; icon = ./icon.svg; color = "#E5484D"; };
@@ -73,7 +73,7 @@ in
 }
 ```
 
-`skills`, `sandbox.module` and `ui` each have their own page: [Skills](skills.md),
+`skills`, `workspace.module` and `ui` each have their own page: [Skills](skills.md),
 [The workspace module](sandbox.md) and [UI metadata](ui.md). A contrib that raises human
 approvals also sets `approvals` (see [the broker provider](broker.md#human-approvals)).
 Leave out any part your contrib doesn't need.

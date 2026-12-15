@@ -4,7 +4,7 @@
   imports = [
     ./broker-tools/module.nix
     ./forge-shim/module.nix
-    ./sandbox-os/module.nix
+    ./workspace-os/module.nix
     ./scooter-prompt/module.nix
   ];
 }

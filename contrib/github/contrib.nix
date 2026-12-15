@@ -286,7 +286,7 @@ in
     config = {
       src = ./.;
       links.typeAliases = lib.importJSON ./scooter_contrib_github/link_type_aliases.json;
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
       # The tool card the UI renders for github_comment.
       ui.tools.github_comment = { argKey = "body"; action = "commented on GitHub"; };
       # A PR or issue reads "#12 <title>" in the Linked panel and the sidebar.

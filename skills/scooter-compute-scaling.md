@@ -103,7 +103,7 @@ or size change, which applies when the workspace next starts.
 ### Named presets (recommended)
 
 **The preset table is per-deployment** — an operator defines it in kubenix
-(`scooter.sandboxSizes`), and a deployment may offer none at all. So there are
+(`scooter.workspace.sizes`), and a deployment may offer none at all. So there are
 no preset names to memorise, and **this skill deliberately doesn't list any**: any
 table here would be a guess about your cluster.
 

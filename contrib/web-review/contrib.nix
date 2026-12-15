@@ -7,7 +7,7 @@
 {
   contribs.web-review = {
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
     ui.source = { label = "Review"; icon = ./icon.svg; };
     skills."scooter-web-review.md" = ./skills/scooter-web-review.md;
   };

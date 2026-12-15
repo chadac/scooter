@@ -1,8 +1,8 @@
 # The broker tooling in the sandbox image: agent-broker on PATH, and a oneshot that
 # drops the `broker` git credential helper older images wrote (git is authenticated
-# by the forge proxy, modules/sandbox-os/forge-proxy.nix). The pod env (HOME, BROKER_URL,
+# by the forge proxy, modules/workspace-os/forge-proxy.nix). The pod env (HOME, BROKER_URL,
 # BROKER_TOKEN_PATH) and the token mount are set by the provisioner; these
-# units only consume them. `home` is also read by contrib/aws/sandbox.nix.
+# units only consume them. `home` is also read by contrib/aws/workspace.nix.
 
 { config, lib, pkgs, ... }:
 

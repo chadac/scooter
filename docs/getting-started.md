@@ -72,7 +72,7 @@ definitions, so every image reference resolves to a content-addressed tag on
     namespace = "scooter";
 
     # The RuntimeClass sandboxes run under (`kubectl get runtimeclass`).
-    sandboxRuntimeClass = "crun";
+    workspace.runtimeClass = "crun";
 
     # The chat UI, plus the broker that holds credentials on the agent's behalf.
     ui.enable = true;
@@ -232,7 +232,7 @@ work.
 ```nix
 scooter = {
   # The sizes the UI offers and the agent may request. Exactly one is the default.
-  sandboxSizes = {
+  workspace.sizes = {
     small  = { cpu = "1"; memory = "2Gi";  hint = "Small repos."; };
     medium = { cpu = "2"; memory = "4Gi";  hint = "Builds and test suites."; default = true; };
     large  = { cpu = "4"; memory = "16Gi"; hint = "Parallel builds."; };
