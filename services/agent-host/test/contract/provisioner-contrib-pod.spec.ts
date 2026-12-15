@@ -32,9 +32,9 @@ const AWS_OVERLAY = {
         containers: [
           {
             name: "sandbox",
-            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/agent-sandbox/aws/accounts.json" }],
+            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/scooter/aws/accounts.json" }],
             volumeMounts: [
-              { name: "aws-accounts", mountPath: "/etc/agent-sandbox/aws", readOnly: true },
+              { name: "aws-accounts", mountPath: "/etc/scooter/aws", readOnly: true },
             ],
           },
         ],
@@ -58,9 +58,9 @@ describe("sandbox pod: contributed parts", () => {
   it("lands a contrib's volume, mount and env in the pod", () => {
     const m = render({ overlay: AWS_OVERLAY });
     expect(named(m.spec.podTemplate.spec.volumes, "aws-accounts")).toHaveLength(1);
-    expect(named(ctr(m).volumeMounts, "aws-accounts")[0]?.mountPath).toBe("/etc/agent-sandbox/aws");
+    expect(named(ctr(m).volumeMounts, "aws-accounts")[0]?.mountPath).toBe("/etc/scooter/aws");
     expect(named(ctr(m).env, "AWS_ACCOUNTS_FILE")[0]?.value).toBe(
-      "/etc/agent-sandbox/aws/accounts.json",
+      "/etc/scooter/aws/accounts.json",
     );
   });
 

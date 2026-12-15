@@ -701,7 +701,7 @@ in
       scooterConfigMap = mkOption {
         type = types.nullOr types.str;
         default = null;
-        description = "A deployment's .scooter ConfigMap to mount at /etc/agent-sandbox/scooter.";
+        description = "A deployment's .scooter ConfigMap to mount at /etc/scooter/deployment.";
       };
       tokenAudiences = mkOption {
         type = types.listOf types.str;
@@ -734,7 +734,7 @@ in
         };
         description = ''
           Config FILES to mount into every sandbox, as a flat directory at
-          `/etc/agent-sandbox/config/`. Keys are plain filenames (no slashes),
+          `/etc/scooter/config/`. Keys are plain filenames (no slashes),
           values are file contents; files sit side-by-side so one can reference
           another by relative name (e.g. `import ./module.nix`).
 
@@ -2059,7 +2059,7 @@ in
                   # Agent identity and skills, written into the per-conversation
                   # .goosehints; SKILLS_DIR is the ConfigMap mount.
                   { name = "AGENT_NAME"; value = cfg.agent.name; }
-                  { name = "SKILLS_DIR"; value = "/etc/agent-sandbox/skills"; }
+                  { name = "SKILLS_DIR"; value = "/etc/scooter/skills"; }
                 ] ++ lib.optional (cfg.ingress.host != "")
                   # Public chat UI base URL, so each sandbox gets a CONVERSATION_URL; keyed
                   # on the host rather than ingress.enable because the host is public
@@ -2264,7 +2264,7 @@ in
                   # round-trip losslessly.
                   { name = "SCOOTER_ENV"; value = builtins.toJSON cfg.deployTools.env; }
                 ++ lib.optional (cfg.deployTools.configFiles != { })
-                  # Mounted by the agent-host as a flat dir at /etc/agent-sandbox/config in
+                  # Mounted by the agent-host as a flat dir at /etc/scooter/config in
                   # each sandbox, file-based so multi-line config survives the CRD controller.
                   { name = "SCOOTER_CONFIG_FILES_CONFIGMAP"; value = "deploy-config-files"; }
                 ++ lib.optionals cfg.observability.otel.enable ([
@@ -2275,7 +2275,7 @@ in
                 ] ++ lib.optional (cfg.observability.otel.environment != null)
                     { name = "OTEL_DEPLOYMENT_ENVIRONMENT"; value = cfg.observability.otel.environment; }
                   ++ lib.optional (cfg.observability.otel.pricing != { })
-                    { name = "AGENT_PRICING_FILE"; value = "/etc/agent-sandbox/pricing/pricing.json"; }
+                    { name = "AGENT_PRICING_FILE"; value = "/etc/scooter/pricing/pricing.json"; }
                   ++ lib.mapAttrsToList (k: v: { name = k; value = v; }) cfg.observability.otel.env)
                 ++ lib.optionals cfg.webhooks.enable ([
                   # Read access to the webhooks conversation_map and identity store, using
@@ -2325,12 +2325,12 @@ in
                   { name = "assets"; mountPath = "/var/lib/agent-assets"; }
                 ++ lib.optional (cfg.agent.skills != { })
                   # Skills ConfigMap -> read per conversation into .goosehints.
-                  { name = "skills"; mountPath = "/etc/agent-sandbox/skills"; readOnly = true; }
+                  { name = "skills"; mountPath = "/etc/scooter/skills"; readOnly = true; }
                 ++ lib.optional (cfg.ui.themes != { })
                   { name = "themes"; mountPath = "/etc/scooter/themes"; readOnly = true; }
                 ++ lib.optional (cfg.observability.otel.enable && cfg.observability.otel.pricing != { })
                   # Per-model price table -> cost derivation (AGENT_PRICING_FILE).
-                  { name = "pricing"; mountPath = "/etc/agent-sandbox/pricing"; readOnly = true; }
+                  { name = "pricing"; mountPath = "/etc/scooter/pricing"; readOnly = true; }
                 ++ lib.optional cfg.broker.enable
                   # The agent-host's own broker token for the approve/deny and /contrib-api
                   # relays, and the links queries it makes.
@@ -2399,7 +2399,7 @@ in
             (if builtins.isAttrs theme then builtins.toJSON theme else builtins.readFile theme)) cfg.ui.themes;
         };
       } // lib.optionalAttrs (cfg.deployTools.configFiles != { }) {
-        # Deployment config files mounted as a flat dir at /etc/agent-sandbox/config in
+        # Deployment config files mounted as a flat dir at /etc/scooter/config in
         # each sandbox (SCOOTER_CONFIG_FILES_CONFIGMAP).
         deploy-config-files = {
           metadata = { name = "deploy-config-files"; namespace = cfg.namespace; };

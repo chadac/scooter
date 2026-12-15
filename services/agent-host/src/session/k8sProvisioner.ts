@@ -189,14 +189,14 @@ export interface K8sProvisionerOptions {
    *  "IfNotPresent"/"Never" for a side-loaded local cluster. */
   sandboxPullPolicy?: "Always" | "IfNotPresent" | "Never";
   /** A deployment's `.scooter` ConfigMap (its own injected Nix tools), mounted at
-   *  /etc/agent-sandbox/scooter. */
+   *  /etc/scooter/deployment. */
   scooterConfigMap?: string;
   /** Name of the ConfigMap holding a consumer Sandbox-manifest overlay
    *  (SANDBOX_MANIFEST_OVERLAY_CONFIGMAP), read at every create so an edit lands on the next
    *  conversation; undefined = no overlay. */
   manifestOverlayConfigMap?: string;
   /** A deployment's config-files ConfigMap (filename -> contents), mounted as a flat dir at
-   *  /etc/agent-sandbox/config. */
+   *  /etc/scooter/config. */
   configFilesConfigMap?: string;
   /** Additional deployment-supplied projected SA token audiences, each mounted at
    *  /var/run/secrets/<audience>/token. */
@@ -1060,7 +1060,7 @@ export function sandboxManifest(
   const scooter = deploy.scooterConfigMap;
   // Deployment config files mounted as a flat dir, byte-for-byte via the kubelet.
   const configFilesCm = deploy.configFilesConfigMap;
-  const configFilesMountPath = "/etc/agent-sandbox/config";
+  const configFilesMountPath = "/etc/scooter/config";
   const extraAudiences = deploy.extraTokenAudiences ?? [];
   const extraEnv = deploy.extraEnv ?? [];
   // The overlay store's writable upper: a disk-backed PVC at /nix/.scooter-rw.
@@ -1133,7 +1133,7 @@ export function sandboxManifest(
                   : []),
                 // A deployment's injected .scooter tools.
                 ...(scooter
-                  ? [{ name: "scooter-tools", mountPath: "/etc/agent-sandbox/scooter", readOnly: true }]
+                  ? [{ name: "scooter-tools", mountPath: "/etc/scooter/deployment", readOnly: true }]
                   : []),
                 // Deployment-named extra SA tokens.
                 ...extraAudiences.map((aud) => ({

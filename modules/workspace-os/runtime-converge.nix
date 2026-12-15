@@ -368,7 +368,7 @@ in
 
     dir = lib.mkOption {
       type = lib.types.str;
-      default = "/etc/agent-sandbox/scooter";
+      default = "/etc/scooter/deployment";
       description = ''
         Mount path of the DEPLOYMENT's .scooter dir (contains module.nix). Used only as a
         FALLBACK extra module when no --module is passed and the file is non-empty.

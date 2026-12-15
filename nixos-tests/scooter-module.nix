@@ -32,7 +32,7 @@ pkgs.testers.runNixOSTest {
     programs.scooterModule.applyOnBoot = lib.mkForce false;
 
     # The mounted `.scooter` dir, a ConfigMap in production.
-    environment.etc."agent-sandbox/scooter/module.nix".source =
+    environment.etc."scooter/deployment/module.nix".source =
       "${scooterFixture}/module.nix";
 
     # Pre-seed the closures the in-pod build needs offline, including `hello`, the lazy tool the module declares.

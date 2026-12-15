@@ -41,7 +41,7 @@ let
       };
       flake = lib.mkOption {
         type = lib.types.str;
-        default = "/etc/agent-sandbox/scooter";
+        default = "/etc/scooter/deployment";
         description = "Directory the deployment's flake is mounted at.";
       };
       bin = lib.mkOption {

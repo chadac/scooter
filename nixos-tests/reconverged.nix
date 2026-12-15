@@ -36,7 +36,7 @@ rec {
     "${pkgs.writeText "keep-scooter-etc.nix" ''
       { ... }:
       {
-        environment.etc."agent-sandbox/scooter/module.nix".source =
+        environment.etc."scooter/deployment/module.nix".source =
           "${scooterFixture}/module.nix";
       }
     ''}"
