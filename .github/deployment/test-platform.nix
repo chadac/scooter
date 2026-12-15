@@ -59,6 +59,8 @@ prefix:
       clusters.e2e = {
         auth.inCluster = { };
         defaultNamespace = "agent-sandbox";
+        # The exec story targets pods in the broker's own namespace.
+        protectedNamespaces = [ "kube-system" ];
         impersonate = {
           user = "scooter-k8s";
           namespaceRoles.agent-sandbox = [ "edit" ];
