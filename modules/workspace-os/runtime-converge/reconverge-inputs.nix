@@ -39,7 +39,7 @@ let
     ];
   };
 
-  modulesTree = pkgs.runCommand "sandbox-os-src" { } (''
+  modulesTree = pkgs.runCommand "workspace-os-src" { } (''
     cp -r ${repoSrc} $out
     chmod -R u+w $out
   '' + lib.optionalString (nixStubs != null) ''

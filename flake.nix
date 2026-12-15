@@ -264,7 +264,7 @@
               sandboxWithEcho = mkSandboxOs { extraModuleFiles = echoOnly; };
               # The vendored source tree, reached through the config.
               tree = lib.head (lib.filter
-                (d: lib.hasSuffix "-sandbox-os-src" (toString d))
+                (d: lib.hasSuffix "-workspace-os-src" (toString d))
                 sandboxWithEcho.nixos.config.system.extraDependencies);
 
               # The image as it ships.
@@ -276,7 +276,7 @@
               reconvergeImage = img:
                 let
                   tree = lib.head (lib.filter
-                    (d: lib.hasSuffix "-sandbox-os-src" (toString d))
+                    (d: lib.hasSuffix "-workspace-os-src" (toString d))
                     img.nixos.config.system.extraDependencies);
                   layers = map (f: "${tree}/${f}")
                     img.nixos.config.programs.scooterModule.extraReconvergeModuleFiles;
@@ -302,7 +302,7 @@
               skillCfg = withEchoSkills.nixos.config;
               skillSrc = skillCfg.scooter.skillDirs.echo-skill;
               skillTree = lib.head (lib.filter
-                (d: lib.hasSuffix "-sandbox-os-src" (toString d))
+                (d: lib.hasSuffix "-workspace-os-src" (toString d))
                 skillCfg.system.extraDependencies);
               notebookCfg = shipped.nixos.config.webServices.notebook;
               marimoStart = notebookCfg.command;
@@ -446,7 +446,7 @@
 
           # Outputs needing the Linux-only sandbox image or claude-code.
           linuxOnlyPackages = [
-            "default" "sandbox-os-image" "example-manifests" "ghcr-image-refs"
+            "default" "workspace-os-image" "sandbox-os-image" "example-manifests" "ghcr-image-refs"
             "k3d-ci-deps" "k3d-image-refs" "platform-manifests-ghcr"
             "platform-manifests-k3d" "platform-manifests-k3d-backfill"
             "agent-host-image-claude" "remote-agent" "remote-agent-image"
@@ -462,7 +462,7 @@
 
           packages = lib.removeAttrs {
             # The NixOS systemd-PID-1 sandbox image.
-            default = builtImages.agent-sandbox-os.package;
+            default = builtImages.agent-workspace-os.package;
 
             # `nix build .#options-doc` -> the scooter.* option reference as JSON
             options-doc =
@@ -566,8 +566,10 @@
             warm-store-controller = p.scooter-warm-store-controller;
             agent = p.scooter-agent; # the ACP agent (goose)
 
-            # nix build .#sandbox-os-image -> the NixOS systemd-PID-1 dev sandbox image.
-            sandbox-os-image = builtImages.agent-sandbox-os.package;
+            # nix build .#workspace-os-image -> the NixOS systemd-PID-1 workspace image.
+            workspace-os-image = builtImages.agent-workspace-os.package;
+            # TODO(remove next release): the old name of workspace-os-image.
+            sandbox-os-image = builtImages.agent-workspace-os.package;
 
             # The broker tools (agent-broker)
             broker-tools = p.scooter-broker-tools;
@@ -676,7 +678,10 @@
             local-manifests-ollama = localManifests.ollama;
 
             # nix build .#ghcr-image-refs -> JSON { <camelName> = "ghcr.io/…:<tag>" }
-            ghcr-image-refs = pkgs.writeText "ghcr-image-refs.json" (builtins.toJSON ghcrRefs);
+            ghcr-image-refs = pkgs.writeText "ghcr-image-refs.json" (builtins.toJSON (ghcrRefs // {
+              # TODO(remove next release): the old key of workspaceOs.
+              sandboxOs = ghcrRefs.workspaceOs;
+            }));
           } (lib.optionals (!pkgs.stdenv.hostPlatform.isLinux) linuxOnlyPackages);
 
           # `nix run github:chadac-me/scooter#local -- up`

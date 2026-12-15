@@ -16,7 +16,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 const NS = "agent-sandbox-rebuild-twice";
-const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-sandbox-os:latest";
+const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 const POD = "rebuild-twice";
 const SELECTOR = "app=rebuild-twice";
 const UPPER = "/nix/.scooter-rw";

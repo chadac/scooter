@@ -183,7 +183,7 @@ export interface K8sProvisionerOptions {
   /** Broker token audience (projected SA token). */
   brokerAudience?: string;
   /** Run the sandbox container as a systemd-PID-1 NixOS dev environment (tmpfs on /run and /tmp);
-   *  set when sandboxImage is the agent-sandbox-os image. */
+   *  set when sandboxImage is the agent-workspace-os image. */
   systemdImage?: boolean;
   /** imagePullPolicy for the sandbox pod (SANDBOX_PULL_POLICY); default "Always", with
    *  "IfNotPresent"/"Never" for a side-loaded local cluster. */

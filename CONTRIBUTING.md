@@ -24,7 +24,7 @@ Build:
 
 ```bash
 just build           # agent-host + UI + sandbox image
-just build-image     # just the sandbox-os image
+just build-image     # just the workspace-os image
 just image-sizes     # measure shipped image sizes (JSON)
 ```
 

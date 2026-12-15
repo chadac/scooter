@@ -86,7 +86,7 @@ jobs:
           - { name: conversation-controller, attr: conversation-controller-image, unfree: false }
           - { name: conversation-router, attr: conversation-router-image, unfree: false }
           - { name: warm-store-controller, attr: warm-store-controller-image, unfree: false }
-          - { name: agent-sandbox-os, attr: sandbox-os-image, unfree: false }
+          - { name: agent-workspace-os, attr: workspace-os-image, unfree: false }
     steps:
       - uses: actions/checkout@v5
         with:
@@ -172,7 +172,7 @@ jobs:
           - { image: agent-webhooks, attr: webhooks-image }
           - { image: agent-db-migrator, attr: db-migrator-image }
           - { image: agent-host-claude, attr: agent-host-image-claude, unfree: true }
-          - { image: agent-sandbox-os, attr: sandbox-os-image }
+          - { image: agent-workspace-os, attr: workspace-os-image }
           - { image: remote-agent, attr: remote-agent-image, unfree: true }
           - { image: byoc-controller, attr: byoc-controller-image }
           - { image: conversation-controller, attr: conversation-controller-image }

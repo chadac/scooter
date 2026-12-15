@@ -3,10 +3,10 @@
 { config, lib, stubBits, ... }:
 
 let
-  cfg = config.sandboxOs.stubs;
+  cfg = config.workspaceOs.stubs;
 in
 {
-  options.sandboxOs.stubs.enable = lib.mkOption {
+  options.workspaceOs.stubs.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;
     description = ''

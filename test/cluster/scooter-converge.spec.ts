@@ -15,7 +15,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 const NS = "agent-sandbox-converge-test";
-const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-sandbox-os:latest";
+const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 const POD = "converge-boot";
 const SELECTOR = "app=converge-boot";
 const UPPER = "/nix/.scooter-rw";
@@ -33,7 +33,7 @@ const STORE_DIAGNOSTIC = [
   // Pass the experimental features explicitly so the diagnostic cannot die on a missing feature.
   "EF='--extra-experimental-features nix-command --extra-experimental-features read-only-local-store --extra-experimental-features local-overlay-store'",
   "AP=$(readlink -f /run/current-system/sw/bin/scooter-apply-module)",
-  "TREE=$(grep -o '/nix/store/[a-z0-9]*-sandbox-os-src' \"$AP\" | head -1)",
+  "TREE=$(grep -o '/nix/store/[a-z0-9]*-workspace-os-src' \"$AP\" | head -1)",
   'echo "tree=$TREE"',
   'echo "--- tree present on disk? ---"; ls -ld "$TREE" "/nix/.scooter-ro/${TREE#/nix/store/}" 2>&1',
   'echo "--- tree: merged (local-overlay) store ---"; nix $EF path-info "$TREE" 2>&1 | head -3',

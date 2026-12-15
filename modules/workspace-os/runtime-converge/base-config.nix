@@ -83,7 +83,7 @@ let
         programs.scooterModule.enable = lib.mkForce true;
         programs.scooterModule.nixpkgs = lib.mkForce nixpkgsBare;
         # Reference the already-baked source tree so the offline build does not
-        # re-derive a sandbox-os-src that is not in the store.
+        # re-derive a workspace-os-src that is not in the store.
         programs.scooterModule.modulesTree = lib.mkForce modulesTreeRoot;
       })
     ] ++ extraModules;

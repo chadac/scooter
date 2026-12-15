@@ -279,7 +279,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
   return {
     port: Number(process.env.PORT ?? 8080),
     namespace: process.env.NAMESPACE ?? "agent-sandbox",
-    sandboxImage: process.env.SANDBOX_IMAGE ?? "agent-sandbox-os:latest",
+    sandboxImage: process.env.SANDBOX_IMAGE ?? "agent-workspace-os:latest",
     // An ephemeral per-pod cache of the conversations this pod serves, never the durable
     // record; STATE_PATH is the older name, still honored.
     localStatePath: process.env.LOCAL_STATE_PATH ?? process.env.STATE_PATH ?? defaultStatePath,

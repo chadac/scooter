@@ -225,7 +225,7 @@ jobs:
           - { attr: conversation-controller-image, unfree: false }
           - { attr: conversation-router-image, unfree: false }
           - { attr: warm-store-controller-image, unfree: false }
-          - { attr: sandbox-os-image, unfree: false }
+          - { attr: workspace-os-image, unfree: false }
     steps:
       - uses: actions/checkout@v5
       - uses: nixbuild/nix-quick-install-action@v30
@@ -677,7 +677,7 @@ jobs:
               - 'modules/workspace-os/**'
               - 'pkgs/broker-tools/**'
               - 'flake.nix'
-              - 'test/cluster/sandbox-os.spec.ts'
+              - 'test/cluster/workspace-os.spec.ts'
               - 'test/cluster/overlay-store.spec.ts'
               - 'test/cluster/scooter-converge.spec.ts'
               - 'test/cluster/nix-build-sandbox.spec.ts'
@@ -818,8 +818,8 @@ jobs:
         run: |
           set -euo pipefail
           # The overlay-store spec uses this same image (OVERLAY_IMAGE == SANDBOX_OS_IMAGE).
-          nix run ".#sandbox-os-image.copyTo" -- docker-daemon:agent-sandbox-os:latest
-          nix shell nixpkgs#k3d -c k3d image import agent-sandbox-os:latest -c scooter-ci
+          nix run ".#workspace-os-image.copyTo" -- docker-daemon:agent-workspace-os:latest
+          nix shell nixpkgs#k3d -c k3d image import agent-workspace-os:latest -c scooter-ci
 
       # Only the self-contained image-boot specs, inside the dev shell so node/npm
       # come from the flake.
@@ -827,12 +827,12 @@ jobs:
         env:
           RUN_CLUSTER_TESTS: "1"
           CLUSTER_PROVIDER: existing
-          SANDBOX_OS_IMAGE: agent-sandbox-os:latest
-          OVERLAY_IMAGE: agent-sandbox-os:latest   # same image (overlay always on)
+          SANDBOX_OS_IMAGE: agent-workspace-os:latest
+          OVERLAY_IMAGE: agent-workspace-os:latest   # same image (overlay always on)
           CI: "1"
         # --no-file-parallelism: each spec boots a privileged systemd-PID-1 pod, and
         # two at once on single-node k3d contend for resources and share the namespace.
-        run: nix develop --command bash -c 'npm install && npm run test:cluster -- sandbox-os overlay-store scooter-converge scooterRebuildTwice warm-store --no-file-parallelism'
+        run: nix develop --command bash -c 'npm install && npm run test:cluster -- workspace-os overlay-store scooter-converge scooterRebuildTwice warm-store --no-file-parallelism'
 
       - name: tear down k3d
         if: always()
@@ -880,14 +880,14 @@ jobs:
       - name: build + import sandbox image
         run: |
           set -euo pipefail
-          nix run ".#sandbox-os-image.copyTo" -- docker-daemon:agent-sandbox-os:latest
-          nix shell nixpkgs#k3d -c k3d image import agent-sandbox-os:latest -c scooter-userns
+          nix run ".#workspace-os-image.copyTo" -- docker-daemon:agent-workspace-os:latest
+          nix shell nixpkgs#k3d -c k3d image import agent-workspace-os:latest -c scooter-userns
 
       - name: user-namespace spec (crun)
         env:
           RUN_CLUSTER_TESTS: "1"
           CLUSTER_PROVIDER: existing
-          SANDBOX_OS_IMAGE: agent-sandbox-os:latest
+          SANDBOX_OS_IMAGE: agent-workspace-os:latest
           SANDBOX_RUNTIME_CLASS: crun
           CI: "1"
           KEEP_TEST_PODS: "1"

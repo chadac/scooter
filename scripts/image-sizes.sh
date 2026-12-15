@@ -14,7 +14,7 @@ set -euo pipefail
 # `tarball` = the file's own size); keep in sync with the publish-images.yml
 # matrix, which ci's image-coverage check enforces.
 declare -A KIND=(
-  [sandbox-os-image]=closure
+  [workspace-os-image]=closure
   [agent-host-image]=closure
   [broker-image]=closure
   [webhooks-image]=closure
@@ -36,7 +36,7 @@ if [ "$#" -gt 0 ]; then
   IMAGES=("$@")
 else
   IMAGES=(
-    sandbox-os-image agent-host-image broker-image webhooks-image ui-image scheduler-image
+    workspace-os-image agent-host-image broker-image webhooks-image ui-image scheduler-image
     byoc-controller-image conversation-controller-image conversation-router-image
     warm-store-controller-image agent-host-image-claude remote-agent-image
   )

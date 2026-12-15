@@ -335,7 +335,7 @@ it for this one build, so no `NIXPKGS_ALLOW_UNFREE` is needed.
 A change under `contrib/` or `services/` changes more tags than the images it touches
 ([#1411](https://github.com/chadac-me/scooter/issues/1411)). When `up` finds images
 missing, it lists the `local.build` lines that would build them; add those, or point
-the images at published tags: `scooter.images.agent-sandbox-os.ref.tag = "…"`.
+the images at published tags: `scooter.images.agent-workspace-os.ref.tag = "…"`.
 
 ## From here to a deployment
 

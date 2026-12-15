@@ -183,7 +183,7 @@ cluster-platform: cluster-up
     [ -s "$KUBECONFIG" ] || export KUBECONFIG="${HOME}/.kube/config"
     for img in \
       "agent-host-image=agent-host:latest" \
-      "sandbox-os-image=agent-sandbox-os:latest" \
+      "workspace-os-image=agent-workspace-os:latest" \
       "conversation-controller-image=conversation-controller:latest" \
       "conversation-router-image=conversation-router:latest" \
       "broker-image=agent-broker:latest" \
@@ -197,7 +197,7 @@ cluster-platform: cluster-up
       # has neither a tag nor a digest"), so do not strip ":latest" here.
       nix run ".#${attr}.copyTo" -- "docker-daemon:${name}"
     done
-    k3d image import agent-host:latest agent-sandbox-os:latest \
+    k3d image import agent-host:latest agent-workspace-os:latest \
       conversation-controller:latest conversation-router:latest agent-broker:latest \
       agent-webhooks:latest agent-db-migrator:latest agent-sandbox-ui:latest \
       byoc-controller:latest -c {{_K3D_CLUSTER}}

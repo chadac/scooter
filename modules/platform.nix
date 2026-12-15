@@ -509,7 +509,7 @@ in
       example = "123456789012.dkr.ecr.us-east-1.amazonaws.com/myorg/";
       description = ''
         Registry/repository prefix prepended to the default image names
-        (agent-host, agent-broker, agent-webhooks, agent-sandbox-os). Defaults to
+        (agent-host, agent-broker, agent-webhooks, agent-workspace-os). Defaults to
         the published ghcr images (the publish-images workflow pushes them there).
         Set to "" for bare local names (`agent-host:latest`) when images are
         side-loaded (kind/k3s e2e), or to an ECR/registry prefix (WITH trailing
@@ -535,8 +535,8 @@ in
     };
     workspace.image = mkOption {
       type = types.str;
-      default = cfg.images.agent-sandbox-os.ref.fullUrl;
-      defaultText = literalExpression "config.scooter.images.agent-sandbox-os.ref.fullUrl";
+      default = cfg.images.agent-workspace-os.ref.fullUrl;
+      defaultText = literalExpression "config.scooter.images.agent-workspace-os.ref.fullUrl";
       description = "OCI ref of the generic Nix sandbox image.";
     };
     workspace.runtimeClass = mkOption {
