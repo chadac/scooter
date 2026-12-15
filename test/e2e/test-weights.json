@@ -95,7 +95,6 @@
   "e2e settings-tabs.spec.ts browser BACK and FORWARD move between tabs, then back to chat": 6,
   "e2e settings-tabs.spec.ts clicking a tab shows ONLY that panel and updates the URL": 6,
   "e2e settings-tabs.spec.ts leaving settings returns to chat with the app still consistent": 14,
-  "e2e settings-tabs.spec.ts the Admin Area tab contains the Users directory": 6,
   "e2e settings-tabs.spec.ts the Bring Your Own Claude tab always renders something actionable": 6,
   "e2e settings-tabs.spec.ts the header toggle opens /settings and shows every tab": 7,
   "e2e stop-run.spec.ts a fast tool call never shows a lingering spinner": 32,

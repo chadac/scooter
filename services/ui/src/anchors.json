@@ -140,11 +140,18 @@
       "panelTab": "session"
     }
   },
-  "settings.admin": {
-    "label": "Users and Roles settings",
-    "description": "Admins only: who holds which role, and the deployment's users.",
+  "settings.users": {
+    "label": "Users settings",
+    "description": "Admins only: the people who have signed in to this deployment.",
     "reveal": {
-      "route": "settings/admin"
+      "route": "settings/users"
+    }
+  },
+  "settings.roles": {
+    "label": "Roles settings",
+    "description": "Admins only: who holds which role.",
+    "reveal": {
+      "route": "settings/roles"
     }
   }
 }

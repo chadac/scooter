@@ -10,7 +10,7 @@ let
       let where = "contribs.${name}.onboarding.steps.\"${id}\""; in
       assert lib.assertMsg (builtins.match "[a-z][a-z0-9-]{0,39}" id != null)
         "${where}: the id must match ^[a-z][a-z0-9-]{0,39}$";
-      assert lib.assertMsg (s.settingsTab == null || (s.settingsTab != "admin" && anchors ? "settings.${s.settingsTab}"))
+      assert lib.assertMsg (s.settingsTab == null || (!(lib.elem s.settingsTab [ "users" "roles" ]) && anchors ? "settings.${s.settingsTab}"))
         "${where}: settingsTab \"${toString s.settingsTab}\" is not a settings tab of this deployment that chat may show";
       assert lib.assertMsg (s.anchor == null || anchors ? ${s.anchor})
         "${where}: anchor \"${toString s.anchor}\" is not a UI anchor of this deployment";

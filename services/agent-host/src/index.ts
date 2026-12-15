@@ -1239,7 +1239,7 @@ export async function main(
   const roleMembers = agentHostDsn ? createPgRoleMemberStore({ db: agentHostDb }) : undefined;
   const roles = new RoleDirectory(declaredRoles, roleMembers);
   if (declaredRoles.get(ADMIN_ROLE)!.members.length === 0) {
-    hostLog.warn("scooter.roles.admin lists nobody; the Admin Area is hidden until an admin is configured");
+    hostLog.warn("scooter.roles.admin lists nobody; the Users and Roles tabs are hidden until an admin is configured");
   }
   /** Ask the broker to re-read role members and sync OpenFGA now. */
   const nudgeBrokerRoles = async (): Promise<void> => {

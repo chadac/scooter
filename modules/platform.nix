@@ -2274,7 +2274,7 @@ in
                 ] ++ lib.optional (cfg.postgres.directSslmode != null)
                   { name = "AGENT_HOST_DB_LISTEN_SSLMODE"; value = cfg.postgres.directSslmode; }))
                 ++ cfg.contribDbEnv."agent-host"
-                # Roles gate the Admin Area and its role-member API.
+                # Roles gate Users and Roles and the role-member API.
                 ++ [ { name = "SCOOTER_ROLES"; value = cfg.rolesJson; } ];
                 volumeMounts = [
                   # Per-pod hot history cache.

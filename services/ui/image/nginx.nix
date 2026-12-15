@@ -130,7 +130,7 @@ let
         location /contrib-api/  { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # The Users page listing and the webhooks reverse lookup (/users/by-email).
         location /users         { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
-        # The Admin Area's role members.
+        # The Roles tab's role members.
         location /roles         { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
 
         # /remote-agent/connect is a persistent WebSocket the user's container

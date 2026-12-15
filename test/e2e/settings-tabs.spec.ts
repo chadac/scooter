@@ -125,8 +125,11 @@ test.describe("settings page tabs", () => {
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
     await expect(page.locator('[data-testid="settings-tab-tasks"]')).toBeVisible();
-    await expect(page.locator('[data-testid="settings-tab-admin"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="admin-area"]')).toHaveCount(0);
+    // /settings/admin opens Roles, which non-admins cannot see.
+    await expect(page.locator('[data-testid="settings-tab-users"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="settings-tab-roles"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="roles-section"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="settings-tab-appearance"]')).toHaveAttribute("aria-selected", "true");
   });
 
   test("leaving settings returns to chat with the app still consistent", async ({ chat, page }) => {

@@ -3,7 +3,7 @@
 { config, lib, ... }:
 
 let
-  # Mirrors SETTINGS_TABS in services/ui/src/view.ts, less the admin-only tab.
+  # Mirrors SETTINGS_TABS in services/ui/src/view.ts, less the admin-only tabs.
   builtins' = [
     { id = "appearance"; label = "Theme"; }
     { id = "skills"; label = "Skills"; }

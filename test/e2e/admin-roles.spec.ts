@@ -1,8 +1,8 @@
 /**
  * Tier 3 E2E for user roles against the real role and identity stores. The fake stack's
  * SCOOTER_ROLES makes admin@e2e.test an admin and lists role:admin in slack-admins; callers
- * sign in with the ingress identity headers. An admin sees Users and Roles and edits role
- * members through it; anyone else sees no Admin tab and the admin APIs refuse them.
+ * sign in with the ingress identity headers. An admin sees the Users and Roles tabs and
+ * edits role members there; anyone else sees neither tab and the admin APIs refuse them.
  */
 
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
@@ -51,8 +51,9 @@ fastOnly("SCOOTER_ROLES is the fake stack's")("user roles and Users and Roles", 
         await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
         await openTabs(page);
         await expect(page.locator('[data-testid="settings-tab-tasks"]')).toBeVisible();
-        await expect(page.locator('[data-testid="settings-tab-admin"]')).toHaveCount(0);
-        await expect(page.locator('[data-testid="admin-area"]')).toHaveCount(0);
+        await expect(page.locator('[data-testid="settings-tab-users"]')).toHaveCount(0);
+        await expect(page.locator('[data-testid="settings-tab-roles"]')).toHaveCount(0);
+        await expect(page.locator('[data-testid="roles-section"]')).toHaveCount(0);
       } finally {
         await page.context().close();
       }
@@ -74,11 +75,15 @@ fastOnly("SCOOTER_ROLES is the fake stack's")("user roles and Users and Roles", 
       await page.goto("/settings");
       await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
       await openTabs(page);
-      await page.locator('[data-testid="settings-tab-admin"]').click();
-      await page.waitForURL((u) => u.pathname === "/settings/admin");
-      await expect(page.locator('[data-testid="admin-area"]')).toBeVisible({ timeout: 20_000 });
-      await expect(page.locator('[data-testid="roles-section"]')).toBeVisible();
-      await expect(page.locator('[data-testid="users-section"]')).toBeVisible();
+      await page.locator('[data-testid="settings-tab-users"]').click();
+      await page.waitForURL((u) => u.pathname === "/settings/users");
+      await expect(page.locator('[data-testid="users-section"]')).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('[data-testid="roles-section"]')).toHaveCount(0);
+      await openTabs(page);
+      await page.locator('[data-testid="settings-tab-roles"]').click();
+      await page.waitForURL((u) => u.pathname === "/settings/roles");
+      await expect(page.locator('[data-testid="roles-section"]')).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('[data-testid="users-section"]')).toHaveCount(0);
 
       // Config members are locked: badged, with no Remove button.
       const admin = page.locator('[data-testid="role-item"][data-role="admin"]');
@@ -111,9 +116,13 @@ fastOnly("SCOOTER_ROLES is the fake stack's")("user roles and Users and Roles", 
 
     const page = await pageAs(browser, ADMIN);
     try {
+      await page.goto("/settings/users");
+      await expect(page.locator('[data-testid="user-item"]').filter({ hasText: email })).toBeVisible({ timeout: 20_000 });
+
+      // The old /settings/admin link opens Roles.
       await page.goto("/settings/admin");
-      await expect(page.locator('[data-testid="admin-area"]')).toBeVisible({ timeout: 20_000 });
-      await expect(page.locator('[data-testid="user-item"]').filter({ hasText: email })).toBeVisible();
+      await page.waitForURL((u) => u.pathname === "/settings/roles");
+      await expect(page.locator('[data-testid="roles-section"]')).toBeVisible({ timeout: 20_000 });
 
       const slack = page.locator('[data-testid="role-item"][data-role="slack-admins"]');
       const picker = slack.locator('[data-testid="role-member-picker"]');

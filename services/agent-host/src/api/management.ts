@@ -271,7 +271,7 @@ export interface ManagementDeps {
   brokerCaller?: (req: IncomingMessage) => Promise<boolean>;
   /** `scooter.roles` and the DB additions; absent, nobody is admin. */
   roles?: RoleDirectory;
-  /** Where admins add role members; absent, the Admin Area lists roles read-only. */
+  /** Where admins add role members; absent, the Roles tab lists roles read-only. */
   roleMembers?: RoleMemberStore;
   /** Tell the broker role members changed, so OpenFGA catches up now. */
   onRolesChanged?: () => Promise<void>;
@@ -688,7 +688,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return { json: { configured: true, users } };
   });
 
-  // The Admin Area's roles; Nix members are locked.
+  // The Roles tab's roles; Nix members are locked.
   r.get("/roles", async (ctx) => {
     if (!(await isAdmin(ctx.user))) return forbidden;
     if (!deps.roles) return { status: 501, json: { error: "roles not configured" } };

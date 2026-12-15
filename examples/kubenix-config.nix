@@ -18,7 +18,7 @@
     # `kubectl create secret generic agent-conv-token-secret --from-literal=secret=$(openssl rand -hex 32)`.
     convTokenSecret = "agent-conv-token-secret";
 
-    # `admin` sees the Admin Area; others are named `role:<name>`.
+    # `admin` sees Users and Roles; others are named `role:<name>`.
     roles = {
       admin.members = [ "admin@example.com" ];
       approvers = {

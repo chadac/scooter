@@ -75,13 +75,13 @@ function keysOf(user: { id?: string; email?: string }): Set<string> {
   return keys;
 }
 
-/** One role as the Admin Area shows it. */
+/** One role as the Roles settings tab shows it. */
 export interface RoleView {
   name: string;
   description: string;
   /** From Nix; can't be removed. */
   locked: string[];
-  /** Added in the Admin Area. */
+  /** Added in the Roles settings tab. */
   added: { member: string; addedBy: string; addedAt: number }[];
 }
 

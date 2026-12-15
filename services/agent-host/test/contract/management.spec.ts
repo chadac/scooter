@@ -585,7 +585,7 @@ describe("management API", () => {
   });
 
 
-  // --- Roles: the admin gate and the Admin Area's member API -----------------------
+  // --- Roles: the admin gate and the Roles tab's member API -----------------------
 
   it("GET /users is for admins only", async () => {
     const api = createManagementApi({

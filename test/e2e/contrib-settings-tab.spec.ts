@@ -42,7 +42,7 @@ test.describe("contrib settings tabs", () => {
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
 
-    // Sections order tabs: echo (integrations) follows Sandbox; no Admin tab for a non-admin.
+    // Sections order tabs: echo (integrations) follows Sandbox; no Admin tabs for a non-admin.
     expect(await tabIds(page)).toEqual(["appearance", "skills", "hooks", "tasks", "echo", "claude"]);
 
     await page.locator('[data-testid="settings-tab-echo"]').click();
@@ -50,7 +50,7 @@ test.describe("contrib settings tabs", () => {
     await expect(page.locator('[data-testid="echo-settings-tab"]')).toBeVisible({ timeout: 20_000 });
   });
 
-  test("an admin also gets the Admin tab, last", async ({ browser }) => {
+  test("an admin also gets the Users and Roles tabs, last", async ({ browser }) => {
     // The fake stack's SCOOTER_ROLES makes this user an admin.
     const context = await browser.newContext({
       extraHTTPHeaders: { "x-auth-user": "e2e-admin", "x-auth-email": "admin@e2e.test" },
@@ -59,9 +59,9 @@ test.describe("contrib settings tabs", () => {
     try {
       await serveTabs(page, { echo: ECHO });
       await page.goto("/settings");
-      await expect(page.locator('[data-testid="settings-tab-admin"]')).toHaveCount(1, { timeout: 20_000 });
+      await expect(page.locator('[data-testid="settings-tab-roles"]')).toHaveCount(1, { timeout: 20_000 });
       await openTabs(page);
-      expect(await tabIds(page)).toEqual(["appearance", "skills", "hooks", "tasks", "echo", "claude", "admin"]);
+      expect(await tabIds(page)).toEqual(["appearance", "skills", "hooks", "tasks", "echo", "claude", "users", "roles"]);
     } finally {
       await context.close();
     }

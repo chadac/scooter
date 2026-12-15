@@ -560,7 +560,7 @@ export interface Whoami {
   limits?: { maxFileBytes?: number; maxFilesPerMessage?: number };
   /** Unfiled conversations' idle lifetime in hours, 0 forever. */
   retention?: { defaultLifetimeHours?: number };
-  /** The caller's `scooter.roles` roles; `admin` shows Users and Roles. */
+  /** The caller's `scooter.roles` roles; `admin` shows the Users and Roles tabs. */
   roles?: string[];
 }
 

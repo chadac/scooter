@@ -49,7 +49,8 @@ export const SETTINGS_TABS = [
   { id: "hooks", label: "Hooks", section: "sandbox", order: 30 },
   { id: "tasks", label: "Scheduled Tasks", section: "sandbox", order: 50 },
   { id: "claude", label: "Bring Your Own Claude", section: "integrations", order: 30 },
-  { id: "admin", label: "Users and Roles", section: "admin", order: 10 },
+  { id: "users", label: "Users", section: "admin", order: 10 },
+  { id: "roles", label: "Roles", section: "admin", order: 20 },
 ] as const satisfies readonly { id: string; label: string; section: SettingsSection; order: number }[];
 
 export type BuiltinTab = (typeof SETTINGS_TABS)[number]["id"];
@@ -62,6 +63,9 @@ export const DEFAULT_TAB: BuiltinTab = "appearance";
 
 /** Every tab id, built-in or contrib, is a URL slug (contrib/settings-tabs.nix). */
 const TAB_SLUG = /^[a-z][a-z0-9-]*$/;
+
+/** Old tab ids mapped to their replacement tab. */
+const TAB_ALIASES: Readonly<Record<string, BuiltinTab>> = { admin: "roles" };
 
 export const isBuiltinTab = (v: string): v is BuiltinTab => SETTINGS_TABS.some((t) => t.id === v);
 
@@ -78,7 +82,7 @@ export function parsePath(pathname: string, views: readonly string[] = Object.ke
   }
   if (parts[0] !== "settings") return { view: "chat", tab: DEFAULT_TAB };
   const seg = parts[1] ?? "";
-  return { view: "settings", tab: TAB_SLUG.test(seg) ? seg : DEFAULT_TAB };
+  return { view: "settings", tab: TAB_ALIASES[seg] ?? (TAB_SLUG.test(seg) ? seg : DEFAULT_TAB) };
 }
 
 /** One row of the settings sidebar. `contrib` is set for a contrib tab. */
@@ -90,11 +94,11 @@ export interface TabRow {
   contrib?: string;
 }
 
-/** The `scooter.roles` role that sees Users and Roles. */
+/** The `scooter.roles` role that sees the Users and Roles tabs. */
 export const ADMIN_ROLE = "admin";
 
 /** Built-in tabs only admins see. */
-const ADMIN_TABS: ReadonlySet<string> = new Set(["admin"]);
+const ADMIN_TABS: ReadonlySet<string> = new Set(["users", "roles"]);
 
 const sectionRank = (s: SettingsSection) => SETTINGS_SECTIONS.findIndex((x) => x.id === s);
 
@@ -143,6 +147,18 @@ export function pathFor(view: View, tab: SettingsTab = DEFAULT_TAB, viewId?: str
   return view === "settings" ? `/settings/${tab}` : "/";
 }
 
+/** Rewrite a retired tab's URL to its replacement, adding no history entry. */
+function replaceAliasUrl() {
+  const loc = globalThis.location;
+  const [first, seg = ""] = (loc?.pathname ?? "").split("/").filter(Boolean);
+  const tab = first === "settings" ? TAB_ALIASES[seg] : undefined;
+  if (!tab) return;
+  const url = new URL(loc.href);
+  url.pathname = pathFor("settings", tab);
+  globalThis.history.replaceState(null, "", url);
+}
+
+replaceAliasUrl();
 let state: Route = parsePath(globalThis.location?.pathname ?? "/");
 let snapshot = state; // stable reference for useSyncExternalStore
 const listeners = new Set<() => void>();
@@ -190,6 +206,7 @@ export const viewStore = {
   /** Re-derive from the current URL — for popstate (Back/Forward), and once the manifest
    *  has named the contrib views. */
   syncFromUrl() {
+    replaceAliasUrl();
     const next = parsePath(globalThis.location?.pathname ?? "/");
     if (same(next, state)) return;
     state = next;

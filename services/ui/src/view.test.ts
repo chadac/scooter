@@ -45,6 +45,10 @@ describe("settings path parsing", () => {
     expect(parsePath("/settings/%2e%2e")).toEqual({ view: "settings", tab: DEFAULT_TAB });
   });
 
+  it("sends the retired Users and Roles tab to Roles", () => {
+    expect(parsePath("/settings/admin")).toEqual({ view: "settings", tab: "roles" });
+  });
+
   it("ignores extra path segments after the tab", () => {
     expect(parsePath("/settings/skills/extra/junk")).toEqual({ view: "settings", tab: "skills" });
   });
@@ -73,7 +77,7 @@ describe("settings path building", () => {
 
 describe("tab declaration", () => {
   it("declares the expected tabs in sidebar order", () => {
-    expect(SETTINGS_TABS.map((t) => t.id)).toEqual(["appearance", "skills", "hooks", "tasks", "claude", "admin"]);
+    expect(SETTINGS_TABS.map((t) => t.id)).toEqual(["appearance", "skills", "hooks", "tasks", "claude", "users", "roles"]);
   });
 
   it("gives every tab a human label", () => {
@@ -94,7 +98,7 @@ describe("tab list and resolution", () => {
       "echo-b": { ...ECHO, section: "sandbox", order: 15 },
       "echo-a": { ...ECHO, section: "sandbox", order: 15 },
     }, true).map((t) => t.id);
-    expect(ids).toEqual(["appearance", "skills", "echo-a", "echo-b", "hooks", "tasks", "claude", "echo", "admin"]);
+    expect(ids).toEqual(["appearance", "skills", "echo-a", "echo-b", "hooks", "tasks", "claude", "echo", "users", "roles"]);
   });
 
   it("drops a contrib tab in Admin or an unknown section", () => {
@@ -113,8 +117,10 @@ describe("tab list and resolution", () => {
   });
 
   it("hides Users and Roles from anyone not in the admin role", () => {
-    expect(settingsTabList({}).map((t) => t.id)).not.toContain("admin");
-    expect(resolveTab("admin", settingsTabList({}))).toBe(DEFAULT_TAB);
+    for (const id of ["users", "roles"]) {
+      expect(settingsTabList({}).map((t) => t.id)).not.toContain(id);
+      expect(resolveTab(id, settingsTabList({}))).toBe(DEFAULT_TAB);
+    }
   });
 
   it("never lets a contrib row shadow a built-in", () => {

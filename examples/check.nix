@@ -2240,8 +2240,8 @@ let
         else [ "a disabled contrib's onboarding step is offered" ])
     ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { settingsTab = "nope"; }; } then [ ]
         else [ "an onboarding step naming an unknown settings tab does not fail the eval" ])
-    ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { settingsTab = "admin"; }; } then [ ]
-        else [ "an onboarding step opening the admin tab does not fail the eval" ])
+    ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { settingsTab = "roles"; }; } then [ ]
+        else [ "an onboarding step opening an admin-only tab does not fail the eval" ])
     ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep // { anchor = "nope"; }; } then [ ]
         else [ "an onboarding step naming an unknown anchor does not fail the eval" ])
     ++ (if stepsThrow { contribs.ssh.onboarding.steps.probe-ssh = sshStep; contribs.shares.onboarding.steps.probe-ssh = sshStep; } then [ ]

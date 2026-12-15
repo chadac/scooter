@@ -1269,23 +1269,14 @@ function RolesSection() {
   );
 }
 
-/** Users and Roles: deployment-wide administration, shown only to the `admin` role. */
-function AdminAreaSection() {
-  return (
-    <div data-testid="admin-area" className="flex flex-col gap-6">
-      <RolesSection />
-      <UsersSection />
-    </div>
-  );
-}
-
 const TAB_BODIES: Record<BuiltinTab, FC> = {
   tasks: ScheduledTasksSection,
   skills: SkillsSection,
   hooks: HooksSection,
   claude: ClaudeAgentSection,
   appearance: AppearanceSection,
-  admin: AdminAreaSection,
+  users: UsersSection,
+  roles: RolesSection,
 };
 
 /** The settings tabs this user may see. */

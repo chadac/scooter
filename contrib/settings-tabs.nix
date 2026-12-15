@@ -5,9 +5,8 @@
 { lib }:
 
 let
-  # Must match SETTINGS_TABS in services/ui/src/view.ts. A contrib tab may not take one of
-  # these URLs; this only bites a contrib whose name is a built-in id.
-  builtinIds = [ "appearance" "skills" "hooks" "tasks" "claude" "admin" ];
+  # view.ts SETTINGS_TABS plus aliases; contrib tabs cannot take these.
+  builtinIds = [ "appearance" "skills" "hooks" "tasks" "claude" "users" "roles" "admin" ];
 
   resolveOne = name: c: tab:
     let
