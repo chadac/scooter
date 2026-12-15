@@ -102,6 +102,7 @@ export const approvalRequests = pgTable("approval_requests", {
 	decidedAt: bigint("decided_at", { mode: "number" }),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	expiresAt: bigint("expires_at", { mode: "number" }),
+	summary: text(),
 }, (table) => [
 	index("ix_approval_requests_conversation").using("btree", table.contrib.asc().nullsLast().op("text_ops"), table.conversationId.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
 	index("ix_approval_requests_owner").using("btree", table.contrib.asc().nullsLast().op("text_ops"), table.owner.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),

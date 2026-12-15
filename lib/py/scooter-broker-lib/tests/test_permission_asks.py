@@ -353,3 +353,10 @@ async def test_asking_ahead_is_refused_where_the_rule_could_never_hold():
 def test_an_approval_scope_ignores_case():
     assert covers(None, "repo.write", {"repo": "acme/x"}, {"repo": "ACME/X"})
     assert not covers(None, "repo.write", {"repo": "acme/x"}, {"repo": "acme/y"})
+
+
+async def test_asking_ahead_keeps_the_task_summary_for_approvers():
+    asks, _, _ = await _kube()
+    req_ = await asks.request(IDENT, "k8s", "secret", {"namespace": "pay", "name": "db-*"}, 5, "debug",
+                              summary="Rotating the payments DB password.")
+    assert (await asks.approvals.get(req_.id)).summary == "Rotating the payments DB password."

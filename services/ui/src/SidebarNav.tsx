@@ -1,12 +1,13 @@
 /**
- * The sidebar's nav: a link per listed contrib view, then Settings. A view may register a
- * badge, a hook returning a count, drawn as a red pill on its link.
+ * The sidebar's nav: a link per listed contrib view, Approvals, then Settings. A view may
+ * register a badge, a hook returning a count, drawn as a red pill on its link.
  */
 
 import { Component, Suspense, lazy, type ComponentType, type ReactNode } from "react";
-import { LayoutGrid, Settings } from "lucide-react";
+import { Inbox, LayoutGrid, Settings } from "lucide-react";
 
 import type { ContribView } from "./contribTypes.js";
+import { badgeCount, useApprovalInbox } from "./approvalInbox.js";
 import { contribViews } from "./contribManifest.js";
 import { contribModuleLoader } from "./contribTabs.js";
 import { mobileNav } from "./mobileNav.js";
@@ -115,7 +116,23 @@ function NavLink({ testId, anchor, icon, label, active, onClick, badge }: NavLin
   );
 }
 
-/** The nav for `views`; `current` is "settings" or a view id. */
+/** Approvals, badged with the requests the user can answer. */
+function ApprovalsLink({ active }: { active: boolean }) {
+  const waiting = badgeCount(useApprovalInbox().requests);
+  return (
+    <NavLink
+      testId="nav-approvals"
+      anchor="nav.approvals"
+      icon={<Inbox />}
+      label="Approvals"
+      active={active}
+      onClick={() => viewStore.set("approvals")}
+      badge={<NavBadge count={waiting} />}
+    />
+  );
+}
+
+/** The nav for `views`; `current` is "settings", "approvals" or a view id. */
 export function SidebarNavView({ views, current }: { views: Record<string, ContribView>; current?: string }) {
   const listed = navViews(views);
   return (
@@ -136,6 +153,7 @@ export function SidebarNavView({ views, current }: { views: Record<string, Contr
           ))}
         </div>
       )}
+      <ApprovalsLink active={current === "approvals"} />
       <NavLink
         testId="nav-settings"
         anchor="nav.settings"
@@ -151,6 +169,6 @@ export function SidebarNavView({ views, current }: { views: Record<string, Contr
 /** The nav for this deployment's views, following the route. */
 export function SidebarNav() {
   const route = useRoute();
-  const current = route.view === "settings" ? "settings" : route.viewId;
+  const current = route.view === "settings" || route.view === "approvals" ? route.view : route.viewId;
   return <SidebarNavView views={contribViews()} current={current} />;
 }

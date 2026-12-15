@@ -13,6 +13,7 @@ Its routes mount at /<contrib>/approvals, which `scooter.approvals.<contrib>` po
 the agent-host at:
 
     GET  /approvals/pending?conversation_id=   pending, unexpired requests' cards
+    POST /approvals/inbox                      {approver}: every pending request they own or may decide
     POST /approvals/{id}/can-approve           {approver}: may this person press `gated`
     POST /approvals/{id}/{verb}                {approver, result?}: decide once, run the handler
 
@@ -51,6 +52,12 @@ logger = logging.getLogger(__name__)
 P = TypeVar("P")
 
 DEFAULT_EXPIRY = timedelta(hours=24)
+
+#: A task summary is a few sentences, not a transcript.
+MAX_SUMMARY_CHARS = 300
+
+#: Pending rows one inbox read considers, oldest first.
+INBOX_LIMIT = 500
 
 PENDING = "pending"
 
@@ -119,6 +126,8 @@ class ApprovalRequest(Generic[P]):
     decided_at: int | None = None
     #: What the card sent with the answer; set in verb handlers.
     result: dict[str, Any] | None = None
+    #: The agent's description of the task, shown to approvers outside the conversation.
+    summary: str | None = None
 
     def expired(self) -> bool:
         return self.expires_at is not None and _now_ms() >= self.expires_at
@@ -224,6 +233,13 @@ def _result(body: dict) -> dict[str, Any] | None:
     return r
 
 
+def _summary(text: str | None) -> str | None:
+    text = " ".join((text or "").split())
+    if len(text) > MAX_SUMMARY_CHARS:
+        text = text[: MAX_SUMMARY_CHARS - 1].rstrip() + "…"
+    return text or None
+
+
 def _owns(req: ApprovalRequest, who: Approver) -> bool:
     return req.owner == who.id
 
@@ -274,7 +290,7 @@ class Approvals(Transport, Generic[P]):
             id=row.id, conversation_id=row.conversation_id, owner=row.owner,
             payload=self.payload(**json.loads(row.payload)), status=row.status,
             decided_by=row.decided_by, created_at=row.created_at, expires_at=row.expires_at,
-            decided_at=row.decided_at,
+            decided_at=row.decided_at, summary=row.summary,
         )
 
     def card(self, req: ApprovalRequest[P]) -> dict[str, Any]:
@@ -282,7 +298,9 @@ class Approvals(Transport, Generic[P]):
         out = {"request_id": req.id, "message": c.message, "kind": self.kind, "data": c.data}
         return out if c.options is None else {**out, "options": c.options}
 
-    async def request(self, conversation_id: str, payload: P, *, owner: str) -> ApprovalRequest[P]:
+    async def request(
+        self, conversation_id: str, payload: P, *, owner: str, summary: str | None = None,
+    ) -> ApprovalRequest[P]:
         """Store a pending request, then raise its card.
 
         TooManyPending past `max_pending`; ConditionsUnmet when the conversation isn't what the kind requires.
@@ -301,6 +319,7 @@ class Approvals(Transport, Generic[P]):
             row = _Row(
                 id=str(uuid.uuid4()), contrib=self.contrib, conversation_id=conversation_id, owner=owner,
                 payload=json.dumps(asdict(payload)), status=PENDING, created_at=now, expires_at=expires,
+                summary=_summary(summary),
             )
             s.add(row)
         req = self._request(row)
@@ -339,6 +358,25 @@ class Approvals(Transport, Generic[P]):
             q = q.where(_Row.owner == owner)
         async with self._ready()() as s:
             return [self._request(r) for r in (await s.scalars(q)).all()]
+
+    async def inbox(self, who: Approver) -> list[dict[str, Any]]:
+        """Pending requests `who` owns or may decide, as cards with where each came from."""
+        q = select(_Row).where(*self._open(_now_ms())).order_by(_Row.created_at).limit(INBOX_LIMIT)
+        async with self._ready()() as s:
+            reqs = [self._request(r) for r in (await s.scalars(q)).all()]
+        conversations = {r.conversation_id for r in reqs}
+        unmet = dict(zip(conversations, await asyncio.gather(*(_gate.unmet(self.kind, c) for c in conversations))))
+        reqs = [r for r in reqs if not unmet[r.conversation_id]]
+        decide = await asyncio.gather(*(self.allowed(r, who) for r in reqs))
+        return [
+            {
+                **self.card(r), "contrib": self.contrib, "conversation_id": r.conversation_id, "owner": r.owner,
+                "created_at": r.created_at, "expires_at": r.expires_at, "summary": r.summary,
+                "mine": r.owner == who.id, "can_decide": ok,
+            }
+            for r, ok in zip(reqs, decide)
+            if ok or r.owner == who.id
+        ]
 
     async def answered(self, *, conversation_id: str, status: str, since: int) -> list[ApprovalRequest[P]]:
         """Requests in `conversation_id` decided `status` at or after `since` (ms)."""
@@ -426,6 +464,10 @@ class Approvals(Transport, Generic[P]):
             if await _gate.unmet(self.kind, conversation_id):
                 return {"requests": []}
             return {"requests": [self.card(r) for r in await self.pending(conversation_id=conversation_id)]}
+
+        @router.post("/inbox")
+        async def inbox(body: dict = Body(default={})) -> dict:
+            return {"requests": await self.inbox(_approver(body))}
 
         @router.post("/{request_id}/can-approve")
         async def can_approve(request_id: str, body: dict = Body(default={})) -> dict:

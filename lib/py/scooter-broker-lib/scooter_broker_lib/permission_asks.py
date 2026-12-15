@@ -190,7 +190,7 @@ class PermissionAsks:
         )
 
     async def request(self, identity: Identity, provider: str, capability: str, scope: Scope,
-                      minutes: int, reason: str) -> ApprovalRequest[Ask]:
+                      minutes: int, reason: str, summary: str = "") -> ApprovalRequest[Ask]:
         """Ask ahead for `capability` at `scope` for `minutes`; AskError when the rules won't take it."""
         perms = self.perms.get(provider)
         cap = perms.capability(capability) if perms else None
@@ -218,20 +218,21 @@ class PermissionAsks:
             if p.payload.provider == provider and p.payload.needs == wanted and p.payload.seconds == minutes * 60:
                 return p
         what = f"use {provider}:{capability}"
-        return await self._raise(identity.conversation_id, Ask(provider, wanted, what, seconds=minutes * 60, reason=reason))
+        ask = Ask(provider, wanted, what, seconds=minutes * 60, reason=reason)
+        return await self._raise(identity.conversation_id, ask, summary)
 
     def _asking(self, perms: "Permissions", n: Need) -> dict[str, Any]:
         rule, cap = perms.rule(n.capability), perms.capability(n.capability)
         return asdict(Asking(n.capability, cap.description if cap else "", dict(n.scope), rule.ttl,
                              list(rule.approvers), rule.self_approve))
 
-    async def _raise(self, cid: str, ask: Ask) -> ApprovalRequest[Ask]:
+    async def _raise(self, cid: str, ask: Ask, summary: str | None = None) -> ApprovalRequest[Ask]:
         access = await self.owners.access(cid) if self.owners else None
         owner = access.owner if access else None
         if not owner:
             raise AskError(f"{ask.provider} needs approval, and this conversation has no owner to ask")
         try:
-            return await self.approvals.request(cid, ask, owner=owner)
+            return await self.approvals.request(cid, ask, owner=owner, summary=summary)
         except TooManyPending as e:
             raise AskError(str(e)) from None
 

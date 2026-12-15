@@ -278,3 +278,52 @@ async def test_a_result_must_be_a_small_object():
         bad = await c.post(f"/echo/approvals/{req.id}/approve", json={**_as("alice"), "result": ["x"]})
         big = await c.post(f"/echo/approvals/{req.id}/approve", json={**_as("alice"), "result": {"x": "y" * 20000}})
     assert (bad.status_code, big.status_code) == (400, 413)
+
+
+async def test_inbox_lists_requests_the_approver_owns_or_may_decide():
+    a, _ = await _approvals(may_approve=lambda r, who: who.id in {r.owner, "boss"})
+    alices = await a.request(CONV, Thing("x"), owner="alice", summary="  Fixing   the\nbuild. ")
+    bobs = await a.request("c-2", Thing("y"), owner="bob")
+    async with _client(a) as c:
+        boss = (await c.post("/echo/approvals/inbox", json=_as("boss"))).json()["requests"]
+        alice = (await c.post("/echo/approvals/inbox", json=_as("alice"))).json()["requests"]
+        carol = (await c.post("/echo/approvals/inbox", json=_as("carol"))).json()["requests"]
+    assert [(r["request_id"], r["mine"], r["can_decide"]) for r in boss] == [(alices.id, False, True), (bobs.id, False, True)]
+    assert boss[0] | {"created_at": 0, "expires_at": 0} == {
+        "request_id": alices.id, "message": "Do x?", "kind": "echo.thing", "data": {"title": "x"},
+        "contrib": "echo", "conversation_id": CONV, "owner": "alice", "created_at": 0, "expires_at": 0,
+        "summary": "Fixing the build.", "mine": False, "can_decide": True,
+    }
+    assert [(r["request_id"], r["mine"]) for r in alice] == [(alices.id, True)]
+    assert carol == []
+
+
+async def test_inbox_shows_owners_requests_they_cannot_decide():
+    a, _ = await _approvals(may_approve=lambda r, who: who.id == "boss")
+    req = await a.request(CONV, Thing("x"), owner="alice")
+    rows = await a.inbox(Approver("alice"))
+    assert [(r["request_id"], r["mine"], r["can_decide"]) for r in rows] == [(req.id, True, False)]
+
+
+async def test_inbox_leaves_out_decided_and_expired_requests():
+    a, _ = await _approvals(expires_after=timedelta(milliseconds=-1))
+    await a.request(CONV, Thing("old"), owner="alice")
+    b, _ = await _approvals()
+    req = await b.request(CONV, Thing("x"), owner="alice")
+    await b.answer(req.id, "deny", Approver("alice"))
+    assert await a.inbox(Approver("alice")) == []
+    assert await b.inbox(Approver("alice")) == []
+
+
+async def test_a_long_summary_is_cut_to_the_limit():
+    a, _ = await _approvals()
+    req = await a.request(CONV, Thing("x"), owner="alice", summary="word " * 200)
+    assert len(req.summary) == 300 and req.summary.endswith("…")
+
+
+async def test_inbox_drops_requests_whose_conditions_no_longer_hold(gate):
+    gate(_sealed_gate(True))
+    a, _ = await _approvals()
+    await a.request(CONV, Thing("x"), owner="alice")
+    gate(_sealed_gate(False))
+    assert await a.inbox(Approver("alice")) == []

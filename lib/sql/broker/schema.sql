@@ -123,6 +123,8 @@ CREATE TABLE "approval_requests" (
   "created_at"      bigint NOT NULL,
   "decided_at"      bigint NULL,
   "expires_at"      bigint NULL,
+  -- Agent-written task context; approvers outside the conversation see only this.
+  "summary"         text NULL,
   PRIMARY KEY ("id")
 );
 CREATE INDEX "ix_approval_requests_conversation" ON "approval_requests" ("contrib", "conversation_id", "status");

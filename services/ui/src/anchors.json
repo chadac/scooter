@@ -51,6 +51,13 @@
       "drawer": "sessions"
     }
   },
+  "nav.approvals": {
+    "label": "Approvals link",
+    "description": "Every pending request you can approve or deny, across conversations, with a count of those waiting on you.",
+    "reveal": {
+      "drawer": "sessions"
+    }
+  },
   "nav.settings": {
     "label": "Settings link",
     "description": "Opens Settings: scheduled tasks, skills, appearance and each integration's own tab.",

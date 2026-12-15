@@ -127,3 +127,10 @@ describe("contrib view routing", () => {
     expect(parsePath(pathFor("contrib", DEFAULT_TAB, "roadmap", "f1"), views).viewPath).toBe("f1");
   });
 });
+
+describe("the Approvals page", () => {
+  it("has its own path, ahead of a contrib view of the same name", () => {
+    expect(parsePath("/approvals", ["approvals"])).toEqual({ view: "approvals", tab: DEFAULT_TAB });
+    expect(pathFor("approvals")).toBe("/approvals");
+  });
+});

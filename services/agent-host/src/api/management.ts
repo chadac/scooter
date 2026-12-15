@@ -9,7 +9,8 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { createRouter, type JsonResult, type Router, type ResolveUser } from "../http/router.js";
+import { createRouter, type Ctx, type JsonResult, type Router, type ResolveUser } from "../http/router.js";
+import { decidable, readInbox, type InboxDeps } from "../session/approvalInbox.js";
 import type { SessionManager, Conversation } from "../session/manager.js";
 import type { ConversationStore, ChecksummedEvent, ConversationLink } from "../session/manager.js";
 import { PLACEHOLDER_TITLE, prefixedPlaceholder, sandboxKey } from "../session/manager.js";
@@ -159,6 +160,11 @@ export interface CanApproveAnswer {
   reason?: CanApproveReason;
 }
 
+/** The signed-in user as the broker's approver. */
+function approverOf(ctx: Ctx): ApproverIdentity {
+  return { id: ctx.user.id, email: ctx.user.email, name: ctx.user.name, assertion: userAssertionOf(ctx.req) };
+}
+
 /** Map a broker's snake_case can-approve body to the host's answer. */
 export function canApproveFromBroker(body: unknown): CanApproveAnswer {
   const j = (body ?? {}) as { can_approve?: unknown; pending?: unknown; reason?: unknown };
@@ -277,6 +283,8 @@ export interface ManagementDeps {
   scheduler?: SchedulerClient;
   /** Owner lookup for task targets; absent refuses any target. */
   conversationOwner?: ConversationOwnerLookup;
+  /** The Approvals page's broker lists; absent means the page is empty. */
+  approvalInbox?: InboxDeps;
   /** Personal-skills store for the settings page's CRUD, always scoped to the caller; absent (no agent_host DSN) means the routes report it unconfigured. */
   userSkills?: UserSkillStore;
   /** The deployment's hooks, listed on the settings page. */
@@ -347,6 +355,8 @@ export interface ApprovalContrib {
   pendingPath?: string | null;
   /** Where the contrib's standing grants live; null means its approvals leave none. */
   grantsPrefix?: string | null;
+  /** Where to list one person's pending requests across conversations; null leaves them off the Approvals page. */
+  inboxPath?: string | null;
 }
 
 /** The default verbs, the pair the UI's gating (`gatedOption` in the contrib manifest) understands. */
@@ -1371,6 +1381,33 @@ export function createManagementApi(deps: ManagementDeps): Router {
     const outcome = await deps.answerInterrupt(
       id as SessionId,
       { interruptId: ctx.params.interruptId, status: "resolved", payload },
+      approver,
+    );
+    if (!outcome.ok) return { status: 409, json: { error: outcome.reason ?? "no longer awaiting an answer" } };
+    return { json: { answered: true } };
+  });
+
+  // The Approvals page: requests across conversations, so no per-conversation access check;
+  // the broker lists only what this user owns or may decide.
+  r.get("/approval-inbox", async (ctx) => {
+    if (ctx.user.anonymous) return { status: 403, json: { error: "sign in to see your approvals" } };
+    if (!deps.approvalInbox) return { json: { requests: [], unavailable: [] } };
+    return { json: await readInbox(deps.approvalInbox, approverOf(ctx)) };
+  });
+
+  r.post("/approval-inbox/:contrib/:requestId", async (ctx) => {
+    if (ctx.user.anonymous) return { status: 403, json: { error: "sign in to answer approvals" } };
+    if (!deps.approvalInbox) return { status: 404, json: { error: "no approvals inbox" } };
+    const body = await ctx.body<{ optionId?: unknown; result?: unknown }>();
+    if (typeof body.optionId !== "string" || !body.optionId) return { status: 400, json: { error: "optionId required" } };
+    const approver = approverOf(ctx);
+    const found = await decidable(deps.approvalInbox, approver, ctx.params.contrib, ctx.params.requestId);
+    if (!("entry" in found)) return { status: found.status, json: { error: found.error } };
+    const payload = { optionId: body.optionId, ...(body.result !== undefined ? { result: body.result } : {}) };
+    // The card's interrupt id is its request id, so this closes it in the conversation too.
+    const outcome = await deps.answerInterrupt(
+      found.entry.conversation!.id as SessionId,
+      { interruptId: ctx.params.requestId, status: "resolved", payload },
       approver,
     );
     if (!outcome.ok) return { status: 409, json: { error: outcome.reason ?? "no longer awaiting an answer" } };
