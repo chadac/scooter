@@ -797,6 +797,18 @@ in
       description = "The contrib's source directory.";
     };
 
+    dependsOn = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "jira" ];
+      description = ''
+        The other contribs this one uses: imports, `ps.scooterContrib.<name>`, or
+        options it sets under `contribs.<name>`. Each of those fails the eval or
+        build unless named here, and CI tests this contrib when one of them changes
+        (scripts/ci-scope.mjs). Write it as a literal list, which CI reads without Nix.
+      '';
+    };
+
     version = mkOption {
       type = types.str;
       default = "0.0.0";

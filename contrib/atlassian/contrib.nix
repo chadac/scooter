@@ -175,6 +175,7 @@ in
 
     config = {
       src = ./.;
+      dependsOn = [ "jira" ];
       services.broker = {
         enable = true;
         env = (if token then tokenEnv else creds) // {

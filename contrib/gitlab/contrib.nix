@@ -70,6 +70,7 @@ in
 
     config = {
       src = ./.;
+      dependsOn = [ "jira" ];
       # Machine events; a linked MR gets them by default.
       agent.topics = let
         mr = [ "gitlab:merge_request:" "gitlab:repo:" "gitlab:branch:" ];
