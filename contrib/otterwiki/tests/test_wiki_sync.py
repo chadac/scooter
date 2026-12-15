@@ -338,7 +338,8 @@ def test_diff_writes_nothing_and_shows_updates(env):
 def test_pull_takes_only_the_folder_asked_for(env):
     sync, _, _, _, root = env
     mirror = FakeMirror({"Designs/x.md": (b"x\n", "r1"), "Designs.md": (b"d\n", "r1"), "Home.md": (b"h\n", "r1")})
-    assert sync.pull(mirror, "Designs") == ["added wiki/Designs.md", "added wiki/Designs/x.md"]
+    assert sync.pull(mirror, ["Designs/"]) == ["added wiki/Designs.md", "added wiki/Designs/x.md"]
+    assert sync.pull(mirror, ["Home"]) == ["added wiki/Home.md"]
 
 
 def test_mirror_reads_a_real_git_repository(env, tmp_path):
@@ -358,3 +359,28 @@ def test_mirror_reads_a_real_git_repository(env, tmp_path):
     assert sync.pull(mirror) == ["added wiki/Designs/x.md"]
     head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     assert sync.state["files"]["wiki/Designs/x.md"]["revision"] == head
+
+
+@pytest.mark.parametrize("given", [
+    "Designs/2026-12/x", "/Designs/2026-12/x/", "wiki/Designs/2026-12/x.md", "{root}/wiki/Designs/2026-12/x.md",
+])
+def test_pull_takes_one_page_by_any_path(env, given):
+    sync, _, _, _, root = env
+    mirror = FakeMirror({
+        "Designs/2026-12/x.md": (b"x\n", "r1"), "Designs/2026-12/x/a.png": (b"png", "r1"),
+        "Designs/2026-12/xy.md": (b"xy\n", "r1"), "Home.md": (b"h\n", "r1"),
+    })
+    assert sync.pull(mirror, [given.format(root=root)]) == ["added wiki/Designs/2026-12/x.md", "added wiki/Designs/2026-12/x/a.png"]
+
+
+def test_pull_takes_several_paths(env):
+    sync, _, _, _, _ = env
+    mirror = FakeMirror({"A.md": (b"a\n", "r1"), "B.md": (b"b\n", "r1"), "C.md": (b"c\n", "r1")})
+    assert sync.pull(mirror, ["A", "wiki/C.md"]) == ["added wiki/A.md", "added wiki/C.md"]
+
+
+def test_a_page_is_pulled_without_its_subpages_unless_asked_as_a_folder(env):
+    sync, _, _, _, _ = env
+    files = {"P.md": (b"p\n", "r1"), "P/a.png": (b"png", "r1"), "P/sub.md": (b"s\n", "r1"), "P/sub/b.png": (b"b", "r1")}
+    assert sync.pull(FakeMirror(files), ["P"], write=False) == ["added wiki/P.md", "added wiki/P/a.png"]
+    assert len(sync.pull(FakeMirror(files), ["P/"], write=False)) == 4

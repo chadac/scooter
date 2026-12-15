@@ -55,9 +55,13 @@ The sync only adds and overwrites pages:
 
 Wiki edits don't come into `wiki/` by themselves. Bring them down with:
 
-- `wiki-sync pull` downloads every page and attachment, or `wiki-sync pull
-  Designs` only one folder. It works in any conversation, since it only reads.
-- `wiki-sync diff` shows what a pull would change, without writing anything.
+- `wiki-sync pull <path>...` downloads just those pages, each with its
+  attachments. Give the page path (`"Designs/2026-12/Wiki sync"`) or the file's
+  own path (`wiki/Designs/2026-12/Wiki sync.md`). A path ending in `/`
+  (`Designs/2026-12/`) takes everything in that folder, subpages included.
+  Pull only what you need; with no path it downloads the whole wiki. It works
+  in any conversation, since it only reads.
+- `wiki-sync diff <path>...` shows what a pull would change, without writing.
 
 A pull adds new pages and updates files you haven't changed since they last
 synced. Where both you and the wiki changed a file, it keeps yours and prints

@@ -6,9 +6,9 @@ published once it has been quiet for a while, through the broker's `/otterwiki/*
 owner is the author. Nothing is deleted. A page someone else edited last is not overwritten:
 the agent is told once, and its next save goes over it.
 
-Wiki edits come down only when asked: `wiki-sync pull [folder]` fetches the wiki's git
+Wiki edits come down only when asked: `wiki-sync pull [path...]` fetches the wiki's git
 repository (read-only) and updates the files nobody changed here; where both sides changed it
-keeps the file and prints the diff. `wiki-sync diff [folder]` shows the same without writing.
+keeps the file and prints the diff. `wiki-sync diff [path...]` shows the same without writing.
 
 Standard library only: it runs on the sandbox's plain python3.
 """
@@ -398,15 +398,24 @@ class Sync:
 
     # --- pulling ------------------------------------------------------------------
 
-    def pull(self, mirror: Mirror, prefix: str = "", *, write: bool = True) -> list[str]:
+    def wiki_path(self, path: str) -> str:
+        """A page or folder path from what the agent typed: `Designs/x`, `wiki/Designs/x.md` or its full path."""
+        path = path.strip().strip("/")
+        for lead in (f"{self.cfg.root.as_posix().strip('/')}/", f"{self.cfg.folder}/"):
+            path = path.removeprefix(lead)
+        return path.removesuffix(".md")
+
+    def pull(self, mirror: Mirror, paths: list[str] | None = None, *, write: bool = True) -> list[str]:
         """Brings wiki changes into the folder; returns what changed, with diffs where both sides did."""
         mirror.fetch()
-        prefix = prefix.strip("/")
+        wanted = [(self.wiki_path(p), p.rstrip().endswith("/")) for p in paths or []]
         report = []
         with self._locked():
-            for path, blob_id in sorted(mirror.tree().items()):
-                inside = not prefix or path == f"{prefix}.md" or path.startswith(f"{prefix}/")
-                if not inside or any(p.startswith(".") for p in path.split("/")):
+            tree = mirror.tree()
+            for path, blob_id in sorted(tree.items()):
+                if wanted and not any(_wanted(path, w, folder or f"{w}.md" not in tree) for w, folder in wanted):
+                    continue
+                if any(p.startswith(".") for p in path.split("/")):
                     continue
                 rel = f"{self.cfg.folder}/{path}"
                 entry = self.state["files"].get(rel) or {}
@@ -439,6 +448,15 @@ class Sync:
                     entry.update(hash=digest(theirs), revision=revision)
                     self.state["files"][rel] = entry
         return report
+
+
+def _wanted(path: str, want: str, folder: bool) -> bool:
+    """A page is itself and its attachments, not its subpages; a folder is everything in it."""
+    if path == f"{want}.md":
+        return True
+    if not path.startswith(f"{want}/"):
+        return False
+    return folder or ("/" not in path[len(want) + 1:] and not path.endswith(".md"))
 
 
 def _same_text(a: bytes, b: bytes, path: str) -> bool:
@@ -485,7 +503,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve", help="publish the folder as it changes (the default)")
     for name, text in (("pull", "bring wiki changes into the folder"), ("diff", "show what pull would change")):
         p = sub.add_parser(name, help=text)
-        p.add_argument("folder", nargs="?", default="", help="only pages under this wiki folder, e.g. Designs")
+        p.add_argument("paths", nargs="*", help="only these pages or folders, e.g. Designs or wiki/Designs/2026-12/x.md")
     args = parser.parse_args(argv)
     cfg = Config.from_env()
     if args.cmd in ("pull", "diff"):
@@ -495,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         sync = Sync(cfg, Wiki(cfg.broker_url, cfg.token_path))
         try:
-            report = sync.pull(Mirror(cfg), args.folder, write=args.cmd == "pull")
+            report = sync.pull(Mirror(cfg), args.paths, write=args.cmd == "pull")
         except WikiError as e:
             print(f"wiki-sync: {e}", file=sys.stderr)
             return 1
