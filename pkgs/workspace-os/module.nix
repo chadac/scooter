@@ -31,13 +31,13 @@ in
   };
 
   # The NixOS dev-environment sandbox image (systemd as PID 1).
-  scooter.images.agent-sandbox-os = {
+  scooter.images.agent-workspace-os = {
     package = lib.mkDefault (import ./image.nix {
       inherit lib;
       inherit (cfg) n2c nixStubs deploymentModules;
       pkgs = cfg.workspacePkgs;
     }).image;
-    attr = "sandbox-os-image";
-    refKey = "sandboxOs";
+    attr = "workspace-os-image";
+    refKey = "workspaceOs";
   };
 }

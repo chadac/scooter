@@ -76,19 +76,19 @@ describe("sandboxManifest overlay upper — ONE uniform shape, always the vct", 
 
 describe("imageTagOf — the pool version key (must match kubenix + the controller)", () => {
   it("takes the tag after the last colon", () => {
-    expect(imageTagOf("agent-sandbox-os:latest")).toBe("latest");
+    expect(imageTagOf("agent-workspace-os:latest")).toBe("latest");
   });
   it("is not fooled by a registry port", () => {
-    expect(imageTagOf("localhost:5000/agent-sandbox-os:scooter-git-abc")).toBe("scooter-git-abc");
+    expect(imageTagOf("localhost:5000/agent-workspace-os:scooter-git-abc")).toBe("scooter-git-abc");
   });
   it("returns '' for a registry-port ref with no tag", () => {
-    expect(imageTagOf("localhost:5000/agent-sandbox-os")).toBe("");
+    expect(imageTagOf("localhost:5000/agent-workspace-os")).toBe("");
   });
   it("strips a digest", () => {
-    expect(imageTagOf("agent-sandbox-os:latest@sha256:deadbeef")).toBe("latest");
+    expect(imageTagOf("agent-workspace-os:latest@sha256:deadbeef")).toBe("latest");
   });
   it("returns '' for an untagged / empty ref", () => {
-    expect(imageTagOf("agent-sandbox-os")).toBe("");
+    expect(imageTagOf("agent-workspace-os")).toBe("");
     expect(imageTagOf("")).toBe("");
   });
 });
