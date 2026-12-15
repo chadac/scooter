@@ -46,12 +46,24 @@ Where pages go, unless the user's own skills say otherwise:
 
 The sync only adds and overwrites pages:
 
-- Edits made in the wiki don't come back into your file. Before revising a page
-  others may have touched, `wiki_read` it and merge their changes into the file.
 - If someone else made the page's latest revision, your file isn't published over
   it. You get one message with the difference; edit the file into the version you
   want, and your next save replaces the page.
 - Deleting or renaming a file leaves the old page; removing it is a person's call.
+
+## Keeping a local copy: `wiki-sync pull`
+
+Wiki edits don't come into `wiki/` by themselves. Bring them down with:
+
+- `wiki-sync pull` downloads every page and attachment, or `wiki-sync pull
+  Designs` only one folder. It works in any conversation, since it only reads.
+- `wiki-sync diff` shows what a pull would change, without writing anything.
+
+A pull adds new pages and updates files you haven't changed since they last
+synced. Where both you and the wiki changed a file, it keeps yours and prints
+the difference: merge their changes into the file, and your next save replaces
+the page. Pull before searching `wiki/` with grep, and before revising a page
+others may have touched.
 
 Git is for bulk work across many pages. Pass the broker token, which plain git
 doesn't send:

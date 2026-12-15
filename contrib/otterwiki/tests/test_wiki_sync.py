@@ -237,3 +237,124 @@ def test_deleting_the_file_leaves_the_page(env):
     (root / "wiki/Designs/x.md").unlink()
     sync.tick()
     assert "Designs/x" in wiki.pages
+
+
+def test_saving_the_last_published_text_after_a_conflict_goes_over_the_wiki(env):
+    sync, wiki, notes, _, root = env
+    write(root, "wiki/Designs/x.md", "# X\n")
+    sync.tick()
+    wiki.edit("Designs/x", "# X\n\nwiki\n")
+    write(root, "wiki/Designs/x.md", "# X\n\nlocal\n")
+    sync.tick()
+    write(root, "wiki/Designs/x.md", "# X\n")
+    sync.tick()
+    assert wiki.pages["Designs/x"]["content"] == "# X\n" and len(notes) == 1
+
+
+class FakeMirror:
+    """The wiki's git repository: path -> (content, revision)."""
+
+    def __init__(self, files: dict[str, tuple[bytes, str]]) -> None:
+        self.files = files
+        self.fetches = 0
+
+    def fetch(self) -> None:
+        self.fetches += 1
+
+    def tree(self) -> dict[str, str]:
+        return {path: path for path in self.files}
+
+    def revision(self, path: str) -> str:
+        return self.files[path][1]
+
+    def blob(self, blob_id: str) -> bytes:
+        return self.files[blob_id][0]
+
+
+def test_pull_adds_pages_and_attachments(env):
+    sync, _, _, _, root = env
+    mirror = FakeMirror({"Home.md": (b"# Home\n", "r1"), "Home/a.png": (b"png", "r1")})
+    report = sync.pull(mirror)
+    assert report == ["added wiki/Home.md", "added wiki/Home/a.png"]
+    assert (root / "wiki/Home.md").read_bytes() == b"# Home\n"
+    assert (root / "wiki/Home/a.png").read_bytes() == b"png"
+    assert sync.pull(mirror) == []
+
+
+def test_pull_updates_unchanged_files_and_the_next_save_builds_on_it(env):
+    sync, wiki, notes, _, root = env
+    write(root, "wiki/Designs/x.md", "# X\n")
+    sync.tick()
+    rev = wiki.edit("Designs/x", "# X\n\nwiki\n")
+    report = sync.pull(FakeMirror({"Designs/x.md": (b"# X\n\nwiki\n", rev)}))
+    assert report == ["updated wiki/Designs/x.md"]
+    assert (root / "wiki/Designs/x.md").read_text() == "# X\n\nwiki\n"
+    sync.tick()
+    assert wiki.puts == 1
+    write(root, "wiki/Designs/x.md", "# X\n\nwiki\nlocal\n")
+    sync.tick()
+    assert wiki.pages["Designs/x"]["content"] == "# X\n\nwiki\nlocal\n" and notes == []
+
+
+def test_pull_leaves_pages_the_wiki_has_not_changed_since_publishing(env):
+    sync, wiki, _, _, root = env
+    write(root, "wiki/Designs/b.md", "# B\n")
+    write(root, "wiki/Designs/x.md", "[b](b.md)\n")
+    sync.tick()
+    page = wiki.pages["Designs/x"]
+    assert sync.pull(FakeMirror({"Designs/x.md": (page["content"].encode(), page["revision"])})) == []
+    assert (root / "wiki/Designs/x.md").read_text() == "[b](b.md)\n"
+
+
+def test_pull_keeps_local_edits_and_shows_the_diff(env):
+    sync, wiki, notes, _, root = env
+    write(root, "wiki/Designs/x.md", "# X\n")
+    sync.tick()
+    rev = wiki.edit("Designs/x", "# X\n\nwiki\n")
+    write(root, "wiki/Designs/x.md", "# X\n\nlocal\n")
+    [line] = sync.pull(FakeMirror({"Designs/x.md": (b"# X\n\nwiki\n", rev)}))
+    assert line.startswith("kept wiki/Designs/x.md") and "-wiki\n+local" in line
+    assert (root / "wiki/Designs/x.md").read_text() == "# X\n\nlocal\n"
+    sync.tick()
+    assert wiki.pages["Designs/x"]["content"] == "# X\n\nwiki\n" and notes == []
+    write(root, "wiki/Designs/x.md", "# X\n\nwiki\nlocal\n")
+    sync.tick()
+    assert wiki.pages["Designs/x"]["content"] == "# X\n\nwiki\nlocal\n"
+
+
+def test_diff_writes_nothing_and_shows_updates(env):
+    sync, wiki, _, _, root = env
+    write(root, "wiki/Designs/x.md", "# X\n")
+    sync.tick()
+    rev = wiki.edit("Designs/x", "# X\n\nwiki\n")
+    mirror = FakeMirror({"Designs/x.md": (b"# X\n\nwiki\n", rev), "Home.md": (b"home\n", "r1")})
+    report = sync.pull(mirror, write=False)
+    assert report[0].startswith("updated wiki/Designs/x.md") and "+wiki" in report[0]
+    assert report[1] == "added wiki/Home.md"
+    assert (root / "wiki/Designs/x.md").read_text() == "# X\n" and not (root / "wiki/Home.md").exists()
+    assert len(sync.pull(mirror, write=False)) == 2
+
+
+def test_pull_takes_only_the_folder_asked_for(env):
+    sync, _, _, _, root = env
+    mirror = FakeMirror({"Designs/x.md": (b"x\n", "r1"), "Designs.md": (b"d\n", "r1"), "Home.md": (b"h\n", "r1")})
+    assert sync.pull(mirror, "Designs") == ["added wiki/Designs.md", "added wiki/Designs/x.md"]
+
+
+def test_mirror_reads_a_real_git_repository(env, tmp_path):
+    import subprocess
+    sync, _, _, _, root = env
+    remote = tmp_path / "remote" / "otterwiki"
+    (remote / "Designs").mkdir(parents=True)
+    (remote / "Designs" / "x.md").write_text("# X\n")
+    git = ["git", "-C", str(remote), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(remote)], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    token = tmp_path / "token"
+    token.write_text("t")
+    cfg = ws.Config(**{**sync.cfg.__dict__, "broker_url": f"file://{tmp_path}/remote", "token_path": str(token)})
+    mirror = ws.Mirror(cfg)
+    assert sync.pull(mirror) == ["added wiki/Designs/x.md"]
+    head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert sync.state["files"]["wiki/Designs/x.md"]["revision"] == head

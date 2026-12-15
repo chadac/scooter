@@ -3,21 +3,29 @@
 `wiki/<path>.md` is the page `<path>`, so `wiki/Designs/2026-12/x.md` is `Designs/2026-12/x`;
 where pages go is the writer's choice (the otterwiki skill says what to use). A file is
 published once it has been quiet for a while, through the broker's `/otterwiki/*`, so its
-owner is the author. Nothing comes back from the wiki and nothing is deleted. A page someone
-else edited last is not overwritten: the agent is told once, and its next save goes over it.
+owner is the author. Nothing is deleted. A page someone else edited last is not overwritten:
+the agent is told once, and its next save goes over it.
+
+Wiki edits come down only when asked: `wiki-sync pull [folder]` fetches the wiki's git
+repository (read-only) and updates the files nobody changed here; where both sides changed it
+keeps the file and prints the diff. `wiki-sync diff [folder]` shows the same without writing.
 
 Standard library only: it runs on the sandbox's plain python3.
 """
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 import difflib
+import fcntl
 import hashlib
 import json
 import logging
 import os
 import re
 import signal
+import subprocess
 import sys
 import time
 import urllib.error
@@ -58,6 +66,10 @@ class Config:
     @property
     def state_path(self) -> Path:
         return self.root / ".wiki-sync.json"
+
+    @property
+    def git_dir(self) -> Path:
+        return self.root / ".wiki-sync.git"
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -144,6 +156,53 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class Mirror:
+    """A read-only copy of the wiki's git repository, fetched through the broker."""
+
+    REF = "refs/heads/wiki"
+
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.dir = cfg.git_dir
+
+    def git(self, *args: str, env: dict[str, str] | None = None) -> bytes:
+        try:
+            return subprocess.run(
+                ["git", "--git-dir", str(self.dir), *args], capture_output=True, check=True,
+                env={**os.environ, **(env or {})},
+            ).stdout
+        except subprocess.CalledProcessError as e:
+            raise WikiError(0, f"git {args[0]}: {e.stderr.decode(errors='replace').strip()}") from e
+
+    def fetch(self) -> None:
+        if not self.dir.is_dir():
+            subprocess.run(["git", "init", "-q", "--bare", str(self.dir)], check=True)
+        try:
+            token = Path(self.cfg.token_path).read_text().strip()
+        except OSError as e:
+            raise WikiError(0, f"no broker token: {e}") from e
+        # Config from the environment keeps the token out of argv.
+        auth = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader",
+                "GIT_CONFIG_VALUE_0": f"Authorization: Bearer {token}"}
+        self.git("fetch", "-q", "--no-tags", f"{self.cfg.broker_url}/otterwiki/.git", f"+HEAD:{self.REF}", env=auth)
+
+    def tree(self) -> dict[str, str]:
+        """Every file in the wiki: path -> blob id."""
+        out = {}
+        for item in self.git("ls-tree", "-r", "-z", self.REF).split(b"\0"):
+            if item:
+                meta, _, path = item.partition(b"\t")
+                out[path.decode()] = meta.split()[2].decode()
+        return out
+
+    def revision(self, path: str) -> str:
+        """The page revision, as the API reports it: the last commit that touched the file."""
+        return self.git("log", "-1", "--format=%H", self.REF, "--", path).decode().strip()
+
+    def blob(self, blob_id: str) -> bytes:
+        return self.git("cat-file", "blob", blob_id)
+
+
 @dataclass
 class Rendered:
     content: str
@@ -157,8 +216,8 @@ class Sync:
         self.wiki = wiki
         self.notify = notify or (lambda text: None)
         self.clock = clock
-        self.state = self._load()
         self._saved = ""
+        self.state = self._load()
         self.blocked_until = 0.0
         self.ready = False
 
@@ -170,7 +229,19 @@ class Sync:
         except (OSError, ValueError):
             state = {}
         state.setdefault("files", {})
+        self._saved = json.dumps(state, indent=1, sort_keys=True)
         return state
+
+    @contextlib.contextmanager
+    def _locked(self):
+        """The state, fresh from disk and saved after, so `pull` and the service don't clobber each other."""
+        with open(self.cfg.root / ".wiki-sync.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.state = self._load()
+            try:
+                yield
+            finally:
+                self._save()
 
     def _save(self) -> None:
         doc = json.dumps(self.state, indent=1, sort_keys=True)
@@ -245,8 +316,9 @@ class Sync:
                 if "WRITE" not in self.wiki.permissions():
                     raise WikiError(403, "the conversation's owner cannot edit the wiki")
                 self.ready = True
-            for rel in self.files():
-                self._one(rel, now, flush=flush)
+            with self._locked():
+                for rel in self.files():
+                    self._one(rel, now, flush=flush)
         except WikiError as e:
             if e.status in (401, 403, 404):
                 # No wiki here, not the owner's private conversation, or the owner can't write.
@@ -257,8 +329,6 @@ class Sync:
                 return
             logger.warning("wiki sync pass failed: %s", e)
             return
-        finally:
-            self._save()
         self.blocked_until = 0.0
 
     def _one(self, rel: str, now: float, *, flush: bool) -> None:
@@ -266,7 +336,8 @@ class Sync:
         raw = path.read_bytes()
         local_hash = digest(raw)
         entry = self.state["files"].get(rel) or {}
-        if entry.get("hash") == local_hash or entry.get("conflict_hash") == local_hash:
+        # After a conflict any new save goes over the wiki, even one back to the last published text.
+        if local_hash == (entry.get("conflict_hash") if entry.get("conflict") else entry.get("hash")):
             return
         if not flush and now - path.stat().st_mtime < self.cfg.quiet:
             return
@@ -325,6 +396,65 @@ class Sync:
         )
 
 
+    # --- pulling ------------------------------------------------------------------
+
+    def pull(self, mirror: Mirror, prefix: str = "", *, write: bool = True) -> list[str]:
+        """Brings wiki changes into the folder; returns what changed, with diffs where both sides did."""
+        mirror.fetch()
+        prefix = prefix.strip("/")
+        report = []
+        with self._locked():
+            for path, blob_id in sorted(mirror.tree().items()):
+                inside = not prefix or path == f"{prefix}.md" or path.startswith(f"{prefix}/")
+                if not inside or any(p.startswith(".") for p in path.split("/")):
+                    continue
+                rel = f"{self.cfg.folder}/{path}"
+                entry = self.state["files"].get(rel) or {}
+                revision = mirror.revision(path)
+                if entry.get("revision") == revision:
+                    continue  # The wiki hasn't changed since this file last synced.
+                theirs = mirror.blob(blob_id)
+                local = self.cfg.root / rel
+                ours = local.read_bytes() if local.is_file() else None
+                if ours is not None and (ours == theirs or _same_text(ours, theirs, path)):
+                    entry.update(hash=digest(ours), revision=revision)
+                    self.state["files"][rel] = entry
+                    continue
+                if ours is not None and (entry.get("conflict") or entry.get("hash") != digest(ours)):
+                    report.append(f"kept {rel}: changed here and in the wiki; merge by hand, and your "
+                                  f"next save replaces the page\n{_diff(theirs, ours, path, revision, rel)}")
+                    if write:
+                        entry.update(conflict=revision, conflict_hash=digest(ours))
+                        self.state["files"][rel] = entry
+                    continue
+                verb = "added" if ours is None else "updated"
+                report.append(f"{verb} {rel}" + ("" if write or ours is None else f"\n{_diff(ours, theirs, rel, '', path)}"))
+                if write:
+                    local.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = local.with_name(f".{local.name}.wiki-sync")
+                    tmp.write_bytes(theirs)
+                    tmp.replace(local)
+                    entry.pop("conflict", None)
+                    entry.pop("conflict_hash", None)
+                    entry.update(hash=digest(theirs), revision=revision)
+                    self.state["files"][rel] = entry
+        return report
+
+
+def _same_text(a: bytes, b: bytes, path: str) -> bool:
+    return path.endswith(".md") and normalize(a.decode(errors="replace")) == normalize(b.decode(errors="replace"))
+
+
+def _diff(old: bytes, new: bytes, old_name: str, old_rev: str, new_name: str) -> str:
+    if not (old_name.endswith(".md") or new_name.endswith(".md")):
+        return "(binary)\n"
+    label = f"wiki {old_name}@{old_rev[:8]}" if old_rev else old_name
+    return "".join(difflib.unified_diff(
+        old.decode(errors="replace").splitlines(keepends=True), new.decode(errors="replace").splitlines(keepends=True),
+        label, new_name if old_rev else f"wiki {new_name}",
+    ))
+
+
 class SelfNotifier:
     """Wakes the agent with a message, as a files-viewer remark does."""
 
@@ -349,9 +479,29 @@ class SelfNotifier:
             logger.warning("waking the agent failed: %s", e)
 
 
-def main() -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="wiki-sync", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("serve", help="publish the folder as it changes (the default)")
+    for name, text in (("pull", "bring wiki changes into the folder"), ("diff", "show what pull would change")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("folder", nargs="?", default="", help="only pages under this wiki folder, e.g. Designs")
+    args = parser.parse_args(argv)
     cfg = Config.from_env()
+    if args.cmd in ("pull", "diff"):
+        logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s", stream=sys.stderr)
+        if not cfg.broker_url:
+            print("wiki-sync: no BROKER_URL, so there is no wiki to pull from", file=sys.stderr)
+            return 1
+        sync = Sync(cfg, Wiki(cfg.broker_url, cfg.token_path))
+        try:
+            report = sync.pull(Mirror(cfg), args.folder, write=args.cmd == "pull")
+        except WikiError as e:
+            print(f"wiki-sync: {e}", file=sys.stderr)
+            return 1
+        print("\n".join(report) if report else f"{cfg.folder}/ is up to date with the wiki")
+        return 0
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
     if not cfg.broker_url:
         logger.info("no BROKER_URL; wiki sync is off")
         signal.pause()
