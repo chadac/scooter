@@ -5,7 +5,7 @@
  * conversation-router, fakeAgent), a conversation posted through the front-door `agent-host`
  * Service must get a `conversations` row assigned a host pod (host_pod) that has a routing
  * address (its pod IP). The workflow deploys the platform before running this; the
- * spec talks to the already-live `agent-sandbox` namespace and is gated on RUN_CLUSTER_TESTS=1.
+ * spec talks to the already-live `scooter` namespace and is gated on RUN_CLUSTER_TESTS=1.
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
@@ -15,7 +15,7 @@ import { waitForConversationRow } from "../support/conversationRow.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 
-const NS = process.env.PLATFORM_NS ?? "agent-sandbox";
+const NS = process.env.PLATFORM_NS ?? "scooter";
 // The public front door (Service `agent-host`, fronting the router), the same path the UI, broker and webhooks use.
 const AGENT_HOST = `http://agent-host.${NS}.svc.cluster.local:8080`;
 

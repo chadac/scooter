@@ -23,8 +23,8 @@ async def authenticate(token: str) -> Identity:
         raise ProxyAuthError(407, "unknown sandbox token")
     return Identity(
         conversation_id="forge01",
-        namespace="agent-sandbox",
-        service_account="system:serviceaccount:agent-sandbox:sandbox-forge01",
+        namespace="scooter",
+        service_account="system:serviceaccount:scooter:sandbox-forge01",
     )
 
 

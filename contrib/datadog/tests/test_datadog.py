@@ -12,7 +12,7 @@ from scooter_contrib_datadog.datadog_keys import DatadogKeysSource
 
 
 def _identity() -> Identity:
-    return Identity("conv1", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv1")
+    return Identity("conv1", "scooter", "system:serviceaccount:scooter:sandbox-conv1")
 
 
 @pytest.fixture(autouse=True)

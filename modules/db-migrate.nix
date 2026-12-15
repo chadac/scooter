@@ -161,7 +161,7 @@ in
         name = jobName;
         namespace = ns;
         labels = jobLabels;
-        annotations."agent-sandbox/migrates" = lib.concatStringsSep "," (map (t: t.db) targets);
+        annotations."scooter.io/migrates" = lib.concatStringsSep "," (map (t: t.db) targets);
       };
       spec = jobSpec;
     };

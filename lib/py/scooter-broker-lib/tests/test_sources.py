@@ -11,7 +11,7 @@ from scooter_broker_lib.types import Identity
 
 
 def _identity() -> Identity:
-    return Identity("conv1", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv1")
+    return Identity("conv1", "scooter", "system:serviceaccount:scooter:sandbox-conv1")
 
 
 def _req() -> httpx.Request:

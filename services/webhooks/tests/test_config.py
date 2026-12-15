@@ -47,7 +47,7 @@ def test_webhooks_keeps_its_in_cluster_agent_host_default(monkeypatch):
 
     assert (
         WebhooksSettings().agent_host_url
-        == "http://agent-host.agent-sandbox.svc.cluster.local:8080"
+        == "http://agent-host.scooter.svc.cluster.local:8080"
     )
 
 

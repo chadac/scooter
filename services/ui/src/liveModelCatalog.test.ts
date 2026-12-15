@@ -1,7 +1,7 @@
 // The deployed catalog, through the same helpers the picker renders with.
 //
 // Refresh the fixture:
-//   kubectl get deploy -n agent-sandbox agent-host -o json \
+//   kubectl get deploy -n scooter agent-host -o json \
 //     | jq -r '.spec.template.spec.containers[0].env[]
 //              | select(.name=="AGENT_MODELS_JSON") | .value' \
 //     | jq -S . > services/ui/src/__fixtures__/live-model-catalog.json

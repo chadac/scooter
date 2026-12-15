@@ -65,8 +65,8 @@ class FakeIam(IamProvisioner):
 
 def _identity(cid: str):
     return lambda: Identity(
-        conversation_id=cid, namespace="agent-sandbox",
-        service_account=f"system:serviceaccount:agent-sandbox:sandbox-{cid}",
+        conversation_id=cid, namespace="scooter",
+        service_account=f"system:serviceaccount:scooter:sandbox-{cid}",
     )
 
 
@@ -268,7 +268,7 @@ def test_approve_requires_approver_identity(tmp_path):
         assert client.post(f"/aws/aws/{rid}/approve").status_code == 403
 
         app.dependency_overrides[authenticate] = lambda: Identity(
-            conversation_id="", namespace="agent-sandbox",
+            conversation_id="", namespace="scooter",
             service_account="system:serviceaccount:agent-manager:agent-host", is_approver=True,
         )
         assert client.post(f"/aws/aws/{rid}/approve").status_code == 200

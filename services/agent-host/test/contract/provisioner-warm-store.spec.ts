@@ -141,7 +141,7 @@ describe("overlay PVC storage class", () => {
 
 });
 
-describe("volumeClaims (SANDBOX_VOLUME_CLAIMS)", () => {
+describe("volumeClaims (WORKSPACE_VOLUME_CLAIMS)", () => {
   type Claim = { metadata: { name: string; labels?: Record<string, string> }; spec: Record<string, unknown> };
   const vct = (deploy: Record<string, unknown>) =>
     (sandboxManifest("abc", "conv-abc", "sa", "img:t", "ns", "aud", "10Gi", true, { overlayStore: true, ...deploy }) as {

@@ -18,7 +18,7 @@ from broker.core import auth as auth_mod
 from broker.core.conv_token import CONV_TOKEN_AUDIENCE, CONV_TOKEN_ISSUER
 
 SECRET = "mcp-test-secret"
-AGENT_HOST = "system:serviceaccount:agent-sandbox:agent-host"
+AGENT_HOST = "system:serviceaccount:scooter:agent-host"
 
 
 class _User:
@@ -61,7 +61,7 @@ def _conv_token(conversation_id: str, *, secret: str = SECRET, owner: str | None
 
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch):
-    monkeypatch.setattr(auth_mod.settings, "sandbox_namespace", "agent-sandbox")
+    monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
     monkeypatch.setattr(auth_mod.settings, "mcp_caller_service_accounts", AGENT_HOST)
     monkeypatch.setattr(auth_mod.settings, "conv_token_secret", SECRET)
 
@@ -118,7 +118,7 @@ async def test_the_refusal_does_not_say_WHY(_as):
 
 async def test_a_non_allowlisted_sa_cannot_use_a_conversation_token(_as):
     """A valid conversation token is not enough on its own: a sandbox SA for conv-a presenting a good token for conv-b must not become conv-b."""
-    _as("system:serviceaccount:agent-sandbox:sandbox-conv-a")
+    _as("system:serviceaccount:scooter:sandbox-conv-a")
     with pytest.raises(HTTPException) as e:
         await auth_mod.authenticate_mcp(_request(_conv_token("conv-b")))
     assert e.value.status_code == 403
@@ -148,14 +148,14 @@ async def test_fails_closed_when_no_conv_token_secret_is_configured(_as, monkeyp
 
 async def test_a_sandbox_sa_resolves_from_its_own_name(_as):
     """No conversation token is needed, since the SA name already binds it to one conversation."""
-    _as("system:serviceaccount:agent-sandbox:sandbox-conv-9")
+    _as("system:serviceaccount:scooter:sandbox-conv-9")
     identity = await auth_mod.authenticate_mcp(_request())
     assert identity.conversation_id == "conv-9"
     assert identity.owner is None
 
 
 async def test_a_sandbox_may_present_a_matching_conversation_token(_as):
-    _as("system:serviceaccount:agent-sandbox:sandbox-conv-9")
+    _as("system:serviceaccount:scooter:sandbox-conv-9")
     identity = await auth_mod.authenticate_mcp(_request(_conv_token("conv-9")))
     assert identity.conversation_id == "conv-9"
 
@@ -219,6 +219,6 @@ async def test_rest_approver_alone_cannot_act_as_a_conversation(_as, monkeypatch
 
 async def test_rest_sandbox_conversation_token_is_ignored(_as):
     """A sandbox's identity is its SA name; a token for another conversation changes nothing."""
-    _as("system:serviceaccount:agent-sandbox:sandbox-conv-a")
+    _as("system:serviceaccount:scooter:sandbox-conv-a")
     identity = await auth_mod.authenticate(_request(_conv_token("conv-b")))
     assert identity.conversation_id != "conv-b"

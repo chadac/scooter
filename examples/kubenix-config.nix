@@ -8,11 +8,11 @@
 {
   # No platform.nix import: evalPlatform supplies it.
 
-  kubenix.project = "agent-sandbox";
+  kubenix.project = "scooter";
   kubernetes.version = "1.31";
 
   scooter = {
-    namespace = "agent-sandbox";
+    namespace = "scooter";
 
     # The HS256 key for conversation tokens, created out-of-band with
     # `kubectl create secret generic agent-conv-token-secret --from-literal=secret=$(openssl rand -hex 32)`.

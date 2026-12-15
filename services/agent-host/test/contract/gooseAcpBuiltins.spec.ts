@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { configFromEnv } from "../../src/index.js";
 
-const KEYS = ["GOOSE_BIN", "FAKE_SANDBOX", "KUBERNETES_SERVICE_HOST"] as const;
+const KEYS = ["GOOSE_BIN", "FAKE_WORKSPACE", "KUBERNETES_SERVICE_HOST"] as const;
 let saved: Record<string, string | undefined>;
 
 beforeEach(() => {

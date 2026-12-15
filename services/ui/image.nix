@@ -24,7 +24,7 @@ let
     exec ${pkgs.nginx}/bin/nginx -c /tmp/nginx.conf -g 'daemon off;'
   '';
   image = n2c.buildImage {
-    name = "agent-sandbox-ui";
+    name = "agent-ui";
     tag = "latest";
     # Keeps nginx and the static build in separate layers.
     maxLayers = 25;

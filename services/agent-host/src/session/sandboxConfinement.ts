@@ -26,9 +26,9 @@ export async function checkSandboxConfinement(o: {
   if (!o.userNamespace) {
     if (o.allowUnconfined) return;
     throw new SandboxConfinementError(
-      "refusing to start: SANDBOX_USER_NAMESPACE is off, so every sandbox would hold CAP_SYS_ADMIN " +
+      "refusing to start: WORKSPACE_USER_NAMESPACE is off, so every sandbox would hold CAP_SYS_ADMIN " +
         "in the host user namespace (node root). Set scooter.sandboxUserNamespace (with " +
-        "scooter.sandboxRuntimeClass), or scooter.allowUnconfinedSandbox (SANDBOX_ALLOW_UNCONFINED=1) " +
+        "scooter.sandboxRuntimeClass), or scooter.allowUnconfinedSandbox (WORKSPACE_ALLOW_UNCONFINED=1) " +
         "to accept the risk.",
     );
   }

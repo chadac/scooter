@@ -10,7 +10,7 @@ from scooter_lib.svcauth import (
     CACHE_TTL_S, AuthError, Policy, Review, TokenSource, Verifier, bearer_token, parse_allowlist, sandbox_id,
 )
 
-NS = "agent-sandbox"
+NS = "scooter"
 WEBHOOKS = f"system:serviceaccount:{NS}:agent-webhooks"
 BROKER = f"system:serviceaccount:{NS}:agent-broker"
 SANDBOX = f"system:serviceaccount:{NS}:sandbox-abc123"
@@ -32,7 +32,7 @@ def _auth(token: str, **extra: str) -> dict[str, str]:
     return {"authorization": f"Bearer {token}", **extra}
 
 
-POLICY = Policy(services=parse_allowlist(BROKER), asserters=parse_allowlist(WEBHOOKS), sandbox_namespace=NS)
+POLICY = Policy(services=parse_allowlist(BROKER), asserters=parse_allowlist(WEBHOOKS), workspace_namespace=NS)
 USER = {"x-scooter-user": "chadac", "x-scooter-user-email": "c@example.com"}
 
 

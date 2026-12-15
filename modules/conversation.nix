@@ -50,7 +50,7 @@ let
           containers = [{
             name = "sandbox";
             image = workspaceImage;
-            # Mirrors the platform pullPolicy the agent-host provisioner reads from SANDBOX_PULL_POLICY.
+            # Mirrors the platform pullPolicy the agent-host provisioner reads from WORKSPACE_PULL_POLICY.
             imagePullPolicy = cfg.pullPolicy;
             resources = workspaceResources;
             ports = [{ containerPort = 8888; }];

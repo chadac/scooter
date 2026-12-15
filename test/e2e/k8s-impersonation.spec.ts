@@ -1,7 +1,7 @@
 // contribs: k8s
 /**
  * The k8s contrib's writes and exec run as an impersonated user, on a real cluster. The
- * e2e render's broker holds only `view`, and `scooter-k8s` holds `edit` in agent-sandbox
+ * e2e render's broker holds only `view`, and `scooter-k8s` holds `edit` in the scooter namespace
  * (.github/deployment/test-platform.nix). So an approved write that lands, or an exec that
  * answers, proves it ran as `scooter-k8s`. The rollout hook makes the tool calls from the
  * conversation's own sandbox, with its own token, and reads the cluster back.

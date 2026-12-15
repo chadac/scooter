@@ -14,7 +14,7 @@ maybe("warm-pool fast path", () => {
   let cluster: Cluster;
 
   beforeAll(async () => {
-    cluster = await withCluster({ installController: true, namespace: "agent-sandbox-test" });
+    cluster = await withCluster({ installController: true, namespace: "scooter-test" });
     await cluster.apply({ __warmPool: { name: "generic", replicas: 2 } });
     await cluster.waitFor("SandboxWarmPool", "generic", (p: any) => (p.status?.availableReplicas ?? 0) >= 1, 180_000);
   });

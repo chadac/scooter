@@ -19,7 +19,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 
-const NS = "agent-sandbox";
+const NS = "scooter";
 const MIRROR_PVC = "agent-host-history";
 const SEEDER = "backfill-seeder";
 const SEEDER_IMAGE = "busybox:1.36";

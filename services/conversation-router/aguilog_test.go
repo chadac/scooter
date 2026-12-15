@@ -10,7 +10,7 @@ import (
 // A prompt that commits a 200 and streams nothing must read differently from one that
 // streamed events, and the line must say whether it went to the owner or the Service.
 func TestServeAguiLoggedRecordsRouteAndBytes(t *testing.T) {
-	fallback, _ := neturl.Parse("http://agent-host-pods.agent-sandbox.svc:8080")
+	fallback, _ := neturl.Parse("http://agent-host-pods.scooter.svc:8080")
 	owner, _ := neturl.Parse("http://10.42.0.7:8080")
 
 	cases := []struct {

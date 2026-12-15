@@ -60,7 +60,7 @@ class WebhooksSettings(ScooterBaseSettings):
     """Settings specific to the webhooks service."""
 
     # Overrides the lib's "" default, which means "auto-linking off" to the broker but a misconfiguration here.
-    agent_host_url: str = "http://agent-host.agent-sandbox.svc.cluster.local:8080"
+    agent_host_url: str = "http://agent-host.scooter.svc.cluster.local:8080"
 
     # Root log level, from LOG_LEVEL.
     log_level: str = "INFO"

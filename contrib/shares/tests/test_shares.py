@@ -18,8 +18,8 @@ from scooter_contrib_shares.transport import _DEFAULT_FAVICON_LINK, create_share
 
 
 def _identity(conv: str) -> Identity:
-    return Identity(conversation_id=conv, namespace="agent-sandbox",
-                    service_account=f"system:serviceaccount:agent-sandbox:sandbox-{conv}")
+    return Identity(conversation_id=conv, namespace="scooter",
+                    service_account=f"system:serviceaccount:scooter:sandbox-{conv}")
 
 
 @pytest.fixture
@@ -196,8 +196,8 @@ def _relay_client(store, relayed_user="alice"):
     """The agent-host relaying a UI request, as the broker core authenticates it."""
     app = FastAPI()
     host = Identity(
-        conversation_id="", namespace="agent-sandbox",
-        service_account="system:serviceaccount:agent-sandbox:agent-host", relayed_user=relayed_user,
+        conversation_id="", namespace="scooter",
+        service_account="system:serviceaccount:scooter:agent-host", relayed_user=relayed_user,
     )
     app.include_router(create_shares_router(
         store, authed=lambda: host, public_base_url="https://scooter.example.com",

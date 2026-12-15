@@ -12,7 +12,7 @@ from scooter_contrib_grafana.broker_provider import grafana
 
 
 def _identity() -> Identity:
-    return Identity("conv1", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv1")
+    return Identity("conv1", "scooter", "system:serviceaccount:scooter:sandbox-conv1")
 
 
 @pytest.fixture(autouse=True)

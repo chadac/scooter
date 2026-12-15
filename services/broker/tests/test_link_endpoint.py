@@ -14,8 +14,8 @@ from scooter_broker_lib.types import Identity
 def _fake_identity() -> Identity:
     return Identity(
         conversation_id="conv-link1",
-        namespace="agent-sandbox",
-        service_account="system:serviceaccount:agent-sandbox:sandbox-conv-link1",
+        namespace="scooter",
+        service_account="system:serviceaccount:scooter:sandbox-conv-link1",
     )
 
 

@@ -10,7 +10,7 @@ from scooter_broker_lib.types import Identity
 
 
 def _identity() -> Identity:
-    return Identity("conv1", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv1")
+    return Identity("conv1", "scooter", "system:serviceaccount:scooter:sandbox-conv1")
 
 
 def _rsa_key() -> str:
@@ -138,7 +138,7 @@ async def test_ownerless_call_follows_the_conversation(github):
     await src.get(_identity(), _req("chadac-me/scooter"))
     cred = await src.get(_identity(), _req(variables={"input": {"repositoryId": "R_x"}}))
     assert cred.value == "tok-202"
-    other = Identity("conv2", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv2")
+    other = Identity("conv2", "scooter", "system:serviceaccount:scooter:sandbox-conv2")
     assert (await src.get(other, None)).value == "tok-101", "another conversation keeps the default"
 
 

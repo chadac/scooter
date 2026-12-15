@@ -29,8 +29,8 @@ async def authenticate() -> Identity:  # pragma: no cover
 def _identity(conv: str) -> Identity:
     return Identity(
         conversation_id=conv,
-        namespace="agent-sandbox",
-        service_account=f"system:serviceaccount:agent-sandbox:sandbox-{conv}",
+        namespace="scooter",
+        service_account=f"system:serviceaccount:scooter:sandbox-{conv}",
     )
 
 

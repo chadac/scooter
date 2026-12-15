@@ -14,8 +14,8 @@ import {
   type CallerVerdict,
 } from "../../src/auth/callerAuth.js";
 
-const ROUTER = "system:serviceaccount:agent-sandbox:conversation-router";
-const SANDBOX = "system:serviceaccount:agent-sandbox:sandbox-abc";
+const ROUTER = "system:serviceaccount:scooter:conversation-router";
+const SANDBOX = "system:serviceaccount:scooter:sandbox-abc";
 
 /** An unsigned JWT-shaped token expiring at `expSec`; the fake reviewer decides validity. */
 function token(name: string, expSec = 2_000_000_000): string {

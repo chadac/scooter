@@ -34,7 +34,7 @@ INFO = {
     "private_key_id": "kid123",
     "token_uri": "https://oauth2.googleapis.com/token",
 }
-IDENT = Identity("conv1", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv1")
+IDENT = Identity("conv1", "scooter", "system:serviceaccount:scooter:sandbox-conv1")
 
 
 @pytest.fixture(autouse=True)

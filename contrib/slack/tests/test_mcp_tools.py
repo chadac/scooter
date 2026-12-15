@@ -36,8 +36,8 @@ def _ctx(*, links: list[dict] | None = None, response: httpx.Response | None = N
     return ToolContext(
         identity=Identity(
             conversation_id="conv-1",
-            namespace="agent-sandbox",
-            service_account="system:serviceaccount:agent-sandbox:agent-host",
+            namespace="scooter",
+            service_account="system:serviceaccount:scooter:agent-host",
         ),
         provider=Provider(name="slack", transports=[]),
         upstream=FakeUpstream(response or httpx.Response(200, json={"ok": True})),

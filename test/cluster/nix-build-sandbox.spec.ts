@@ -10,10 +10,10 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-workspace-os:latest";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_OS_IMAGE ?? "agent-workspace-os:latest";
 /** RuntimeClass for the pod; empty runs the cluster default runtime. */
-const RUNTIME_CLASS = process.env.SANDBOX_RUNTIME_CLASS ?? "crun";
+const RUNTIME_CLASS = process.env.WORKSPACE_RUNTIME_CLASS ?? "crun";
 /** Per-runtime pod name, so runs under different runtimes do not collide. */
 const POD = `nix-build-sandbox-${RUNTIME_CLASS || "default"}`;
 const SELECTOR = `app=${POD}`;

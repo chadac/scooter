@@ -12,7 +12,7 @@ from fastapi import Depends
 from broker.core import auth as auth_mod
 from broker.core.app import create_app
 
-SANDBOX_SA = "system:serviceaccount:agent-sandbox:sandbox-abc"
+SANDBOX_SA = "system:serviceaccount:scooter:sandbox-abc"
 
 
 class _User:
@@ -44,7 +44,7 @@ class _SlowApi:
 def slow_api(monkeypatch):
     api = _SlowApi(delay=1.5)
     monkeypatch.setattr(auth_mod, "_api", lambda: api)
-    monkeypatch.setattr(auth_mod.settings, "sandbox_namespace", "agent-sandbox")
+    monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
     return api
 
 

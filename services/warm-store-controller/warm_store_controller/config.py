@@ -2,8 +2,31 @@
 
 from __future__ import annotations
 
+import logging
 import os
+from collections.abc import MutableMapping
 from dataclasses import dataclass, field
+
+
+# TODO(remove next release): pre-rename env var names, old -> new.
+_RENAMED_ENV = {
+    "SANDBOX_IMAGE": "WORKSPACE_IMAGE",
+    "SANDBOX_IMAGE_TAG": "WORKSPACE_IMAGE_TAG",
+    "SANDBOX_RUNTIME_CLASS": "WORKSPACE_RUNTIME_CLASS",
+    "SANDBOX_USER_NAMESPACE": "WORKSPACE_USER_NAMESPACE",
+}
+
+
+def adopt_legacy_env(environ: MutableMapping[str, str]) -> list[str]:
+    """Copy each set old env var to its unset new name; return the old names used."""
+    used = [old for old, new in _RENAMED_ENV.items() if old in environ and new not in environ]
+    for old in used:
+        environ[_RENAMED_ENV[old]] = environ[old]
+    if used:
+        logging.getLogger(__name__).warning(
+            "env vars set under their old SANDBOX_* names, which stop working next release: %s",
+            ", ".join(f"{o} -> {_RENAMED_ENV[o]}" for o in used))
+    return used
 
 
 @dataclass
@@ -29,7 +52,7 @@ class Config:
     :param allowed_subjects: usernames TokenReview must return for a caller.
     """
 
-    namespace: str = "agent-sandbox"
+    namespace: str = "scooter"
     current_image_tag: str = ""
     pool_storage_class: str = ""
     min_warm: int = 1
@@ -58,15 +81,16 @@ class Config:
 
     @classmethod
     def from_env(cls) -> "Config":
+        adopt_legacy_env(os.environ)
         env = os.environ.get
-        sandbox_image = env("SANDBOX_IMAGE", "")
-        # Derived from SANDBOX_IMAGE, the ref the provisioner tags reservations with.
+        sandbox_image = env("WORKSPACE_IMAGE", "")
+        # Derived from WORKSPACE_IMAGE, the ref the provisioner tags reservations with.
         from .k8s import _tag_of
-        namespace = env("NAMESPACE", "agent-sandbox")
+        namespace = env("NAMESPACE", "scooter")
         subjects = env("WARM_STORE_ALLOWED_SUBJECTS", f"system:serviceaccount:{namespace}:agent-host")
         return cls(
             namespace=namespace,
-            current_image_tag=env("SANDBOX_IMAGE_TAG", "") or _tag_of(sandbox_image),
+            current_image_tag=env("WORKSPACE_IMAGE_TAG", "") or _tag_of(sandbox_image),
             pool_storage_class=env("WARM_STORE_STORAGE_CLASS", ""),
             min_warm=int(env("WARM_STORE_MIN_WARM", "1")),
             max_warm=int(env("WARM_STORE_MAX_WARM", "8")),
@@ -82,8 +106,8 @@ class Config:
             warm_job_image=sandbox_image,
             warm_golden_expr=env("WARM_STORE_GOLDEN_EXPR", ""),
             overlay_storage=env("WARM_STORE_STORAGE", "20Gi"),
-            runtime_class=env("SANDBOX_RUNTIME_CLASS", ""),
-            user_namespace=env("SANDBOX_USER_NAMESPACE", "") == "1",
+            runtime_class=env("WORKSPACE_RUNTIME_CLASS", ""),
+            user_namespace=env("WORKSPACE_USER_NAMESPACE", "") == "1",
             reconcile_interval=float(env("RECONCILE_INTERVAL_SECONDS", "10")),
             lease_seconds=int(env("LEASE_DURATION_SECONDS", "30")),
             lease_name=env("LEASE_NAME", "warm-store-controller-leader"),
