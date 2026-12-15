@@ -196,7 +196,7 @@ agent-broker broker-image
 agent-scheduler scheduler-image
 agent-webhooks webhooks-image
 agent-db-migrator db-migrator-image
-agent-sandbox-os sandbox-os-image
+agent-workspace-os workspace-os-image
 byoc-controller byoc-controller-image
 conversation-controller conversation-controller-image
 conversation-router conversation-router-image

@@ -86,7 +86,7 @@ builds, included as separate programs or dynamically linked shared libraries.
 | psycopg | LGPL-3.0-or-later | conversation-controller |
 | websocket-client | LGPL-2.1-or-later | broker, conversation-controller, warm-store-controller (via the `kubernetes` client) |
 
-The agent-sandbox OS image (`sandbox-os-image`) is a NixOS system closure and
+The agent-sandbox OS image (`workspace-os-image`) is a NixOS system closure and
 contains many more GPL/LGPL programs (the usual GNU userland, the Linux kernel
 headers, and so on); the same terms apply to it.
 

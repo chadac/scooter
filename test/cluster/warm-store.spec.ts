@@ -16,7 +16,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 
 const NS = "warm-store-test";
-const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-sandbox-os:latest";
+const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 // "Never" for a side-loaded local cluster; "IfNotPresent" or "Always" for a registry-backed one.
 const PULL_POLICY = process.env.OVERLAY_PULL_POLICY ?? "Never";
 // A stable pool tag standing in for the image content tag the controller uses.

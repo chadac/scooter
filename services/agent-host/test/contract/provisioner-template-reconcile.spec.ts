@@ -128,7 +128,7 @@ function fakeCluster() {
 const base = (kc: never, extra: Partial<K8sProvisionerOptions> = {}) =>
   createK8sProvisioner({
     namespace: "agent-manager",
-    sandboxImage: "sandbox-os:current",
+    sandboxImage: "workspace-os:current",
     systemdImage: true,
     publicUrl: "https://scooter.example.com",
     manifestOverlayConfigMap: "scooter-sandbox-overlay",
@@ -142,7 +142,7 @@ const base = (kc: never, extra: Partial<K8sProvisionerOptions> = {}) =>
 /** A pre-forge-proxy, pre-userns Sandbox, resized then suspended. */
 async function legacySandbox() {
   const cluster = fakeCluster();
-  const old = base(cluster.kc, { sandboxUserNamespace: false, sandboxImage: "sandbox-os:old" });
+  const old = base(cluster.kc, { sandboxUserNamespace: false, sandboxImage: "workspace-os:old" });
   await old.create("5a515e73", THREAD);
   await old.setSize("5a515e73", small);
   await old.suspend(ref);
@@ -175,7 +175,7 @@ describe("k8sProvisioner: resume re-renders the pod template", () => {
     expect(env(cr).HTTPS_PROXY).toBe("http://127.0.0.1:3128");
     expect(pod(cr).volumes.map((v: { name: string }) => v.name)).toContain("forge-ca");
     expect(ctr(cr).volumeMounts.map((v: { name: string }) => v.name)).toContain("forge-ca");
-    expect(ctr(cr).image).toBe("sandbox-os:current");
+    expect(ctr(cr).image).toBe("workspace-os:current");
     // The conversation's own half is untouched.
     expect(ctr(cr).resources).toEqual(small);
     expect(env(cr).CONVERSATION_ID).toBe(THREAD);
@@ -245,7 +245,7 @@ describe("k8sProvisioner: pendingRestart reports template drift", () => {
     cluster.state.cr!.spec.operatingMode = "Running";
     cluster.state.pod = "pod-old";
     const r = await upgraded.restart(ref);
-    expect(r).toMatchObject({ toImage: "sandbox-os:current", imageCurrent: true, ready: true });
+    expect(r).toMatchObject({ toImage: "workspace-os:current", imageCurrent: true, ready: true });
     expect(pod(cluster.state.cr!).hostUsers).toBe(false);
     expect(cluster.log).not.toContain("mode:Suspended");
     expect(await upgraded.pendingRestart(ref)).toBeUndefined();
@@ -267,10 +267,10 @@ describe("k8sProvisioner: deferred updates keep the running pod", () => {
     expect(r).toEqual({ ...ref, updatePending: true });
     expect(cluster.log).not.toContain("delete:pod");
     expect(cluster.state.pod).toBe("pod-old");
-    expect(ctr(cluster.state.cr!).image).toBe("sandbox-os:current");
-    expect(JSON.parse(cluster.state.cr!.metadata.annotations[PENDING_ANNOTATION])).toMatchObject({ podUid: "pod-old", fromImage: "sandbox-os:old" });
+    expect(ctr(cluster.state.cr!).image).toBe("workspace-os:current");
+    expect(JSON.parse(cluster.state.cr!.metadata.annotations[PENDING_ANNOTATION])).toMatchObject({ podUid: "pod-old", fromImage: "workspace-os:old" });
     const pending = await upgraded.pendingRestart(ref);
-    expect(pending?.image).toEqual({ from: "sandbox-os:old", to: "sandbox-os:current" });
+    expect(pending?.image).toEqual({ from: "workspace-os:old", to: "workspace-os:current" });
     expect(pending?.template).toEqual(expect.arrayContaining(["hostUsers", "container.image", "container.env"]));
   });
 
@@ -284,10 +284,10 @@ describe("k8sProvisioner: deferred updates keep the running pod", () => {
   it("merges a second rollout into the same pending update", async () => {
     const { cluster, upgraded } = await runningLegacy();
     await upgraded.resume(ref);
-    await base(cluster.kc, { sandboxUserNamespace: true, sandboxImage: "sandbox-os:newer" }).resume(ref);
+    await base(cluster.kc, { sandboxUserNamespace: true, sandboxImage: "workspace-os:newer" }).resume(ref);
     expect(cluster.state.pod).toBe("pod-old");
     const note = JSON.parse(cluster.state.cr!.metadata.annotations[PENDING_ANNOTATION]);
-    expect(note.fromImage).toBe("sandbox-os:old");
+    expect(note.fromImage).toBe("workspace-os:old");
     expect(note.changed).toEqual(expect.arrayContaining(["hostUsers", "container.image"]));
   });
 
@@ -295,7 +295,7 @@ describe("k8sProvisioner: deferred updates keep the running pod", () => {
     const { cluster, upgraded } = await runningLegacy();
     await upgraded.resume(ref);
     const r = await upgraded.restart(ref);
-    expect(r).toMatchObject({ fromImage: "sandbox-os:old", toImage: "sandbox-os:current", imageCurrent: true });
+    expect(r).toMatchObject({ fromImage: "workspace-os:old", toImage: "workspace-os:current", imageCurrent: true });
     expect(cluster.state.pod).not.toBe("pod-old");
     expect(await upgraded.pendingRestart(ref)).toBeUndefined();
   });

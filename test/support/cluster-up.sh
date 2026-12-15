@@ -141,7 +141,7 @@ build_and_import() {
 
 import_images() {
   # The NixOS dev-environment sandbox, with the local-overlay writable Nix store on.
-  build_and_import ".#sandbox-os-image" "NixOS dev sandbox (overlay store always on)"
+  build_and_import ".#workspace-os-image" "NixOS dev sandbox (overlay store always on)"
 }
 
 # ---------------------------------------------------------------------------

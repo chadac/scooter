@@ -6,7 +6,7 @@
 # toplevel; nixos; }.
 
 { pkgs, lib, n2c
-, name ? "agent-sandbox-os"
+, name ? "agent-workspace-os"
 , tag ? "latest"
   # Which contribs to ship. Passed in: this tree is vended.
 , deploymentModules ? [ ]
@@ -81,7 +81,7 @@ let
 
   # Files baked at the image root: the init symlink, a writable machine-id, and the
   # dirs systemd expects to exist at first boot.
-  rootExtras = pkgs.runCommand "sandbox-os-root" { } ''
+  rootExtras = pkgs.runCommand "workspace-os-root" { } ''
     mkdir -p $out/sbin $out/etc
     ln -s ${toplevel}/init $out/sbin/init
     # Empty and writable so first boot seeds it.
@@ -94,7 +94,7 @@ let
   # The baked Nix DB and the full /nix/var/nix state layout, produced by a real
   # `nix-store --load-db` because the overlay store's read-only lower expects the
   # complete state dir.
-  nixDb = pkgs.runCommand "sandbox-os-nixdb" { } ''
+  nixDb = pkgs.runCommand "workspace-os-nixdb" { } ''
     export NIX_STATE_DIR=$out/nix/var/nix
     mkdir -p $out/nix/var/nix $out/nix/store/.links
     ${pkgs.buildPackages.nix}/bin/nix-store --load-db < ${closure}/registration
@@ -112,8 +112,8 @@ let
     reproducible = false;
   };
 
-  # Two groups: paths that reach the vendored sandbox-os-src, then the stable rest.
-  srcSplit = pkgs.runCommand "sandbox-os-layer-split" {
+  # Two groups: paths that reach the vendored workspace-os-src, then the stable rest.
+  srcSplit = pkgs.runCommand "workspace-os-layer-split" {
     __structuredAttrs = true;
     exportReferencesGraph.graph = [ toplevel ];
     nativeBuildInputs = [ pkgs.jq ];
@@ -121,7 +121,7 @@ let
     mkdir $out
     jq '.graph as $g
       | ($g | map({ key: .path, value: .references }) | from_entries) as $refs
-      | { new: [ $g[].path | select(endswith("-sandbox-os-src")) ] }
+      | { new: [ $g[].path | select(endswith("-workspace-os-src")) ] }
       | .seen = .new
       | until(.new == [];
           (.seen | map({ key: ., value: true }) | from_entries) as $s
@@ -133,7 +133,7 @@ let
       | map(sort)' .attrs.json > $out/split.json
     # An empty group is rejected by nix2container, so fail here with a clear reason.
     jq -e 'all(length > 0)' $out/split.json >/dev/null \
-      || { echo "sandbox-os-src is missing from the toplevel closure" >&2; exit 1; }
+      || { echo "workspace-os-src is missing from the toplevel closure" >&2; exit 1; }
   '';
 
   # The image-root files and the baked Nix DB; `layers = [ baseLayer ]` skips paths
@@ -184,7 +184,7 @@ let
     fi
     exec ${toplevel}/init "$@"
   '';
-  # nix build .#sandbox-os-image  ->  a nix2container image booting systemd PID 1.
+  # nix build .#workspace-os-image  ->  a nix2container image booting systemd PID 1.
   image = n2c.buildImage {
     inherit name tag;
 

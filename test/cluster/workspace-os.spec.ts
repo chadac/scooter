@@ -12,9 +12,9 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-sandbox-os:latest";
-const POD = "sandbox-os-boot";
-const SELECTOR = "app=sandbox-os-boot";
+const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-workspace-os:latest";
+const POD = "workspace-os-boot";
+const SELECTOR = "app=workspace-os-boot";
 
 maybe("NixOS sandbox image boots systemd PID 1 in a pod", () => {
   let cluster: Cluster;
@@ -31,7 +31,7 @@ maybe("NixOS sandbox image boots systemd PID 1 in a pod", () => {
     await cluster.apply({
       apiVersion: "v1",
       kind: "Pod",
-      metadata: { name: POD, namespace: NS, labels: { app: "sandbox-os-boot" } },
+      metadata: { name: POD, namespace: NS, labels: { app: "workspace-os-boot" } },
       spec: {
         containers: [
           {
