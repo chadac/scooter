@@ -23,6 +23,7 @@ KINDS = ("npm", "pypi", "nixpkgs")
 MAX_SERVERS = 20
 MAX_ARGS = 32
 MAX_ARG_LEN = 500
+MAX_DESCRIPTION_LEN = 400
 
 # Must be valid inside a tool name.
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
@@ -54,6 +55,7 @@ class _Server(_Base):
     spec: Mapped[str] = mapped_column(String)
     args: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(String)
     updated_at: Mapped[str] = mapped_column(String)
 
@@ -80,11 +82,12 @@ class Server:
     enabled: bool
     created_at: str
     updated_at: str
+    description: str | None = None
 
     def payload(self) -> dict:
         return {
             "id": self.id, "name": self.name, "kind": self.kind, "spec": self.spec,
-            "args": list(self.args), "enabled": self.enabled,
+            "args": list(self.args), "enabled": self.enabled, "description": self.description,
             "created_at": self.created_at, "updated_at": self.updated_at,
         }
 
@@ -99,6 +102,29 @@ def parse_args(raw: object) -> tuple[str, ...]:
     if not isinstance(raw, list) or not all(isinstance(a, str) for a in raw):
         raise InvalidServer("args must be a list of strings")
     return tuple(raw)
+
+
+def command(kind: str, spec: str, args: tuple[str, ...] | list[str]) -> list[str]:
+    """The argv a sandbox runs; mirrors cmd_run in scooter-mcp-servers.sh."""
+    if kind == "npm":
+        base = ["npx", "-y", spec]
+    elif kind == "pypi":
+        base = ["uv", "tool", "run", "--from", spec.replace("@", "==", 1), re.split(r"[@=\[]", spec, maxsplit=1)[0]]
+    else:
+        base = ["nix", "run", f"nixpkgs#{spec}", "--"]
+    return [*base, *args]
+
+
+def clean_description(text: object) -> str | None:
+    """`text` on one line, None when blank; InvalidServer when too long."""
+    if text is None:
+        return None
+    if not isinstance(text, str):
+        raise InvalidServer("a description is a string")
+    text = " ".join(text.split())
+    if len(text) > MAX_DESCRIPTION_LEN:
+        raise InvalidServer(f"a description is at most {MAX_DESCRIPTION_LEN} characters")
+    return text or None
 
 
 def valid_name(name: object) -> bool:
@@ -130,7 +156,7 @@ def _now() -> str:
 def _server(row: _Server) -> Server:
     return Server(
         id=row.id, name=row.name, kind=row.kind, spec=row.spec, args=tuple(json.loads(row.args or "[]")),
-        enabled=row.enabled, created_at=row.created_at, updated_at=row.updated_at,
+        enabled=row.enabled, created_at=row.created_at, updated_at=row.updated_at, description=row.description,
     )
 
 
@@ -150,6 +176,9 @@ class McpServerStore:
             rows = (await s.execute(stmt.order_by(_Server.created_at))).scalars()
             return [_server(r) for r in rows]
 
+    async def named(self, owner: str, name: str) -> Server | None:
+        return next((s for s in await self.list(owner) if s.name == name), None)
+
     async def _guard(self, owner: str, srv: Server) -> None:
         validate(srv.name, srv.kind, srv.spec, srv.args)
         others = [s for s in await self.list(owner) if s.id != srv.id]
@@ -159,10 +188,13 @@ class McpServerStore:
             raise InvalidServer(f"at most {MAX_SERVERS} MCP servers per user")
 
     async def create(
-        self, owner: str, *, name: str, kind: str, spec: str, args: tuple[str, ...] = (), enabled: bool = True
+        self, owner: str, *, name: str, kind: str, spec: str, args: tuple[str, ...] = (), enabled: bool = True,
+        description: str | None = None,
     ) -> Server:
         now = _now()
-        srv = Server(uuid.uuid4().hex, name.strip(), kind, spec.strip(), args, enabled, now, now)
+        srv = Server(
+            uuid.uuid4().hex, name.strip(), kind, spec.strip(), args, enabled, now, now, clean_description(description)
+        )
         await self._guard(owner, srv)
         try:
             async with self._session() as s, s.begin():
@@ -179,6 +211,8 @@ class McpServerStore:
         for key in ("name", "spec"):
             if key in fields:
                 fields[key] = fields[key].strip()
+        if "description" in fields:
+            fields["description"] = clean_description(fields["description"])
         nxt = replace(current, **fields, updated_at=_now())
         await self._guard(owner, nxt)
         try:
@@ -187,7 +221,7 @@ class McpServerStore:
                 if row is None or row.owner != owner:
                     return None
                 row.name, row.kind, row.spec, row.args = nxt.name, nxt.kind, nxt.spec, json.dumps(list(nxt.args))
-                row.enabled, row.updated_at = nxt.enabled, nxt.updated_at
+                row.enabled, row.updated_at, row.description = nxt.enabled, nxt.updated_at, nxt.description
         except IntegrityError as e:
             raise _taken(nxt.name) from e
         return nxt

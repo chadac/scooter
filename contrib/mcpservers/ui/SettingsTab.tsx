@@ -22,6 +22,8 @@ interface Server {
   spec: string;
   args: string[];
   enabled: boolean;
+  // Set when an agent proposed it, in that agent's words.
+  description?: string | null;
 }
 
 const KINDS: Array<{ kind: Kind; placeholder: string; hint: string }> = [
@@ -341,6 +343,11 @@ function ServerRow({ server, onChanged }: { server: Server; onChanged: () => Pro
         <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
           {[server.spec, ...server.args].join(" ")}
         </p>
+        {server.description && (
+          <p className="mt-1 text-xs text-muted-foreground" data-testid="mcp-server-description">
+            {server.description}
+          </p>
+        )}
       </div>
       <div className="flex shrink-0 gap-1">
         <Button

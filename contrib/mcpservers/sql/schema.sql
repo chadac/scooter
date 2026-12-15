@@ -14,6 +14,7 @@ CREATE TABLE "mcp_servers" (
   "spec"       character varying NOT NULL,
   "args"       text NOT NULL, -- JSON array of argv strings
   "enabled"    boolean NOT NULL,
+  "description" text NULL, -- what it does, in the proposing agent's words
   "created_at" character varying NOT NULL,
   "updated_at" character varying NOT NULL,
   PRIMARY KEY ("id")
