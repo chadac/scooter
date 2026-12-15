@@ -29,6 +29,8 @@ import {
   deleteUserSkill,
   loadUserHooks,
   setUserHookEnabled,
+  updateOwnHook,
+  deleteOwnHook,
   loadRemoteAgentStatus,
   requestRemoteAgentJoinToken,
   type ScheduledTaskView,
@@ -38,6 +40,8 @@ import {
   type UserSkillView,
   type UserSkillInput,
   type UserHookView,
+  type OwnHookView,
+  type OwnHookPatch,
 } from "./client.js";
 import {
   viewStore,
@@ -993,10 +997,227 @@ function ClaudeAgentSection() {
   );
 }
 
-/** Deployment hooks; changes apply to conversations started afterwards. */
+const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] as const;
+
+/** Edits an own hook's fields; the name stays, since it is the hook's identity. */
+function OwnHookForm({
+  hook,
+  onSubmit,
+  onCancel,
+}: {
+  hook: OwnHookView;
+  onSubmit: (patch: OwnHookPatch) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [form, setForm] = useState({
+    description: hook.description,
+    event: hook.event,
+    matcher: hook.matcher,
+    command: hook.command,
+    timeoutSec: String(hook.timeoutSec),
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit({ ...form, timeoutSec: Number(form.timeoutSec) });
+    } catch (e) {
+      // The server's validation message, which is written for this form.
+      setError((e as Error)?.message ?? "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field = "rounded-md border border-input bg-background px-2 py-1.5 text-sm";
+  return (
+    <div data-testid="own-hook-form" className="flex flex-col gap-3 rounded-md border bg-muted/30 p-4">
+      <span className="font-mono font-medium">{hook.name}</span>
+      <div className="flex flex-col gap-1">
+        <label className="text-xs font-medium text-muted-foreground">What it does and why</label>
+        <textarea
+          data-testid="own-hook-description"
+          value={form.description}
+          onChange={(e) => set("description", e.target.value)}
+          rows={2}
+          className={field}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-medium text-muted-foreground">Event</label>
+          <select data-testid="own-hook-event" value={form.event} onChange={(e) => set("event", e.target.value)} className={field}>
+            {HOOK_EVENTS.map((ev) => (
+              <option key={ev} value={ev}>
+                {ev}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-medium text-muted-foreground">Matcher</label>
+          <input
+            data-testid="own-hook-matcher"
+            value={form.matcher}
+            onChange={(e) => set("matcher", e.target.value)}
+            placeholder="every call"
+            className={cn(field, "font-mono")}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-medium text-muted-foreground">Timeout (seconds)</label>
+          <input
+            data-testid="own-hook-timeout"
+            type="number"
+            min={1}
+            value={form.timeoutSec}
+            onChange={(e) => set("timeoutSec", e.target.value)}
+            className={field}
+          />
+        </div>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label className="text-xs font-medium text-muted-foreground">Script (bash; the event arrives as JSON on stdin)</label>
+        <textarea
+          data-testid="own-hook-command"
+          value={form.command}
+          onChange={(e) => set("command", e.target.value)}
+          rows={8}
+          className={cn(field, "font-mono")}
+        />
+      </div>
+      {error && <p data-testid="own-hook-form-error" className="text-sm text-destructive">{error}</p>}
+      <div className="flex gap-2">
+        <Button
+          variant="default"
+          size="sm"
+          data-testid="own-hook-submit"
+          disabled={busy || !form.description.trim() || !form.command.trim()}
+          onClick={submit}
+        >
+          {busy ? "Saving…" : "Save changes"}
+        </Button>
+        <Button variant="outline" size="sm" data-testid="own-hook-cancel" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** One own hook: summary, its script, and turn off, edit, delete. */
+function OwnHookRow({ hook, onChanged }: { hook: OwnHookView; onChanged: () => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <li data-testid="own-hook-item" className="list-none">
+        <OwnHookForm
+          hook={hook}
+          onCancel={() => setEditing(false)}
+          onSubmit={async (patch) => {
+            await updateOwnHook(agentHostConfig, hook.name, patch);
+            setEditing(false);
+            await onChanged();
+          }}
+        />
+      </li>
+    );
+  }
+
+  const on = hook.enabled && !hook.shadowed;
+  return (
+    <li
+      data-testid="own-hook-item"
+      data-enabled={hook.enabled}
+      className="flex list-none flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-start sm:gap-3"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span data-testid="own-hook-name" className="truncate font-mono font-medium">{hook.name}</span>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{hook.event}</span>
+          {hook.matcher && (
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{hook.matcher}</span>
+          )}
+          <span className="text-[10px] text-muted-foreground">{hook.timeoutSec}s</span>
+          <span
+            className={
+              "rounded px-1.5 py-0.5 text-[10px] " + (on ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")
+            }
+          >
+            {on ? "on" : "off"}
+          </span>
+          {hook.shadowed && (
+            <span data-testid="own-hook-shadowed" className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">
+              a deployment hook has this name and runs instead
+            </span>
+          )}
+        </div>
+        <p data-testid="own-hook-description-text" className="mt-1 text-sm text-foreground/80">{hook.description}</p>
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs text-muted-foreground">Script</summary>
+          <pre data-testid="own-hook-command-text" className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-xs">
+            {hook.command}
+          </pre>
+        </details>
+        {error && <p className="mt-1 text-sm text-destructive">{error}</p>}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          variant="outline"
+          size="xs"
+          data-testid="own-hook-toggle"
+          disabled={busy}
+          onClick={() => void act(() => updateOwnHook(agentHostConfig, hook.name, { enabled: !hook.enabled }))}
+        >
+          {hook.enabled ? "Turn off" : "Turn on"}
+        </Button>
+        <Button variant="outline" size="xs" data-testid="own-hook-edit" disabled={busy} onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+        <Button
+          variant="outline"
+          size="xs"
+          data-testid="own-hook-delete"
+          disabled={busy}
+          aria-label={`Delete ${hook.name}`}
+          className="text-destructive hover:bg-destructive/10"
+          onClick={() => {
+            if (confirm(`Delete hook “${hook.name}”?`)) void act(() => deleteOwnHook(agentHostConfig, hook.name));
+          }}
+        >
+          Delete
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/** The caller's own hooks and the deployment's; changes apply to conversations started afterwards. */
 function HooksSection() {
   const [hooks, setHooks] = useState<UserHookView[]>([]);
+  const [mine, setMine] = useState<OwnHookView[]>([]);
   const [configurable, setConfigurable] = useState(false);
+  const [ownConfigurable, setOwnConfigurable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1004,7 +1225,9 @@ function HooksSection() {
   const refresh = useCallback(async () => {
     const res = await loadUserHooks(agentHostConfig);
     setConfigurable(res.configurable);
+    setOwnConfigurable(res.ownConfigurable);
     setHooks(res.hooks);
+    setMine(res.mine);
     setLoading(false);
   }, []);
 
@@ -1030,11 +1253,29 @@ function HooksSection() {
       <div>
         <h2 className="font-medium">Hooks</h2>
         <p className="text-sm text-muted-foreground">
-          Checks your deployment runs in the sandbox while Scooter works, such as making sure it
-          pushes its work before stopping. Changes apply to conversations you start afterwards.
+          Scripts that run in the sandbox while Scooter works, such as making sure it pushes its
+          work before stopping. Yours run after the deployment&rsquo;s, in your own conversations.
+          Changes apply to conversations you start afterwards.
         </p>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
+      {!loading && ownConfigurable && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">Your hooks</h3>
+          {mine.length === 0 ? (
+            <p data-testid="own-hooks-empty" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
+              None yet. Ask Scooter to propose one; each change waits for your approval.
+            </p>
+          ) : (
+            <ul data-testid="own-hook-list" className="flex flex-col gap-2">
+              {mine.map((h) => (
+                <OwnHookRow key={h.name} hook={h} onChanged={refresh} />
+              ))}
+            </ul>
+          )}
+          <h3 className="mt-2 text-sm font-medium">From your deployment</h3>
+        </div>
+      )}
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : hooks.length === 0 ? (

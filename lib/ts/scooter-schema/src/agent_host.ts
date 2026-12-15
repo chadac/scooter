@@ -232,3 +232,21 @@ export const conversationAssets = pgTable("conversation_assets", {
 	index("conversation_assets_by_id").using("btree", table.assetId.asc().nullsLast().op("text_ops")),
 	primaryKey({ columns: [table.conversationId, table.assetId], name: "conversation_assets_pkey"}),
 ]);
+
+export const userHooks = pgTable("user_hooks", {
+	owner: text().notNull(),
+	name: text().notNull(),
+	description: text().notNull(),
+	event: text().notNull(),
+	matcher: text().notNull(),
+	command: text().notNull(),
+	timeoutSec: integer("timeout_sec").notNull(),
+	enabled: boolean().default(true).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	createdAt: bigint("created_at", { mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.owner, table.name], name: "user_hooks_pkey"}),
+	check("user_hooks_event_check", sql`event = ANY (ARRAY['SessionStart'::text, 'UserPromptSubmit'::text, 'PreToolUse'::text, 'PostToolUse'::text, 'Stop'::text])`),
+]);

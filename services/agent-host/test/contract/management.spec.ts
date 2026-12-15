@@ -14,6 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createManagementApi, SANDBOX_SOURCE, raiseApprovalInterrupt, fetchPendingApprovals, fetchPendingApprovalsByKeys, approvalAgentMessage, approvalWithdrawnNotice, canApproveFromBroker, parseByteRange, type CanApproveAnswer } from "../../src/api/management.js";
 import { UserSkillError, type UserSkillStore } from "../../src/session/userSkillStore.js";
 import { createMemoryUserHookSettingsStore, type UserHookSettingsStore } from "../../src/hooks/userHookSettingsStore.js";
+import { createMemoryUserHookStore, type UserHookStore } from "../../src/hooks/userHookStore.js";
 import type { HookDef } from "../../src/hooks/types.js";
 import { createMemoryUserThemeStore, type UserThemeStore } from "../../src/theme/userThemeStore.js";
 import { parseContribUserApi } from "../../src/api/contribApi.js";
@@ -2275,6 +2276,8 @@ describe("hook settings", () => {
     const res = await call(mk(createMemoryUserHookSettingsStore()), "GET", "/user-hooks", undefined, alice);
     expect(res.json).toEqual({
       configurable: true,
+      ownConfigurable: false,
+      mine: [],
       hooks: [
         { id: "finish-or-ask", event: "Stop", description: "finish-or-ask hook", userCanDisable: true, enabled: true },
         { id: "policy", event: "Stop", description: "policy hook", userCanDisable: false, enabled: true },
@@ -2304,6 +2307,79 @@ describe("hook settings", () => {
     const api = mk(undefined);
     expect(((await call(api, "GET", "/user-hooks", undefined, alice)).json as { configurable: boolean }).configurable).toBe(false);
     expect((await call(api, "PATCH", "/user-hooks/finish-or-ask", { enabled: false }, alice)).status).toBe(501);
+  });
+});
+
+// A user's own hooks: the settings page edits them, contrib/selfconfig writes them.
+describe("own hooks", () => {
+  const deployed: HookDef = {
+    id: "policy",
+    event: "Stop",
+    matcher: "",
+    command: "true",
+    timeoutSec: 30,
+    failClosed: true,
+    userCanDisable: false,
+    description: "policy hook",
+  };
+  const alice = { "x-auth-user": "alice" };
+  const svc = { authorization: "Bearer svc" };
+  const mk = (userHookStore: UserHookStore | undefined = createMemoryUserHookStore()) =>
+    createManagementApi({
+      sessions: fakeSessions(),
+      store: fakeStore([]),
+      server: stubServer,
+      answerInterrupt: async () => ({ ok: true }),
+      authEnforced: true,
+      serviceCaller: async (req) => req.headers.authorization === "Bearer svc",
+      hooks: [deployed],
+      userHookStore,
+    });
+  const lint = { owner: "alice", name: "lint", description: "Runs the linter after edits.", event: "PostToolUse", matcher: "Edit", command: "just lint" };
+
+  it("lets only a platform service write one, after a dry run that writes nothing", async () => {
+    const api = mk();
+    expect((await call(api, "POST", "/internal/user-hooks", lint, alice)).status).toBe(403);
+    const dry = await call(api, "POST", "/internal/user-hooks", { ...lint, dryRun: true }, svc);
+    expect(dry.json).toMatchObject({ hook: { name: "lint", event: "PostToolUse" }, previous: null, shadowed: false });
+    expect(((await call(api, "GET", "/internal/user-hooks?owner=alice", undefined, svc)).json as { mine: unknown[] }).mine).toEqual([]);
+    expect((await call(api, "POST", "/internal/user-hooks", lint, svc)).status).toBe(201);
+    expect((await call(api, "POST", "/internal/user-hooks", { ...lint, command: "just fmt" }, svc)).status).toBe(200);
+    const mine = (await call(api, "GET", "/user-hooks", undefined, alice)).json as { ownConfigurable: boolean; mine: Array<{ name: string; command: string }> };
+    expect(mine.ownConfigurable).toBe(true);
+    expect(mine.mine).toEqual([expect.objectContaining({ name: "lint", command: "just fmt", enabled: true, shadowed: false })]);
+    expect(((await call(api, "GET", "/user-hooks", undefined, { "x-auth-user": "bob" })).json as { mine: unknown[] }).mine).toEqual([]);
+  });
+
+  it("rejects a bad hook with the store's message, and needs an owner", async () => {
+    const api = mk();
+    const bad = await call(api, "POST", "/internal/user-hooks", { ...lint, event: "Whenever" }, svc);
+    expect(bad.status).toBe(400);
+    expect((bad.json as { error: string }).error).toMatch(/event/i);
+    expect((await call(api, "POST", "/internal/user-hooks", { ...lint, owner: " " }, svc)).status).toBe(400);
+    expect((await call(api, "GET", "/internal/user-hooks", undefined, svc)).status).toBe(400);
+  });
+
+  it("marks a hook a same-named deployment hook shadows", async () => {
+    const api = mk();
+    const dry = await call(api, "POST", "/internal/user-hooks", { ...lint, name: "policy", dryRun: true }, svc);
+    expect((dry.json as { shadowed: boolean }).shadowed).toBe(true);
+  });
+
+  it("lets the owner turn one off and delete it, and nobody else", async () => {
+    const api = mk();
+    await call(api, "POST", "/internal/user-hooks", lint, svc);
+    expect((await call(api, "PATCH", "/user-hooks/mine/lint", { enabled: false }, { "x-auth-user": "bob" })).status).toBe(404);
+    const off = await call(api, "PATCH", "/user-hooks/mine/lint", { enabled: false }, alice);
+    expect(off.json).toMatchObject({ name: "lint", enabled: false });
+    expect((await call(api, "DELETE", "/user-hooks/mine/lint", undefined, { "x-auth-user": "bob" })).status).toBe(404);
+    expect((await call(api, "DELETE", "/user-hooks/mine/lint", undefined, alice)).status).toBe(204);
+    expect((await call(api, "DELETE", "/internal/user-hooks/lint?owner=alice", undefined, svc)).status).toBe(404);
+  });
+
+  it("answers 501 without a database", async () => {
+    const api = mk(null as never);
+    expect((await call(api, "POST", "/internal/user-hooks", lint, svc)).status).toBe(501);
   });
 });
 

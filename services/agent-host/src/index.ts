@@ -104,6 +104,7 @@ import type { HookDef, HookRunner } from "./hooks/types.js";
 import { createPgFolderReader } from "./hooks/folderReader.js";
 import { createGettingStartedReader } from "./hooks/gettingStarted.js";
 import { createPgUserHookSettingsStore } from "./hooks/userHookSettingsStore.js";
+import { createPgUserHookStore, userHookDef } from "./hooks/userHookStore.js";
 import { loadServiceTheme } from "./theme/serviceTheme.js";
 import { createPgUserThemeStore } from "./theme/userThemeStore.js";
 import { ADMIN_ROLE, RoleDirectory, createPgRoleMemberStore, parseRoles } from "./auth/roles.js";
@@ -1232,6 +1233,8 @@ export async function main(
     : createMemoryAuthorStore({ family: (id) => conversationTree(sessions, id) });
   // Without a database every hook stays on.
   const userHookSettings = agentHostDsn ? createPgUserHookSettingsStore({ db: agentHostDb }) : undefined;
+  // Without a database nobody has hooks of their own.
+  const userHookStore = agentHostDsn ? createPgUserHookStore({ db: agentHostDb }) : undefined;
   // Without a database the theme choice stays in each browser.
   const userThemes = agentHostDsn ? createPgUserThemeStore({ db: agentHostDb }) : undefined;
   // Without a database only Nix lists role members.
@@ -1258,6 +1261,7 @@ export async function main(
   hostLog.info("conversation hooks", {
     hooks: (config.hooks ?? []).map((h) => `${h.id}@${h.event}`),
     opt_outs: userHookSettings ? "postgres" : "none",
+    user_hooks: userHookStore ? "postgres" : "none",
   });
 
   const hookRunnerFor = (
@@ -1267,9 +1271,11 @@ export async function main(
     owner?: string,
   ): HookRunner | undefined => {
     const hooks = config.hooks ?? [];
-    if (hooks.length === 0) return undefined;
+    const mine = userHookStore && owner ? userHookStore : undefined;
+    if (hooks.length === 0 && !mine) return undefined;
     return createHookRunner({
       hooks,
+      ...(mine ? { userHooks: async () => (await mine.listEnabled(owner!)).map(userHookDef) } : {}),
       exec,
       ...(config.fakeSandbox ? {} : { sandboxReady: () => sandboxPodReady(sandbox) }),
       disabled: async () => {
@@ -1281,12 +1287,14 @@ export async function main(
         hooksLog.info("hook ran", {
           conversation_id: conversationId,
           hook: rec.id,
+          ...(rec.source ? { source: rec.source } : {}),
           event: rec.event,
           decision: rec.decision,
           duration_ms: rec.ms,
           ...(rec.error ? { error: rec.error } : {}),
         });
-        metrics.hookRun?.({ event: rec.event, hook: rec.id, decision: rec.decision });
+        // User hook names are free text, so they share one metric label.
+        metrics.hookRun?.({ event: rec.event, hook: rec.source === "user" ? "user" : rec.id, decision: rec.decision });
       },
     });
   };
@@ -2135,6 +2143,7 @@ export async function main(
       userSkills: userSkillStore,
       hooks: config.hooks,
       userHookSettings,
+      userHookStore,
       themesDir: config.themesDir,
       userThemes,
       // Settings tabs reach their contrib's broker half as the signed-in user.
@@ -2542,7 +2551,8 @@ export async function main(
       { commandTimeoutMs: config.commandTimeoutMs },
     );
     const hookRunner = hookRunnerFor(conversationId, exec, sandbox, owner);
-    const hasPreToolHooks = (config.hooks ?? []).some((h) => h.event === "PreToolUse");
+    // Any of the owner's hooks could be PreToolUse.
+    const hasPreToolHooks = (config.hooks ?? []).some((h) => h.event === "PreToolUse") || (!!userHookStore && !!owner);
     const floorTag = floorTagOf(config);
     const usingClaude = floorTag === "claude-code";
     // Per-conversation model override: GOOSE_MODEL (and its GOOSE_CONTEXT_LIMIT) in the

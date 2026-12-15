@@ -822,20 +822,71 @@ export interface UserHookView {
   enabled: boolean;
 }
 
-/** `configurable` is false without a database. */
-export async function loadUserHooks(config: AgentHostConfig): Promise<{ configurable: boolean; hooks: UserHookView[] }> {
+/** One of the caller's own hooks. */
+export interface OwnHookView {
+  name: string;
+  /** The approved summary of what it does and why. */
+  description: string;
+  event: string;
+  matcher: string;
+  command: string;
+  timeoutSec: number;
+  enabled: boolean;
+  /** A deployment hook of the same name runs instead. */
+  shadowed: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type OwnHookPatch = Partial<Pick<OwnHookView, "description" | "event" | "matcher" | "command" | "timeoutSec" | "enabled">>;
+
+export interface UserHooksResult {
+  /** False without a database. */
+  configurable: boolean;
+  ownConfigurable: boolean;
+  hooks: UserHookView[];
+  mine: OwnHookView[];
+}
+
+export async function loadUserHooks(config: AgentHostConfig): Promise<UserHooksResult> {
+  const none = { configurable: false, ownConfigurable: false, hooks: [], mine: [] };
   try {
     const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/user-hooks`, { headers: authHeaders(config) });
     if (!res.ok) {
       console.warn(`[client] loadUserHooks: HTTP ${res.status}`);
-      return { configurable: false, hooks: [] };
+      return none;
     }
-    const body = (await res.json()) as { configurable?: boolean; hooks?: UserHookView[] };
-    return { configurable: body.configurable === true, hooks: body.hooks ?? [] };
+    const body = (await res.json()) as Partial<UserHooksResult>;
+    return {
+      configurable: body.configurable === true,
+      ownConfigurable: body.ownConfigurable === true,
+      hooks: body.hooks ?? [],
+      mine: body.mine ?? [],
+    };
   } catch (e) {
     console.warn("[client] loadUserHooks failed:", e);
-    return { configurable: false, hooks: [] };
+    return none;
   }
+}
+
+/** Edit or turn off one of the caller's own hooks, throwing with the server's message. */
+export async function updateOwnHook(config: AgentHostConfig, name: string, patch: OwnHookPatch): Promise<OwnHookView> {
+  const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/user-hooks/mine/${encodeURIComponent(name)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", ...authHeaders(config) },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) await skillError(res);
+  return (await res.json()) as OwnHookView;
+}
+
+/** Delete one of the caller's own hooks, answering whether it was there. */
+export async function deleteOwnHook(config: AgentHostConfig, name: string): Promise<boolean> {
+  const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/user-hooks/mine/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+    headers: authHeaders(config),
+  });
+  return res.ok;
 }
 
 /** Turn a hook on or off for the caller's future conversations. */

@@ -152,6 +152,8 @@ export interface HookRunnerDeps {
   exec: ExecBackend;
   /** Ids the owner turned off, read once per runner. */
   disabled?: () => Promise<ReadonlySet<string>>;
+  /** The owner's enabled hooks, read once per runner. */
+  userHooks?: () => Promise<readonly HookDef[]>;
   onRun?: (rec: HookRunRecord) => void;
   cwd?: string;
   /** Whether the sandbox pod is Ready now, without waiting for it. */
@@ -166,11 +168,19 @@ const EMPTY: HookOutcome = { context: [], systemMessages: [], runs: [] };
 export function createHookRunner(deps: HookRunnerDeps): HookRunner {
   const cwd = deps.cwd ?? "/workspace";
   let enabled: Promise<HookDef[]> | undefined;
-  // A failed lookup keeps every hook on.
+  const deploymentIds = new Set(deps.hooks.map((h) => h.id));
+  // A failed lookup keeps every deployment hook on and runs no user hook.
   const enabledHooks = () =>
-    (enabled ??= (deps.disabled ? deps.disabled().catch(() => new Set<string>()) : Promise.resolve(new Set<string>())).then(
-      (off) => deps.hooks.filter((h) => !(h.userCanDisable && off.has(h.id))),
-    ));
+    (enabled ??= Promise.all([
+      deps.disabled ? deps.disabled().catch(() => new Set<string>()) : new Set<string>(),
+      deps.userHooks ? deps.userHooks().catch(() => []) : [],
+    ]).then(([off, mine]) => [
+      ...deps.hooks.filter((h) => !(h.userCanDisable && off.has(h.id))),
+      // A same-named deployment hook wins; a user's is never required.
+      ...mine
+        .filter((h) => !deploymentIds.has(h.id))
+        .map((h): HookDef => ({ ...h, failClosed: false, userCanDisable: true, source: "user" })),
+    ]));
 
   const runOne = async (h: HookDef, input: string, signal?: AbortSignal): Promise<Answer & { id: string; rec: HookRunRecord }> => {
     const started = Date.now();
@@ -205,7 +215,7 @@ export function createHookRunner(deps: HookRunnerDeps): HookRunner {
     if (a.decision === "error" && h.failClosed && !signal?.aborted) {
       a = { ...a, decision: "block", block: `Hook ${h.id} failed (${a.error}); it is required, so this is blocked.` };
     }
-    const rec: HookRunRecord = { id: h.id, event: h.event, decision: a.decision, ms: Date.now() - started, ...(a.error ? { error: a.error } : {}) };
+    const rec: HookRunRecord = { id: h.id, ...(h.source ? { source: h.source } : {}), event: h.event, decision: a.decision, ms: Date.now() - started, ...(a.error ? { error: a.error } : {}) };
     deps.onRun?.(rec);
     return { ...a, id: h.id, rec };
   };
@@ -225,13 +235,30 @@ export function createHookRunner(deps: HookRunnerDeps): HookRunner {
         !!deps.sandboxReady && matching.some(skippable) && !(await deps.sandboxReady().catch(() => true));
       const skipped = cold ? matching.filter(skippable) : [];
       const hooks = cold ? matching.filter((h) => !skippable(h)) : matching;
-      for (const h of skipped) deps.onRun?.({ id: h.id, event, decision: "skipped", ms: 0 });
-      const payload = JSON.stringify({ cwd, hook_event_name: event, ...input });
-      const answers = await Promise.all(hooks.map((h) => runOne(h, payload, signal)));
+      for (const h of skipped) deps.onRun?.({ id: h.id, ...(h.source ? { source: h.source } : {}), event, decision: "skipped", ms: 0 });
+      const runAll = (hs: HookDef[], body: Record<string, unknown>) => {
+        const payload = JSON.stringify({ cwd, hook_event_name: event, ...body });
+        return Promise.all(hs.map((h) => runOne(h, payload, signal)));
+      };
+      const ours = await runAll(hooks.filter((h) => !h.source), input);
+      const settled = merge(ours);
+      // User hooks run only if the deployment's let the action through.
+      const theirs =
+        settled.block || settled.stop || signal?.aborted
+          ? []
+          : await runAll(
+              hooks.filter((h) => h.source === "user"),
+              settled.updatedInput && typeof input.tool_input === "object"
+                ? { ...input, tool_input: { ...(input.tool_input as object), ...settled.updatedInput } }
+                : input,
+            );
+      const out = merge([...ours, ...theirs]);
+      // The deployment's input rewrites win over a user's.
+      if (!out.block && settled.updatedInput) out.updatedInput = { ...out.updatedInput, ...settled.updatedInput };
       return {
-        ...merge(answers),
+        ...out,
         ...(skipped.length ? { skipped: skipped.map((h) => h.id) } : {}),
-        runs: answers.map((a) => a.rec),
+        runs: [...ours, ...theirs].map((a) => a.rec),
       };
     },
   };

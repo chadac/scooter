@@ -1763,6 +1763,10 @@ in
             Per-user opt-outs from deployment hooks marked `userCanDisable`, set in the settings
             page and read when a conversation's bridge is built.'';
         };
+        user_hooks = {
+          writers = [ "agent-host" ];
+          note = "Users' own hooks, run after the deployment's in their conversations.";
+        };
         user_ui_settings = {
           writers = [ "agent-host" ];
           note = ''

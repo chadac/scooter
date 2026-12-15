@@ -29,10 +29,13 @@ export interface HookDef {
   /** Checked in-process; the hook runs only while it holds. */
   when?: HookCondition;
   description: string;
+  /** A user's own hook, run after the deployment's. */
+  source?: "user";
 }
 
 export interface HookRunRecord {
   id: string;
+  source?: "user";
   event: HookEvent;
   decision: "allow" | "block" | "error" | "stop" | "skipped";
   ms: number;

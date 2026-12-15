@@ -260,6 +260,24 @@ CREATE TABLE "user_hook_settings" (
   PRIMARY KEY ("owner", "hook_id")
 );
 
+-- A user's own hook, run in their conversations after the deployment's hooks. Never
+-- failClosed, and a deployment hook of the same name shadows it. `name` is the hook id
+-- the runner logs, so one owner cannot have two; the store validates its charset.
+-- `description` is the summary the user approved, shown on the settings page.
+CREATE TABLE "user_hooks" (
+  "owner"       text NOT NULL,
+  "name"        text NOT NULL,
+  "description" text NOT NULL,
+  "event"       text NOT NULL CHECK ("event" IN ('SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop')),
+  "matcher"     text NOT NULL,
+  "command"     text NOT NULL,
+  "timeout_sec" integer NOT NULL,
+  "enabled"     boolean NOT NULL DEFAULT true,
+  "created_at"  bigint NOT NULL,
+  "updated_at"  bigint NOT NULL,
+  PRIMARY KEY ("owner", "name")
+);
+
 -- Each user's UI theme, following them across devices.
 CREATE TABLE "user_ui_settings" (
   "owner"      text NOT NULL PRIMARY KEY,

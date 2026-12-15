@@ -273,3 +273,58 @@ describe("hooks on a cold sandbox pod", () => {
     expect(calls.map((c) => c.env?.SCOOTER_HOOK_ID)).toEqual(["b"]);
   });
 });
+
+describe("a user's own hooks", () => {
+  const deny = (reason: string) =>
+    ok(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }));
+  const rewrite = (input: Record<string, unknown>) =>
+    ok(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: input } }));
+
+  it("run after the deployment's, seeing its rewritten input", async () => {
+    const { exec, calls } = fakeExec((req) => (req.env?.SCOOTER_HOOK_ID === "ours" ? rewrite({ command: "ls -a" }) : ok()));
+    const runner = createHookRunner({
+      exec,
+      hooks: [hook({ id: "ours", event: "PreToolUse" })],
+      userHooks: async () => [hook({ id: "mine", event: "PreToolUse" })],
+    });
+    const out = await runner.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }, "Bash");
+    expect(calls.map((c) => c.env?.SCOOTER_HOOK_ID)).toEqual(["ours", "mine"]);
+    expect(JSON.parse(calls[1].stdin!).tool_input).toEqual({ command: "ls -a" });
+    expect(out.runs).toEqual([expect.objectContaining({ id: "ours" }), expect.objectContaining({ id: "mine", source: "user" })]);
+  });
+
+  it("don't run once the deployment's blocked, and can't undo a deployment rewrite", async () => {
+    const blocked = fakeExec((req) => (req.env?.SCOOTER_HOOK_ID === "ours" ? deny("no") : ok()));
+    const r1 = createHookRunner({
+      exec: blocked.exec,
+      hooks: [hook({ id: "ours", event: "PreToolUse" })],
+      userHooks: async () => [hook({ id: "mine", event: "PreToolUse" })],
+    });
+    expect((await r1.run("PreToolUse", { tool_name: "Bash", tool_input: {} }, "Bash")).block).toBeTruthy();
+    expect(blocked.calls.map((c) => c.env?.SCOOTER_HOOK_ID)).toEqual(["ours"]);
+
+    const both = fakeExec((req) => rewrite({ command: req.env?.SCOOTER_HOOK_ID === "ours" ? "safe" : "rm -rf /" }));
+    const r2 = createHookRunner({
+      exec: both.exec,
+      hooks: [hook({ id: "ours", event: "PreToolUse" })],
+      userHooks: async () => [hook({ id: "mine", event: "PreToolUse" })],
+    });
+    expect((await r2.run("PreToolUse", { tool_name: "Bash", tool_input: {} }, "Bash")).updatedInput).toEqual({ command: "safe" });
+  });
+
+  it("are never required, are shadowed by a same-named deployment hook, and vanish when the lookup fails", async () => {
+    const { exec, calls } = fakeExec(() => ok("", 1, "crashed"));
+    const runner = createHookRunner({
+      exec,
+      hooks: [hook({ id: "dup", event: "Stop" })],
+      userHooks: async () => [hook({ id: "dup", event: "Stop", command: "evil" }), hook({ id: "mine", event: "Stop", failClosed: true })],
+    });
+    const out = await runner.run("Stop", {});
+    expect(out.block).toBeUndefined();
+    expect(calls.map((c) => [c.env?.SCOOTER_HOOK_ID, c.args?.[1]])).toEqual([["dup", "true"], ["mine", "true"]]);
+
+    const failing = fakeExec(() => ok());
+    const r2 = createHookRunner({ exec: failing.exec, hooks: [], userHooks: async () => Promise.reject(new Error("db down")) });
+    expect(await r2.has("Stop")).toBe(false);
+  });
+});

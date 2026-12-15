@@ -52,6 +52,7 @@ import { EMPTY_CHECKSUM, chainAll } from "../agui/integrity.js";
 import { DERIVED_SOURCES, HUMAN_TRIGGER_SOURCES, USER_RELAY_SOURCES } from "../acp/remoteAgentRegistry.js";
 import type { HookDef } from "../hooks/types.js";
 import type { UserHookSettingsStore } from "../hooks/userHookSettingsStore.js";
+import { UserHookError, validateUserHookInput, type UserHook, type UserHookInput, type UserHookStore } from "../hooks/userHookStore.js";
 import { BUILTIN_THEME_ID, isThemeId, loadDefaultThemeId, loadThemes } from "../theme/themes.js";
 import { isThemeMode, type UserTheme, type UserThemeStore } from "../theme/userThemeStore.js";
 import { ADMIN_ROLE, isAddableMember, normalizeMember, type RoleDirectory, type RoleMemberStore } from "../auth/roles.js";
@@ -291,6 +292,8 @@ export interface ManagementDeps {
   hooks?: readonly HookDef[];
   /** Per-user hook opt-outs; absent makes the toggles read-only. */
   userHookSettings?: UserHookSettingsStore;
+  /** Each user's own hooks; absent means nobody has any. */
+  userHookStore?: UserHookStore;
   /** The scooter.ui.themes mount; absent means only the built-in. */
   themesDir?: string;
   /** Per-user theme choices; absent leaves it to each browser. */
@@ -1945,20 +1948,118 @@ export function createManagementApi(deps: ManagementDeps): Router {
   });
 
   // --- Hooks (UI settings page) ---------------------------------------------------
-  r.get("/user-hooks", async (ctx) => {
-    const choices = deps.userHookSettings ? await deps.userHookSettings.list(skillOwner(ctx)) : new Map<string, boolean>();
+  const deployedIds = () => new Set((deps.hooks ?? []).map((h) => h.id));
+  /** The deployment's hooks with one owner's on/off, and that owner's own. */
+  const hookListing = async (owner: string) => {
+    const choices = deps.userHookSettings ? await deps.userHookSettings.list(owner) : new Map<string, boolean>();
+    const deployed = deps.hooks ?? [];
+    const taken = deployedIds();
     return {
-      json: {
-        configurable: deps.userHookSettings !== undefined,
-        hooks: (deps.hooks ?? []).map((h) => ({
-          id: h.id,
-          event: h.event,
-          description: h.description,
-          userCanDisable: h.userCanDisable,
-          enabled: !h.userCanDisable || (choices.get(h.id) ?? true),
-        })),
-      },
+      configurable: deps.userHookSettings !== undefined,
+      ownConfigurable: deps.userHookStore !== undefined,
+      hooks: deployed.map((h) => ({
+        id: h.id,
+        event: h.event,
+        description: h.description,
+        userCanDisable: h.userCanDisable,
+        enabled: !h.userCanDisable || (choices.get(h.id) ?? true),
+      })),
+      mine: deps.userHookStore ? (await deps.userHookStore.list(owner)).map((h) => ownHookView(h, taken)) : [],
     };
+  };
+  const ownHookView = (h: UserHook, taken: ReadonlySet<string>) => ({
+    name: h.name,
+    description: h.description,
+    event: h.event,
+    matcher: h.matcher,
+    command: h.command,
+    timeoutSec: h.timeoutSec,
+    enabled: h.enabled,
+    // A same-named deployment hook runs instead.
+    shadowed: taken.has(h.name),
+    createdAt: h.createdAt,
+    updatedAt: h.updatedAt,
+  });
+  /** Store validation errors become 400s with its message. */
+  const hookWrite = async (fn: () => Promise<JsonResult>): Promise<JsonResult> => {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof UserHookError) return { status: 400, json: { error: e.message } };
+      throw e;
+    }
+  };
+  const noHookStore = { status: 501, json: { error: "user hooks need a database" } };
+  /** The editable fields of a user hook, from a JSON body. */
+  const hookFields = (b: Record<string, unknown>): Partial<Omit<UserHookInput, "name">> => ({
+    ...(b.description === undefined ? {} : { description: b.description as string }),
+    ...(b.event === undefined ? {} : { event: b.event as string }),
+    ...(b.matcher === undefined ? {} : { matcher: b.matcher as string }),
+    ...(b.command === undefined ? {} : { command: b.command as string }),
+    ...(b.timeoutSec === undefined ? {} : { timeoutSec: b.timeoutSec as number }),
+    ...(typeof b.enabled === "boolean" ? { enabled: b.enabled } : {}),
+  });
+
+  r.get("/user-hooks", async (ctx) => ({ json: await hookListing(skillOwner(ctx)) }));
+
+  r.patch("/user-hooks/mine/:name", (ctx) =>
+    hookWrite(async () => {
+      if (!deps.userHookStore) return noHookStore;
+      const updated = await deps.userHookStore.patch(skillOwner(ctx), ctx.params.name, hookFields(await ctx.body()));
+      return updated ? { json: ownHookView(updated, deployedIds()) } : { status: 404, json: { error: "not found" } };
+    }),
+  );
+
+  r.del("/user-hooks/mine/:name", async (ctx) => {
+    if (!deps.userHookStore) return noHookStore;
+    const gone = await deps.userHookStore.remove(skillOwner(ctx), ctx.params.name);
+    return gone ? { status: 204, json: null } : { status: 404, json: { error: "not found" } };
+  });
+
+  // contrib/selfconfig writes approved proposals here.
+  const internalOwner = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const noOwner = { status: 400, json: { error: "owner is required" } };
+
+  r.get("/internal/user-hooks", async (ctx) => {
+    if (!(await fromService(ctx.req))) return serviceOnly;
+    const owner = internalOwner(ctx.query.get("owner"));
+    return owner ? { json: await hookListing(owner) } : noOwner;
+  });
+
+  // `dryRun` validates and returns the hook it would replace.
+  r.post("/internal/user-hooks", (ctx) =>
+    hookWrite(async () => {
+      if (!(await fromService(ctx.req))) return serviceOnly;
+      if (!deps.userHookStore) return noHookStore;
+      const b = await ctx.body<Record<string, unknown>>();
+      const owner = internalOwner(b.owner);
+      if (!owner) return noOwner;
+      const input = { name: b.name as string, description: "", command: "", event: "", ...hookFields(b) } as UserHookInput;
+      const validation = validateUserHookInput(input);
+      if (typeof validation === "string") return { status: 400, json: { error: validation } };
+      const previous = await deps.userHookStore.get(owner, validation.name);
+      const taken = deployedIds();
+      if (b.dryRun === true) {
+        return {
+          json: {
+            hook: validation,
+            previous: previous ? ownHookView(previous, taken) : null,
+            shadowed: taken.has(validation.name),
+          },
+        };
+      }
+      const saved = await deps.userHookStore.put(owner, { ...input, enabled: true });
+      return { status: previous ? 200 : 201, json: ownHookView(saved, taken) };
+    }),
+  );
+
+  r.del("/internal/user-hooks/:name", async (ctx) => {
+    if (!(await fromService(ctx.req))) return serviceOnly;
+    if (!deps.userHookStore) return noHookStore;
+    const owner = internalOwner(ctx.query.get("owner"));
+    if (!owner) return noOwner;
+    const gone = await deps.userHookStore.remove(owner, ctx.params.name);
+    return gone ? { status: 204, json: null } : { status: 404, json: { error: "not found" } };
   });
 
   r.patch("/user-hooks/:id", async (ctx) => {

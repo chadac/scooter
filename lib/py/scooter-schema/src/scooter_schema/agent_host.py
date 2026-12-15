@@ -209,6 +209,25 @@ class UserHookSettings(Base):
     updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
+class UserHooks(Base):
+    __tablename__ = 'user_hooks'
+    __table_args__ = (
+        CheckConstraint("event = ANY (ARRAY['SessionStart'::text, 'UserPromptSubmit'::text, 'PreToolUse'::text, 'PostToolUse'::text, 'Stop'::text])", name='user_hooks_event_check'),
+        PrimaryKeyConstraint('owner', 'name', name='user_hooks_pkey')
+    )
+
+    owner: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    event: Mapped[str] = mapped_column(Text, nullable=False)
+    matcher: Mapped[str] = mapped_column(Text, nullable=False)
+    command: Mapped[str] = mapped_column(Text, nullable=False)
+    timeout_sec: Mapped[int] = mapped_column(Integer, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('true'))
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class UserSkills(Base):
     __tablename__ = 'user_skills'
     __table_args__ = (
