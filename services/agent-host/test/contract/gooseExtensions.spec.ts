@@ -7,7 +7,7 @@ import { assertOnlyOffered, enabledExtensions, tapAgentInfo, type AgentInfo } fr
 import type { ExecBackend } from "../../src/types.js";
 
 const env = { type: "http", name: "scooter-env", url: "http://127.0.0.1/mcp", headers: [] };
-const sandbox = { type: "http", name: "sandbox", url: "http://127.0.0.1/sandbox-tools-mcp", headers: [] };
+const sandbox = { type: "http", name: "workspace", url: "http://127.0.0.1/workspace-tools-mcp", headers: [] };
 const goose = { name: "goose", version: "1.60.2" };
 
 describe("enabledExtensions", () => {
@@ -23,7 +23,7 @@ describe("assertOnlyOffered", () => {
   const results = (...names: string[]) => ({ extensionResults: names.map((name) => ({ name, success: true })) });
 
   it("accepts a goose that loaded exactly the offered servers", () => {
-    expect(() => assertOnlyOffered(goose, results("scooter-env", "sandbox"), [env, sandbox])).not.toThrow();
+    expect(() => assertOnlyOffered(goose, results("scooter-env", "workspace"), [env, sandbox])).not.toThrow();
   });
 
   it("refuses a goose that loaded a built-in", () => {

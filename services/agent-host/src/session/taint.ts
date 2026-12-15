@@ -113,7 +113,7 @@ export async function answerUntaint(
   deps.tell(
     conversationId,
     left.length === 0
-      ? "The owner cleared this conversation's taint. Within about 10 seconds the sandbox acts as them again (SSH key, commit identity, forge tokens)."
+      ? "The owner cleared this conversation's taint. Within about 10 seconds the workspace acts as them again (SSH key, commit identity, forge tokens)."
       : `The owner cleared the authors they were shown, but this conversation is still tainted by ${describeTaint(left)}, written since. Call request_untaint again only if the task still needs their credentials.`,
   );
 }

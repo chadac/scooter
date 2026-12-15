@@ -71,7 +71,7 @@ export async function handleSpawnSubagent(
   const { id, title } = spawned;
   return ok(
     `Spawned subagent \`${id}\`${title ? ` (${title})` : ""}. It shares this ` +
-      `conversation's sandbox (same /workspace + creds) and works in the background. ` +
+      `conversation's workspace (same /workspace + creds) and works in the background. ` +
       `Poll it with check_subagent("${id}"); its final message is its result.`,
   );
 }

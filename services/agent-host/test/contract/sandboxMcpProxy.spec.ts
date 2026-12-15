@@ -59,7 +59,7 @@ async function front(over: Partial<SandboxMcpProxyDeps> & { port?: number } = {}
     req.on("data", (c) => (raw += c));
     req.on("end", () => void proxy.handle(req, res, raw ? JSON.parse(raw) : undefined, name));
   });
-  return { url: (name: string) => `http://127.0.0.1:${port}/sandbox-mcp/${name}`, deps, proxy };
+  return { url: (name: string) => `http://127.0.0.1:${port}/workspace-mcp/${name}`, deps, proxy };
 }
 
 const auth = { authorization: "Bearer good", "content-type": "application/json" };
@@ -73,7 +73,7 @@ describe("sandbox MCP proxy", () => {
       podIPFor: async () => "",
       invalidate: () => {},
     });
-    expect(proxy.urlFor("alpha")).toBe("http://127.0.0.1:8080/sandbox-mcp/alpha");
+    expect(proxy.urlFor("alpha")).toBe("http://127.0.0.1:8080/workspace-mcp/alpha");
   });
 
   it("refuses a caller without a valid conversation token", async () => {

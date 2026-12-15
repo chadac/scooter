@@ -150,11 +150,11 @@ describe("agent-host server with caller auth", () => {
   });
 
   it("exempts the conversation-token MCP routes, and only those", () => {
-    for (const path of ["/mcp", "/broker-mcp", "/sandbox-tools-mcp", "/sandbox-mcp/fetch"]) {
+    for (const path of ["/mcp", "/broker-mcp", "/workspace-tools-mcp", "/workspace-mcp/fetch"]) {
       expect(callerAuthExempt("POST", path)).toBe(true);
       expect(callerAuthExempt("GET", path)).toBe(true);
     }
-    for (const path of ["/mcpx", "/sandbox-mcp/a/b", "/c/x/mcp", "/internal/revive"]) {
+    for (const path of ["/mcpx", "/workspace-mcp/a/b", "/c/x/mcp", "/internal/revive"]) {
       expect(callerAuthExempt("POST", path)).toBe(false);
     }
   });

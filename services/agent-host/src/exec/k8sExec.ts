@@ -274,7 +274,7 @@ function noReadyPodError(ref: SandboxRef, reason: string | undefined): Error {
   // The agent runs without the pod, so point it at the wait tool.
   return new Error(
     `no ready pod for sandbox ${ref.namespace}/${ref.name}${reason ? `: ${reason}` : ""}; ` +
-      "it may still be starting, so call wait_for_sandbox, then retry",
+      "it may still be starting, so call wait_for_workspace, then retry",
   );
 }
 

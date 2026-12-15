@@ -179,7 +179,7 @@ async def test_the_panel_shows_each_server_with_its_last_reported_state(app):
     got = await listing(app, "alice-private")
     assert got["reported_at"] and got["error"] == "x" * 300
     assert [(s["name"], s["state"]) for s in got["servers"]] == [("time", "active"), ("fetch", None), ("old", None)]
-    assert got["servers"][0]["tool_prefix"] == "mcp__sandbox-time__"
+    assert got["servers"][0]["tool_prefix"] == "mcp__workspace-time__"
     assert all("args" not in s for s in got["servers"])
 
 

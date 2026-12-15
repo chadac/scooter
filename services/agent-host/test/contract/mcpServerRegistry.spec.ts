@@ -263,12 +263,12 @@ describe("offeredMcpServers", () => {
   it("namespaces each server so it cannot shadow the platform's own tools", async () => {
     const offered = offeredMcpServers([entry({})], urlFor);
     expect(offered).toEqual([
-      { type: "http", name: "sandbox-alpha", url: "http://127.0.0.1:9700/mcp", headers: [] },
+      { type: "http", name: "workspace-alpha", url: "http://127.0.0.1:9700/mcp", headers: [] },
     ]);
   });
 
   it("prefixes even a platform name, so it cannot shadow scooter-env", () => {
-    expect(offeredMcpServers([entry({ name: "scooter-env" })], urlFor)[0].name).toBe("sandbox-scooter-env");
+    expect(offeredMcpServers([entry({ name: "scooter-env" })], urlFor)[0].name).toBe("workspace-scooter-env");
   });
 
   it("attaches the given headers, which carry the conversation token", () => {

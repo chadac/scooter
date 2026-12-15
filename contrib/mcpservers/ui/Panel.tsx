@@ -50,7 +50,7 @@ export function parseListing(body: unknown): Listing {
         spec: s.spec ?? "",
         enabled: s.enabled !== false,
         state: s.state ?? null,
-        toolPrefix: s.tool_prefix ?? `mcp__sandbox-${s.name}__`,
+        toolPrefix: s.tool_prefix ?? `mcp__workspace-${s.name}__`,
       })),
     reportedAt: typeof b.reported_at === "string" ? b.reported_at : null,
     error: typeof b.error === "string" ? b.error : null,

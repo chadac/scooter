@@ -51,7 +51,7 @@ async function serve(execs: Record<string, ExecBackend>) {
   });
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return `http://127.0.0.1:${(server.address() as { port: number }).port}/sandbox-tools-mcp`;
+  return `http://127.0.0.1:${(server.address() as { port: number }).port}/workspace-tools-mcp`;
 }
 
 function rpc(token: string | undefined, method: string, params: unknown) {

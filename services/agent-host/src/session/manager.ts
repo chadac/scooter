@@ -30,14 +30,14 @@ const RESUME_NUDGE =
 
 /** Shown to the user and the agent when a revive had to build a new Sandbox. */
 export const SANDBOX_RESET_NOTE =
-  "This conversation's sandbox was deleted, most likely reclaimed after sitting idle, and " +
+  "This conversation's workspace was deleted, most likely reclaimed after sitting idle, and " +
   "has been recreated from scratch. /workspace is empty and anything installed or built " +
   "earlier is gone; re-clone or rebuild what you need before relying on it.";
 
 /** Shown to the user and the agent when a revive kept a pod behind its template. */
 export const SANDBOX_UPDATE_NOTE =
-  "A platform update for this sandbox is waiting and applies when the sandbox next stops " +
-  "(idle suspend or restart). restart_sandbox applies it now but ends running processes, " +
+  "A platform update for this workspace is waiting and applies when the workspace next stops " +
+  "(idle suspend or restart). restart_workspace applies it now but ends running processes, " +
   "dev servers and terminal sessions; restart only when nothing running would be lost.";
 
 /** The synthetic prompt sent after an agent-initiated model switch, whose turn was cancelled to
@@ -588,7 +588,7 @@ const SANDBOX_ID = /^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/;
 
 /** The Sandbox a new top-level conversation runs in. */
 export function sandboxNameFor(id: string): string {
-  if (!SANDBOX_ID.test(id)) throw new Error(`conversation id ${JSON.stringify(id)} cannot name a sandbox`);
+  if (!SANDBOX_ID.test(id)) throw new Error(`conversation id ${JSON.stringify(id)} cannot name a workspace`);
   return `conv-${id}`;
 }
 
@@ -1300,9 +1300,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (root.status !== "running" || otherBusyOnSandbox(root, "" as SessionId)) return;
     try {
       await api.suspend(root.id);
-      log.info("deferred stop_sandbox: conversation suspended after its run", { conversation_id: e.id });
+      log.info("deferred stop_workspace: conversation suspended after its run", { conversation_id: e.id });
     } catch (err) {
-      log.warn("deferred stop_sandbox suspend failed", { conversation_id: e.id, error: formatError(err) });
+      log.warn("deferred stop_workspace suspend failed", { conversation_id: e.id, error: formatError(err) });
     }
   };
 
@@ -1378,7 +1378,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         conversationId: id, sandbox: predicted, model, owner: entry.owner,
         sandboxReady: async () => {
           const ref = await provisioning;
-          if (!sameRef(ref, predicted)) throw new Error(`sandbox created as ${ref.namespace}/${ref.name}, not ${predicted.namespace}/${predicted.name}`);
+          if (!sameRef(ref, predicted)) throw new Error(`workspace created as ${ref.namespace}/${ref.name}, not ${predicted.namespace}/${predicted.name}`);
         },
       });
       entry.bridge = early;
@@ -1508,7 +1508,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           let root: Entry | undefined = entry;
           for (let depth = 0; root?.parentId && depth < 32; depth++) root = entries.get(root.parentId);
           if (!root || root.parentId) {
-            throw new Error(`subagent ${id} has no root conversation on this pod; refusing to provision a sandbox for it`);
+            throw new Error(`subagent ${id} has no root conversation on this pod; refusing to provision a workspace for it`);
           }
           if (root.status !== "running") await this.revive(root.id);
           entry.sandbox = root.sandbox;
@@ -1528,7 +1528,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             early = buildBridge(async () => {
               const ref = await provisioning;
               if (!sameRef(ref, from)) {
-                throw new Error(`sandbox moved from ${from.namespace}/${from.name} to ${ref.namespace}/${ref.name} while reviving`);
+                throw new Error(`workspace moved from ${from.namespace}/${from.name} to ${ref.namespace}/${ref.name} while reviving`);
               }
               if (ref.fresh && !firstSandbox) noteReset();
               if (ref.updatePending) noteUpdate();
@@ -1852,12 +1852,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const entry = entries.get(id);
       if (!entry) throw new Error(`unknown conversation: ${id}`);
       if (entry.status === "ended") throw new Error(`conversation was ended: ${id}`);
-      if (!provisioner.restart) throw new Error("this deployment cannot restart sandboxes");
+      if (!provisioner.restart) throw new Error("this deployment cannot restart workspaces");
       const root = rootEntry(entry);
-      if (!root.sandbox.namespace) throw new Error("this conversation has no sandbox yet");
+      if (!root.sandbox.namespace) throw new Error("this conversation has no workspace yet");
       const other = otherBusyOnSandbox(root, id);
       if (other) {
-        throw Object.assign(new Error(`conversation ${other.id} is running in this sandbox; restart after it finishes`), { code: 409 });
+        throw Object.assign(new Error(`conversation ${other.id} is running in this workspace; restart after it finishes`), { code: 409 });
       }
       touch(root);
       clearDeferredStops(root);
@@ -1885,7 +1885,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const root = rootEntry(entry);
       const other = otherBusyOnSandbox(root, id);
       if (other) {
-        throw Object.assign(new Error(`conversation ${other.id} is running in this sandbox; stop after it finishes`), { code: 409 });
+        throw Object.assign(new Error(`conversation ${other.id} is running in this workspace; stop after it finishes`), { code: 409 });
       }
       const pending = root.sandbox.namespace ? await provisioner.pendingRestart?.(root.sandbox).catch(() => undefined) : undefined;
       if (root.status !== "running") return { deferred: false, pending };
@@ -1898,7 +1898,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await provisioner.suspend(root.sandbox);
       deps.onSandboxCycled?.(root.sandbox);
       entry.stopAfterRun = true;
-      log.info("stop_sandbox: sandbox stopped mid-run; suspending the conversation when the run ends", {
+      log.info("stop_workspace: sandbox stopped mid-run; suspending the conversation when the run ends", {
         conversation_id: id,
         sandbox: root.sandbox.name,
       });

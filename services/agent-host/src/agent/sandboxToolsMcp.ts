@@ -11,7 +11,7 @@ import type { ExecBackend } from "../types.js";
 import { resolveConversation } from "./mcpServer.js";
 
 /** The MCP server name goose prefixes these tools with. */
-export const SANDBOX_TOOLS_SERVER = "sandbox";
+export const SANDBOX_TOOLS_SERVER = "workspace";
 
 export interface SandboxToolsEndpoint {
   /** Serve one MCP request for the conversation named by its bearer token. */
@@ -26,13 +26,13 @@ export function createSandboxToolsEndpoint(deps: {
   execFor(conversationId: string): ExecBackend | undefined;
 }): SandboxToolsEndpoint {
   return {
-    url: () => `${deps.baseUrl.replace(/\/$/, "")}/sandbox-tools-mcp`,
+    url: () => `${deps.baseUrl.replace(/\/$/, "")}/workspace-tools-mcp`,
     async handle(req, res, body) {
       const conv = resolveConversation(req, deps.convTokenSecret);
       const exec = conv === undefined ? undefined : deps.execFor(conv);
       if (!exec) {
         res.statusCode = conv === undefined ? 401 : 404;
-        res.end(conv === undefined ? "missing or invalid conversation token" : "no live sandbox for this conversation");
+        res.end(conv === undefined ? "missing or invalid conversation token" : "no live workspace for this conversation");
         return;
       }
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -57,7 +57,7 @@ export function buildSandboxToolsServer(exec: ExecBackend): McpServer {
 
   tool<{ command: string; cwd?: string; timeout?: number }>(
     "bash",
-    "Run a shell command in the sandbox workspace. It blocks until the command exits or times out " +
+    "Run a shell command in the workspace. It blocks until the command exits or times out " +
       `(the deployment default, normally 5 min). Set \`timeout\` (seconds, max ${BASH_TIMEOUT_MAX_S}) shorter for ` +
       "commands that might hang, or longer for a known-slow build; use run_background for anything longer.",
     {
@@ -69,31 +69,31 @@ export function buildSandboxToolsServer(exec: ExecBackend): McpServer {
   );
   tool<{ path: string }>(
     "read",
-    "Read a file from the sandbox. Images (.png, .jpg, .jpeg, .gif, .webp, up to 5 MB) are returned as images.",
+    "Read a file from the workspace. Images (.png, .jpg, .jpeg, .gif, .webp, up to 5 MB) are returned as images.",
     { path: z.string() },
     (a) => h.read(a),
   );
   tool<{ path: string; content: string }>(
     "write",
-    "Write (create/overwrite) a file in the sandbox.",
+    "Write (create/overwrite) a file in the workspace.",
     { path: z.string(), content: z.string() },
     (a) => h.write(a),
   );
   tool<{ path: string; old_string: string; new_string: string }>(
     "edit",
-    "Replace an exact unique string in a sandbox file.",
+    "Replace an exact unique string in a workspace file.",
     { path: z.string(), old_string: z.string(), new_string: z.string() },
     (a) => h.edit(a),
   );
   tool<{ pattern: string; path?: string }>(
     "glob",
-    "Find files by path pattern in the sandbox workspace (e.g. '**/*.ts'). Results are sorted and may be capped.",
+    "Find files by path pattern in the workspace (e.g. '**/*.ts'). Results are sorted and may be capped.",
     { pattern: z.string(), path: z.string().optional() },
     (a) => h.glob(a),
   );
   tool<{ pattern: string; path?: string; glob?: string }>(
     "grep",
-    "Search file contents in the sandbox workspace. Returns file:line:text; results may be capped.",
+    "Search file contents in the workspace. Returns file:line:text; results may be capped.",
     { pattern: z.string(), path: z.string().optional(), glob: z.string().optional() },
     (a) => h.grep(a),
   );

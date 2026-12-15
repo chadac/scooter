@@ -18,7 +18,7 @@ export const SUBAGENT_BUILTINS = ["Task", "Agent", "Workflow"] as const;
 export const SUBAGENT_REDIRECT =
   "Native subagents are not available here. Use the scooter-env `spawn_subagent` tool " +
   "instead (load it with ToolSearch if needed): it runs the subagent in this " +
-  "conversation's sandbox and reports back through the UI.";
+  "conversation's workspace and reports back through the UI.";
 
 /** Built-ins that are not supported, with the instruction the model sees so it retries on the right tool. */
 export const TOOL_REDIRECTS: Record<string, string> = {
@@ -44,7 +44,7 @@ export const TOOL_REDIRECTS: Record<string, string> = {
     "instead — it fetches through the platform and refuses internal addresses.",
   NotebookEdit:
     "Jupyter notebooks are not supported here. Edit the file directly with the " +
-    "sandbox edit tool.",
+    "workspace edit tool.",
 };
 
 export type ToolDecision =
@@ -66,7 +66,7 @@ export function decideTool(toolName: string, extraAllowed: readonly string[] = [
     return {
       allow: false,
       reason:
-        `${toolName} must run in the sandbox. Use the mcp__sandbox__ tool of the same ` +
+        `${toolName} must run in the workspace. Use the mcp__workspace__ tool of the same ` +
         `name — the local built-in would run outside this conversation's workspace.`,
     };
   }

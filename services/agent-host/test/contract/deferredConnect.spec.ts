@@ -66,7 +66,7 @@ describe("epoch connector — reconnect after a stop or restart", () => {
 
     expect((await ensure()).tag).toBe("client-1");
     expect((await ensure()).tag).toBe("client-1");
-    bumpSandboxEpoch(ref); // stop_sandbox / restart_sandbox under a live bridge
+    bumpSandboxEpoch(ref); // stop_workspace / restart_workspace under a live bridge
     expect((await ensure()).tag).toBe("client-2");
     expect((await ensure()).tag).toBe("client-2");
     expect(connect).toHaveBeenCalledTimes(2);

@@ -514,7 +514,7 @@ export interface SandboxSizes {
 export async function loadSandboxSizes(config: AgentHostConfig): Promise<SandboxSizes> {
   const empty: SandboxSizes = { sizes: {}, default: null };
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/sandbox-sizes`, {
+    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/workspace-sizes`, {
       headers: config.token ? { Authorization: `Bearer ${config.token}` } : undefined,
     });
     if (!res.ok) return empty;

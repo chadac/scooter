@@ -24,7 +24,7 @@ export const OOM_NOTE_HEAD = "OUT OF MEMORY: the sandbox hit its memory limit";
 const NOTE_TAIL =
   ` and the kernel OOM-killed a process while this ran, which is why it shows "Killed" or exit 137. ` +
   `This is not a flaky failure; re-running at the same size will fail again. ` +
-  `Raise memory with set_sandbox_resources, then restart_sandbox, then re-run.`;
+  `Raise memory with set_workspace_resources, then restart_workspace, then re-run.`;
 
 /** The note an agent sees when a process was OOM-killed; `limit` may be empty. */
 export function oomKillNote(limit?: string): string {

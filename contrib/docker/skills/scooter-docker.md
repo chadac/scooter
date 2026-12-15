@@ -24,7 +24,7 @@ working around it.
 
 A 3-node k3d cluster idles at about 1 GiB of process memory plus page cache, and
 `dockerd` alone uses a few hundred MiB. Before creating a cluster, set at least
-8Gi with `set_sandbox_resources` and restart (see the scooter-compute-scaling
+8Gi with `set_workspace_resources` and restart (see the scooter-compute-scaling
 skill). Plain `docker run` fits in the default size.
 
 ## Docker
