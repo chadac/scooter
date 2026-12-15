@@ -70,6 +70,7 @@ in
 
     config = {
       src = ./.;
+      dependsOn = [ "jira" ];
       links.typeAliases = lib.importJSON ./scooter_contrib_gitlab/link_type_aliases.json;
       sandbox.module = ./sandbox.nix;
 

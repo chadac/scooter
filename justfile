@@ -514,6 +514,10 @@ check-shell-syntax:
 check-contrib-coverage:
     @scripts/check-contrib-coverage.sh
 
+# scripts/ci-scope.mjs's parse of each contrib's dependsOn must match the eval.
+check-contrib-deps:
+    @scripts/check-contrib-deps.sh
+
 # Pin skill-directory sources in modules/skills/skills.lock (`--update` re-pins to HEAD).
 lock-skills *args:
     @scripts/lock-skills.sh {{args}}
@@ -608,7 +612,7 @@ ci-eval: check-flakehub check-manifests
 ci-node: check-lockfiles lint test-unit
 
 # Repo consistency: stubs, npm hashes, generated code, migrations.
-ci-repo: check-stubs check-image-coverage check-contrib-coverage check-skill-lock check-conv-token-vector check-user-grants check-npm-hashes check-shell-syntax db-generate-check db-migrate-check
+ci-repo: check-stubs check-image-coverage check-contrib-coverage check-contrib-deps check-skill-lock check-conv-token-vector check-user-grants check-npm-hashes check-shell-syntax db-generate-check db-migrate-check
 
 # Build + serve the docs site locally (mkdocs + the generated kubenix option pages).
 docs:

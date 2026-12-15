@@ -6,9 +6,9 @@
 // jobs run only the tests of those contribs, of the contribs they use, and of the
 // contribs that use them. Any other file in the change runs everything.
 //
-// A contrib uses another when its tree names it: `scooter_contrib_<x>` (Python),
-// `scooterContrib.<x>` / `contribs.<x>` (Nix) or a `contrib/<x>/` path. An e2e spec is a
-// contrib's when its first line is `// contribs: <name> [<name>…]`; an unmarked spec
+// A contrib uses those in its contrib.nix's `dependsOn = [ … ];`, which the contrib
+// eval and build enforce; check-contrib-deps.sh keeps this parse equal to the eval.
+// An e2e spec is a contrib's when its first line is `// contribs: <name> [<name>…]`; an unmarked spec
 // belongs to the platform and runs only in an unscoped run.
 //
 // Usage:
@@ -16,8 +16,9 @@
 //                                 # empty means unscoped. env: GH_TOKEN, GITHUB_REPOSITORY,
 //                                 # BASE_SHA, HEAD_SHA (unset: unscoped)
 //   ci-scope.mjs specs <name>…    # prints the e2e specs those contribs own, space-separated
+//   ci-scope.mjs deps             # prints each contrib's dependsOn as JSON
 
-import { appendFileSync, readdirSync, readFileSync, existsSync, statSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const E2E_DIR = "test/e2e";
@@ -30,43 +31,17 @@ export function contribNames(root = ".") {
     .sort();
 }
 
-const REF =
-  /scooter_contrib_([a-z0-9_]+)|scooterContrib\.([a-z0-9_-]+)|contribs\.([a-z0-9_-]+)|contrib\/([a-z0-9_-]+)\//g;
-
-/** The contribs in `names` that `text` refers to. */
-export function refsIn(text, names) {
-  const known = new Set(names);
-  const out = new Set();
-  for (const m of text.matchAll(REF)) {
-    const raw = m[1] ?? m[2] ?? m[3] ?? m[4];
-    // Python modules spell a dash as an underscore.
-    for (const n of [raw, raw.replaceAll("_", "-")]) if (known.has(n)) out.add(n);
-  }
-  return out;
+/** The names in a contrib.nix's literal `dependsOn = [ … ];`. */
+export function dependsOnIn(text) {
+  const m = /^\s*dependsOn\s*=\s*\[([^\]]*)\];/m.exec(text);
+  return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [];
 }
 
-function* filesUnder(dir) {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) yield* filesUnder(p);
-    else if (e.isFile()) yield p;
-  }
-}
-
-/** Each contrib's uses: name -> Set of the other contribs its tree refers to. */
+/** Each contrib's uses: name -> Set of its `dependsOn`. */
 export function contribGraph(root = ".", names = contribNames(root)) {
-  const graph = new Map();
-  for (const name of names) {
-    const uses = new Set();
-    for (const f of filesUnder(join(root, "contrib", name))) {
-      // Skip binaries and lockfiles; a reference lives in source.
-      if (statSync(f).size > 512 * 1024) continue;
-      for (const r of refsIn(readFileSync(f, "utf8"), names)) uses.add(r);
-    }
-    uses.delete(name);
-    graph.set(name, uses);
-  }
-  return graph;
+  return new Map(
+    names.map((n) => [n, new Set(dependsOnIn(readFileSync(join(root, "contrib", n, "contrib.nix"), "utf8")))]),
+  );
 }
 
 /** The contribs a spec's first line claims, or [] for a platform spec. */
@@ -168,8 +143,13 @@ async function main([cmd, ...args]) {
     process.stdout.write(specsFor(args, owners).join(" "));
     return;
   }
-  if (cmd !== "scope") throw new Error(`usage: ci-scope.mjs scope | specs <name>…`);
   const names = contribNames();
+  if (cmd === "deps") {
+    const graph = contribGraph(".", names);
+    console.log(JSON.stringify(Object.fromEntries(names.map((n) => [n, [...graph.get(n)]]))));
+    return;
+  }
+  if (cmd !== "scope") throw new Error(`usage: ci-scope.mjs scope | specs <name>… | deps`);
   const files = await changedFiles(process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN);
   const scoped = files && scope(files, names, contribGraph(".", names), owners);
   console.log(
