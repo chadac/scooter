@@ -7,7 +7,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 const BUILD_PLACEHOLDER = "__SCOOTER_BUILD__";
 
-/** Stamps the build id src/appUpdate.ts compares into the output. */
+/** Stamps the build id src/appUpdate.ts compares, and the release, into the output. */
 function buildId(): Plugin {
   return {
     name: "scooter-build-id",
@@ -16,7 +16,7 @@ function buildId(): Plugin {
     configureServer(server) {
       server.middlewares.use("/version.json", (_req, res) => {
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ build: BUILD_PLACEHOLDER }));
+        res.end(JSON.stringify({ build: BUILD_PLACEHOLDER, version: scooterVersion() }));
       });
     },
     generateBundle: {
@@ -28,13 +28,13 @@ function buildId(): Plugin {
         const html = bundle["index.html"];
         if (html?.type !== "asset") throw new Error("scooter-build-id: no index.html in the bundle");
         html.source = String(html.source).replace(BUILD_PLACEHOLDER, build);
-        this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ build }) });
+        this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ build, version: scooterVersion() }) });
       },
     },
   };
 }
 
-/** The release in the repo's VERSION file, shown in the header's about popover. */
+/** The release in the repo's VERSION file, for the about popover and API clients. */
 function scooterVersion(): string {
   return readFileSync(new URL("../../VERSION", import.meta.url), "utf8").trim();
 }
