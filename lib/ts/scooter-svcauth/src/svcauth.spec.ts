@@ -2,12 +2,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AuthError, CACHE_TTL_MS, TokenSource, Verifier, bearerToken, parseAllowlist, sandboxId, type ReviewFunc } from "./index.js";
+import { AuthError, CACHE_TTL_MS, TokenSource, Verifier, bearerToken, parseAllowlist, workspaceId, type ReviewFunc } from "./index.js";
 
 const NS = "scooter";
 const WEBHOOKS = `system:serviceaccount:${NS}:agent-webhooks`;
 const BROKER = `system:serviceaccount:${NS}:agent-broker`;
-const SANDBOX = `system:serviceaccount:${NS}:sandbox-abc123`;
+const WORKSPACE = `system:serviceaccount:${NS}:sandbox-abc123`;
 
 function fakeReview(known: Record<string, string>): { review: ReviewFunc; calls: () => number } {
   let n = 0;
@@ -49,8 +49,8 @@ describe("Verifier", () => {
 });
 
 describe("resolve", () => {
-  const known = { wh: WEBHOOKS, br: BROKER, sb: SANDBOX, other: "system:serviceaccount:other:sandbox-x" };
-  const policy = { services: parseAllowlist(BROKER), asserters: parseAllowlist(WEBHOOKS), sandboxNamespace: NS };
+  const known = { wh: WEBHOOKS, br: BROKER, sb: WORKSPACE, other: "system:serviceaccount:other:sandbox-x" };
+  const policy = { services: parseAllowlist(BROKER), asserters: parseAllowlist(WEBHOOKS), workspaceNamespace: NS };
   const resolve = (headers: Record<string, string>) => new Verifier(fakeReview(known).review).resolve(headers, policy);
   const user = { "x-scooter-user": "chadac", "x-scooter-user-email": "c@example.com" };
 
@@ -63,7 +63,7 @@ describe("resolve", () => {
   });
 
   it("binds a sandbox to its id, only in the configured namespace", async () => {
-    expect(await resolve(auth("sb", user))).toEqual({ kind: "sandbox", serviceAccount: SANDBOX, sandboxId: "abc123" });
+    expect(await resolve(auth("sb", user))).toEqual({ kind: "sandbox", serviceAccount: WORKSPACE, workspaceId: "abc123" });
     await expect(resolve(auth("other"))).rejects.toMatchObject({ code: "not-allowed", status: 403 });
   });
 
@@ -85,9 +85,9 @@ describe("helpers", () => {
   });
 
   it("matches sandbox SAs only within the namespace", () => {
-    expect(sandboxId(SANDBOX, NS)).toBe("abc123");
-    expect(sandboxId(SANDBOX, "")).toBeUndefined();
-    expect(sandboxId(BROKER, NS)).toBeUndefined();
+    expect(workspaceId(WORKSPACE, NS)).toBe("abc123");
+    expect(workspaceId(WORKSPACE, "")).toBeUndefined();
+    expect(workspaceId(BROKER, NS)).toBeUndefined();
   });
 });
 

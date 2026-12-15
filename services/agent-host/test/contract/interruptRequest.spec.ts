@@ -11,7 +11,7 @@ import type { AcpClient, PermissionAnswer, PermissionRequest } from "../../src/a
 import { interruptResult } from "../../src/agui/server.js";
 import { parseBlockingTools } from "../../src/agent/blockingTools.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 
 const QUESTIONS = [
   {
@@ -56,7 +56,7 @@ function askingClient(req: Omit<PermissionRequest, "sessionId">) {
 const bridgeFor = (client: AcpClient, gatedCardKinds?: ReadonlySet<string>) =>
   createSessionBridge({
     config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" }, gatedCardKinds },
-    exec: createSandboxExecBackend(createFakeSandboxApi()),
+    exec: createWorkspaceExecBackend(createFakeSandboxApi()),
     acpClient: client,
   });
 
@@ -197,7 +197,7 @@ describe("blocking tools reach the provider", () => {
         agent: { command: "fake", args: [], env: {} },
         sandbox: { name: "s", namespace: "ns" },
       },
-      exec: createSandboxExecBackend(createFakeSandboxApi()),
+      exec: createWorkspaceExecBackend(createFakeSandboxApi()),
       acpClient: client,
     });
     await bridge.prompt({ threadId: "t1", text: "go" });

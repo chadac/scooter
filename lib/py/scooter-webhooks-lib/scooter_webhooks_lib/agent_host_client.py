@@ -423,9 +423,9 @@ async def get_conversation_statuses(conversation_ids: list[str]) -> dict[str, st
     return out
 
 
-async def resolve_sandbox_to_conversation(sandbox_or_conv_id: str) -> str | None:
+async def resolve_workspace_to_conversation(workspace_or_conv_id: str) -> str | None:
     """conversation_id == threadId, so it resolves to itself."""
-    return sandbox_or_conv_id
+    return workspace_or_conv_id
 
 
 def conversation_url(conversation_id: str) -> str:

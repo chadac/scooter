@@ -4,9 +4,9 @@
  * reference the UI renders as a player.
  */
 
-import type { SandboxApiClient } from "../exec/sandboxExec.js";
+import type { SandboxApiClient } from "../exec/workspaceExec.js";
 import { AssetError, type AssetStore } from "../session/assetStore.js";
-import { readSandboxFileBase64, type ImageToolResult } from "./imageTools.js";
+import { readWorkspaceFileBase64, type ImageToolResult } from "./imageTools.js";
 
 /** What buildServer needs to show a conversation's videos. */
 export interface VideoToolsWiring {
@@ -56,7 +56,7 @@ export async function handleShowVideo(
   }
   try {
     const client = await wiring.client(conversationId);
-    const result = await readSandboxFileBase64(client, path, wiring.maxBytes);
+    const result = await readWorkspaceFileBase64(client, path, wiring.maxBytes);
     if ("error" in result) {
       return err(
         result.tooBig

@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { addServiceError, addServicePrompt, type AddServiceForm } from "./AddServiceDialog.js";
-import { SandboxPanelView } from "./SandboxPanel.js";
+import { WorkspacePanelView } from "./WorkspacePanel.js";
 
 const form = (over: Partial<AddServiceForm> = {}): AddServiceForm => ({
   name: "dashboard",
@@ -38,11 +38,11 @@ describe("addServicePrompt", () => {
 describe("the Services panel's Add row", () => {
   const view = (onRequestService?: (p: string) => void) =>
     renderToStaticMarkup(
-      createElement(SandboxPanelView, {
+      createElement(WorkspacePanelView, {
         state: "running",
         services: [],
         busy: {},
-        onStartSandbox: () => {},
+        onStartWorkspace: () => {},
         onStartService: () => {},
         onStopService: () => {},
         onRequestService,

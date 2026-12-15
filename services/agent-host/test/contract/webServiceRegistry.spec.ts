@@ -34,7 +34,7 @@ function fakeExec(over: Partial<ExecLike> = {}): ExecLike {
 function make(exec: ExecLike, opts?: { ttlMs?: number; runningTtlMs?: number; now?: () => number }) {
   return createWebServiceRegistry(
     {
-      sandboxFor: () => REF,
+      workspaceFor: () => REF,
       connect: async () => exec,
     },
     opts,
@@ -236,7 +236,7 @@ describe("WebServiceRegistry", () => {
 
   it("ready() is false when the pod isn't reachable (creating / asleep)", async () => {
     const reg = createWebServiceRegistry({
-      sandboxFor: () => REF,
+      workspaceFor: () => REF,
       connect: async () => { throw new Error("pod ContainerCreating"); },
     });
     expect(await reg.ready("conv-1")).toBe(false);
@@ -248,13 +248,13 @@ describe("WebServiceRegistry", () => {
   });
 
   it("ready() is false when there is no sandbox for the conversation", async () => {
-    const reg = createWebServiceRegistry({ sandboxFor: () => undefined, connect: async () => fakeExec() });
+    const reg = createWebServiceRegistry({ workspaceFor: () => undefined, connect: async () => fakeExec() });
     expect(await reg.ready("conv-1")).toBe(false);
   });
 
   it("a pod that can't be reached yields no services (not a throw)", async () => {
     const reg = createWebServiceRegistry({
-      sandboxFor: () => REF,
+      workspaceFor: () => REF,
       connect: async () => { throw new Error("pod asleep"); },
     });
     expect(await reg.list("conv-1")).toEqual([]);

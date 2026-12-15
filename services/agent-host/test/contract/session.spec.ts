@@ -12,7 +12,7 @@ import { join } from "node:path";
 import {
   createSessionManager,
   UnknownConversationError,
-  type SandboxProvisioner,
+  type WorkspaceProvisioner,
   type ConversationStore,
   type RouterMeta,
 } from "../../src/session/manager.js";
@@ -21,7 +21,7 @@ import { createFileConversationStore } from "../../src/session/fileStore.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import type { SandboxRef, SessionId } from "../../src/types.js";
 
-const fakeProvisioner = (): SandboxProvisioner => {
+const fakeProvisioner = (): WorkspaceProvisioner => {
   const refs = new Map<string, SandboxRef>();
   return {
     create: vi.fn(async (id) => {
@@ -76,7 +76,7 @@ describe("SessionManager", () => {
     // The UI opens events.integrity right after POST /agui, so the conversation must be get()-able from the moment start() begins provisioning.
     let releaseCreate!: () => void;
     const gate = new Promise<void>((r) => { releaseCreate = r; });
-    const provisioner: SandboxProvisioner = {
+    const provisioner: WorkspaceProvisioner = {
       create: vi.fn(async (id) => { await gate; return { name: `conv-${id}`, namespace: "ns" }; }),
       suspend: vi.fn(async () => {}),
       resume: vi.fn(async (ref) => ref),
@@ -644,12 +644,12 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("gamma");
-      const sandboxName = m1.get(conv.id)!.sandbox.name; // conv-<shortId>
+      const workspaceName = m1.get(conv.id)!.sandbox.name; // conv-<shortId>
 
       // Fresh "process": its provisioner reports that conv's pod is still running.
       const prov2 = fakeProvisioner();
       prov2.reconcile = vi.fn(async () => [
-        { ref: { name: sandboxName, namespace: "ns" }, running: true },
+        { ref: { name: workspaceName, namespace: "ns" }, running: true },
       ]);
       const m2 = createSessionManager({ provisioner: prov2, store: createFileConversationStore(root) });
       await m2.hydrate();
@@ -674,7 +674,7 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("delta");
-      const sandboxName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.sandbox.name;
 
       // reconcile fails twice with a transient 429, then succeeds.
       let attempts = 0;
@@ -682,7 +682,7 @@ describe("SessionManager", () => {
       prov2.reconcile = vi.fn(async () => {
         attempts++;
         if (attempts < 3) throw Object.assign(new Error("storage is (re)initializing"), { code: 429 });
-        return [{ ref: { name: sandboxName, namespace: "ns" }, running: true }];
+        return [{ ref: { name: workspaceName, namespace: "ns" }, running: true }];
       });
       const m2 = createSessionManager({ provisioner: prov2, store: createFileConversationStore(root) });
       await m2.hydrate();
@@ -702,19 +702,19 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("delta");
-      const sandboxName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.sandbox.name;
 
       // Fresh "process": the Sandbox still exists but is suspended.
       const prov2 = fakeProvisioner();
       prov2.reconcile = vi.fn(async () => [
-        { ref: { name: sandboxName, namespace: "ns" }, running: false },
+        { ref: { name: workspaceName, namespace: "ns" }, running: false },
       ]);
       const m2 = createSessionManager({ provisioner: prov2, store: createFileConversationStore(root) });
       await m2.hydrate();
 
       // Suspended, with its real ref and namespace retained.
       expect(m2.get(conv.id)?.status).toBe("suspended");
-      expect(m2.get(conv.id)?.sandbox).toMatchObject({ name: sandboxName, namespace: "ns" });
+      expect(m2.get(conv.id)?.sandbox).toMatchObject({ name: workspaceName, namespace: "ns" });
 
       // Reviving resumes the existing Sandbox without creating a duplicate.
       await m2.revive(conv.id);
@@ -755,7 +755,7 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("delta");
-      const sandboxName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.sandbox.name;
 
       // Fresh process: a recording bridge shows whether prompt() reaches it.
       const prompts: string[] = [];
@@ -773,7 +773,7 @@ describe("SessionManager", () => {
         }) as never;
       const prov2 = fakeProvisioner();
       prov2.reconcile = vi.fn(async () => [
-        { ref: { name: sandboxName, namespace: "ns" }, running: true },
+        { ref: { name: workspaceName, namespace: "ns" }, running: true },
       ]);
       const m2 = createSessionManager({
         provisioner: prov2,
@@ -803,7 +803,7 @@ describe("SessionManager", () => {
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("echo");
       const originalId = conv.id;
-      const sandboxName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.sandbox.name;
       // A distinctive title and createdAt are the observable proxy for continuing the same conversation, since the id is the threadId either way.
       await m1.setTitle(originalId, "The Original Conversation");
       const originalCreatedAt = m1.get(originalId)!.createdAt;
@@ -825,7 +825,7 @@ describe("SessionManager", () => {
         }) as never;
       const prov2 = fakeProvisioner();
       prov2.reconcile = vi.fn(async () => [
-        { ref: { name: sandboxName, namespace: "ns" }, running: true },
+        { ref: { name: workspaceName, namespace: "ns" }, running: true },
       ]);
       const m2 = createSessionManager({
         provisioner: prov2,

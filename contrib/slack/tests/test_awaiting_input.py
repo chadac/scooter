@@ -105,7 +105,7 @@ def test_no_slack_link_posts_nothing(monkeypatch):
     assert sent == []
 
 
-def test_a_sandbox_cannot_post_as_the_bot(monkeypatch):
+def test_a_workspace_cannot_post_as_the_bot(monkeypatch):
     client, sent = _client(monkeypatch, approver=False)
     assert client.post("/slack/awaiting-input", json=_notice()).status_code == 403
     assert sent == []

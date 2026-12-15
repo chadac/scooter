@@ -29,7 +29,7 @@ def overlay(sandbox, *, release=False, volume="pv1", sc="pool") -> j.Pvc:
 
 # --- PVs ------------------------------------------------------------------------
 
-def test_bound_pv_is_labeled_with_its_sandbox_and_tag_and_leaves_its_pool():
+def test_bound_pv_is_labeled_with_its_workspace_and_tag_and_leaves_its_pool():
     pv = PoolPv("pv1", phase="Bound", claim_ref="scooter-rw-conv-a", pool="warm")
     actions, _ = run(world([pv], sandboxes=[j.Sandbox("conv-a", "t", False)]))
     assert actions == [j.LabelPv(pv, "t", "conv-a", False)]
@@ -47,10 +47,10 @@ def test_a_mounted_pv_loses_a_stale_clean_mark():
 
 
 def test_clean_released_pv_is_recycled_into_its_pool():
-    sandbox_pv = PoolPv("pv1", image_tag="t", phase="Released", claim_ref="scooter-rw-conv-a", shutdown_clean=True)
+    workspace_pv = PoolPv("pv1", image_tag="t", phase="Released", claim_ref="scooter-rw-conv-a", shutdown_clean=True)
     warm_pv = PoolPv("pv2", image_tag="t", phase="Released", claim_ref="warm-store-t-abc", shutdown_clean=True)
-    actions, _ = run(world([sandbox_pv, warm_pv]))
-    assert actions == [j.Recycle(sandbox_pv, "returned"), j.Recycle(warm_pv, "warm")]
+    actions, _ = run(world([workspace_pv, warm_pv]))
+    assert actions == [j.Recycle(workspace_pv, "returned"), j.Recycle(warm_pv, "warm")]
 
 
 def test_unchecked_or_old_tag_released_pvs_are_retired():
@@ -98,7 +98,7 @@ def release(**kw):
     return [a for a in run(w, kw.get("attempts"))[0] if not isinstance(a, j.LabelPv)]
 
 
-def test_a_resumed_sandbox_keeps_its_pvc():
+def test_a_resumed_workspace_keeps_its_pvc():
     assert release(sandbox=j.Sandbox("conv-a", "t", False)) == [j.Unrelease("scooter-rw-conv-a")]
 
 

@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from "vitest";
 
-import { sandboxManifest } from "../../src/session/k8sProvisioner.js";
+import { workspaceManifest } from "../../src/session/k8sProvisioner.js";
 
 type Container = {
   resources?: { requests?: Record<string, string>; limits?: Record<string, string> };
@@ -13,9 +13,9 @@ type Container = {
 type Manifest = { spec: { podTemplate: { spec: { containers: Container[] } } } };
 
 const render = (deploy: Record<string, unknown>) =>
-  sandboxManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, deploy) as Manifest;
+  workspaceManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, deploy) as Manifest;
 
-describe("sandboxManifest resource requests/limits", () => {
+describe("workspaceManifest resource requests/limits", () => {
   it("applies the passed resources to the sandbox container", () => {
     // The Guaranteed-QoS profile: requests equal limits on cpu and memory.
     const resources = { requests: { cpu: "2", memory: "4Gi" }, limits: { cpu: "2", memory: "4Gi" } };

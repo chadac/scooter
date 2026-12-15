@@ -16,7 +16,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { handleViewImage, imageMimeType, IMAGE_MAX_BYTES, type ImageToolsWiring } from "../../src/agent/imageTools.js";
 import { buildServer } from "../../src/agent/mcpServer.js";
-import type { SandboxApiClient } from "../../src/exec/sandboxExec.js";
+import type { SandboxApiClient } from "../../src/exec/workspaceExec.js";
 import type { ExecRequest } from "../../src/types.js";
 
 // A 1x1 transparent PNG.

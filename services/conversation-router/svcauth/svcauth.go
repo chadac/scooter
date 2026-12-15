@@ -188,7 +188,7 @@ const (
 type Principal struct {
 	Kind           Kind
 	ServiceAccount string
-	SandboxID      string // KindSandbox only: the `<id>` of `sandbox-<id>`
+	WorkspaceID      string // KindSandbox only: the `<id>` of `sandbox-<id>`
 	User           string
 	Email          string
 }
@@ -199,8 +199,8 @@ type Policy struct {
 	Services map[string]bool
 	// Asserters may set X-Scooter-User and are admitted as services.
 	Asserters map[string]bool
-	// SandboxNamespace admits `sandbox-<id>` SAs in that namespace; "" admits none.
-	SandboxNamespace string
+	// WorkspaceNamespace admits `sandbox-<id>` SAs in that namespace; "" admits none.
+	WorkspaceNamespace string
 }
 
 // Errors Resolve returns; Status maps them to an HTTP status.
@@ -222,10 +222,10 @@ func Status(err error) int {
 	}
 }
 
-var sandboxSA = regexp.MustCompile(`^sandbox-([a-z0-9][a-z0-9-]*)$`)
+var workspaceSA = regexp.MustCompile(`^sandbox-([a-z0-9][a-z0-9-]*)$`)
 
-// SandboxID extracts `<id>` from `sandbox-<id>`, only within namespace.
-func SandboxID(username, namespace string) (string, bool) {
+// WorkspaceID extracts `<id>` from `sandbox-<id>`, only within namespace.
+func WorkspaceID(username, namespace string) (string, bool) {
 	if namespace == "" {
 		return "", false
 	}
@@ -233,7 +233,7 @@ func SandboxID(username, namespace string) (string, bool) {
 	if !strings.HasPrefix(username, prefix) {
 		return "", false
 	}
-	m := sandboxSA.FindStringSubmatch(strings.TrimPrefix(username, prefix))
+	m := workspaceSA.FindStringSubmatch(strings.TrimPrefix(username, prefix))
 	if m == nil {
 		return "", false
 	}
@@ -264,8 +264,8 @@ func (v *Verifier) Resolve(ctx context.Context, r *http.Request, p Policy) (Prin
 	if p.Services[username] {
 		return Principal{Kind: KindService, ServiceAccount: username}, nil
 	}
-	if id, ok := SandboxID(username, p.SandboxNamespace); ok {
-		return Principal{Kind: KindSandbox, ServiceAccount: username, SandboxID: id}, nil
+	if id, ok := WorkspaceID(username, p.WorkspaceNamespace); ok {
+		return Principal{Kind: KindSandbox, ServiceAccount: username, WorkspaceID: id}, nil
 	}
 	return Principal{ServiceAccount: username}, fmt.Errorf("%w: %s", ErrNotAllowed, username)
 }

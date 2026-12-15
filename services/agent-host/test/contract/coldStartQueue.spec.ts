@@ -11,9 +11,9 @@ import { join } from "node:path";
 
 import { createSessionBridge, type AguiEvent } from "../../src/bridge.js";
 import type { AcpClient, PromptParams, SessionUpdate } from "../../src/acp/client.js";
-import { createSessionManager, type SandboxProvisioner } from "../../src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner } from "../../src/session/manager.js";
 import { createFileConversationStore } from "../../src/session/fileStore.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
 import type { SessionId } from "../../src/types.js";
 import { removeRoot, trackWrites } from "../support/tempRoot.js";
@@ -48,7 +48,7 @@ function recordingAgent() {
 /** A manager over real bridges whose sandbox resume waits for `release()`. */
 function harness(root: string, resume: (ref: { name: string; namespace: string }) => Promise<{ name: string; namespace: string }>) {
   const agent = recordingAgent();
-  const provisioner: SandboxProvisioner = {
+  const provisioner: WorkspaceProvisioner = {
     create: vi.fn(async (id: string) => ({ name: `conv-${id}`, namespace: "ns" })),
     suspend: vi.fn(async () => {}),
     resume: vi.fn(resume),
@@ -58,12 +58,12 @@ function harness(root: string, resume: (ref: { name: string; namespace: string }
   const sessions = createSessionManager({
     provisioner,
     store,
-    bridgeFactory: ({ conversationId, sandbox, sandboxReady }) =>
+    bridgeFactory: ({ conversationId, sandbox, workspaceReady }) =>
       createSessionBridge({
         conversationId,
-        sandboxReady,
+        workspaceReady,
         config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox },
-        exec: createSandboxExecBackend(createFakeSandboxApi()),
+        exec: createWorkspaceExecBackend(createFakeSandboxApi()),
         acpClient: agent.client,
         firstActivityTimeoutMs: 0,
         livenessProbeMs: 0,

@@ -144,7 +144,7 @@ let attachmentSeq = 0;
  * sends, so the set tracks the composer. A failed send() keeps its id, since the
  * composer puts that attachment back.
  */
-export class SandboxFileAttachmentAdapter implements AttachmentAdapter {
+export class WorkspaceFileAttachmentAdapter implements AttachmentAdapter {
   // "*" is the composite's match-all sentinel ("*/*" is not).
   accept = "*";
 

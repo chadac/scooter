@@ -574,7 +574,7 @@ describe("named MCP servers reach the SDK — the contrib provider tools", () =>
 
 
 describe("new_session MCP servers reach the SDK — the workspace's declared servers", () => {
-  const sandboxServer = {
+  const workspaceServer = {
     type: "http",
     name: "workspace-time",
     url: "http://127.0.0.1:8080/workspace-mcp/time",
@@ -585,7 +585,7 @@ describe("new_session MCP servers reach the SDK — the workspace's declared ser
     // Only new_session knows the sandbox's set.
     const fq = fakeQuery();
     const client = await mkClient(fq.queryImpl);
-    await client.newSession({ cwd: "/w", mcpServers: [sandboxServer] } as never);
+    await client.newSession({ cwd: "/w", mcpServers: [workspaceServer] } as never);
     await client.prompt({ prompt: [{ type: "text", text: "hi" }] } as never);
 
     const servers = fq.calls[0].options.mcpServers as Record<string, { type: string; url: string; headers?: Record<string, string> }>;
@@ -620,7 +620,7 @@ describe("new_session MCP servers reach the SDK — the workspace's declared ser
   it("drops a server the next new_session no longer offers", async () => {
     const fq = fakeQuery();
     const client = await mkClient(fq.queryImpl);
-    await client.newSession({ cwd: "/w", mcpServers: [sandboxServer] } as never);
+    await client.newSession({ cwd: "/w", mcpServers: [workspaceServer] } as never);
     await client.newSession({ cwd: "/w", mcpServers: [] } as never);
     await client.prompt({ prompt: [{ type: "text", text: "hi" }] } as never);
     expect(Object.keys(fq.calls[0].options.mcpServers as object)).not.toContain("sandbox-time");

@@ -7,14 +7,14 @@ import { describe, it, expect, vi } from "vitest";
 
 import {
   createSessionManager,
-  type SandboxProvisioner,
+  type WorkspaceProvisioner,
   type ConversationStore,
 } from "../../src/session/manager.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import type { SandboxRef, SessionId } from "../../src/types.js";
 import { hasDanglingRun } from "../../src/session/danglingRun.js";
 
-const fakeProvisioner = (): SandboxProvisioner => {
+const fakeProvisioner = (): WorkspaceProvisioner => {
   const refs = new Map<string, SandboxRef>();
   return {
     create: vi.fn(async (short: string) => {

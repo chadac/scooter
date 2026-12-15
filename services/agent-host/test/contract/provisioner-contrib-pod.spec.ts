@@ -7,8 +7,8 @@
 
 import { describe, it, expect } from "vitest";
 
-import { sandboxManifest } from "../../src/session/k8sProvisioner.js";
-import { deepMerge } from "../../src/session/sandboxOverlay.js";
+import { workspaceManifest } from "../../src/session/k8sProvisioner.js";
+import { deepMerge } from "../../src/session/workspaceOverlay.js";
 
 interface Manifest {
   spec: {
@@ -24,7 +24,7 @@ interface Manifest {
   };
 }
 
-/** aws's parts in the overlay shape modules/platform.nix renders from `scooter.sandboxPod.*`. */
+/** aws's parts in the overlay shape modules/platform.nix renders from `scooter.workspace.pod.*`. */
 const AWS_OVERLAY = {
   spec: {
     podTemplate: {
@@ -45,7 +45,7 @@ const AWS_OVERLAY = {
 };
 
 const render = (deploy: Record<string, unknown> = {}) =>
-  sandboxManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, {
+  workspaceManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, {
     extraEnv: [{ name: "CONVERSATION_ID", value: "conv-abc" }],
     ...deploy,
   }) as Manifest;

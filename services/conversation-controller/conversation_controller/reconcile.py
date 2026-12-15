@@ -224,7 +224,7 @@ def find_expired_overlays(
     ]
 
 
-def find_expired_sandboxes(
+def find_expired_workspaces(
     sandboxes: list[SandboxRef],
     reapable: set[str],
     retention_seconds: float,

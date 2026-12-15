@@ -59,7 +59,7 @@ def test_user_whoami_returns_the_relayed_user():
     assert res.json() == {"provider": "echo", "user": "alice"}
 
 
-def test_user_whoami_refuses_a_sandbox():
+def test_user_whoami_refuses_a_workspace():
     """A sandbox's own header names nobody: the core never sets relayed_user for it."""
     from scooter_broker_lib.types import Identity
 

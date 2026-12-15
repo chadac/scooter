@@ -8,7 +8,7 @@ import type { Skill } from "../../src/agent/skills.js";
 import { errorCode, errorText } from "../../src/log.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const CONFIG = {
@@ -35,7 +35,7 @@ const finishes = () => [
 
 function setup() {
   const agent = createFakeAcpAgent();
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   const base = acpClientFromTransport(agent.transport, exec);
   let closes = 0;
   const client: AcpClient = { ...base, close: async () => { closes++; await base.close(); } };
@@ -95,7 +95,7 @@ describe("bridge setup watchdog (setupTimeoutMs)", () => {
       acpClient: client,
       setupTimeoutMs: 30,
       deathRetryMax: 0,
-      sandboxWaiting: () => "the sandbox pod has not been Ready for 5m (pod Pending; FailedAttachVolume x9: …)",
+      workspaceWaiting: () => "the sandbox pod has not been Ready for 5m (pod Pending; FailedAttachVolume x9: …)",
       loadHistory: async () => (await sleep(120), []),
     });
     const events = collect(bridge);

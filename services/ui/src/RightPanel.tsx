@@ -15,7 +15,7 @@ import { mobileNav, useDrawer, useIsPhone } from "./mobileNav.js";
 import { panelTab, usePanelTab, type PanelTab } from "./panelTab.js";
 import { InterruptList, useApprovalInterrupts } from "./InterruptPanel.js";
 import { GrantsPanel } from "./GrantsPanel.js";
-import { SandboxPanel, useSandboxStatus } from "./SandboxPanel.js";
+import { WorkspacePanel, useWorkspaceStatus } from "./WorkspacePanel.js";
 import { ChatsPanel } from "./ChatsPanel.js";
 import { canStartSession, familyOf } from "./family.js";
 import { PanelSection } from "./PanelSection.js";
@@ -79,7 +79,7 @@ function TabButton({
 
 /** The Session tab's body: sandbox status, then Chats and each contrib's panel. */
 export function SessionPanel() {
-  const sandbox = useSandboxStatus();
+  const sandbox = useWorkspaceStatus();
   const { sessions, currentId } = useSessions();
   const user = useCurrentUser();
   const family = useMemo(() => familyOf(sessions, currentId), [sessions, currentId]);
@@ -100,7 +100,7 @@ export function SessionPanel() {
     return set;
   };
   return (
-    <SandboxPanel status={sandbox}>
+    <WorkspacePanel status={sandbox}>
       {showChats && (
         <PanelSection id="chats" label="Chats" count={family.length - 1}>
           <ChatsPanel members={family} />
@@ -119,7 +119,7 @@ export function SessionPanel() {
           </div>
         </PanelSection>
       ))}
-    </SandboxPanel>
+    </WorkspacePanel>
   );
 }
 

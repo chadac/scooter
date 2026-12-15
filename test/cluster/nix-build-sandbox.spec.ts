@@ -1,6 +1,6 @@
 /**
  * Tier 2: the sandbox image in a user-namespaced pod (hostUsers: false, procMount: Unmasked), the
- * `sandboxUserNamespace` posture. systemd PID 1 boots with SYS_ADMIN that is namespaced rather than
+ * `workspaceUserNamespace` posture. systemd PID 1 boots with SYS_ADMIN that is namespaced rather than
  * host-wide, the overlay store mounts through the idmapped volume, and nix-sandbox-probe turns on
  * Nix's build sandbox so builds run isolated. Gated on RUN_CLUSTER_TESTS=1; needs Kubernetes >= 1.33.
  */
@@ -35,7 +35,7 @@ maybe("sandbox image in a user-namespaced pod runs Nix builds in Nix's build san
       .apply({ apiVersion: "v1", kind: "Namespace", metadata: { name: NS } })
       .catch(() => {});
 
-    // The provisioner's systemd-sandbox shape with sandboxUserNamespace on: no `privileged`.
+    // The provisioner's systemd-sandbox shape with workspaceUserNamespace on: no `privileged`.
     await cluster.apply({
       apiVersion: "v1",
       kind: "Pod",

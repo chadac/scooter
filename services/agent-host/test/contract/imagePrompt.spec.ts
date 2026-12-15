@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from "vitest";
 import { normalizeContent } from "../../src/agui/server.js";
 import { createSessionBridge } from "../../src/bridge.js";
 import type { AcpClient, PromptParams, ContentBlock } from "../../src/acp/client.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
 
 // --- normalizeContent (the /agui content split) ------------------------------
@@ -103,7 +103,7 @@ function capturingAcp(): { client: AcpClient; lastPrompt: () => PromptParams | u
 describe("bridge: image content blocks", () => {
   const cfg = {
     config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-    exec: createSandboxExecBackend(createFakeSandboxApi()),
+    exec: createWorkspaceExecBackend(createFakeSandboxApi()),
   };
 
   it("resolves an attached image ref -> a base64 ACP image block after the text", async () => {
@@ -184,7 +184,7 @@ describe("bridge: binary file attachments", () => {
     const api = createFakeSandboxApi();
     const bridge = createSessionBridge({
       config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-      exec: createSandboxExecBackend(api),
+      exec: createWorkspaceExecBackend(api),
       acpClient: client,
     });
     await bridge.start();
@@ -215,7 +215,7 @@ describe("bridge: binary file attachments", () => {
     const readAsset = vi.fn(async () => ({ data: Buffer.from("PNGBYTES"), mimeType: "image/png" }));
     const bridge = createSessionBridge({
       config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-      exec: createSandboxExecBackend(api),
+      exec: createWorkspaceExecBackend(api),
       acpClient: client,
       readAsset,
     });
@@ -235,7 +235,7 @@ describe("bridge: binary file attachments", () => {
     api.failUploadBinary(new Error("disk full"));
     const bridge = createSessionBridge({
       config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-      exec: createSandboxExecBackend(api),
+      exec: createWorkspaceExecBackend(api),
       acpClient: client,
     });
     await bridge.start();
@@ -255,7 +255,7 @@ describe("bridge: binary file attachments", () => {
     const api = createFakeSandboxApi();
     const bridge = createSessionBridge({
       config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-      exec: createSandboxExecBackend(api),
+      exec: createWorkspaceExecBackend(api),
       acpClient: client,
     });
     await bridge.start();
@@ -268,7 +268,7 @@ describe("bridge: binary file attachments", () => {
     const api = createFakeSandboxApi();
     const bridge = createSessionBridge({
       config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-      exec: createSandboxExecBackend(api),
+      exec: createWorkspaceExecBackend(api),
       acpClient: client,
     });
     await bridge.start();

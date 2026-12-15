@@ -52,7 +52,7 @@ class Config:
     # Delete overlay-store PVCs suspended this long; 0 disables.
     overlay_retention_seconds: float = 7 * 86400.0
     # Delete an idle, suspended, unstarred root sandbox after this long; 0 disables.
-    sandbox_retention_seconds: float = 28 * 86400.0
+    workspace_retention_seconds: float = 28 * 86400.0
     # Agent-host autoscaling: the controller scales the agent-host Deployment to fit demand, so
     # no HPA may also write its replicas.
     autoscale: bool = True
@@ -76,7 +76,7 @@ class Config:
             reap_orphans=os.environ.get("REAP_ORPHANED_WORKSPACES", "1") != "0",
             orphan_grace_seconds=float(os.environ.get("ORPHAN_GRACE_SECONDS", "600")),
             overlay_retention_seconds=float(os.environ.get("OVERLAY_RETENTION_SECONDS", str(7 * 86400))),
-            sandbox_retention_seconds=float(os.environ.get("WORKSPACE_RETENTION_SECONDS", str(28 * 86400))),
+            workspace_retention_seconds=float(os.environ.get("WORKSPACE_RETENTION_SECONDS", str(28 * 86400))),
             autoscale=os.environ.get("AUTOSCALE_AGENT_HOST", "1") != "0",
             min_replicas=int(os.environ.get("AGENT_HOST_MIN_REPLICAS", "2")),
             max_replicas=int(os.environ.get("AGENT_HOST_MAX_REPLICAS", "10")),

@@ -27,7 +27,7 @@ import { chatPath } from "./chatRoute.js";
 import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
 import { mobileNav, useDrawer, useIsPhone } from "./mobileNav.js";
 import { StartingPodLanding } from "./DeadPodLanding.js";
-import { useSandboxStatus } from "./SandboxPanel.js";
+import { useWorkspaceStatus } from "./WorkspacePanel.js";
 import { PhoneHeader } from "./PhoneHeader.js";
 import { BottomTabBar } from "./BottomTabBar.js";
 import { HomePage } from "./HomePage.js";
@@ -58,7 +58,7 @@ export function GuardedThread() {
 
 /** The conversation area is always the thread, even when the pod is asleep; the only other state is the spinner while a Sandbox-tab Start is in flight. */
 export function ConversationArea() {
-  const { starting } = useSandboxStatus();
+  const { starting } = useWorkspaceStatus();
   if (starting) return <StartingPodLanding />;
   return (
     <>

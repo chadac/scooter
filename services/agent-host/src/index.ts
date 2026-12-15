@@ -6,7 +6,7 @@
  *      | onResume    -> answer a pending interrupt
  *      | onAttach    -> replay ConversationStore events
  *   SessionManager
- *      |-- SandboxProvisioner (kube: cold Sandbox per conversation)
+ *      |-- WorkspaceProvisioner (kube: cold Sandbox per conversation)
  *      |-- ConversationStore  (conversation-state PVC)
  *      `-- per conversation: SessionBridge( AcpClient(goose) <-> AG-UI, ExecBackend )
  *                               ExecBackend = K8s exec API into the sandbox pod
@@ -34,19 +34,19 @@ import {
   type ApprovalContrib,
   type ManagementDeps,
 } from "./api/management.js";
-import { createSessionManager, isPlaceholderTitle, sandboxKey } from "./session/manager.js";
+import { createSessionManager, isPlaceholderTitle, workspaceKey } from "./session/manager.js";
 import { createRemoteAgentRegistry, createRemotePersonalizedProvider } from "./acp/remoteAgentRegistry.js";
 import { createRemoteAgentUi } from "./acp/remoteAgentOneliner.js";
 import { createPgRemoteAgentStore } from "./acp/remoteAgentStore.js";
 import type { AcpProvider } from "./acp/provider.js";
 import { historyAfterCompaction, compactConversation } from "./session/compaction.js";
 import { createK8sProvisioner, defaultKubeConfig, parseVolumeClaims, type K8sProvisioner } from "./session/k8sProvisioner.js";
-import { checkSandboxConfinement } from "./session/sandboxConfinement.js";
+import { checkWorkspaceConfinement } from "./session/workspaceConfinement.js";
 import { createWarmStoreReserver } from "./session/warmStore.js";
-import type { SandboxResources } from "./session/resources.js";
+import type { WorkspaceResources } from "./session/resources.js";
 import { brokerAuthHeaders as sharedBrokerAuthHeaders } from "./session/brokerAuth.js";
 import { parseContribUserApi } from "./api/contribApi.js";
-import type { SandboxProvisioner } from "./session/manager.js";
+import type { WorkspaceProvisioner } from "./session/manager.js";
 import { createFileConversationStore } from "./session/fileStore.js";
 import { createPgEventStore, withPgEvents } from "./session/eventStore.js";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -67,7 +67,7 @@ import { createHybridAssetStore } from "./session/hybridAssetStore.js";
 import {
   createSessionBridge,
   PRIORITY_INTERRUPT,
-  writeSandboxFile,
+  writeWorkspaceFile,
   type AguiEvent,
   type ApproverIdentity,
   approverForBroker,
@@ -75,15 +75,15 @@ import {
 } from "./bridge.js";
 import { createAcpClient, type BlockingTool } from "./acp/client.js";
 import { createRecorder } from "./transcript/recorder.js";
-import { createSandboxExecBackend, connectSandbox } from "./exec/sandboxExec.js";
-import { bumpSandboxEpoch, createEpochConnector, sandboxEpoch } from "./exec/deferredConnect.js";
+import { createWorkspaceExecBackend, connectWorkspace } from "./exec/workspaceExec.js";
+import { bumpWorkspaceEpoch, createEpochConnector, workspaceEpoch } from "./exec/deferredConnect.js";
 import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
 import { oomKillNote } from "./exec/oomKills.js";
-import { resolvePodTarget, sandboxContainerOomSince, sandboxPodReady, waitForSandboxPod } from "./exec/k8sExec.js";
+import { resolvePodTarget, workspaceContainerOomSince, workspacePodReady, waitForWorkspacePod } from "./exec/k8sExec.js";
 import { createWake, createWebServiceProxy } from "./proxy/webServiceProxy.js";
 import { createAcpSocket } from "./acp/conversationSocket.js";
-import { sandboxOriginsFromEnv } from "./proxy/sandboxOrigin.js";
+import { workspaceOriginsFromEnv } from "./proxy/workspaceOrigin.js";
 import { createWebServiceRegistry } from "./proxy/webServiceRegistry.js";
 import {
   writeHints,
@@ -139,12 +139,12 @@ import {
 import type { WorkspaceToolsWiring } from "./agent/workspaceTools.js";
 import { mintConvToken } from "./auth/convToken.js";
 import { createMcpEndpoint, resolveConversation } from "./agent/mcpServer.js";
-import { createSandboxToolsEndpoint, SANDBOX_TOOLS_SERVER } from "./agent/sandboxToolsMcp.js";
-import { readSandboxFileBase64, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./agent/imageTools.js";
+import { createWorkspaceToolsEndpoint, WORKSPACE_TOOLS_SERVER } from "./agent/workspaceToolsMcp.js";
+import { readWorkspaceFileBase64, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./agent/imageTools.js";
 import type { VideoToolsWiring } from "./agent/videoTools.js";
 import type { ConversationToolsWiring } from "./agent/conversationTools.js";
 import { CONV_TOKEN_HEADER, createBrokerMcpProxy } from "./agent/brokerMcpProxy.js";
-import { createSandboxMcpProxy } from "./agent/sandboxMcpProxy.js";
+import { createWorkspaceMcpProxy } from "./agent/workspaceMcpProxy.js";
 import { createMcpServerRegistry, offeredMcpServers, type OfferedMcpServer } from "./agent/mcpServerRegistry.js";
 import {
   lastAssistantText,
@@ -196,7 +196,7 @@ const transcriptRecorder = createRecorder(process.env.TRANSCRIPT_RECORD_DIR);
 export interface AgentHostConfig {
   port: number;
   namespace: string;
-  sandboxImage: string;
+  workspaceImage: string;
   /** Ephemeral per-pod volume (an emptyDir) for uploaded assets and goose state; nothing
    *  answering "which conversations exist?" may depend on it. */
   localStatePath: string;
@@ -243,7 +243,7 @@ export interface AgentHostConfig {
    *  with a RUN_ERROR; 0 = off. */
   firstActivityTimeoutMs: number;
   // Sandbox cold-start budget (ms) for setup and pod waits; 0 = off.
-  sandboxWaitMs: number;
+  workspaceWaitMs: number;
   /** Liveness probe cadence (ms) at which an active run checks the agent process is alive,
    *  force-terminating only when it has died; 0 = off. */
   livenessProbeMs: number;
@@ -260,7 +260,7 @@ export interface AgentHostConfig {
 
 export interface AgentHostConfigExtra {
   /** Skip real Sandbox provisioning (local UI testing with the dummy agent). */
-  fakeSandbox: boolean;
+  fakeWorkspace: boolean;
 }
 
 export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
@@ -271,17 +271,17 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     // The agent and the sandbox are separate choices: GOOSE_BIN=fake picks a deterministic
     // agent, while the sandbox is faked only out of a cluster (or with FAKE_WORKSPACE=1).
     const inCluster = process.env.KUBERNETES_SERVICE_HOST !== undefined;
-    const fakeSandbox =
+    const fakeWorkspace =
       process.env.FAKE_WORKSPACE === "1" || (useFakeAgent && !inCluster);
   // Outside a cluster the /var/lib paths are not writable, so default to an OS temp dir.
-  const defaultStatePath = fakeSandbox
+  const defaultStatePath = fakeWorkspace
     ? join(tmpdir(), "agent-host", "conversations")
     : "/var/lib/agent-host/conversations";
-  const defaultScratchPath = fakeSandbox ? join(tmpdir(), "agent-scratch") : "/var/lib/agent-scratch";
+  const defaultScratchPath = fakeWorkspace ? join(tmpdir(), "agent-scratch") : "/var/lib/agent-scratch";
   return {
     port: Number(process.env.PORT ?? 8080),
     namespace: process.env.NAMESPACE ?? "scooter",
-    sandboxImage: process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest",
+    workspaceImage: process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest",
     // An ephemeral per-pod cache of the conversations this pod serves, never the durable
     // record; STATE_PATH is the older name, still honored.
     localStatePath: process.env.LOCAL_STATE_PATH ?? process.env.STATE_PATH ?? defaultStatePath,
@@ -297,9 +297,9 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     // Dead-on-arrival run watchdog; FIRST_ACTIVITY_TIMEOUT_MS=0 disables.
     firstActivityTimeoutMs: Number(process.env.FIRST_ACTIVITY_TIMEOUT_MS ?? 60 * 1000),
     // Sandbox cold-start budget; WORKSPACE_WAIT_MS=0 disables.
-    sandboxWaitMs: Number(process.env.WORKSPACE_WAIT_MS ?? 5 * 60 * 1000),
+    workspaceWaitMs: Number(process.env.WORKSPACE_WAIT_MS ?? 5 * 60 * 1000),
     livenessProbeMs: Number(process.env.AGENT_LIVENESS_PROBE_MS ?? 30 * 1000),
-    fakeSandbox,
+    fakeWorkspace,
     // The default model and the offered ids are derived from the catalog.
     modelCatalog: catalog,
     model: catalog.defaultId,
@@ -393,7 +393,7 @@ export function resolveFloorModel(
 
 /** An unset conversation's model; connected BYOC outranks the floor. */
 export async function resolveUnsetDefault(
-  config: Pick<AgentHostConfig, "model" | "availableModels" | "modelCatalog"> & { fakeSandbox?: boolean },
+  config: Pick<AgentHostConfig, "model" | "availableModels" | "modelCatalog"> & { fakeWorkspace?: boolean },
   byocConnected: ((owner: string) => Promise<boolean>) | undefined,
   owner: string | undefined,
   conversationId: string | undefined,
@@ -414,10 +414,10 @@ export async function resolveUnsetDefault(
  *  SDK is "claude-code", goose's GitHub Copilot provider is "copilot" (Copilot's own model
  *  ids, a separate namespace from Bedrock's), and every other goose provider is "goose". */
 export function floorTagOf(
-  config: { fakeSandbox?: boolean },
+  config: { fakeWorkspace?: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): "claude-code" | "copilot" | "goose" {
-  if (config.fakeSandbox) return "goose";
+  if (config.fakeWorkspace) return "goose";
   if (env.GOOSE_PROVIDER === "claude-code") return "claude-code";
   if (env.GOOSE_PROVIDER === "github_copilot") return "copilot";
   return "goose";
@@ -428,7 +428,7 @@ export const COLD_POD_OWNER_PREFIX = "cold-pod-";
 
 /** No-op provisioner for local UI testing (no cluster); `coldMs` says how long a
  *  conversation's sandbox takes to come up, 0 for at once. */
-export function createNoopProvisioner(coldMs: (threadId: string) => number = () => 0): SandboxProvisioner {
+export function createNoopProvisioner(coldMs: (threadId: string) => number = () => 0): WorkspaceProvisioner {
   const startUp = async (threadId: string) => {
     const ms = coldMs(threadId);
     if (ms > 0) await new Promise((r) => setTimeout(r, ms));
@@ -639,26 +639,26 @@ export async function main(
   config: AgentHostConfig & Partial<AgentHostConfigExtra> = configFromEnv(),
 ): Promise<() => Promise<void>> {
   // Per-conversation service origins (<label>.<WORKSPACE_DOMAIN>); undefined keeps /c/<id>/.
-  const sandboxOrigins = sandboxOriginsFromEnv();
-  const sandboxUserNamespace = process.env.WORKSPACE_USER_NAMESPACE === "1";
+  const workspaceOrigins = workspaceOriginsFromEnv();
+  const workspaceUserNamespace = process.env.WORKSPACE_USER_NAMESPACE === "1";
   // Fail fast: an unconfined sandbox's SYS_ADMIN is node root.
-  if (!config.fakeSandbox) {
-    await checkSandboxConfinement({
-      userNamespace: sandboxUserNamespace,
+  if (!config.fakeWorkspace) {
+    await checkWorkspaceConfinement({
+      userNamespace: workspaceUserNamespace,
       allowUnconfined: process.env.WORKSPACE_ALLOW_UNCONFINED === "1",
       serverVersion: () => defaultKubeConfig().makeApiClient(VersionApi).getCode(),
     });
   }
   // The provisioner: noop for a fake sandbox (which has no CR to size), else the k8s
   // provisioner, kept typed because it also exposes the size ops.
-  const k8sProvisioner: K8sProvisioner | null = config.fakeSandbox
+  const k8sProvisioner: K8sProvisioner | null = config.fakeWorkspace
     ? null
     : createK8sProvisioner({
         namespace: config.namespace,
-        sandboxImage: config.sandboxImage,
+        workspaceImage: config.workspaceImage,
         // imagePullPolicy for the sandbox pod; WORKSPACE_PULL_POLICY=IfNotPresent on a
         // side-loaded local cluster.
-        sandboxPullPolicy:
+        workspacePullPolicy:
           (process.env.WORKSPACE_PULL_POLICY as "Always" | "IfNotPresent" | "Never") || undefined,
         // The sandbox is the NixOS systemd-PID-1 image, so provision SYS_ADMIN + tmpfs
         // /run,/tmp.
@@ -666,15 +666,15 @@ export async function main(
         // RuntimeClass for the sandbox pod (WORKSPACE_RUNTIME_CLASS, e.g. "crun"); a
         // cgroup-delegating runtime lets systemd PID 1 run non-privileged in a private
         // cgroup namespace.
-        sandboxRuntimeClass: process.env.WORKSPACE_RUNTIME_CLASS || undefined,
+        workspaceRuntimeClass: process.env.WORKSPACE_RUNTIME_CLASS || undefined,
         volumeClaims: parseVolumeClaims(process.env.WORKSPACE_VOLUME_CLAIMS),
         // WORKSPACE_USER_NAMESPACE=1 runs the sandbox in its own user namespace with an unmasked /proc.
-        sandboxUserNamespace,
+        workspaceUserNamespace,
         // WORKSPACE_UPDATE_POLICY=immediate replaces a running pod on a template change.
         updatePolicy: process.env.WORKSPACE_UPDATE_POLICY === "immediate" ? "immediate" : "deferred",
         // WORKSPACE_RESOURCES is a JSON {requests,limits} override of the provisioner's
         // Guaranteed 2cpu/4Gi default.
-        sandboxResources: process.env.WORKSPACE_RESOURCES
+        workspaceResources: process.env.WORKSPACE_RESOURCES
           ? (JSON.parse(process.env.WORKSPACE_RESOURCES) as {
               requests?: { cpu?: string; memory?: string };
               limits?: { cpu?: string; memory?: string };
@@ -709,7 +709,7 @@ export async function main(
         extraEnv: parseScooterEnv(process.env.SCOOTER_ENV),
         // Public chat UI base URL, from which each sandbox gets its own CONVERSATION_URL.
         publicUrl: process.env.PUBLIC_URL || undefined,
-        sandboxOrigins,
+        workspaceOrigins,
         // The deployment's named size catalog and default preset, for the resize tools and
         // the UI picker.
         sizePresetsJson: process.env.WORKSPACE_SIZES_JSON || undefined,
@@ -726,12 +726,12 @@ export async function main(
   // A noop provisioner creates no sandbox and every turn hangs, so say which one was
   // selected at boot.
   hostLog.info("sandbox provisioner selected", {
-    provisioner: config.fakeSandbox ? "noop" : "k8s",
-    fake_sandbox: config.fakeSandbox,
+    provisioner: config.fakeWorkspace ? "noop" : "k8s",
+    fake_sandbox: config.fakeWorkspace,
     in_cluster: process.env.KUBERNETES_SERVICE_HOST !== undefined,
   });
   // Disable goose's host-side built-ins; fatal on a real deployment.
-  ensureGooseConfig(process.env.HOME, { fatal: !config.fakeSandbox });
+  ensureGooseConfig(process.env.HOME, { fatal: !config.fakeWorkspace });
   // The event log lives in Postgres and the file store keeps what is still on the state
   // volume (assets, goose state); without a DSN the event log is unavailable rather than
   // silently written to an emptyDir.
@@ -818,7 +818,7 @@ export async function main(
           readAccess: (id: SessionId) => metaStore.readAccess(id),
           listConversations: () => metaStore.listConversations(),
           readMeta: (id: SessionId) => metaStore.readMeta(id),
-          listBySandboxRef: (name: string) => metaStore.listBySandboxRef(name),
+          listByWorkspaceRef: (name: string) => metaStore.listByWorkspaceRef(name),
           listUnrecorded: () => metaStore.listUnrecorded(),
           removeConversation: async (id: SessionId) => {
             await metaStore.removeConversation(id);
@@ -991,7 +991,7 @@ export async function main(
     environment: config.observability.environment,
     prices: safeParsePrices(config.observability.pricingJson),
     usageReader:
-      config.observability.enabled && !config.fakeSandbox && process.env.HOME
+      config.observability.enabled && !config.fakeWorkspace && process.env.HOME
         ? createGooseUsageReader({ gooseHome: process.env.HOME })
         : undefined,
   });
@@ -1035,10 +1035,10 @@ export async function main(
     // pod instead of replaying the local store.
     selfPod: podName,
     handoffGraceMs: Number(process.env.HANDOFF_GRACE_MS ?? 5_000),
-    bridgeFactory: ({ conversationId, sandbox, model, pickedProvider, owner, sandboxReady }) => {
+    bridgeFactory: ({ conversationId, sandbox, model, pickedProvider, owner, workspaceReady }) => {
       // Exec + ACP client are connected lazily/asynchronously; the bridge is
       // created synchronously and starts the connection in start().
-      const bridge = makeBridge(conversationId, sandbox, config, model, metrics, owner, pickedProvider, sandboxReady);
+      const bridge = makeBridge(conversationId, sandbox, config, model, metrics, owner, pickedProvider, workspaceReady);
       // The agent names the conversation with a <title>…</title> marker; a later one renames.
       bridge.onTitle((title, rename) => sessions.setTitle(conversationId, title, { rename }));
       return bridge;
@@ -1053,7 +1053,7 @@ export async function main(
     // Keep the pod up while a background job not yet announced as complete is still running,
     // so the idle sweep does not kill it.
     // Reconnect exec clients after a stop or restart.
-    onSandboxCycled: (ref) => bumpSandboxEpoch(ref),
+    onWorkspaceCycled: (ref) => bumpWorkspaceEpoch(ref),
     hasRunningBackgroundJob: async (id) => {
       if (!jobManager) return false;
       const jobs = await jobManager.list(id as SessionId);
@@ -1069,7 +1069,7 @@ export async function main(
   /** The broker's key for a conversation; subagents share their root's. */
   const keyOf = (id: string): string => {
     const name = sessions.get(id as SessionId)?.sandbox.name;
-    return name ? sandboxKey(name) : id;
+    return name ? workspaceKey(name) : id;
   };
 
   // Set once the notification bus exists.
@@ -1289,7 +1289,7 @@ export async function main(
       hooks,
       ...(mine ? { userHooks: async () => (await mine.listEnabled(owner!)).map(userHookDef) } : {}),
       exec,
-      ...(config.fakeSandbox ? {} : { sandboxReady: () => sandboxPodReady(sandbox) }),
+      ...(config.fakeWorkspace ? {} : { workspaceReady: () => workspacePodReady(sandbox) }),
       disabled: async () => {
         if (!userHookSettings || !owner) return new Set<string>();
         const choices = await userHookSettings.list(owner);
@@ -1324,7 +1324,7 @@ export async function main(
   };
 
   // Every pod lookup waits out a cold start as long as setup does.
-  const podWaitMs = config.sandboxWaitMs > 0 ? config.sandboxWaitMs : 90_000;
+  const podWaitMs = config.workspaceWaitMs > 0 ? config.workspaceWaitMs : 90_000;
 
   const convTokenSecret = process.env.CONV_TOKEN_SECRET ?? "";
   const brokerTokenPath = process.env.BROKER_TOKEN_PATH ?? "/var/run/secrets/broker/token";
@@ -1362,13 +1362,13 @@ export async function main(
   };
 
   // The fake sandbox runs no providers.
-  const skillProviders = config.fakeSandbox ? [] : (config.skillProviders ?? []);
+  const skillProviders = config.fakeWorkspace ? [] : (config.skillProviders ?? []);
   hostLog.info("skill providers", { providers: skillProviders.map((p) => p.id) });
   const skillProviderRegistry = createSkillProviderRegistry({
     providers: skillProviders,
-    sandboxFor: (id) => sessions.get(id)?.sandbox,
-    connect: (ref) => connectSandbox(ref, { readyDeadlineMs: podWaitMs }),
-    ready: (ref) => sandboxPodReady(ref),
+    workspaceFor: (id) => sessions.get(id)?.sandbox,
+    connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
+    ready: (ref) => workspacePodReady(ref),
     ...(brokerUrl && convTokenSecret ? { fetchBroker: fetchBrokerAs } : {}),
   });
 
@@ -1396,21 +1396,21 @@ export async function main(
     const resume = resumeUnlessEnded(sessions, provisioner, id, sb, conversationRegistry);
     return async () => {
       await resume();
-      sessions.noteSandboxResumed?.(id);
+      sessions.noteWorkspaceResumed?.(id);
     };
   };
 
   // A conversation's pod-exec client, resuming a suspended sandbox on first use.
-  const sandboxClientFor = (id: string) => {
+  const workspaceClientFor = (id: string) => {
     const sb = sessions.get(id as SessionId)!.sandbox;
     return deferredSandboxApi(sb, podWaitMs, healingResume(id as SessionId, sb));
   };
-  const jobsEnabled = process.env.AGENT_BACKGROUND_JOBS !== "0" && !config.fakeSandbox && !!jobRegistry;
+  const jobsEnabled = process.env.AGENT_BACKGROUND_JOBS !== "0" && !config.fakeWorkspace && !!jobRegistry;
   const jobManager = jobsEnabled
     ? createJobManager({
-        client: sandboxClientFor,
+        client: workspaceClientFor,
         registry: jobRegistry!,
-        containerOom: async (id, since) => sandboxContainerOomSince(sessions.get(id)!.sandbox, since),
+        containerOom: async (id, since) => workspaceContainerOomSince(sessions.get(id)!.sandbox, since),
         cleanupTtlMs: Number(process.env.BACKGROUND_JOB_TTL_MS ?? 10 * 60 * 1000),
       })
     : undefined;
@@ -1527,24 +1527,24 @@ export async function main(
   // Sandbox right-sizing tools; absent for a fake sandbox.
   const resourceToolsWiring = k8sProvisioner
     ? {
-        currentResources: async (id: string): Promise<SandboxResources> =>
+        currentResources: async (id: string): Promise<WorkspaceResources> =>
           (await k8sProvisioner.getSize(keyOf(id))) ?? {},
-        setResources: async (id: string, r: SandboxResources | { size: string }): Promise<boolean> => {
+        setResources: async (id: string, r: WorkspaceResources | { size: string }): Promise<boolean> => {
           await k8sProvisioner.setSize(keyOf(id), r, id);
           return true; // recorded — it applies on the next sandbox restart
         },
         availableSizes: async () => k8sProvisioner.getSizes(),
-        restartSandbox: (id: string) => sessions.restartSandbox!(id as SessionId),
-        stopSandbox: (id: string) => sessions.stopSandbox!(id as SessionId),
+        restartWorkspace: (id: string) => sessions.restartWorkspace!(id as SessionId),
+        stopWorkspace: (id: string) => sessions.stopWorkspace!(id as SessionId),
         webActivity: (id: string) => sessions.webActivity!(id as SessionId),
         notifyUser: (id: string, text: string) => sessions.addNote?.(id as SessionId, "sandbox", text),
-        waitForSandbox: async (id: string, timeoutMs: number) => {
+        waitForWorkspace: async (id: string, timeoutMs: number) => {
           const conv = sessions.get(id as SessionId);
           const sb = conv?.sandbox;
           if (!sb) return "this conversation has no workspace";
           // Only revive() resumes it; don't poll for a pod.
           if (conv.status === "suspended") return "this conversation is suspended, so its workspace is stopped; it restarts with the next message";
-          return waitForSandboxPod(sb, { timeoutMs, ensureRunning: healingResume(id as SessionId, sb) });
+          return waitForWorkspacePod(sb, { timeoutMs, ensureRunning: healingResume(id as SessionId, sb) });
         },
         workspace: workspaceToolsWiring,
       }
@@ -1883,10 +1883,10 @@ export async function main(
   };
   const stopBus = bus.start(Number(process.env.NOTIFY_PUMP_MS ?? 2_000));
 
-  const imageToolsWiring: ImageToolsWiring | undefined = config.fakeSandbox ? undefined : { client: sandboxClientFor };
-  const videoToolsWiring: VideoToolsWiring | undefined = config.fakeSandbox
+  const imageToolsWiring: ImageToolsWiring | undefined = config.fakeWorkspace ? undefined : { client: workspaceClientFor };
+  const videoToolsWiring: VideoToolsWiring | undefined = config.fakeWorkspace
     ? undefined
-    : { client: sandboxClientFor, assets, maxBytes: capFor("video/mp4", assetCaps) };
+    : { client: workspaceClientFor, assets, maxBytes: capFor("video/mp4", assetCaps) };
   const mcpEndpoint =
     agentToolsWiring !== undefined ||
     jobManager !== undefined ||
@@ -1940,8 +1940,8 @@ export async function main(
 
   // goose's shell and file tools, run through each live bridge's exec.
   const execByBridge = new WeakMap<object, ExecBackend>();
-  const sandboxTools = convTokenSecret
-    ? createSandboxToolsEndpoint({
+  const workspaceTools = convTokenSecret
+    ? createWorkspaceToolsEndpoint({
         baseUrl: process.env.AGENT_SELF_MODIFY_MCP_URL ?? `http://127.0.0.1:${config.port}`,
         convTokenSecret,
         execFor: (id) => {
@@ -1952,24 +1952,24 @@ export async function main(
     : undefined;
 
   // MCP servers declared in each conversation's pod, proxied here.
-  const sandboxMcpServers = config.fakeSandbox
+  const workspaceMcpServers = config.fakeWorkspace
     ? undefined
     : createMcpServerRegistry({
-        sandboxFor: (id) => sessions.get(id)?.sandbox,
-        connect: (ref) => connectSandbox(ref, { readyDeadlineMs: podWaitMs }),
+        workspaceFor: (id) => sessions.get(id)?.sandbox,
+        connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
       });
-  const sandboxMcpProxy =
-    sandboxMcpServers && mcpEndpoint && convTokenSecret
-      ? createSandboxMcpProxy({
+  const workspaceMcpProxy =
+    workspaceMcpServers && mcpEndpoint && convTokenSecret
+      ? createWorkspaceMcpProxy({
           baseUrl: process.env.AGENT_SELF_MODIFY_MCP_URL ?? `http://127.0.0.1:${config.port}`,
           resolveConversation: (req) => resolveConversation(req, convTokenSecret),
-          serverFor: (id, name) => sandboxMcpServers.get(id, name),
+          serverFor: (id, name) => workspaceMcpServers.get(id, name),
           podIPFor: async (id) => {
             const ref = sessions.get(id)?.sandbox;
             if (!ref) throw new Error(`no workspace for conversation ${id}`);
             return (await resolvePodTarget(ref)).podIP;
           },
-          invalidate: (id) => sandboxMcpServers.invalidate(id),
+          invalidate: (id) => workspaceMcpServers.invalidate(id),
         })
       : undefined;
 
@@ -2203,7 +2203,7 @@ export async function main(
   });
   /** The broker keys a conversation's grants are filed under; `own` leaves out a subagent's shared root key. */
   const grantKeys = async (id: string, own = false): Promise<{ id: string; keys: string[] } | null> => {
-    const conv = sessions.get(id as SessionId) ?? (await sessions.getBySandboxKey(id));
+    const conv = sessions.get(id as SessionId) ?? (await sessions.getByWorkspaceKey(id));
     if (!conv) return null;
     return { id: conv.id, keys: own && conv.parentId ? [conv.id] : [...new Set([keyOf(conv.id), conv.id])] };
   };
@@ -2225,11 +2225,11 @@ export async function main(
 
   // In-pod web-service registry shared by the management API and the reverse proxy;
   // undefined for a fake sandbox, which has no pod.
-  const webServices = config.fakeSandbox
+  const webServices = config.fakeWorkspace
     ? undefined
     : createWebServiceRegistry({
-        sandboxFor: (id) => sessions.get(id)?.sandbox,
-        connect: (ref) => connectSandbox(ref, { readyDeadlineMs: podWaitMs }),
+        workspaceFor: (id) => sessions.get(id)?.sandbox,
+        connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
       });
 
   // Management REST API (conversation CRUD, lifecycle, history), mounted on the same server
@@ -2261,8 +2261,8 @@ export async function main(
       identityRegistry,
       webServices,
       // The noop provisioner has no pod, so a running sandbox is ready.
-      sandboxReady: config.fakeSandbox ? async () => true : undefined,
-      sandboxOrigins,
+      workspaceReady: config.fakeWorkspace ? async () => true : undefined,
+      workspaceOrigins,
       identityStore,
       roles,
       roleMembers,
@@ -2287,25 +2287,25 @@ export async function main(
       // cached list would warn about a shadow that no longer exists.
       builtinSkillNames: () => loadSkills(config.skillsDir).map((s) => s.name),
       // The current sandbox size for the Sandbox tab, read off the CR.
-      sandboxResources: k8sProvisioner
+      workspaceResources: k8sProvisioner
         ? (id: string) => k8sProvisioner.getSize(keyOf(id))
         : undefined,
       workspaceVolume: workspaceVolume?.getWorkspace,
       // The named sandbox size presets and the default, for the UI dropdown and the agent's
       // size discovery.
-      sandboxSizes: k8sProvisioner ? () => Promise.resolve(k8sProvisioner.getSizes()) : undefined,
+      workspaceSizes: k8sProvisioner ? () => Promise.resolve(k8sProvisioner.getSizes()) : undefined,
       // The Sandbox tab's size dropdown.
-      setSandboxSize: k8sProvisioner
+      setWorkspaceSize: k8sProvisioner
         ? (id: string, size: string) => k8sProvisioner.setSize(keyOf(id), { size }, id)
         : undefined,
       // Sandbox file I/O for contribs; needs real pod exec, so off in fake mode.
-      writeSandboxFile: config.fakeSandbox
+      writeWorkspaceFile: config.fakeWorkspace
         ? undefined
         : (id: string, file: { dir: string; name: string; data: string }) =>
-            writeSandboxFile(createSandboxExecBackend(sandboxClientFor(id)), file.dir, file),
-      readSandboxFile: config.fakeSandbox
+            writeWorkspaceFile(createWorkspaceExecBackend(workspaceClientFor(id)), file.dir, file),
+      readWorkspaceFile: config.fakeWorkspace
         ? undefined
-        : async (id: string, path: string) => readSandboxFileBase64(sandboxClientFor(id), path, IMAGE_MAX_BYTES),
+        : async (id: string, path: string) => readWorkspaceFileBase64(workspaceClientFor(id), path, IMAGE_MAX_BYTES),
       // BYO-Claude Settings section (mint one-liner + connected badge), undefined when BYO is off.
       remoteAgent: remoteAgentUi,
       // Manual compaction via a one-off SDK query with the same token/model the conversation
@@ -2342,8 +2342,8 @@ export async function main(
       mcpHandler: mcpEndpoint ? (req, res, body) => mcpEndpoint.handle(req, res, body) : undefined,
       resourceLookup,
       brokerMcpHandler: brokerMcpProxy ? (req, res, body) => brokerMcpProxy.handle(req, res, body) : undefined,
-      sandboxMcpHandler: sandboxMcpProxy ? (req, res, body, name) => sandboxMcpProxy.handle(req, res, body, name) : undefined,
-      sandboxToolsHandler: sandboxTools ? (req, res, body) => sandboxTools.handle(req, res, body) : undefined,
+      workspaceMcpHandler: workspaceMcpProxy ? (req, res, body, name) => workspaceMcpProxy.handle(req, res, body, name) : undefined,
+      workspaceToolsHandler: workspaceTools ? (req, res, body) => workspaceTools.handle(req, res, body) : undefined,
       answerInterrupt: resumeInterrupt,
       // Relay the user's answer to the contrib that asked, shared with the revive re-raise.
       resolveApproval,
@@ -2364,7 +2364,7 @@ export async function main(
           return res.json();
         },
         conversation: async (key) => {
-          const conv = sessions.get(key as SessionId) ?? (await sessions.getBySandboxKey(key));
+          const conv = sessions.get(key as SessionId) ?? (await sessions.getByWorkspaceKey(key));
           if (!conv) return undefined;
           // A subagent is as private as its root.
           const access = await rootAccess(conv.id);
@@ -2423,7 +2423,7 @@ export async function main(
           if (author) await authorStore.record(id, author);
         },
         answerInterrupt: resumeInterrupt,
-        sandboxDomain: sandboxOrigins?.domain,
+        workspaceDomain: workspaceOrigins?.domain,
         publicUrl: process.env.PUBLIC_URL || undefined,
       }),
     );
@@ -2445,8 +2445,8 @@ export async function main(
           const author = steeringAuthor(user, sessions.get(id as SessionId)?.owner);
           if (author) await authorStore.record(id, author);
         },
-        sandboxDomain: sandboxOrigins?.domain,
-        sandboxScheme: sandboxOrigins?.scheme,
+        workspaceDomain: workspaceOrigins?.domain,
+        workspaceScheme: workspaceOrigins?.scheme,
         serviceTheme: (user) => loadServiceTheme({ themesDir: config.themesDir, userThemes, warn: (m) => hostLog.warn(m) }, user),
         publicHost: (() => {
           try {
@@ -2465,7 +2465,7 @@ export async function main(
 
   // Resume conversations interrupted by this restart, fire-and-forget after listen() so the
   // server is up to serve their events.
-  if (!config.fakeSandbox) {
+  if (!config.fakeWorkspace) {
     void sessions
       .resumeInterrupted()
       .then((ids) => {
@@ -2475,16 +2475,16 @@ export async function main(
   }
 
   // Report sandbox population to metrics, also on each sweep tick.
-  const reportSandboxCounts = () => {
+  const reportWorkspaceCounts = () => {
     let running = 0;
     let suspended = 0;
     for (const c of sessions.list()) {
       if (c.status === "running") running++;
       else if (c.status === "suspended") suspended++;
     }
-    metrics.setSandboxCounts({ running, suspended });
+    metrics.setWorkspaceCounts({ running, suspended });
   };
-  reportSandboxCounts();
+  reportWorkspaceCounts();
 
   // One-shot conversations: delete everything once the last run ends.
   const cleaningUp = new Set<SessionId>();
@@ -2516,7 +2516,7 @@ export async function main(
         for (const id of ids) {
           if (sessions.get(id)?.oneshot) void cleanupOneshot(id);
         }
-        reportSandboxCounts();
+        reportWorkspaceCounts();
       });
     }, config.idleSweepIntervalMs);
     sweepTimer.unref?.();
@@ -2533,7 +2533,7 @@ export async function main(
             default_max_age_ms: config.retentionMaxAgeMs,
             conversation_ids: ids,
           });
-        reportSandboxCounts();
+        reportWorkspaceCounts();
       }).catch((err) => hostLog.errorWith("retention sweep failed", err));
     retentionTimer = setInterval(reap, config.retentionSweepIntervalMs);
     retentionTimer.unref?.();
@@ -2689,12 +2689,12 @@ export async function main(
     metrics: MetricsSink,
     owner?: string,
     pickedProvider?: string,
-    sandboxReady?: () => Promise<void>,
+    workspaceReady?: () => Promise<void>,
   ) {
     // Tool calls run as local subprocesses in fake mode and exec into the sandbox pod via
     // the K8s exec API otherwise.
-    const exec = createSandboxExecBackend(
-      config.fakeSandbox
+    const exec = createWorkspaceExecBackend(
+      config.fakeWorkspace
         ? createLocalSandboxApiClient()
         : deferredSandboxApi(sandbox, podWaitMs, healingResume(conversationId as SessionId, sandbox)),
       { commandTimeoutMs: config.commandTimeoutMs },
@@ -2782,12 +2782,12 @@ export async function main(
     const offeredServers = platformServers();
     const mcpServers = offeredServers.length ? offeredServers : undefined;
     // Re-read per run; only running servers are offered.
-    const resolveMcpServers = sandboxMcpServers && sandboxMcpProxy && mcpEndpoint
+    const resolveMcpServers = workspaceMcpServers && workspaceMcpProxy && mcpEndpoint
       ? async (conv: string): Promise<OfferedMcpServer[]> => [
           ...platformServers(),
           ...offeredMcpServers(
-            await sandboxMcpServers.running(conv),
-            (d) => sandboxMcpProxy.urlFor(d.name),
+            await workspaceMcpServers.running(conv),
+            (d) => workspaceMcpProxy.urlFor(d.name),
             mcpEndpoint.headersFor(conv, owner),
           ),
         ]
@@ -2878,12 +2878,12 @@ export async function main(
               args: cfg.agent.args,
               env: { ...agentEnv, ...(await ownerIdentityEnv()) },
               exec,
-              sandboxTools: sandboxTools && mcpEndpoint
+              workspaceTools: workspaceTools && mcpEndpoint
                 ? {
                     server: {
                       type: "http" as const,
-                      name: SANDBOX_TOOLS_SERVER,
-                      url: sandboxTools.url(),
+                      name: WORKSPACE_TOOLS_SERVER,
+                      url: workspaceTools.url(),
                       headers: mcpEndpoint.headersFor(conversationId, owner),
                     },
                     // Outlasts the longest bash timeout the tool accepts.
@@ -2938,9 +2938,9 @@ export async function main(
             // Offer a BYO agent the contrib provider tools too, not just scooter-env.
             brokerMcpUrlFor: brokerMcpProxy ? () => brokerMcpProxy.url() : undefined,
             // The pod's own servers, offered from the bridge's resolveMcpServers.
-            sandboxMcpUrlFor: sandboxMcpProxy ? (name: string) => sandboxMcpProxy.urlFor(name) : undefined,
-            sandboxServerDeclared: sandboxMcpServers
-              ? async (conv: string, name: string) => (await sandboxMcpServers.get(conv, name)) !== null
+            workspaceMcpUrlFor: workspaceMcpProxy ? (name: string) => workspaceMcpProxy.urlFor(name) : undefined,
+            workspaceServerDeclared: workspaceMcpServers
+              ? async (conv: string, name: string) => (await workspaceMcpServers.get(conv, name)) !== null
               : undefined,
             // So an explicit pick of a cloud-only model declines here rather than
             // being silently overridden by BYOC's priority.
@@ -2960,9 +2960,9 @@ export async function main(
 
     const bridge = createSessionBridge({
       conversationId,
-      sandboxReady,
-      sandboxNotReady: () => failedPodWait(sandbox),
-      sandboxWaiting: () => {
+      workspaceReady,
+      workspaceNotReady: () => failedPodWait(sandbox),
+      workspaceWaiting: () => {
         const w = podWaitStatus(sandbox);
         return w && formatPodWait(w);
       },
@@ -2985,7 +2985,7 @@ export async function main(
         // would read a run stranded by its previous process as its own.
         generation: () => ownership?.guard.observedGeneration?.(conversationId as SessionId),
       firstActivityTimeoutMs: config.firstActivityTimeoutMs,
-      setupTimeoutMs: config.sandboxWaitMs,
+      setupTimeoutMs: config.workspaceWaitMs,
       livenessProbeMs: config.livenessProbeMs,
       // Transcript recorder for the test harness, off unless TRANSCRIPT_RECORD_DIR is set.
       recorder: transcriptRecorder,
@@ -3049,11 +3049,11 @@ export async function main(
 }
 
 /** A SandboxApiClient that resolves the real pod-exec client on first use, since
- *  connectSandbox is async and the ExecBackend is sync-constructed. */
+ *  connectWorkspace is async and the ExecBackend is sync-constructed. */
 function deferredSandboxApi(sandbox: SandboxRef, readyDeadlineMs: number, ensureRunning?: () => Promise<void>) {
   // Concurrent first tool calls share one connect, and ensureRunning resumes a sandbox
   // idle-suspended out from under a live bridge when connect finds no pod.
-  const ensure = createEpochConnector(() => connectSandbox(sandbox, { ensureRunning, readyDeadlineMs }), () => sandboxEpoch(sandbox));
+  const ensure = createEpochConnector(() => connectWorkspace(sandbox, { ensureRunning, readyDeadlineMs }), () => workspaceEpoch(sandbox));
   return {
     mode: "k8s-exec" as const,
     // Set only while a readiness poll is waiting on this sandbox's pod.
@@ -3062,7 +3062,7 @@ function deferredSandboxApi(sandbox: SandboxRef, readyDeadlineMs: number, ensure
       return w && formatPodWait(w);
     },
     // Forward the AbortSignal so kill()'s abort reaches the k8s exec layer.
-    async execute(req: Parameters<Awaited<ReturnType<typeof connectSandbox>>["execute"]>[0], signal?: AbortSignal) {
+    async execute(req: Parameters<Awaited<ReturnType<typeof connectWorkspace>>["execute"]>[0], signal?: AbortSignal) {
       return (await ensure()).execute(req, signal);
     },
     async download(path: string) {

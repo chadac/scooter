@@ -56,7 +56,7 @@ function fakeKc(opts: FakeOpts = {}) {
 }
 
 const provisioner = (kc: never, updatePolicy?: "deferred" | "immediate") =>
-  createK8sProvisioner({ namespace: "agent-manager", sandboxImage: "workspace-os:new", kubeConfig: kc, updatePolicy });
+  createK8sProvisioner({ namespace: "agent-manager", workspaceImage: "workspace-os:new", kubeConfig: kc, updatePolicy });
 
 /** The container images carried by the recorded patch bodies. */
 const patchedImages = (patches: Array<Record<string, unknown>>) =>

@@ -34,14 +34,14 @@ import {
   type TitleToolsWiring,
 } from "./titleTools.js";
 import {
-  handleShowSandboxResources,
-  handleSetSandboxResources,
-  handleRestartSandbox,
-  handleStopSandbox,
-  handleWaitForSandbox,
-  WAIT_FOR_SANDBOX_DEFAULT_SECONDS,
-  WAIT_FOR_SANDBOX_MAX_SECONDS,
-  type SandboxResourceToolsWiring,
+  handleShowWorkspaceResources,
+  handleSetWorkspaceResources,
+  handleRestartWorkspace,
+  handleStopWorkspace,
+  handleWaitForWorkspace,
+  WAIT_FOR_WORKSPACE_DEFAULT_SECONDS,
+  WAIT_FOR_WORKSPACE_MAX_SECONDS,
+  type WorkspaceResourceToolsWiring,
 } from "./resourceTools.js";
 import { handleViewImage, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./imageTools.js";
 import { handleShowVideo, type VideoToolsWiring } from "./videoTools.js";
@@ -160,7 +160,7 @@ export async function buildServer(
   agentTools?: AgentToolsWiring,
   jobs?: JobManager,
   models?: ModelToolsWiring,
-  resources?: SandboxResourceToolsWiring,
+  resources?: WorkspaceResourceToolsWiring,
   scheduler?: SchedulerToolsWiring,
   subagents?: SubagentManager,
   titles?: TitleToolsWiring,
@@ -458,7 +458,7 @@ export async function buildServer(
           "set_workspace_resources to see what you have.",
         inputSchema: {},
       },
-      async () => handleShowSandboxResources(resources, conversationId) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+      async () => handleShowWorkspaceResources(resources, conversationId) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
     );
     server.registerTool(
       "set_workspace_resources",
@@ -480,9 +480,9 @@ export async function buildServer(
           limitGpu: z.number().int().nonnegative().optional().describe("whole GPUs to limit (ignored if size is set)."),
         },
       },
-      async (args) => handleSetSandboxResources(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+      async (args) => handleSetWorkspaceResources(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
     );
-    if (resources.restartSandbox) {
+    if (resources.restartWorkspace) {
       server.registerTool(
         "restart_workspace",
         {
@@ -495,10 +495,10 @@ export async function buildServer(
             "or while the user is using one of its web services (Files, notebook, VS Code, terminal) unless you pass force.",
           inputSchema: { force: FORCE_SCHEMA },
         },
-        async (args) => handleRestartSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+        async (args) => handleRestartWorkspace(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
-    if (resources.stopSandbox) {
+    if (resources.stopWorkspace) {
       server.registerTool(
         "stop_workspace",
         {
@@ -511,7 +511,7 @@ export async function buildServer(
             "using one of its web services (Files, notebook, VS Code, terminal); then just end your turn.",
           inputSchema: { force: FORCE_SCHEMA },
         },
-        async (args) => handleStopSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+        async (args) => handleStopWorkspace(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
     if (resources.workspace) {
@@ -534,7 +534,7 @@ export async function buildServer(
         async (args) => handleExpandWorkspace(ws, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
-    if (resources.waitForSandbox) {
+    if (resources.waitForWorkspace) {
       server.registerTool(
         "wait_for_workspace",
         {
@@ -549,13 +549,13 @@ export async function buildServer(
               .number()
               .int()
               .positive()
-              .max(WAIT_FOR_SANDBOX_MAX_SECONDS)
+              .max(WAIT_FOR_WORKSPACE_MAX_SECONDS)
               .optional()
-              .describe(`How long to wait (default ${WAIT_FOR_SANDBOX_DEFAULT_SECONDS}, max ${WAIT_FOR_SANDBOX_MAX_SECONDS}).`),
+              .describe(`How long to wait (default ${WAIT_FOR_WORKSPACE_DEFAULT_SECONDS}, max ${WAIT_FOR_WORKSPACE_MAX_SECONDS}).`),
           },
         },
         async (args) =>
-          handleWaitForSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+          handleWaitForWorkspace(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
   }
@@ -629,7 +629,7 @@ export function createMcpEndpoint(deps: {
   /** When provided and more than one model is offered, exposes list_models / switch_model. */
   models?: ModelToolsWiring;
   /** Exposes the sandbox resource, restart and stop tools. */
-  resources?: SandboxResourceToolsWiring;
+  resources?: WorkspaceResourceToolsWiring;
   /** When provided, exposes the scheduled-task tools. */
   scheduler?: SchedulerToolsWiring;
   /** When provided, exposes the subagent tools. */

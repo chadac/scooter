@@ -169,8 +169,8 @@ describe("remote-personalized: the pod's own MCP servers", () => {
   it("offers each running sandbox server as a tunnel name", () => {
     const provider = createRemotePersonalizedProvider({
       ...base,
-      sandboxMcpUrlFor: (n: string) => `http://agent-host/workspace-mcp/${n}`,
-      sandboxServerDeclared: async () => true,
+      workspaceMcpUrlFor: (n: string) => `http://agent-host/workspace-mcp/${n}`,
+      workspaceServerDeclared: async () => true,
     });
     const offered = provider.mcpServersFor?.("conv-1", resolved) ?? [];
     expect(offered).toEqual([

@@ -67,7 +67,7 @@ def test_a_legacy_pvc_is_not_a_miss():
     assert misses.recent() == []
 
 
-def test_finish_release_backs_off_when_the_sandbox_resumed():
+def test_finish_release_backs_off_when_the_workspace_resumed():
     pvc = j.Pvc("scooter-rw-conv-a", "Bound", "pv1", "pool", {j.LBL_RELEASE: "requested"})
     k = FakeK8s(pvcs=[pvc], sandboxes=[j.Sandbox("conv-a", "t", suspended=False)])
     _finish_release(k, j.FinishRelease(pvc.name, "pv1", True, "clean"), threading.Lock())
@@ -85,7 +85,7 @@ def test_finish_release_marks_clean_or_wipes():
     assert k.calls[:2] == [("retire-bound", "pv1"), ("delete-pvc", pvc.name)]
 
 
-def test_drop_release_backs_off_when_the_sandbox_resumed():
+def test_drop_release_backs_off_when_the_workspace_resumed():
     pvc = j.Pvc("scooter-rw-conv-a", "Bound", "legacy-pv", "local-path", {j.LBL_RELEASE: "requested"})
     k = FakeK8s(pvcs=[pvc], sandboxes=[j.Sandbox("conv-a", "t", suspended=False)])
     _drop_release(k, j.DropRelease(pvc.name, "release-legacy"), threading.Lock())

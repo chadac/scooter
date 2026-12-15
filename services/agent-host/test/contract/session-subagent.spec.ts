@@ -9,13 +9,13 @@ import { describe, it, expect, vi } from "vitest";
 
 import {
   createSessionManager,
-  type SandboxProvisioner,
+  type WorkspaceProvisioner,
   type ConversationStore,
 } from "../../src/session/manager.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import type { SandboxRef, SessionId } from "../../src/types.js";
 
-const fakeProvisioner = (): SandboxProvisioner => {
+const fakeProvisioner = (): WorkspaceProvisioner => {
   return {
     create: vi.fn(async (id) => ({ name: `conv-${id}`, namespace: "ns" })),
     suspend: vi.fn(async () => {}),

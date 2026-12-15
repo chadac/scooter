@@ -163,7 +163,7 @@ describe("floorTagOf + the copilot namespace", () => {
     expect(floorTagOf({}, { GOOSE_PROVIDER: "anthropic" } as NodeJS.ProcessEnv)).toBe("goose");
     expect(floorTagOf({}, {} as NodeJS.ProcessEnv)).toBe("goose");
     // The fake sandbox runs the goose path whatever the provider says.
-    expect(floorTagOf({ fakeSandbox: true }, { GOOSE_PROVIDER: "github_copilot" } as NodeJS.ProcessEnv)).toBe("goose");
+    expect(floorTagOf({ fakeWorkspace: true }, { GOOSE_PROVIDER: "github_copilot" } as NodeJS.ProcessEnv)).toBe("goose");
   });
 
   it("a Copilot launch never gets a Bedrock id, nor a Bedrock launch a Copilot id", () => {

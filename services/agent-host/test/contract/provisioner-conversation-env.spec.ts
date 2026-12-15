@@ -39,13 +39,13 @@ function fakeKc(env: EnvVar[] | undefined, operatingMode = "Suspended") {
   return { kc: { makeApiClient: () => api as never } as never, patches };
 }
 
-const provisioner = (kc: never, sandboxOrigins: typeof ORIGINS | null = ORIGINS) =>
+const provisioner = (kc: never, workspaceOrigins: typeof ORIGINS | null = ORIGINS) =>
   createK8sProvisioner({
     namespace: "agent-manager",
-    sandboxImage: IMAGE,
+    workspaceImage: IMAGE,
     kubeConfig: kc,
     publicUrl: "https://scooter.example.com",
-    sandboxOrigins: sandboxOrigins ?? undefined,
+    workspaceOrigins: workspaceOrigins ?? undefined,
   });
 
 const ref = { name: "conv-5a515e73", namespace: "agent-manager" };

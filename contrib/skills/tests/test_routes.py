@@ -106,7 +106,7 @@ async def test_duplicates_and_the_cap_are_refused(app):
     assert r.status_code == 400 and "at most" in r.json()["detail"]
 
 
-async def test_a_sandbox_reads_its_owners_enabled_sources(app):
+async def test_a_workspace_reads_its_owners_enabled_sources(app):
     on = await add(app, "alice", skills=["pdf"])
     off = await add(app, "alice", spec="acme/off")
     await add(app, "bob", spec="bob/only")

@@ -153,7 +153,7 @@ Action = (
 )
 
 
-def sandbox_of(pvc: str) -> str | None:
+def workspace_of(pvc: str) -> str | None:
     """The sandbox an overlay PVC belongs to, or None for any other PVC."""
     return pvc[len(OVERLAY_PREFIX):] if pvc.startswith(OVERLAY_PREFIX) else None
 
@@ -209,7 +209,7 @@ def _pv_action(pv: PoolPv, world: World, cfg: UpkeepConfig, now: float) -> Actio
         return None
 
     if pv.phase == "Bound" and pv.claim_ref:
-        sandbox = sandbox_of(pv.claim_ref)
+        sandbox = workspace_of(pv.claim_ref)
         pvc = world.pvcs.get(pv.claim_ref)
         if sandbox is not None:
             sb = world.sandboxes.get(sandbox)
@@ -249,7 +249,7 @@ def _stale_reservation(pv: PoolPv, world: World, cfg: UpkeepConfig, now: float) 
     pvc = world.pvcs.get(pv.claim_ref or "")
     if pvc is None or (pvc.volume_name and pvc.volume_name != pv.name):
         return True
-    sandbox = sandbox_of(pvc.name)
+    sandbox = workspace_of(pvc.name)
     sb = world.sandboxes.get(sandbox) if sandbox else None
     return sb is None or sb.suspended
 
@@ -261,7 +261,7 @@ def _release_action(
     pv_by_name: dict[str, PoolPv],
     attempts: dict[str, int],
 ) -> Action | None:
-    sandbox = sandbox_of(pvc.name)
+    sandbox = workspace_of(pvc.name)
     sb = world.sandboxes.get(sandbox) if sandbox else None
     if sb is not None and not sb.suspended:
         return Unrelease(pvc.name)

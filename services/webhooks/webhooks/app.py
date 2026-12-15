@@ -13,7 +13,7 @@ from .config import db_settings, require_relay_key, settings
 from scooter_lib.logging_config import configure_logging
 from scooter_webhooks_lib.registry import discover_webhooks
 from scooter_webhooks_lib import agent_host_client, events, policy, tasks
-from scooter_webhooks_lib.agent_host_client import resolve_sandbox_to_conversation
+from scooter_webhooks_lib.agent_host_client import resolve_workspace_to_conversation
 
 # Bound at import rather than in the lifespan, since handlers are discovered at import.
 agent_host_client.init(settings)
@@ -69,7 +69,7 @@ async def link_conversation_resource(request: Request, req: LinkResourceRequest)
     if not raw_id:
         return {"linked": False, "error": "No X-Conversation-ID header"}
 
-    conv_id = await resolve_sandbox_to_conversation(raw_id)
+    conv_id = await resolve_workspace_to_conversation(raw_id)
     if not conv_id:
         return {"linked": False, "error": f"Could not resolve conversation ID from '{raw_id}'"}
 

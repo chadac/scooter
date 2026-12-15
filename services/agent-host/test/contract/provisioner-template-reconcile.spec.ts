@@ -128,11 +128,11 @@ function fakeCluster() {
 const base = (kc: never, extra: Partial<K8sProvisionerOptions> = {}) =>
   createK8sProvisioner({
     namespace: "agent-manager",
-    sandboxImage: "workspace-os:current",
+    workspaceImage: "workspace-os:current",
     systemdImage: true,
     publicUrl: "https://scooter.example.com",
     manifestOverlayConfigMap: "scooter-sandbox-overlay",
-    sandboxResources: { requests: { cpu: "2", memory: "4Gi" }, limits: { cpu: "2", memory: "4Gi" } },
+    workspaceResources: { requests: { cpu: "2", memory: "4Gi" }, limits: { cpu: "2", memory: "4Gi" } },
     podPollMs: 1,
     reconcileRetryDelaysMs: [1, 1],
     kubeConfig: kc,
@@ -140,9 +140,9 @@ const base = (kc: never, extra: Partial<K8sProvisionerOptions> = {}) =>
   });
 
 /** A pre-forge-proxy, pre-userns Sandbox, resized then suspended. */
-async function legacySandbox() {
+async function legacyWorkspace() {
   const cluster = fakeCluster();
-  const old = base(cluster.kc, { sandboxUserNamespace: false, sandboxImage: "workspace-os:old" });
+  const old = base(cluster.kc, { workspaceUserNamespace: false, workspaceImage: "workspace-os:old" });
   await old.create("5a515e73", THREAD);
   await old.setSize("5a515e73", small);
   await old.suspend(ref);
@@ -150,8 +150,8 @@ async function legacySandbox() {
   cluster.state.overlay = JSON.stringify(FORGE_OVERLAY);
   cluster.log.length = 0;
   const upgraded = base(cluster.kc, {
-    sandboxUserNamespace: true,
-    sandboxResources: { requests: { cpu: "8", memory: "16Gi" }, limits: { cpu: "8", memory: "16Gi" } },
+    workspaceUserNamespace: true,
+    workspaceResources: { requests: { cpu: "8", memory: "16Gi" }, limits: { cpu: "8", memory: "16Gi" } },
   });
   return { cluster, upgraded };
 }
@@ -162,7 +162,7 @@ const env = (cr: Record<string, any>) => Object.fromEntries(ctr(cr).env.map((e: 
 
 describe("k8sProvisioner: resume re-renders the pod template", () => {
   it("adopts the forge proxy and user namespace, keeping size, claims and conversation", async () => {
-    const { cluster, upgraded } = await legacySandbox();
+    const { cluster, upgraded } = await legacyWorkspace();
     const before = structuredClone(cluster.state.cr!);
     expect(pod(before).hostUsers).toBeUndefined();
 
@@ -188,7 +188,7 @@ describe("k8sProvisioner: resume re-renders the pod template", () => {
   });
 
   it("patches nothing when the recorded hash matches a fresh render", async () => {
-    const { cluster, upgraded } = await legacySandbox();
+    const { cluster, upgraded } = await legacyWorkspace();
     await upgraded.resume(ref);
     await upgraded.suspend(ref);
     cluster.log.length = 0;
@@ -197,10 +197,10 @@ describe("k8sProvisioner: resume re-renders the pod template", () => {
   });
 
   it("with the immediate policy, replaces a running pod by deleting it, never suspending the CR", async () => {
-    const { cluster } = await legacySandbox();
+    const { cluster } = await legacyWorkspace();
     cluster.state.cr!.spec.operatingMode = "Running";
     cluster.state.pod = "pod-old";
-    const r = await base(cluster.kc, { sandboxUserNamespace: true, updatePolicy: "immediate" }).resume(ref);
+    const r = await base(cluster.kc, { workspaceUserNamespace: true, updatePolicy: "immediate" }).resume(ref);
     expect(r.updatePending).toBeUndefined();
     expect(cluster.log).not.toContain("mode:Suspended");
     expect(cluster.log).toContain("delete:pod");
@@ -222,7 +222,7 @@ describe("k8sProvisioner: resume re-renders the pod template", () => {
     const cluster = fakeCluster();
     await base(cluster.kc).create("5a515e73", THREAD);
     const claims = structuredClone(cluster.state.cr!.spec.volumeClaimTemplates);
-    await base(cluster.kc, { overlayStore: true, sandboxUserNamespace: true }).resume(ref);
+    await base(cluster.kc, { overlayStore: true, workspaceUserNamespace: true }).resume(ref);
     const cr = cluster.state.cr!;
     expect(cr.spec.volumeClaimTemplates).toEqual(claims);
     // Mounting a missing claim would keep the pod from starting.
@@ -233,7 +233,7 @@ describe("k8sProvisioner: resume re-renders the pod template", () => {
 
 describe("k8sProvisioner: pendingRestart reports template drift", () => {
   it("names the changed fields before the resume and nothing after", async () => {
-    const { upgraded } = await legacySandbox();
+    const { upgraded } = await legacyWorkspace();
     const pending = await upgraded.pendingRestart(ref);
     expect(pending?.template).toEqual(expect.arrayContaining(["hostUsers", "volumes", "container.env", "container.image", "container.securityContext"]));
     await upgraded.resume(ref);
@@ -241,7 +241,7 @@ describe("k8sProvisioner: pendingRestart reports template drift", () => {
   });
 
   it("restart adopts the template, so restart_workspace fixes an old sandbox too", async () => {
-    const { cluster, upgraded } = await legacySandbox();
+    const { cluster, upgraded } = await legacyWorkspace();
     cluster.state.cr!.spec.operatingMode = "Running";
     cluster.state.pod = "pod-old";
     const r = await upgraded.restart(ref);
@@ -255,7 +255,7 @@ describe("k8sProvisioner: pendingRestart reports template drift", () => {
 describe("k8sProvisioner: deferred updates keep the running pod", () => {
   /** A legacy Sandbox that was running when the platform upgraded. */
   async function runningLegacy() {
-    const { cluster, upgraded } = await legacySandbox();
+    const { cluster, upgraded } = await legacyWorkspace();
     cluster.state.cr!.spec.operatingMode = "Running";
     cluster.state.pod = "pod-old";
     return { cluster, upgraded };
@@ -284,7 +284,7 @@ describe("k8sProvisioner: deferred updates keep the running pod", () => {
   it("merges a second rollout into the same pending update", async () => {
     const { cluster, upgraded } = await runningLegacy();
     await upgraded.resume(ref);
-    await base(cluster.kc, { sandboxUserNamespace: true, sandboxImage: "workspace-os:newer" }).resume(ref);
+    await base(cluster.kc, { workspaceUserNamespace: true, workspaceImage: "workspace-os:newer" }).resume(ref);
     expect(cluster.state.pod).toBe("pod-old");
     const note = JSON.parse(cluster.state.cr!.metadata.annotations[PENDING_ANNOTATION]);
     expect(note.fromImage).toBe("workspace-os:old");

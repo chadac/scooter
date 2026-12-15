@@ -5,7 +5,7 @@
  * header's "Pop out chat" opens it in its own window.
  *
  * Embedding is gated by origin, not by anything here: nginx lets `/chat/<id>` be framed only by
- * that conversation's own sandbox origin (`<label>.<sandboxDomain>`) and every other UI route
+ * that conversation's own sandbox origin (`<label>.<workspaceDomain>`) and every other UI route
  * by nothing (services/ui/image/nginx.nix). What this page adds is that it never leaves its
  * sandbox: it switches only among that sandbox's chats (ChatSwitcher, `?chat=<id>`), and
  * links open in a new tab rather than inside the host's iframe.

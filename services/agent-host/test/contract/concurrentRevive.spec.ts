@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createSessionManager, type SandboxProvisioner } from "../../src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner } from "../../src/session/manager.js";
 import { createFileConversationStore } from "../../src/session/fileStore.js";
 import type { AguiEvent } from "../../src/bridge.js";
 
@@ -39,7 +39,7 @@ describe("concurrent revive", () => {
     try {
       let releaseResume!: () => void;
       const gate = new Promise<void>((r) => { releaseResume = r; });
-      const provisioner: SandboxProvisioner = {
+      const provisioner: WorkspaceProvisioner = {
         create: vi.fn(async (id) => ({ name: `conv-${id}`, namespace: "ns" })),
         suspend: vi.fn(async () => {}),
         // Hold the resume open so the second prompt arrives mid-revive.

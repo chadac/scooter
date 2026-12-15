@@ -20,7 +20,7 @@ const external = process.env.RUN_EXTERNAL_E2E === "1";
 const full = process.env.E2E_TARGET === "full";
 const clusterUrl = process.env.E2E_CLUSTER_URL ?? "";
 // Set by .github/scripts/e2e-full-serve.sh when the platform has per-conversation service origins.
-const sandboxRules =
+const workspaceRules =
   process.env.E2E_SANDBOX_DOMAIN && process.env.E2E_SANDBOX_EDGE
     ? `MAP *.${process.env.E2E_SANDBOX_DOMAIN} ${process.env.E2E_SANDBOX_EDGE}`
     : undefined;
@@ -61,10 +61,10 @@ export default defineConfig({
               baseURL: clusterUrl,
               // Sandbox origins (https://<label>.<domain>/) resolve to the local edge that
               // stands in for the wildcard Ingress; its certificate is self-signed.
-              ...(sandboxRules ? { ignoreHTTPSErrors: true } : {}),
+              ...(workspaceRules ? { ignoreHTTPSErrors: true } : {}),
               launchOptions: {
                 ...(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME } : {}),
-                ...(sandboxRules ? { args: [`--host-resolver-rules=${sandboxRules}`] } : {}),
+                ...(workspaceRules ? { args: [`--host-resolver-rules=${workspaceRules}`] } : {}),
               },
             },
           },

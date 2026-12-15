@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 
-import { sandboxManifest, imageTagOf } from "../../src/session/k8sProvisioner.js";
+import { workspaceManifest, imageTagOf } from "../../src/session/k8sProvisioner.js";
 
 type Manifest = {
   spec: {
@@ -22,9 +22,9 @@ type Manifest = {
 };
 
 const render = (deploy: Record<string, unknown>) =>
-  sandboxManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, deploy) as Manifest;
+  workspaceManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, deploy) as Manifest;
 
-describe("sandboxManifest overlay-store wiring", () => {
+describe("workspaceManifest overlay-store wiring", () => {
   it("mounts the scooter-rw PVC upper at /nix/.scooter-rw when overlayStore is on", () => {
     const m = render({ overlayStore: true, overlayStorage: "25Gi" });
     const mounts = m.spec.podTemplate.spec.containers[0].volumeMounts ?? [];
@@ -54,7 +54,7 @@ describe("sandboxManifest overlay-store wiring", () => {
   });
 });
 
-describe("sandboxManifest overlay upper — ONE uniform shape, always the vct", () => {
+describe("workspaceManifest overlay upper — ONE uniform shape, always the vct", () => {
   it("ALWAYS emits the scooter-rw vct and NEVER a named pool volume", () => {
     const m = render({ overlayStore: true });
     expect(m.spec.volumeClaimTemplates.find((t) => t.metadata.name === "scooter-rw")).toBeDefined();
@@ -93,7 +93,7 @@ describe("imageTagOf — the pool version key (must match kubenix + the controll
   });
 });
 
-describe("sandboxManifest deployment config-files ConfigMap", () => {
+describe("workspaceManifest deployment config-files ConfigMap", () => {
   it("mounts the config-files CM read-only as a flat dir at /etc/scooter/config", () => {
     // The kubelet mounts ConfigMap data byte-for-byte, so multi-line files survive.
     const m = render({ configFilesConfigMap: "deploy-config-files" });
