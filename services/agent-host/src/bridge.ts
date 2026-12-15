@@ -185,13 +185,32 @@ export const RESUME_AFTER_DISCONNECT =
   "that were in flight may or may not have finished. Check their effects before repeating " +
   "anything, then continue the task.";
 
+/** Resume prompt after a rejected session history was reset. */
+export const RESUME_AFTER_SESSION_RESET =
+  "Your previous turn failed because the model provider rejected your session's history, so " +
+  "your session was rebuilt from the conversation log. Tool calls from that turn may or may " +
+  "not have finished. Check their effects before repeating anything, then continue the task.";
+
+/** The provider rejected the history; resending it fails again. */
+export function rejectsSessionHistory(raw: string): boolean {
+  // TODO: detect rejected history provider-neutrally, not by Bedrock text.
+  // A too-long prompt reads "Failed to call Bedrock" instead.
+  return /Bedrock validation error/i.test(raw);
+}
+
+/** Bedrock's own reason, unescaped from goose's Rust debug output. */
+export function providerRejectionReason(raw: string): string | undefined {
+  const m = /ValidationException \{ message: Some\("((?:[^"\\]|\\.)*)"\)/.exec(raw);
+  return m?.[1].replace(/\\(.)/g, "$1");
+}
+
 /** How one run ended, as the pump needs it. */
 interface RunResult {
   runId: RunId;
   /** Failed before doing any work; safe to re-drive. */
   retryable: boolean;
-  /** Lost its agent container after starting work; owed one resume. */
-  disconnected: boolean;
+  /** Owed once after being cut off mid-work. */
+  resume?: string;
 }
 
 /** A provider's ACP session and what it has seen. */
@@ -638,6 +657,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   const RETRY_CAP_MS = deps.deathRetryCapMs ?? 30_000;
   // Resume prompts the bridge injected, so one never triggers another.
   const resumeInputs = new WeakSet<PromptInput>();
+  // Retried on a reset session already; stops an invalid prompt.
+  const resetInputs = new WeakSet<PromptInput>();
   // Set by stop(): abandon an in-progress backoff so a torn-down bridge doesn't keep retrying.
   let closed = false;
   // The provider registry: the explicit list, or a single always-eligible provider wrapping
@@ -688,6 +709,20 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       reason: why,
     });
     readySessions.delete(currentProviderId);
+  };
+
+  /** Close the session; the next run re-seeds from the log. */
+  const resetSession = async (providerId: string, why: string): Promise<void> => {
+    const cached = readySessions.get(providerId);
+    if (!cached) return;
+    log.warn("resetting the agent session; the next attempt re-seeds it from the log", {
+      conversation_id: conversationId,
+      provider: providerId,
+      reason: why,
+    });
+    readySessions.delete(providerId);
+    // Old goose must exit before a new one claims its row.
+    await cached.then((s) => s.client.close()).catch(() => {});
   };
 
   // Permission/option requests awaiting a user answer, keyed by toolCallId: a goose
@@ -829,8 +864,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     // death, no activity, an ACP throw), never for a clean finish, a cancel or a
     // model-reported error.
     retryable?: boolean;
-    // Lost its agent container after it had started working.
-    disconnected?: boolean;
+    // Prompt the pump resumes with after a mid-work cut-off.
+    resume?: string;
     // The latest reply, for Stop's last_assistant_message.
     lastText: string;
     // Hook feedback delivered when the agent tries to stop.
@@ -1359,7 +1394,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     // Ended during setup: skip the rest, nothing was sent.
     const endedBeforeSend = () => {
       log.warn("run ended before its prompt was sent; not sending it", { run_id: st.runId });
-      return { runId, retryable: st.retryable === true, disconnected: st.disconnected === true };
+      return { runId, retryable: st.retryable === true, resume: st.resume };
     };
 
     // A Stop during setup has no agent turn to cancel, so end the run here.
@@ -1491,7 +1526,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           st.ended = true;
           st.terminated = true;
           emit({ type: "RUN_FINISHED", threadId: input.threadId, runId });
-          return { runId, retryable: false, disconnected: false };
+          return { runId, retryable: false };
         }
         hookContext.push(...submit.context);
       }
@@ -1548,7 +1583,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           void client.cancel(sessionId).catch(() => {});
           // A watchdog already emitted this run's terminal event and set `retryable`, so return
           // and let the pump re-drive the batch.
-          return { runId, retryable: st.retryable === true, disconnected: st.disconnected === true };
+          return { runId, retryable: st.retryable === true, resume: st.resume };
         }
         stopReason = raced.stopReason;
         debug("[bridge] prompt: stopReason=%s", stopReason);
@@ -1602,24 +1637,33 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           // Replaying a turn that already ran tools re-sends the user's message on top of work it
           // may have finished (a commit, a PR edit), so only a turn that never started is retried.
           const noSandbox = err instanceof SandboxUnavailableError;
-          const replaySafe = !st.sawActivity && !noSandbox;
           const lostContainer = /unknown session|not connected|disconnected/i.test(raw);
+          const badHistory = rejectsSessionHistory(raw);
+          // Retry rejected history once, on a session rebuilt from log.
+          const replaySafe = !st.sawActivity && !noSandbox && !(badHistory && resetInputs.has(input));
+          if (badHistory) resetInputs.add(input);
           // One resume per turn; a waiting message continues instead.
-          const willResume = lostContainer && !replaySafe && !noSandbox && !resumeInputs.has(input) && queue.length === 0;
-          log.warn("acp prompt rejected", { run_id: runId, error: { message: raw, code: errorCode(err) }, saw_activity: st.sawActivity === true, retry: replaySafe });
+          const willResume =
+            (lostContainer || badHistory) && st.sawActivity === true && !noSandbox && !resumeInputs.has(input) && queue.length === 0;
+          log.warn("acp prompt rejected", { run_id: runId, error: { message: raw, code: errorCode(err) }, saw_activity: st.sawActivity === true, retry: replaySafe, reset_session: badHistory });
+          const reason = badHistory ? providerRejectionReason(raw) : undefined;
+          const shown = reason ? `The model provider rejected the request: ${reason.replace(/[.\s]*$/, "")}.` : clarifyRunError(raw);
+          const reset = badHistory ? " The agent's session was rebuilt from the conversation log, dropping the history the provider rejected." : "";
           emit({
             type: "RUN_ERROR",
             message: noSandbox
               ? `${raw} Nothing was sent to the agent; send the message again to retry.`
               : replaySafe
-                ? clarifyRunError(raw)
+                ? `${shown}${reset}`
                 : willResume
-                  ? `${clarifyRunError(raw)} The turn was interrupted after it had started working; the agent will be asked to check its work and continue once it reconnects.`
-                  : `${clarifyRunError(raw)} The turn was interrupted after it had started working, so it was not retried automatically; send a message to continue.`,
+                  ? `${shown}${reset} The turn was interrupted after it had started working; the agent will be asked to check its work and continue${badHistory ? "" : " once it reconnects"}.`
+                  : `${shown}${reset} The turn was ${st.sawActivity ? "interrupted after it had started working" : "already retried once"}, so it was not retried automatically; send a message to continue.`,
             ...(noSandbox ? { code: "sandbox_unavailable" } : {}),
           });
-          st.disconnected = willResume;
+          st.resume = willResume ? (badHistory ? RESUME_AFTER_SESSION_RESET : RESUME_AFTER_DISCONNECT) : undefined;
           st.retryable = replaySafe; // the ACP call threw (init/session/stream) before any work — transient; pump retries
+          // Every request resends the rejected history, so rebuild the session.
+          if (badHistory && currentProviderId) await resetSession(currentProviderId, "the provider rejected the session's history");
           // A dead remote session fails identically on every retry, so drop the cached session
           // and let the next attempt re-initialize (and re-seed history).
           if (lostContainer && currentProviderId) {
@@ -1650,7 +1694,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         /* ignore */
       }
     }
-    return { runId, retryable: st.retryable === true, disconnected: st.disconnected === true };
+    return { runId, retryable: st.retryable === true, resume: st.resume };
   };
 
   // Force-interrupt: cancel the running turn once the highest-priority queued item has
@@ -1772,10 +1816,10 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           const inputs = batch.map((b) => b.input);
           let res = await runWithRetry(batch[0].input, inputs);
           // Only an idle queue resumes; a waiting message continues instead.
-          if (res.disconnected && !closed && queue.length === 0) {
-            const resume: PromptInput = { threadId: batch[0].input.threadId, text: RESUME_AFTER_DISCONNECT, source: "agent-host" };
+          if (res.resume && !closed && queue.length === 0) {
+            const resume: PromptInput = { threadId: batch[0].input.threadId, text: res.resume, source: "agent-host" };
             resumeInputs.add(resume);
-            log.warn("auto-resuming a turn cut off by a lost agent container", { run_id: res.runId });
+            log.warn("auto-resuming a turn that was cut off mid-work", { run_id: res.runId });
             res = await runWithRetry(resume, [resume]);
           }
           for (const b of batch) b.resolve(res.runId); // all coalesced items share the (last) run
