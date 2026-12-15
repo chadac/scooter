@@ -108,8 +108,8 @@ runs in its own user namespace, so its root is not root on the node: `up` runs k
 and gives the node crun, built with Nix (on macOS, in the Docker VM). A cluster made by
 an older `scooter-local` has no crun, and `up` stops to say so; `destroy` and `up` again
 to recreate it. A `mkLocal` configuration whose Docker cannot run user namespaces can
-opt out with `scooter.sandboxUserNamespace = false` and
-`scooter.allowUnconfinedSandbox = true`.
+opt out with `scooter.workspace.userNamespace = false` and
+`scooter.workspace.allowUnconfined = true`.
 
 ## What a single machine does not do
 
@@ -167,7 +167,7 @@ writes a `flake.nix` and a `scooter.nix`:
   scooter = {
     local.provider = "ollama";
     local.ollama.model = "qwen2.5-coder:7b";
-    sandboxSizes.medium = { cpu = "4"; memory = "8Gi"; hint = "Builds."; default = true; };
+    workspace.sizes.medium = { cpu = "4"; memory = "8Gi"; hint = "Builds."; default = true; };
   };
   contribs.github.enable = true;
 }

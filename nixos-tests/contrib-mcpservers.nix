@@ -61,7 +61,7 @@ pkgs.testers.runNixOSTest {
   globalTimeout = 900;
 
   nodes.machine = { ... }: {
-    imports = [ sandboxModule ../contrib/mcpservers/sandbox.nix ];
+    imports = [ sandboxModule ../contrib/mcpservers/workspace.nix ];
     environment.systemPackages = [ pkgs.curl (lib.hiPrio fakeNix) ];
     programs.scooterMcpServers.syncInterval = "5s";
 

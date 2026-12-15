@@ -63,6 +63,9 @@ let
       `contrib/default.nix`'s `withModules` and the sandbox checks already use.
     '';
 
+  # Prints renamed-option warnings (mkRenamedOptionModule) from the same leaf.
+  showWarnings = v: lib.foldr (w: lib.warn w) v config.warnings;
+
   # Guard for the removed `agentSandbox.*` root, forced from the namespace name
   # every render produces (a `throw`, since kubenix has no `assertions` option).
   legacyRoot = v:
@@ -73,27 +76,27 @@ let
 
       It is a prefix swap and nothing else moved — `agentSandbox.broker.enable`
       is `scooter.broker.enable`, `agentSandbox.sandboxPod.extraEnv` is
-      `scooter.sandboxPod.extraEnv`. The old name read as if the platform were a
-      property of the agent's sandbox, when `sandboxPod` is one child among the
-      services.
+      `scooter.workspace.pod.extraEnv`. The old name read as if the platform were a
+      property of the agent's workspace, when the workspace pod is one child among
+      the services.
     '';
   # Sandbox SYS_ADMIN must be user-namespaced unless explicitly waived.
   sandboxConfinement = v:
-    if !cfg.sandboxUserNamespace && !cfg.allowUnconfinedSandbox then throw ''
-      scooter.sandboxUserNamespace is off, so every sandbox pod would hold CAP_SYS_ADMIN
+    if !cfg.workspace.userNamespace && !cfg.workspace.allowUnconfined then throw ''
+      scooter.workspace.userNamespace is off, so every sandbox pod would hold CAP_SYS_ADMIN
       in the HOST user namespace: effectively root on the node.
 
       Turn it back on (Kubernetes >= 1.33, a user-namespace-capable runtime, and
-      scooter.sandboxRuntimeClass, e.g. "crun"). On a single-user machine that cannot,
-      set scooter.allowUnconfinedSandbox = true to accept the risk.
+      scooter.workspace.runtimeClass, e.g. "crun"). On a single-user machine that cannot,
+      set scooter.workspace.allowUnconfined = true to accept the risk.
     ''
-    else if cfg.sandboxUserNamespace && cfg.sandboxRuntimeClass == null then throw ''
-      scooter.sandboxUserNamespace needs scooter.sandboxRuntimeClass: under plain runc a
+    else if cfg.workspace.userNamespace && cfg.workspace.runtimeClass == null then throw ''
+      scooter.workspace.userNamespace needs scooter.workspace.runtimeClass: under plain runc a
       user-namespaced sandbox's systemd gets no writable cgroup and never boots.
 
       Set it to a cgroup-delegating runtime on the cluster (e.g. "crun"; see
       `kubectl get runtimeclass`). On a single-user machine without one, set
-      scooter.sandboxUserNamespace = false and scooter.allowUnconfinedSandbox = true.
+      scooter.workspace.userNamespace = false and scooter.workspace.allowUnconfined = true.
     ''
     else v;
   # The ingress targets the UI when it is deployed (it proxies the API on the same
@@ -112,20 +115,20 @@ let
   # The enabled contribs' sandbox-pod parts as a manifest overlay spliced into the
   # Sandbox CR the agent-host creates; empty when nothing contributes.
   contribPodOverlay = lib.optionalAttrs
-    (cfg.sandboxPod.extraEnv != [ ] || cfg.sandboxPod.extraVolumes != [ ] || cfg.sandboxPod.extraVolumeMounts != [ ])
+    (cfg.workspace.pod.extraEnv != [ ] || cfg.workspace.pod.extraVolumes != [ ] || cfg.workspace.pod.extraVolumeMounts != [ ])
     {
       spec.podTemplate.spec = {
         # `sandbox` is the container the overlay's strategic merge keys on.
         containers = [{
           name = "sandbox";
-          env = cfg.sandboxPod.extraEnv;
-          volumeMounts = cfg.sandboxPod.extraVolumeMounts;
+          env = cfg.workspace.pod.extraEnv;
+          volumeMounts = cfg.workspace.pod.extraVolumeMounts;
         }];
-        volumes = cfg.sandboxPod.extraVolumes;
+        volumes = cfg.workspace.pod.extraVolumes;
       };
     };
   # One ConfigMap carries both halves, so it renders when either is non-empty.
-  overlayCmNeeded = cfg.deployTools.sandboxManifestOverlay != { } || contribPodOverlay != { };
+  overlayCmNeeded = cfg.deployTools.workspaceManifestOverlay != { } || contribPodOverlay != { };
 
   # --- Model catalog: fold availableModels (provider -> model id -> opts) into the list
   # the agent-host reads as AGENT_MODELS_JSON, where a model offered by two providers is
@@ -320,7 +323,7 @@ let
     (lib.filterAttrs (_: c: c.enable && c.services.broker.enable
       && c.services.broker.notifyAwaitingInput) config.contribs);
   # Skill DIRECTORIES ship SKILL.md to the agent as `<name>.md`, with a note naming
-  # the sandbox copy (modules/skills/sandbox.nix) after the frontmatter,
+  # the sandbox copy (modules/skills/workspace.nix) after the frontmatter,
   # since a skill resolves its scripts/ against "the directory it was loaded from"
   # and the agent-host's copy is not the one the agent's shell can run.
   withSandboxNote = name: text:
@@ -367,12 +370,19 @@ in
   # ./testing.nix is absent on purpose (test-only overrides are opted into by a test
   # manifest), and the contribs arrive via `contribModules`, each declaring its own
   # `contribs.<name>` options and manifests with contrib/spec.nix as their schema.
-  imports = [ kubenix.modules.k8s ./images.nix ./availability.nix ./scooter-packages.nix ./db-spec.nix ./postgres.nix ./db-migrate.nix ./schema-gate.nix ./contrib-db.nix ./contrib-env.nix ./contrib-tokenproxy.nix ./contrib-permissions.nix ./contrib-approvals.nix ./roles.nix ./broker.nix ./sandbox-pod.nix ./sandbox-volumes.nix ./webhooks.nix ./byoc.nix ./scheduler.nix ./conversation-controller.nix ./warm-store-controller.nix ./network-policy.nix ./legacy-state-migration.nix ./event-backfill.nix ./skills ]
+  imports = [ kubenix.modules.k8s ./images.nix ./availability.nix ./scooter-packages.nix ./db-spec.nix ./postgres.nix ./db-migrate.nix ./schema-gate.nix ./contrib-db.nix ./contrib-env.nix ./contrib-tokenproxy.nix ./contrib-permissions.nix ./contrib-approvals.nix ./roles.nix ./broker.nix ./workspace-pod.nix ./workspace-volumes.nix ./workspace-renames.nix ./webhooks.nix ./byoc.nix ./scheduler.nix ./conversation-controller.nix ./warm-store-controller.nix ./network-policy.nix ./legacy-state-migration.nix ./event-backfill.nix ./skills ]
     ++ contribModules;
 
   # Declared only so a definition on the old root reaches `legacyRoot`'s message; no
   # `default`, because a default is injected as a definition and would make
   # `isDefined` true for every render.
+  # Collects mkRenamedOptionModule deprecations; `showWarnings` prints them.
+  options.warnings = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    internal = true;
+  };
+
   options.agentSandbox = lib.mkOption {
     type = lib.types.raw;
     internal = true;
@@ -523,13 +533,13 @@ in
       defaultText = literalExpression "config.scooter.images.agent-host.ref.fullUrl";
       description = "OCI ref of the agent-host image.";
     };
-    sandboxImage = mkOption {
+    workspace.image = mkOption {
       type = types.str;
       default = cfg.images.agent-sandbox-os.ref.fullUrl;
       defaultText = literalExpression "config.scooter.images.agent-sandbox-os.ref.fullUrl";
       description = "OCI ref of the generic Nix sandbox image.";
     };
-    sandboxRuntimeClass = mkOption {
+    workspace.runtimeClass = mkOption {
       type = types.nullOr types.str;
       default = null;
       example = "crun";
@@ -537,15 +547,15 @@ in
         RuntimeClass for the per-conversation sandbox pod (the systemd-PID-1 image).
         A cgroup-delegating runtime (e.g. crun) gives the sandbox's systemd a writable
         cgroup subtree in its OWN private cgroup namespace, so the sandbox runs
-        NON-privileged. Required by `sandboxUserNamespace`, so evaluation fails when it
-        is null unless `allowUnconfinedSandbox` is set; an unconfined sandbox under the
+        NON-privileged. Required by `workspace.userNamespace`, so evaluation fails when it
+        is null unless `workspace.allowUnconfined` is set; an unconfined sandbox under the
         cluster default runtime is privileged-equivalent, forces the HOST cgroup
         namespace and lets a booting sandbox churn the host /kubepods.slice tree (node
         instability; on a workstation node, a host-session logout). Set to a runtime
         present on the cluster (`kubectl get runtimeclass`).
       '';
     };
-    sandboxUserNamespace = mkOption {
+    workspace.userNamespace = mkOption {
       type = types.bool;
       default = true;
       description = ''
@@ -557,17 +567,17 @@ in
         a runtime with user-namespace support (containerd >= 2.0 or CRI-O, with
         runc >= 1.2 or crun >= 1.9), and volumes on a filesystem that supports
         idmapped mounts (ext4, xfs, btrfs, tmpfs, overlayfs). It also needs
-        `sandboxRuntimeClass`, since plain runc gives a user-namespaced systemd no
+        `workspace.runtimeClass`, since plain runc gives a user-namespaced systemd no
         writable cgroup; evaluation fails without one. The agent-host refuses to start
-        on a cluster older than 1.33. Turning this off needs `allowUnconfinedSandbox`.
+        on a cluster older than 1.33. Turning this off needs `workspace.allowUnconfined`.
       '';
     };
-    allowUnconfinedSandbox = mkOption {
+    workspace.allowUnconfined = mkOption {
       type = types.bool;
       default = false;
       description = ''
         DANGEROUS. Allow sandbox pods without a user namespace
-        (`sandboxUserNamespace = false`). The sandbox's systemd needs CAP_SYS_ADMIN,
+        (`workspace.userNamespace = false`). The sandbox's systemd needs CAP_SYS_ADMIN,
         which then applies to the HOST user namespace: any code in any conversation
         effectively has root on the node. Evaluation and agent-host startup both
         fail on an unconfined sandbox unless this is set. Only for a single-user
@@ -575,7 +585,7 @@ in
         that itself runs in a user namespace.
       '';
     };
-    sandboxGpuResource = mkOption {
+    workspace.gpuResource = mkOption {
       type = types.str;
       default = "nvidia.com/gpu";
       example = "nvidia.com/gpu-all";
@@ -585,7 +595,7 @@ in
         generic-cdi-plugin on NixOS) advertise other names such as `nvidia.com/gpu-all`.
       '';
     };
-    sandboxSizes = mkOption {
+    workspace.sizes = mkOption {
       type = types.attrsOf (types.submodule {
         options = {
           cpu = mkOption { type = types.str; description = "CPU quantity (requests == limits for Guaranteed QoS), e.g. \"2\" or \"500m\"."; };
@@ -594,7 +604,7 @@ in
             type = types.nullOr types.ints.unsigned;
             default = null;
             # k8s requires gpu request == limit, so one count renders on both sides.
-            description = "Whole GPUs (requested as `sandboxGpuResource`) for this preset; null = none.";
+            description = "Whole GPUs (requested as `workspace.gpuResource`) for this preset; null = none.";
           };
           hint = mkOption {
             type = types.str;
@@ -614,7 +624,7 @@ in
             default = false;
             description = ''
               Mark this preset as the size a new sandbox comes up with. EXACTLY ONE
-              preset must set it (see scooter.defaultSandboxSizeName), so the
+              preset must set it (see scooter.workspace.defaultSizeName), so the
               default lives beside the numbers it selects rather than in a separate
               option naming a key that has to be kept in sync.
             '';
@@ -654,32 +664,32 @@ in
         picker and the platform default applies).
       '';
     };
-    defaultSandboxSizeName = mkOption {
+    workspace.defaultSizeName = mkOption {
       type = types.nullOr types.str;
       internal = true;
       readOnly = true;
       # Derived from the preset marked `default`, so no second option can drift from the map.
       default =
         let
-          flagged = lib.attrNames (lib.filterAttrs (_: p: p.default) cfg.sandboxSizes);
-          names = lib.concatStringsSep ", " (lib.attrNames cfg.sandboxSizes);
+          flagged = lib.attrNames (lib.filterAttrs (_: p: p.default) cfg.workspace.sizes);
+          names = lib.concatStringsSep ", " (lib.attrNames cfg.workspace.sizes);
         in
         # A `throw` rather than an assertion, because kubenix's module system has no
         # `assertions` option.
-        if cfg.sandboxSizes == { } then null
+        if cfg.workspace.sizes == { } then null
         else if lib.length flagged == 1 then lib.head flagged
         else if flagged == [ ] then
           throw ''
-            No preset in scooter.sandboxSizes sets `default = true`, so a new
+            No preset in scooter.workspace.sizes sets `default = true`, so a new
             sandbox has no size to come up with. Mark exactly one (have: ${names}).
           ''
         else
           throw ''
-            ${toString (lib.length flagged)} presets in scooter.sandboxSizes set
+            ${toString (lib.length flagged)} presets in scooter.workspace.sizes set
             `default = true` (${lib.concatStringsSep ", " flagged}); exactly one may.
           '';
       description = ''
-        The preset marked `default = true`, resolved from sandboxSizes; null when a
+        The preset marked `default = true`, resolved from workspace.sizes; null when a
         deployment offers no presets. Read by the agent-host (SANDBOX_DEFAULT_SIZE_NAME + SANDBOX_RESOURCES)
         and by conversation.nix. Not settable —
         declare the default on the preset.
@@ -735,7 +745,7 @@ in
           read-only.
         '';
       };
-      sandboxManifestOverlay = mkOption {
+      workspaceManifestOverlay = mkOption {
         type = types.attrsOf types.anything;
         default = { };
         example = {
@@ -771,7 +781,7 @@ in
         apply = overlay:
           let containers = overlay.spec.podTemplate.spec.containers or [ ];
           in builtins.deepSeq
-            (map (c: gitIdentityGuard "scooter.deployTools.sandboxManifestOverlay" (c.env or [ ])) containers)
+            (map (c: gitIdentityGuard "scooter.deployTools.workspaceManifestOverlay" (c.env or [ ])) containers)
             overlay;
       };
     };
@@ -852,7 +862,7 @@ in
       '';
     };
     # Internal: set by modules/testing.nix, never by a deploy config.
-    sandboxResources = mkOption {
+    workspace.resources = mkOption {
       type = types.nullOr types.attrs;
       default = null;
       description = ''
@@ -1257,7 +1267,7 @@ in
       '';
     };
 
-    sandboxUpdatePolicy = mkOption {
+    workspace.updatePolicy = mkOption {
       type = types.enum [ "deferred" "immediate" ];
       default = "deferred";
       description = ''
@@ -1415,18 +1425,18 @@ in
           stops treating a caller with no identity as the single user, so it cannot
           change another user's conversation. Requires
           `sessionCheckUrl` in header mode, or `albRegion` in alb-oidc mode; the
-          render fails without one. In alb-oidc mode, set `sandboxSessionCheckUrl`
+          render fails without one. In alb-oidc mode, set `workspaceSessionCheckUrl`
           too when sandbox hosts sit behind an auth proxy rather than the ALB.
           Setting it to `false` trusts the identity header as sent, so any client
           that reaches the router can claim to be any user; the router then only
           logs what it would refuse ("auth would reject", "auth identity mismatch").
         '';
       };
-      sandboxSessionCheckUrl = mkOption {
+      workspaceSessionCheckUrl = mkOption {
         type = types.nullOr types.str;
         default = null;
         description = ''
-          As `sessionCheckUrl`, for requests to `ingress.sandboxDomain` hosts;
+          As `sessionCheckUrl`, for requests to `ingress.workspaceDomain` hosts;
           defaults to `sessionCheckUrl` in header mode. It applies in alb-oidc mode
           too, for sandbox hosts behind an auth proxy rather than the ALB: the
           router then proves their sessions with it, and the proxy's
@@ -1642,21 +1652,21 @@ in
           accept that).
         '';
       };
-      sandboxDomain = mkOption {
+      workspaceDomain = mkOption {
         type = types.str;
         default = "";
         example = "scooter.example.com";
         description = ''
           Parent domain of the per-conversation service origins. When set, each
           conversation's web services (marimo, files, the terminal, VS Code, ...) are
-          served from their own origin, `https://<label>.<sandboxDomain>/<service>/`,
+          served from their own origin, `https://<label>.<workspaceDomain>/<service>/`,
           where `<label>` is the first 8 characters of the conversation id, and no
           longer under `/c/<id>/<service>/` on `host`. A page a sandbox serves then
           can't script the Scooter UI or another conversation's services.
 
-          Needs a wildcard DNS record and certificate for `*.<sandboxDomain>`, and
-          renders a second Ingress for that wildcard host (`sandboxAnnotations`,
-          `sandboxTlsSecretName`) straight to the conversation-router. Every label
+          Needs a wildcard DNS record and certificate for `*.<workspaceDomain>`, and
+          renders a second Ingress for that wildcard host (`workspaceAnnotations`,
+          `workspaceTlsSecretName`) straight to the conversation-router. Every label
           under it belongs to sandboxes, so don't put other hosts there. Empty keeps
           services on `host`.
 
@@ -1665,18 +1675,18 @@ in
           sandbox domain too).
         '';
       };
-      sandboxAnnotations = mkOption {
+      workspaceAnnotations = mkOption {
         type = types.attrsOf types.str;
         default = cfg.ingress.annotations;
         defaultText = literalExpression "config.scooter.ingress.annotations";
-        description = "Annotations for the sandbox-services Ingress (`*.<sandboxDomain>`); defaults to the main Ingress's.";
+        description = "Annotations for the sandbox-services Ingress (`*.<workspaceDomain>`); defaults to the main Ingress's.";
       };
-      sandboxTlsSecretName = mkOption {
+      workspaceTlsSecretName = mkOption {
         type = types.str;
         default = "";
         example = "scooter-sandbox-wildcard-tls";
         description = ''
-          The TLS Secret holding the wildcard cert for `*.<sandboxDomain>`. Empty +
+          The TLS Secret holding the wildcard cert for `*.<workspaceDomain>`. Empty +
           tls=true emits a spec.tls entry without a secretName (e.g. ACM on an ALB).
         '';
       };
@@ -1843,7 +1853,7 @@ in
     {
       # Both guards are forced from the namespace name because every render produces
       # it, and both return it unchanged unless the mistake is present.
-      namespaces.${shipGate (legacyRoot (sandboxConfinement cfg.namespace))} = {
+      namespaces.${shipGate (legacyRoot (sandboxConfinement (showWarnings cfg.namespace)))} = {
         metadata.name = cfg.namespace;
       };
 
@@ -1966,7 +1976,7 @@ in
                   # This pod's own name (downward API): its identity for the Conversation
                   # CRD hostPod and generation fencing.
                   { name = "POD_NAME"; valueFrom.fieldRef.fieldPath = "metadata.name"; }
-                  { name = "SANDBOX_IMAGE"; value = cfg.sandboxImage; }
+                  { name = "SANDBOX_IMAGE"; value = cfg.workspace.image; }
                   # imagePullPolicy for the sandbox pods mirrors the platform pullPolicy,
                   # since the provisioner's default of Always fails on a local cluster
                   # without a registry.
@@ -2007,7 +2017,7 @@ in
                   { name = "SCRATCH_PATH"; value = "/var/lib/agent-scratch"; }
                   { name = "HOME"; value = "/var/lib/agent-scratch/home"; }
                   { name = "IDLE_SUSPEND_MS"; value = toString cfg.idleSuspendMs; }
-                  { name = "SANDBOX_UPDATE_POLICY"; value = cfg.sandboxUpdatePolicy; }
+                  { name = "SANDBOX_UPDATE_POLICY"; value = cfg.workspace.updatePolicy; }
                 ]
                 ++ lib.optional cfg.conversationController.assets.enable
                   { name = "ASSETS_PATH"; value = "/var/lib/agent-assets"; }
@@ -2017,24 +2027,24 @@ in
                   { name = "TUNNEL_TRACE"; value = "1"; }
                 ++ [
                 ]
-                ++ lib.optional (cfg.sandboxRuntimeClass != null)
+                ++ lib.optional (cfg.workspace.runtimeClass != null)
                   # A cgroup-delegating RuntimeClass (e.g. crun) lets the sandbox's systemd
                   # run non-privileged in a private cgroup namespace; unset means the
                   # cluster default.
-                  { name = "SANDBOX_RUNTIME_CLASS"; value = cfg.sandboxRuntimeClass; }
+                  { name = "SANDBOX_RUNTIME_CLASS"; value = cfg.workspace.runtimeClass; }
                 ++ [
-                  # The sandbox PVCs, built from scooter.sandbox.volumes.
-                  { name = "SANDBOX_VOLUME_CLAIMS"; value = builtins.toJSON cfg.sandbox.renderedVolumeClaims; }
+                  # The sandbox PVCs, built from scooter.workspace.volumes.
+                  { name = "SANDBOX_VOLUME_CLAIMS"; value = builtins.toJSON cfg.workspace.renderedVolumeClaims; }
                 ]
-                ++ (let wsv = cfg.sandbox.volumes.workspace; in
+                ++ (let wsv = cfg.workspace.volumes.workspace; in
                   # expand_workspace's limits; unset leaves the tool off.
                   lib.optionals (wsv.maxStorage != null) (
                     [ { name = "SANDBOX_WORKSPACE_MAX_STORAGE"; value = wsv.maxStorage; } ]
                     ++ lib.optional (wsv.autoMaxStorage != null)
                       { name = "SANDBOX_WORKSPACE_AUTO_MAX_STORAGE"; value = wsv.autoMaxStorage; }))
-                ++ lib.optional cfg.sandboxUserNamespace
+                ++ lib.optional cfg.workspace.userNamespace
                   { name = "SANDBOX_USER_NAMESPACE"; value = "1"; }
-                ++ lib.optional cfg.allowUnconfinedSandbox
+                ++ lib.optional cfg.workspace.allowUnconfined
                   # Without it the agent-host refuses to start an unconfined sandbox.
                   { name = "SANDBOX_ALLOW_UNCONFINED"; value = "1"; }
                 ++ lib.optional (cfg.retentionMaxAgeMs > 0)
@@ -2055,10 +2065,10 @@ in
                   # on the host rather than ingress.enable because the host is public
                   # even when an external proxy fronts it.
                   { name = "PUBLIC_URL"; value = "https://${cfg.ingress.host}"; }
-                ++ lib.optional (cfg.ingress.sandboxDomain != "")
+                ++ lib.optional (cfg.ingress.workspaceDomain != "")
                   # Per-conversation service origins: the provisioner hands each sandbox its
                   # origin and the proxy serves services only there.
-                  { name = "SANDBOX_DOMAIN"; value = cfg.ingress.sandboxDomain; }
+                  { name = "SANDBOX_DOMAIN"; value = cfg.ingress.workspaceDomain; }
                 ++ lib.optional cfg.auth.enforce
                   { name = "AUTH_ENFORCE"; value = "true"; }
                 ++ lib.optional (cfg.auth.mode != "header")
@@ -2131,23 +2141,23 @@ in
                   (assert lib.assertMsg (!cfg.fakeAgent)
                     "scooter.agent.command and scooter.fakeAgent both pick the agent; set only one.";
                     { name = "GOOSE_BIN"; value = lib.getExe agentCommand; })
-                ++ lib.optional (cfg.sandboxResources != null || cfg.defaultSandboxSizeName != null)
+                ++ lib.optional (cfg.workspace.resources != null || cfg.workspace.defaultSizeName != null)
                   # The default size a new sandbox comes up at as a rendered k8s resources
-                  # block; the internal sandboxResources override wins because the test
+                  # block; the internal workspace.resources override wins because the test
                   # size is Burstable, which a preset cannot express.
                   { name = "SANDBOX_RESOURCES";
-                    value = if cfg.sandboxResources != null then builtins.toJSON cfg.sandboxResources
+                    value = if cfg.workspace.resources != null then builtins.toJSON cfg.workspace.resources
                     else
                     let
-                      preset = cfg.sandboxSizes.${cfg.defaultSandboxSizeName};
+                      preset = cfg.workspace.sizes.${cfg.workspace.defaultSizeName};
                       # A GPU renders under its extended-resource name on both sides, since
                       # k8s rejects a GPU request that differs from its limit.
                       side = { cpu = preset.cpu; memory = preset.memory; }
-                        // lib.optionalAttrs (preset.gpu != null) { ${cfg.sandboxGpuResource} = toString preset.gpu; };
+                        // lib.optionalAttrs (preset.gpu != null) { ${cfg.workspace.gpuResource} = toString preset.gpu; };
                     in builtins.toJSON { requests = side; limits = side; };
                   }
-                ++ lib.optional (cfg.sandboxGpuResource != "nvidia.com/gpu")
-                  { name = "SANDBOX_GPU_RESOURCE"; value = cfg.sandboxGpuResource; }
+                ++ lib.optional (cfg.workspace.gpuResource != "nvidia.com/gpu")
+                  { name = "SANDBOX_GPU_RESOURCE"; value = cfg.workspace.gpuResource; }
                 ++ [
                   # The agent-host mints a conversation token per conversation as the MCP
                   # endpoint's bearer credential and verifies it there, as does the broker
@@ -2235,12 +2245,12 @@ in
                       // lib.optionalAttrs (preset.gpu != null) { gpu = preset.gpu; }
                       # Omit an empty hint, since the agent and the dropdown branch on presence.
                       // lib.optionalAttrs (preset.hint != "") { hint = preset.hint; }
-                    ) cfg.sandboxSizes);
+                    ) cfg.workspace.sizes);
                   }
                   # "" (not null) when no presets are configured, since an env value must be
                   # a string and the agent-host reads empty as no default.
                   { name = "SANDBOX_DEFAULT_SIZE_NAME";
-                    value = if cfg.defaultSandboxSizeName == null then "" else cfg.defaultSandboxSizeName;
+                    value = if cfg.workspace.defaultSizeName == null then "" else cfg.workspace.defaultSizeName;
                   }
                 ] ++ lib.optionals (cfg.deployTools.scooterConfigMap != null) [
                   # Generic deployment tool injection: the agent-host mounts the .scooter
@@ -2402,8 +2412,8 @@ in
           metadata = { name = "sandbox-manifest-overlay"; namespace = cfg.namespace; };
           # Each key holds a whole patch as YAML; the host merges contrib under consumer,
           # so a deployment can override a contrib's env or volume by name.
-          data = lib.optionalAttrs (cfg.deployTools.sandboxManifestOverlay != { }) {
-            "overlay.yaml" = builtins.toJSON cfg.deployTools.sandboxManifestOverlay;
+          data = lib.optionalAttrs (cfg.deployTools.workspaceManifestOverlay != { }) {
+            "overlay.yaml" = builtins.toJSON cfg.deployTools.workspaceManifestOverlay;
           } // lib.optionalAttrs (contribPodOverlay != { }) {
             "contrib.yaml" = builtins.toJSON contribPodOverlay;
           };
@@ -2431,7 +2441,7 @@ in
           selector.app = "conversation-router";  # the front door always fronts the router
           ports = [{ port = 8080; targetPort = "agui"; name = "agui"; }]
             # The router's sandbox-host listener, for the wildcard Ingress only.
-            ++ lib.optional (cfg.ingress.sandboxDomain != "") { port = 8082; targetPort = "sandbox"; name = "sandbox"; };
+            ++ lib.optional (cfg.ingress.workspaceDomain != "") { port = 8082; targetPort = "sandbox"; name = "sandbox"; };
         };
       };
       # ClusterIP Service selecting the agent-host pods directly: the router's fallback
@@ -2546,10 +2556,10 @@ in
                 # client_max_body_size on /agui, sized for scooter.uploads.
                 name = "UPLOAD_MAX_BODY";
                 value = uploadMaxBody;
-              }] ++ lib.optional (cfg.ingress.sandboxDomain != "")
+              }] ++ lib.optional (cfg.ingress.workspaceDomain != "")
                 # nginx lets /chat/<id> be framed only by that conversation's own sandbox
-                # origin, <label>.<sandboxDomain> (services/ui/image/nginx.nix).
-                { name = "SANDBOX_DOMAIN"; value = cfg.ingress.sandboxDomain; }
+                # origin, <label>.<workspaceDomain> (services/ui/image/nginx.nix).
+                { name = "SANDBOX_DOMAIN"; value = cfg.ingress.workspaceDomain; }
               ++ lib.optionals cfg.observability.browserTelemetry.enable [
                 # Where nginx forwards /telemetry/, asserted rather than defaulted because
                 # a wrong collector URL fails silently.
@@ -2626,21 +2636,21 @@ in
         };
       };
     })
-    # The per-conversation service origins: `*.<sandboxDomain>` straight to the
+    # The per-conversation service origins: `*.<workspaceDomain>` straight to the
     # conversation-router's sandbox listener (port `sandbox` on the `agent-host`
     # Service). That listener serves a conversation's web services and nothing else,
     # so no other router endpoint is reachable through the wildcard host.
-    (lib.mkIf (cfg.ingress.enable && cfg.ingress.sandboxDomain != "") {
+    (lib.mkIf (cfg.ingress.enable && cfg.ingress.workspaceDomain != "") {
       ingresses.sandbox-services = {
         metadata = {
           name = "sandbox-services";
           namespace = cfg.namespace;
-          annotations = cfg.ingress.sandboxAnnotations;
+          annotations = cfg.ingress.workspaceAnnotations;
         };
         spec = {
           ingressClassName = lib.mkIf (cfg.ingress.className != "") cfg.ingress.className;
           rules = [{
-            host = "*.${cfg.ingress.sandboxDomain}";
+            host = "*.${cfg.ingress.workspaceDomain}";
             http.paths = [{
               path = "/";
               pathType = "Prefix";
@@ -2648,9 +2658,9 @@ in
             }];
           }];
           tls = lib.optionals cfg.ingress.tls [
-            ({ hosts = [ "*.${cfg.ingress.sandboxDomain}" ]; }
-              // lib.optionalAttrs (cfg.ingress.sandboxTlsSecretName != "") {
-                secretName = cfg.ingress.sandboxTlsSecretName;
+            ({ hosts = [ "*.${cfg.ingress.workspaceDomain}" ]; }
+              // lib.optionalAttrs (cfg.ingress.workspaceTlsSecretName != "") {
+                secretName = cfg.ingress.workspaceTlsSecretName;
               })
           ];
         };

@@ -1,8 +1,8 @@
-# NixOS dev-environment sandbox image: the shared modules/sandbox-os config
+# NixOS dev-environment sandbox image: the shared modules/workspace-os config
 # evaluated with `boot.isContainer = true` and packaged as a nix2container OCI
 # image whose entrypoint boots systemd as PID 1. Container-only packaging concerns
 # (isContainer, the overlay store, the unmanaged /etc/hosts) live in ./container.nix
-# rather than in modules/sandbox-os, which the nixosTests import bare. Output: { image;
+# rather than in modules/workspace-os, which the nixosTests import bare. Output: { image;
 # toplevel; nixos; }.
 
 { pkgs, lib, n2c
@@ -11,7 +11,7 @@
   # Which contribs to ship. Passed in: this tree is vended.
 , deploymentModules ? [ ]
 , extraModules ? [ ]   # extra NixOS config for boot only, dropped by a self-modify
-  # Extra NixOS modules as repo-relative files ("contrib/aws/sandbox.nix"), imported
+  # Extra NixOS modules as repo-relative files ("contrib/aws/workspace.nix"), imported
   # into the booted system and baked into the re-converge list so they survive a
   # self-modify.
 , extraModuleFiles ? [ ]
@@ -31,13 +31,13 @@ let
 
   # The enabled contribs' sandbox halves, evaluated only here at image build and
   # carried by the generic re-converge list below.
-  contribSandbox = import ../../contrib/sandbox-modules.nix {
+  contribSandbox = import ../../contrib/workspace-modules.nix {
     inherit lib;
     extraModules = deploymentModules;
   };
 
   nixos = pkgs.nixos ({ lib, ... }: {
-    imports = [ ../../modules/sandbox-os ./container.nix ]
+    imports = [ ../../modules/workspace-os ./container.nix ]
       ++ contribSandbox.modules
       ++ map (f: ../../. + "/${f}") extraModuleFiles
       ++ extraModules;
@@ -45,7 +45,7 @@ let
     # The same files repo-relative, so the re-converge replays them from the vendored
     # tree (a module imported above but missing here is dropped by the first self-modify).
     programs.scooterModule.extraReconvergeModuleFiles =
-      [ "pkgs/sandbox-os/container.nix" ] ++ contribSandbox.treeRelative ++ extraModuleFiles
+      [ "pkgs/workspace-os/container.nix" ] ++ contribSandbox.treeRelative ++ extraModuleFiles
       # The skill directories, as reconverge-inputs.nix baked them into the tree.
       ++ lib.optional (contribSandbox.skillDirs != { }) "skill-dirs/module.nix";
 

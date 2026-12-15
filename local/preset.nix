@@ -281,7 +281,7 @@ in
         };
 
         # scooter-local gives the k3d node crun.
-        sandboxRuntimeClass = mkDefault "crun";
+        workspace.runtimeClass = mkDefault "crun";
 
         # One of everything.
         replicas = mkDefault 1;
@@ -299,7 +299,7 @@ in
         };
 
         # Sized for a laptop; the agent can still ask for `medium`.
-        sandboxSizes = mkDefault {
+        workspace.sizes = mkDefault {
           small = { cpu = "1"; memory = "2Gi"; hint = "Scripts, small repos."; default = true; };
           medium = { cpu = "2"; memory = "4Gi"; hint = "Builds and test suites."; };
         };

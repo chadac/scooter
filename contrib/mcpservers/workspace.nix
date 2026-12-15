@@ -1,11 +1,11 @@
 # mcpservers' sandbox half: starts the owner's MCP servers from Settings as
 # mcp-user@<name> units and lists them in the runtime MCP manifest
-# (modules/sandbox-os/mcp-servers.nix), which the agent-host merges in.
+# (modules/workspace-os/mcp-servers.nix), which the agent-host merges in.
 { config, lib, pkgs, ... }:
 
 let
   cfg = config.programs.scooterMcpServers;
-  range = import ../../modules/sandbox-os/mcp-port-range.nix;
+  range = import ../../modules/workspace-os/mcp-port-range.nix;
   # The top 20 ports of the MCP range.
   ports = { first = range.last - 19; last = range.last; };
 

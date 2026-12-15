@@ -1,5 +1,5 @@
 # Collects the dev-environment nixosTests into one attrset the flake exposes as
-# `checks.<system>.<name>`. Each test boots the sandbox-os NixOS config in a QEMU
+# `checks.<system>.<name>`. Each test boots the workspace-os NixOS config in a QEMU
 # VM with real systemd and asserts one capability; OCI packaging and the k8s
 # privileged boot stay in the Tier 2 cluster tests.
 
@@ -19,7 +19,7 @@
 
 let
   # The NixOS module under test.
-  sandboxModule = ../modules/sandbox-os;
+  sandboxModule = ../modules/workspace-os;
 
   runTest = path: import path { inherit pkgs lib sandboxModule; };
 in

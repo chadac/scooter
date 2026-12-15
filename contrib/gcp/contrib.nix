@@ -1,4 +1,4 @@
-# What gcp is; its deployment half is ./deployment.nix and its sandbox half ./sandbox.nix.
+# What gcp is; its deployment half is ./deployment.nix and its sandbox half ./workspace.nix.
 { lib, ... }:
 let
   clib = import ../lib.nix { inherit lib; };
@@ -81,7 +81,7 @@ in
           GCP_FORGE_POLICY = lib.mkIf (config.forgePolicy != "") config.forgePolicy;
         };
       };
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
       skills."scooter-gcp.md" = ./skills/scooter-gcp.md;
     };
   };

@@ -69,7 +69,7 @@ jobs:
             automated
           add-paths: |
             flake.lock
-            modules/sandbox-os/stubs.lock
+            modules/workspace-os/stubs.lock
             contrib/*/stubs.lock
             nixos-tests/fixtures/contrib-ext/stubs.lock
           body: |

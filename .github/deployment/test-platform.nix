@@ -7,7 +7,7 @@ prefix:
   # Test-only overrides live in modules/testing.nix.
   testing.enable = true;
   # Test k3d registers crun (test/support/k3d-crun.sh).
-  sandboxRuntimeClass = "crun";
+  workspace.runtimeClass = "crun";
   # Run the migration Job in the cluster/e2e renders.
   dbMigrate.enable = true;
   # Assets PVC on the single-node k3d hostPath escape hatch.
@@ -48,7 +48,7 @@ prefix:
   # Per-conversation service origins, so e2e-full drives the router's sandbox listener
   # and its direct-to-pod path. No DNS or certificate: test/e2e/support/sandboxEdge.mjs
   # plays the wildcard Ingress and Chromium resolves `*.sandbox.e2e.test` to it.
-  ingress.sandboxDomain = "sandbox.e2e.test";
+  ingress.workspaceDomain = "sandbox.e2e.test";
   # echo's sample provider, since echo ships to no cluster (skill-providers.spec.ts).
   agent.skillProviders.echo-sample.command = builtins.readFile ../../contrib/echo/skill-provider.sh;
   # e2e configures no credentials; drop contribs needing one.

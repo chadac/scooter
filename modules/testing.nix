@@ -52,7 +52,7 @@ in
       # Requests must stay something the node can honour, or the scheduler admits every
       # sandbox a leaking suite creates and the admitted pods starve instead of queueing.
       # Limits stay real because a tiny memory limit would OOM-kill the systemd pod at boot.
-      sandboxResources = lib.mkForce {
+      workspace.resources = lib.mkForce {
         requests = { cpu = "250m"; memory = "256Mi"; };
         limits = { cpu = "1"; memory = "1Gi"; };
       };

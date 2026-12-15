@@ -9,7 +9,11 @@ let
   gitIdentityGuard = import ./git-identity-env-guard.nix { inherit lib; };
 in
 {
-  options.scooter.sandboxPod = {
+  # TODO(remove next release): the old scooter.sandboxPod name.
+  imports = map (o: lib.mkRenamedOptionModule [ "scooter" "sandboxPod" o ] [ "scooter" "workspace" "pod" o ])
+    [ "extraEnv" "extraVolumes" "extraVolumeMounts" ];
+
+  options.scooter.workspace.pod = {
     extraEnv = mkOption {
       type = types.listOf (types.attrsOf types.anything);
       default = [ ];
@@ -18,14 +22,14 @@ in
         Extra env entries on the sandbox container. A contrib must own its prefix:
         a name declared twice is not an error and k8s silently keeps the last.
 
-        Merged UNDER the consumer's deployTools.sandboxManifestOverlay, so a
+        Merged UNDER the consumer's deployTools.workspaceManifestOverlay, so a
         deployment can still override a contrib's value by name
         (session/sandboxOverlay.ts merges env strategically).
 
         GIT_AUTHOR_* / GIT_COMMITTER_* are rejected: they would override the
         commit identity the sandbox reads from the broker.
       '';
-      apply = gitIdentityGuard "scooter.sandboxPod.extraEnv";
+      apply = gitIdentityGuard "scooter.workspace.pod.extraEnv";
     };
     extraVolumes = mkOption {
       type = types.listOf (types.attrsOf types.anything);

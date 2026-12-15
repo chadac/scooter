@@ -895,18 +895,18 @@ in
       };
     };
 
-    sandbox = mkOption {
+    workspace = mkOption {
       default = { };
-      description = "What this contrib adds to the agent's sandbox image.";
+      description = "What this contrib adds to the agent's workspace image.";
       type = types.submodule {
         options.module = mkOption {
           type = types.nullOr types.path;
           default = null;
-          example = literalExpression "./sandbox.nix";
+          example = literalExpression "./workspace.nix";
           description = ''
-            A NixOS module layered into the sandbox image — packages, systemd units,
+            A NixOS module layered into the workspace image — packages, systemd units,
             activation, anything NixOS offers. `null` means this contrib adds nothing
-            to the sandbox.
+            to the workspace.
 
             Must sit directly in `src`. The in-pod re-converge rebuilds the system
             from a vendored copy of the repo, so the module and everything it refers
@@ -1305,4 +1305,15 @@ in
       };
     };
   };
+
+  # TODO(remove next release): the old name of `workspace`.
+  options.sandbox = mkOption {
+    type = types.nullOr types.attrs;
+    default = null;
+    visible = false;
+    description = "Renamed to `workspace`.";
+  };
+  config.workspace = lib.mkIf (config.sandbox != null) (lib.warn
+    "contribs.${name}.sandbox is renamed to contribs.${name}.workspace; the old name goes in the next release."
+    config.sandbox);
 }

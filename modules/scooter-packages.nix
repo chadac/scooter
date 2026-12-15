@@ -128,7 +128,7 @@ in
           description = "The contrib registry built from `deploymentModules`, bucketed by service.";
         };
 
-        sandboxPkgs = mkOption {
+        workspacePkgs = mkOption {
           type = types.raw;
           defaultText = literalExpression "buildPkgs's nixpkgs with the nix-stubs overlay";
           description = "The package set the sandbox image builds from.";
@@ -137,7 +137,7 @@ in
         stubOverlay = mkOption {
           type = types.raw;
           internal = true;
-          description = "The nix-stubs overlay `sandboxPkgs` is built with.";
+          description = "The nix-stubs overlay `workspacePkgs` is built with.";
         };
 
         stubOverlayFor = mkOption {

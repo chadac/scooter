@@ -1,19 +1,19 @@
 # The workspace module
 
 Some integrations need something inside the agent's workspace: a CLI, a config file, a
-background service. A contrib adds these with `sandbox.nix`, a plain **NixOS module**
+background service. A contrib adds these with `workspace.nix`, a plain **NixOS module**
 that's layered into the workspace image.
 
 ```nix
 # contrib/acme/contrib.nix
 config = {
   src = ./.;
-  sandbox.module = ./sandbox.nix;
+  workspace.module = ./workspace.nix;
 };
 ```
 
 ```nix
-# contrib/acme/sandbox.nix
+# contrib/acme/workspace.nix
 { pkgs, ... }:
 {
   environment.systemPackages = [
@@ -53,11 +53,11 @@ source tree baked into the image. It replays your module from that copy. So:
   workspace a CLI that calls `agent-broker` instead, as above.
 
 To pass deployment config into the workspace (a ConfigMap, an env var), use
-`scooter.sandboxPod.extraEnv`/`extraVolumes`/`extraVolumeMounts` from your
+`scooter.workspace.pod.extraEnv`/`extraVolumes`/`extraVolumeMounts` from your
 [deployment half](deployment.md). `contrib/aws` mounts its account list into every
-workspace that way, and its `sandbox.nix` renders `~/.aws/config` from it.
+workspace that way, and its `workspace.nix` renders `~/.aws/config` from it.
 
-`contrib/echo/sandbox.nix` is the smallest example, and the `dev-env-contrib-sandbox`
+`contrib/echo/workspace.nix` is the smallest example, and the `dev-env-contrib-sandbox`
 check asserts its marker file reaches the image.
 
 Next: [UI metadata](ui.md).

@@ -9,7 +9,7 @@ in
 {
   config = lib.mkIf (config.scooter.broker.enable && ccfg.enable) {
     # Placeholder token; the forge proxy swaps in the real one.
-    scooter.sandboxPod.extraEnv = [
+    scooter.workspace.pod.extraEnv = [
       { name = "GITLAB_HOST"; value = ccfg.host; }
       { name = "GITLAB_TOKEN"; value = "scooter-forge-proxy"; }
     ];

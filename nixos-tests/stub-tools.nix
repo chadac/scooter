@@ -18,9 +18,9 @@ let
   realUv = stubbedPkgs.uv.real;
   realAwsOut = builtins.unsafeDiscardStringContext (toString pkgs.awscli2);
 
-  # The contribs' sandbox halves, composed exactly as pkgs/sandbox-os does, since the
-  # `aws` stub asserted below is declared by contrib/aws/sandbox.nix.
-  contribSandbox = import ../contrib/sandbox-modules.nix {
+  # The contribs' sandbox halves, composed exactly as pkgs/workspace-os does, since the
+  # `aws` stub asserted below is declared by contrib/aws/workspace.nix.
+  contribSandbox = import ../contrib/workspace-modules.nix {
     inherit lib;
     extraModules = testModules;
   };

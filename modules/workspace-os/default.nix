@@ -1,5 +1,5 @@
 # The sandbox dev-environment NixOS configuration shared by the image build
-# (pkgs/sandbox-os) and the nixosTest VMs.
+# (pkgs/workspace-os) and the nixosTest VMs.
 #
 # `boot.isContainer` stays out of here because the VM tests need the kernel and
 # initrd it removes; the image build adds it. See docs/DEV_ENVIRONMENT_DESIGN.md.
@@ -14,7 +14,7 @@
     ./sample-service.nix
     ./web-services.nix
     # Skill directories are a platform feature (modules/skills); this is their install.
-    ../skills/sandbox.nix
+    ../skills/workspace.nix
     ./mcp-servers.nix
     ./carry-over.nix
     ./forge-proxy.nix

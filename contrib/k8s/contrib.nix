@@ -314,7 +314,7 @@ in
       # Their results reach the agent but only a reference reaches history.
       agent.sensitiveTools = [ "k8s_secret_reveal" "k8s_exec" ];
 
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
       skills."scooter-k8s.md" = ./skills/scooter-k8s.md;
 
       ui.source = { label = "Kubernetes"; icon = ./icon.svg; };

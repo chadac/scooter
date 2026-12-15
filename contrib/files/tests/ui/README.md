@@ -22,7 +22,7 @@ it exits. Nothing needs to be running beforehand.
 
 - `FILES_VIEWER_STATIC`: the built frontend. Defaults to `viewer-ui/dist`; to test
   exactly what ships, point it at the output of the Nix package in
-  `contrib/files/viewer-ui/default.nix`, which `sandbox.nix` builds.
+  `contrib/files/viewer-ui/default.nix`, which `workspace.nix` builds.
 - `FILES_VIEWER_PYTHON`: the interpreter for `server.py` (default `python3`; it
   needs only the standard library).
 
