@@ -5,7 +5,8 @@
  * ConfigMap is read on every create, parsed, and applied to the dict `sandboxManifest()`
  * returns. Objects deep-merge, scalars replace, arrays strategic-merge by `name`, and the
  * overlay wins everywhere except the PROTECTED_PATHS and CONFINEMENT_PATHS, which are
- * re-asserted from the base after the merge.
+ * re-asserted from the base after the merge. An overlay that then still loosens confinement
+ * (a privileged sidecar, a hostPath volume) is rejected, failing the create.
  */
 
 import { loadYaml } from "@kubernetes/client-node";
@@ -247,9 +248,88 @@ export function reassertProtected(base: JsonObject, merged: JsonObject): JsonObj
   return out;
 }
 
-/** The public entry point, `reassertProtected(base, deepMerge(base, overlay))`; an empty overlay
- *  returns `base` unchanged. */
+// --- confinement validation --------------------------------------------------
+
+const POD_SPEC: readonly string[] = ["spec", "podTemplate", "spec"];
+const CONTAINER_LISTS: readonly string[] = ["initContainers", "containers", "ephemeralContainers"];
+
+const at = (root: Json, keys: readonly string[]): Json =>
+  keys.reduce<Json>((cur, k) => (isObject(cur) ? cur[k] : undefined), root);
+
+const isUnconfined = (profile: Json): boolean => isObject(profile) && profile.type === "Unconfined";
+
+/** The ways a securityContext loosens confinement, one label each. */
+function securityEscapes(sc: Json): string[] {
+  if (!isObject(sc)) return [];
+  const out: string[] = [];
+  if (sc.privileged === true) out.push("privileged");
+  if (sc.allowPrivilegeEscalation === true) out.push("allowPrivilegeEscalation");
+  const add = isObject(sc.capabilities) ? sc.capabilities.add : undefined;
+  if (Array.isArray(add)) for (const cap of add) out.push(`capabilities.add ${String(cap)}`);
+  if (sc.procMount === "Unmasked") out.push("procMount Unmasked");
+  if (isUnconfined(sc.seccompProfile)) out.push("seccompProfile Unconfined");
+  if (isUnconfined(sc.appArmorProfile)) out.push("appArmorProfile Unconfined");
+  if (sc.seLinuxOptions !== undefined) out.push("seLinuxOptions");
+  if (Array.isArray(sc.sysctls) && sc.sysctls.length > 0) out.push("sysctls");
+  if (isObject(sc.windowsOptions) && sc.windowsOptions.hostProcess === true) {
+    out.push("windowsOptions.hostProcess");
+  }
+  return out;
+}
+
+/** Every pod container, keyed by list and name or index. */
+function containersOf(podSpec: Json): Map<string, JsonObject> {
+  const out = new Map<string, JsonObject>();
+  for (const list of CONTAINER_LISTS) {
+    const items = at(podSpec, [list]);
+    if (!Array.isArray(items)) continue;
+    items.forEach((c, i) => {
+      if (isObject(c)) out.set(`${list}[${typeof c.name === "string" ? `name=${c.name}` : i}]`, c);
+    });
+  }
+  return out;
+}
+
+/** Escapes in `merged` that the generated `base` lacks. */
+function confinementViolations(base: JsonObject, merged: JsonObject): string[] {
+  const basePod = at(base, POD_SPEC);
+  const pod = at(merged, POD_SPEC);
+  const where = POD_SPEC.join(".");
+  const added = (path: string, got: Json, had: Json): string[] => {
+    const allowed = securityEscapes(had);
+    return securityEscapes(got)
+      .filter((e) => !allowed.includes(e))
+      .map((e) => `${path}: ${e}`);
+  };
+
+  const out = added(`${where}.securityContext`, at(pod, ["securityContext"]), at(basePod, ["securityContext"]));
+
+  const baseContainers = containersOf(basePod);
+  for (const [path, c] of containersOf(pod)) {
+    out.push(...added(`${where}.${path}.securityContext`, c.securityContext, baseContainers.get(path)?.securityContext));
+    const ports = Array.isArray(c.ports) ? c.ports : [];
+    if (ports.some((p) => isObject(p) && p.hostPort !== undefined)) out.push(`${where}.${path}.ports: hostPort`);
+  }
+
+  const volumes = at(pod, ["volumes"]);
+  for (const v of Array.isArray(volumes) ? volumes : []) {
+    if (isObject(v) && v.hostPath !== undefined) out.push(`${where}.volumes[name=${String(v.name)}]: hostPath`);
+  }
+  return out;
+}
+
+/** Throw if `merged` loosens confinement beyond what `base` generated. */
+export function assertConfined(base: JsonObject, merged: JsonObject): void {
+  const violations = confinementViolations(base, merged);
+  if (violations.length > 0) {
+    throw new OverlayError(`manifest overlay escapes sandbox confinement: ${violations.join("; ")}`);
+  }
+}
+
+/** Merge, re-assert protected paths, then reject confinement escapes. */
 export function applyOverlay(base: JsonObject, overlay: JsonObject): JsonObject {
   if (!overlay || Object.keys(overlay).length === 0) return base;
-  return reassertProtected(base, deepMerge(base, overlay) as JsonObject);
+  const merged = reassertProtected(base, deepMerge(base, overlay) as JsonObject);
+  assertConfined(base, merged);
+  return merged;
 }
