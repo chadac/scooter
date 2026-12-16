@@ -209,6 +209,26 @@ describe("bridge: binary file attachments", () => {
     expect(noteBlock!.text).toContain("saved into your sandbox");
   });
 
+  it("writes an attached image to /workspace/uploads/<assetId> as well as sending it as a block", async () => {
+    const { client, lastPrompt } = capturingAcp();
+    const api = createFakeSandboxApi();
+    const readAsset = vi.fn(async () => ({ data: Buffer.from("PNGBYTES"), mimeType: "image/png" }));
+    const bridge = createSessionBridge({
+      config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
+      exec: createSandboxExecBackend(api),
+      acpClient: client,
+      readAsset,
+    });
+    await bridge.start();
+    await bridge.prompt({ threadId: "t1", text: "read this barcode", images: [{ assetId: "abc123.png", mimeType: "image/png" }] });
+
+    const b64 = Buffer.from("PNGBYTES").toString("base64");
+    expect(api.uploadedBinary).toEqual([{ path: "/workspace/uploads/abc123.png", base64: b64 }]);
+    const blocks = lastPrompt()!.prompt as ContentBlock[];
+    expect(blocks.some((b) => b.type === "image")).toBe(true);
+    expect(blocks.some((b) => b.type === "text" && (b as { text: string }).text.includes("/workspace/uploads/abc123.png"))).toBe(true);
+  });
+
   it("a failed write still completes the turn and tells the agent on its next prompt", async () => {
     const { client, lastPrompt } = capturingAcp();
     const api = createFakeSandboxApi();
