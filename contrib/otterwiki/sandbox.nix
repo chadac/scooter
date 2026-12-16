@@ -1,5 +1,5 @@
 # otterwiki's sandbox half: wiki-sync, which publishes the workspace's wiki/ folder to the
-# wiki as the conversation's owner, and the `wiki-sync` command that pulls wiki edits down.
+# wiki through the broker, and the `wiki-sync` command that pulls wiki edits down.
 { config, lib, pkgs, ... }:
 
 let

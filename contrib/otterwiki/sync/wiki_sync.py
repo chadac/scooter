@@ -2,8 +2,8 @@
 
 `wiki/<path>.md` is the page `<path>`, so `wiki/Designs/2026-12/x.md` is `Designs/2026-12/x`;
 where pages go is the writer's choice (the otterwiki skill says what to use). A file is
-published once it has been quiet for a while, through the broker's `/otterwiki/*`, so its
-owner is the author. Nothing is deleted. A page someone else edited last is not overwritten:
+published once it has been quiet for a while, through the broker's `/otterwiki/*`, which
+names the author. Nothing is deleted. A page someone else edited last is not overwritten:
 the agent is told once, and its next save goes over it.
 
 Wiki edits come down only when asked: `wiki-sync pull [path...]` fetches the wiki's git
@@ -89,7 +89,7 @@ class Config:
 
 
 class Wiki:
-    """The plugin's API through the broker, which acts as the conversation's owner."""
+    """The plugin's API through the broker, which says who the conversation acts as."""
 
     def __init__(self, broker_url: str, token_path: str, *, timeout: float = 30.0) -> None:
         self.base = f"{broker_url}/otterwiki/-/api/v1"
@@ -314,14 +314,14 @@ class Sync:
         try:
             if not self.ready:
                 if "WRITE" not in self.wiki.permissions():
-                    raise WikiError(403, "the conversation's owner cannot edit the wiki")
+                    raise WikiError(403, "the acting wiki user cannot edit the wiki")
                 self.ready = True
             with self._locked():
                 for rel in self.files():
                     self._one(rel, now, flush=flush)
         except WikiError as e:
             if e.status in (401, 403, 404):
-                # No wiki here, not the owner's private conversation, or the owner can't write.
+                # No wiki here, writes not allowed here, or the acting user can't edit.
                 self.ready = False
                 if not self.blocked_until:
                     logger.info("wiki sync is off here: %s", e)

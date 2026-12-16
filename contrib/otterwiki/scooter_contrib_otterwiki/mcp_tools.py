@@ -1,7 +1,7 @@
 """The agent's wiki tools, each a call to the wiki's scooter-api plugin.
 
-They act as the conversation's owner (see `acting`), and commits carry the owner's
-commit identity.
+They act as the owner or the bot (see `acting`), and commits carry that commit
+identity, crediting the owner when the bot authors.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from fastmcp import FastMCP
 
 from scooter_broker_lib.mcp import ToolContext, ToolContextDep, ToolResult
 
-from .acting import API_HEADER, Refused, Wiki
+from .acting import API_HEADER, Acting, Refused, Wiki
 
 __all__ = ["API_HEADER", "Wiki", "configure"]
 
@@ -29,10 +29,10 @@ def configure(wiki: Wiki | None) -> None:
     _wiki = wiki
 
 
-async def _headers(ctx: ToolContext, *, write: bool) -> dict[str, str]:
+async def _acting(ctx: ToolContext, *, write: bool) -> Acting:
     if _wiki is None:
         raise Refused("the wiki tools are not configured on this broker")
-    return {**await _wiki.headers(ctx.identity.conversation_id, write=write), "Accept": "application/json"}
+    return await _wiki.acting(ctx.identity.conversation_id, write=write)
 
 
 async def _call(
@@ -41,9 +41,12 @@ async def _call(
 ) -> tuple[dict | None, ToolResult | None]:
     """The plugin's JSON reply, or the result to hand back instead."""
     try:
-        headers = await _headers(ctx, write=write)
+        acting = await _acting(ctx, write=write)
     except Refused as e:
         return None, ToolResult.error(str(e))
+    if json_body and "message" in json_body:
+        json_body = {**json_body, "message": acting.credit(json_body["message"])}
+    headers = {**acting.headers, "Accept": "application/json"}
     response = await ctx.upstream.request(method, path, json=json_body, params=params, headers=headers)
     try:
         data = response.json()
@@ -51,7 +54,8 @@ async def _call(
         data = None
     if response.status_code == 403:
         return None, ToolResult.error(
-            f"The wiki refused (HTTP 403): the owner lacks the permission this needs. {response.text}"
+            f"The wiki refused (HTTP 403): its user {acting.headers[_wiki.user_header]} lacks the role this needs. "
+            f"{response.text}"
         )
     if not 200 <= response.status_code < 300 or not isinstance(data, dict):
         return None, ToolResult.error(f"The wiki returned HTTP {response.status_code}:\n{response.text}")
@@ -131,7 +135,7 @@ async def wiki_changes(limit: int = 20, ctx: ToolContext = ToolContextDep) -> To
 async def wiki_write(
     page: str, content: str, message: str, base_revision: str = "", ctx: ToolContext = ToolContextDep,
 ) -> ToolResult:
-    """Create a page, or replace one, as the conversation's owner.
+    """Create a page, or replace one.
 
     `page` is a path like `Designs/Wiki sync`; `content` is the whole Markdown page.
     To create, leave `base_revision` empty: it fails if the page exists. To edit, pass
