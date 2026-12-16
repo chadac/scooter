@@ -27,6 +27,27 @@ permissions:
   packages: write # push to ghcr.io/<owner>/scooter/*
 
 jobs:
+  # Cachix GC evicts it; a cold goose build outlasts the queue.
+  pin-agent:
+    name: pin the patched goose in Cachix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.version }}
+      - uses: nixbuild/nix-quick-install-action@v30
+      - uses: cachix/cachix-action@v15
+        with:
+          name: scooter
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      # Push first: a pin must name a path already cached.
+      - name: build, push and pin .#agent
+        run: |
+          set -euo pipefail
+          out=$(nix build .#agent --no-link --print-out-paths)
+          cachix push scooter "$out"
+          cachix pin scooter agent-x86_64-linux "$out" --keep-revisions 3
+
   publish:
     name: publish ${{ matrix.image.name }} (${{ matrix.arch.nix }})
     # Native runners per arch; emulated builds of full Nix closures are too slow.
