@@ -68,7 +68,7 @@ describe("canStartSession", () => {
     expect(canStartSession(all[0], alice)).toBe(true);
   });
 
-  it("refuses a child, an unsent draft, a suspended sandbox and someone else's conversation", () => {
+  it("refuses a child, an unsent draft, a suspended workspace and someone else's conversation", () => {
     expect(canStartSession(all[1], alice)).toBe(false);
     expect(canStartSession(s("draft", { status: "running" }), alice)).toBe(false);
     expect(canStartSession({ ...all[0], status: "suspended" }, alice)).toBe(false);

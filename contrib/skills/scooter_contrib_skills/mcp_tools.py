@@ -48,7 +48,7 @@ _OUTSIDE = "personal skill sources can be changed only from the owner's private,
 @gate(_is_private)
 @mcp.tool
 async def user_skill_sources_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """The user's personal skill sources (Settings → Skills → Skill sources), installed into every sandbox of theirs only, plus changes awaiting approval."""
+    """The user's personal skill sources (Settings → Skills → Skill sources), installed into every workspace of theirs only, plus changes awaiting approval."""
     user = await _acting(ctx)
     if user is None or _store is None or _changes is None:
         return ToolResult.error(_OUTSIDE)
@@ -69,7 +69,7 @@ async def user_skill_sources_list(ctx: ToolContext = ToolContextDep) -> ToolResu
 async def user_skill_source_propose(
     kind: str, spec: str, skills: list[str], summary: str, ctx: ToolContext = ToolContextDep,
 ) -> ToolResult:
-    """Ask the user to add a personal skill source to every sandbox of theirs, or change which skills an existing one installs.
+    """Ask the user to add a personal skill source to every workspace of theirs, or change which skills an existing one installs.
 
     Only after the user asked for it or agreed to it (see the scooter-skills skill).
     `kind` is `skills.sh` (what you would pass to `npx skills add`) or `github`

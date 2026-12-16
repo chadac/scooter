@@ -1,4 +1,4 @@
-# ssh's deployment half: points every sandbox's SSH clients at the broker-backed agent.
+# ssh's deployment half: points every workspace's SSH clients at the broker-backed agent.
 { config, lib, ... }:
 
 {

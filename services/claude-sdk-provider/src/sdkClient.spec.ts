@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from "vitest";
 import { createSdkAcpClient } from "./sdkClient.js";
 import type { ExecBackend } from "./types.js";
 
-// Minimal ExecBackend stub; the sandbox MCP server is not exercised by prompt() here.
+// Minimal ExecBackend stub; the workspace MCP server is not exercised by prompt() here.
 const fakeExec: ExecBackend = {
   exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
   createTerminal: async () => ({ id: "t", write: async () => {}, kill: async () => {}, output: async () => "" }),
@@ -233,7 +233,7 @@ describe("SDK client platform MCP tools (scooter-env)", () => {
     await client.prompt({ prompt: [{ type: "text", text: "schedule something" }] } as never);
 
     const mcp = fq.calls[0].options.mcpServers as Record<string, { type?: string; url?: string }>;
-    // The sandbox server stays and scooter-env is added as an HTTP server at the per-conversation endpoint.
+    // The workspace server stays and scooter-env is added as an HTTP server at the per-conversation endpoint.
     expect(mcp.workspace).toBeDefined();
     expect(mcp["scooter-env"]).toEqual({ type: "http", url: "http://127.0.0.1:8080/mcp?conv=c1" });
     // Its tools are auto-allowed via the server prefix.
@@ -582,7 +582,7 @@ describe("new_session MCP servers reach the SDK — the workspace's declared ser
   };
 
   it("adds each server and pre-approves its tools", async () => {
-    // Only new_session knows the sandbox's set.
+    // Only new_session knows the workspace's set.
     const fq = fakeQuery();
     const client = await mkClient(fq.queryImpl);
     await client.newSession({ cwd: "/w", mcpServers: [workspaceServer] } as never);
@@ -623,6 +623,6 @@ describe("new_session MCP servers reach the SDK — the workspace's declared ser
     await client.newSession({ cwd: "/w", mcpServers: [workspaceServer] } as never);
     await client.newSession({ cwd: "/w", mcpServers: [] } as never);
     await client.prompt({ prompt: [{ type: "text", text: "hi" }] } as never);
-    expect(Object.keys(fq.calls[0].options.mcpServers as object)).not.toContain("sandbox-time");
+    expect(Object.keys(fq.calls[0].options.mcpServers as object)).not.toContain("workspace-time");
   });
 });

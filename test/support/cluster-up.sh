@@ -111,7 +111,7 @@ install_controller() {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Images (generic sandbox + NixOS dev sandbox), built with Nix, imported.
+# 3. Images (generic workspace + NixOS dev workspace), built with Nix, imported.
 # ---------------------------------------------------------------------------
 # Import one image-archive tarball into the cluster, provider-agnostic.
 import_tarball() {
@@ -140,8 +140,8 @@ build_and_import() {
 }
 
 import_images() {
-  # The NixOS dev-environment sandbox, with the local-overlay writable Nix store on.
-  build_and_import ".#workspace-os-image" "NixOS dev sandbox (overlay store always on)"
+  # The NixOS dev-environment workspace, with the local-overlay writable Nix store on.
+  build_and_import ".#workspace-os-image" "NixOS dev workspace (overlay store always on)"
 }
 
 # ---------------------------------------------------------------------------
@@ -157,7 +157,7 @@ apply_platform() {
     kubectl get ns "$NAMESPACE" >/dev/null 2>&1 || kubectl create ns "$NAMESPACE"
     return
   fi
-  # The render's sandboxes need crun.
+  # The render's workspaces need crun.
   wait_for_crun_runtimeclass || exit 1
   log "applying platform manifests ($manifests)"
   kubectl apply -f "$manifests"

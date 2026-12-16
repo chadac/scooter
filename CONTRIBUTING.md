@@ -23,7 +23,7 @@ just test-e2e-real   # Tier 3  (one scenario with REAL goose; needs a model key)
 Build:
 
 ```bash
-just build           # agent-host + UI + sandbox image
+just build           # agent-host + UI + workspace image
 just build-image     # just the workspace-os image
 just image-sizes     # measure shipped image sizes (JSON)
 ```

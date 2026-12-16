@@ -1,6 +1,6 @@
 /**
  * Losing a conversation must stop this pod's run, not just fence its writes: the old owner
- * cancels (killing sandbox execs) and drops its bridge, and the new owner resumes a run
+ * cancels (killing workspace execs) and drops its bridge, and the new owner resumes a run
  * another pod started only after a hand-off grace.
  */
 
@@ -80,7 +80,7 @@ describe("relinquish — the old owner stops its run", () => {
     expect(sessions.get(id)?.status).toBe("suspended");
   });
 
-  it("leaves the Sandbox running for the new owner", async () => {
+  it("leaves the workspace running for the new owner", async () => {
     const { guard, sessions, provisioner, id } = await setup();
     guard.observe("t1", { hostPod: "new-pod", generation: 6 });
     await sessions.relinquish(id);

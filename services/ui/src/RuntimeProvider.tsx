@@ -296,7 +296,7 @@ function ConversationRuntime({
         const scaled = await downscaleImage(`data:${raw.mimeType};base64,${raw.data}`).catch(() => raw);
         if (scaled) images.push(scaled);
       }
-      // Non-image file attachments are sent as-is for the agent-host to materialize into the sandbox.
+      // Non-image file attachments are sent as-is for the agent-host to materialize into the workspace.
       const files = filesFromMessage(message);
       if (text || images.length || files.length) {
         // Sending creates the conversation if it does not exist yet and re-points the agent at the server's id in place.

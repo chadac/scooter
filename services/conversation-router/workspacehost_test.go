@@ -89,7 +89,7 @@ func TestRewriteWorkspaceRequest(t *testing.T) {
 	}
 }
 
-// The main listener refuses every sandbox-domain host, so the API is never reachable
+// The main listener refuses every workspace-domain host, so the API is never reachable
 // through one, and a client cannot forge the routing header.
 func TestMainListenerRefusesWorkspaceHosts(t *testing.T) {
 	var seen *http.Request
@@ -123,7 +123,7 @@ func TestMainListenerRefusesWorkspaceHosts(t *testing.T) {
 	}
 }
 
-// The sandbox listener serves a valid sandbox host's services and 404s everything else,
+// The workspace listener serves a valid workspace host's services and 404s everything else,
 // including every router endpoint and any other host.
 func TestWorkspaceListenerServesOnlyServices(t *testing.T) {
 	const id = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff"
@@ -155,7 +155,7 @@ func TestWorkspaceListenerServesOnlyServices(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://5a515e73.scooter.example.com/marimo/x", nil))
 	if seen == nil {
-		t.Fatalf("a sandbox host's service was not proxied: %d", w.Code)
+		t.Fatalf("a workspace host's service was not proxied: %d", w.Code)
 	}
 	if seen.URL.Path != "/c/"+id+"/marimo/x" || seen.Header.Get(WorkspaceHostHeader) != "5a515e73" {
 		t.Errorf("proxied %q with header %q", seen.URL.Path, seen.Header.Get(WorkspaceHostHeader))
@@ -181,7 +181,7 @@ func TestWorkspaceListenerRefusesCrossOriginWebSockets(t *testing.T) {
 		{"same origin, any case", "WebSocket", "https://5A515E73.scooter.example.com", false},
 		{"no Origin", "websocket", "", false},
 		{"plain request from another origin", "", "https://feedbeef.scooter.example.com", false},
-		{"another sandbox", "websocket", "https://feedbeef.scooter.example.com", true},
+		{"another workspace", "websocket", "https://feedbeef.scooter.example.com", true},
 		{"the main host", "websocket", "https://scooter.example.com", true},
 		{"another site", "websocket", "https://evil.example.net", true},
 		{"opaque origin", "websocket", "null", true},

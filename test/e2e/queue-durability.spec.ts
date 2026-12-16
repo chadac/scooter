@@ -11,7 +11,7 @@ import { test, expect } from "./fixtures.js";
 const RUN_SEC = 60;
 
 test.describe("queue rendering while a run is in flight", () => {
-  // On the full target `!sleep` runs in a real sandbox behind a cold boot, so the suite
+  // On the full target `!sleep` runs in a real workspace behind a cold boot, so the suite
   // default is too short.
   test.setTimeout(180_000);
 

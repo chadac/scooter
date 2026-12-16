@@ -1,4 +1,4 @@
-# The sandbox-image side of the warm PVC pool: two systemd units on the overlay
+# The workspace-image side of the warm PVC pool: two systemd units on the overlay
 # upper. scooter-store-clean-marker writes `<upper>/.clean-shutdown` on graceful
 # stop and removes it at boot, and the warm-store controller returns a PVC to the
 # pool only when that marker is present. scooter-warm-store-seed runs only when

@@ -1,5 +1,5 @@
 /**
- * The deferred-connect in-flight dedupe: the sandbox exec client connects lazily on
+ * The deferred-connect in-flight dedupe: the workspace exec client connects lazily on
  * first use, and a burst of concurrent first calls must share one in-flight connect
  * promise rather than each polling for pod readiness.
  */
@@ -58,7 +58,7 @@ describe("deferred connect — in-flight dedupe", () => {
 });
 
 describe("epoch connector — reconnect after a stop or restart", () => {
-  it("reuses the cached client until the sandbox's epoch is bumped, then reconnects once", async () => {
+  it("reuses the cached client until the workspace's epoch is bumped, then reconnects once", async () => {
     const ref = { namespace: "ns", name: "conv-epoch" };
     let n = 0;
     const connect = vi.fn(async () => ({ tag: `client-${++n}` }));
@@ -72,7 +72,7 @@ describe("epoch connector — reconnect after a stop or restart", () => {
     expect(connect).toHaveBeenCalledTimes(2);
   });
 
-  it("a bump on one sandbox leaves another's cached client alone", async () => {
+  it("a bump on one workspace leaves another's cached client alone", async () => {
     const a = { namespace: "ns", name: "conv-a" };
     const b = { namespace: "ns", name: "conv-b" };
     const connect = vi.fn(async () => ({}));

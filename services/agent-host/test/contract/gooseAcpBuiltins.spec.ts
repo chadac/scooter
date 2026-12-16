@@ -1,4 +1,4 @@
-// goose runs with no built-ins: its shell and file tools come from the sandbox MCP.
+// goose runs with no built-ins: its shell and file tools come from the workspace MCP.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { configFromEnv } from "../../src/index.js";

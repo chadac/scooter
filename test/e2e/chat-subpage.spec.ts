@@ -1,6 +1,6 @@
 /**
  * Tier 3 E2E for the conversation subpage, `/chat/<id>`: one conversation's thread, composer
- * and approvals, with no sidebar and no right panel, which a sandbox embeds beside its own
+ * and approvals, with no sidebar and no right panel, which a workspace embeds beside its own
  * service and the main header pops out. This pins the route and what it shows; who may frame
  * it is nginx's job and is checked against the rendered config (services/ui/image/check.nix).
  */
@@ -127,10 +127,10 @@ fastOnly("raises an approval through the open approvals route and fakes can-appr
     await expect(popup.locator(chatPage.root)).toHaveAttribute("data-conversation-id", id);
   });
 
-  test("the switcher starts a session and switches between the sandbox's chats in place", async ({ chat, page, baseURL, request }) => {
+  test("the switcher starts a session and switches between the workspace's chats in place", async ({ chat, page, baseURL, request }) => {
     const base = (baseURL ?? "").replace(/\/$/, "");
     const id = await seedConversation(request, base, null, "Notebook chat");
-    const other = await seedConversation(request, base, null, "Someone else's sandbox");
+    const other = await seedConversation(request, base, null, "Someone else's workspace");
     // The width of the chat pane beside marimo.
     await page.setViewportSize({ width: 420, height: 760 });
 
@@ -178,7 +178,7 @@ fastOnly("raises an approval through the open approvals route and fakes can-appr
     await expect(chat.userMessages().filter({ hasText: "hello from the notebook" })).toBeVisible({ timeout: 20_000 });
     expect(new URL(page.url()).searchParams.get("chat")).toBeNull();
 
-    // ?chat= opens only this sandbox's chats.
+    // ?chat= opens only this workspace's chats.
     await page.goto(`/chat/${id}?chat=${other}`);
     await expect(root).toHaveAttribute("data-active-chat", id, { timeout: 20_000 });
     await expect(chat.input()).toBeVisible({ timeout: 20_000 });

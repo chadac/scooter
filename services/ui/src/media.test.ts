@@ -146,7 +146,7 @@ describe("classifyImageSrc", () => {
     expect(classifyImageSrc("").kind).toBe("invalid");
   });
 
-  it("treats sandbox paths and other same-origin paths as local, not loadable", () => {
+  it("treats workspace paths and other same-origin paths as local, not loadable", () => {
     expect(classifyImageSrc("/workspace/shot.png")).toEqual({ kind: "local", path: "/workspace/shot.png" });
     expect(classifyImageSrc("/api/admin/delete").kind).toBe("local");
   });

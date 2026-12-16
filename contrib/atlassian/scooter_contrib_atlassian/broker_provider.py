@@ -2,7 +2,7 @@
 
 With the OAuth app, requests to `api.atlassian.com/ex/<product>/<cloud id>/` get its
 token. With API tokens (`auth = "token"`), each product's own site is intercepted and
-gets that product's token, so `curl https://<site>/rest/...` works from the sandbox.
+gets that product's token, so `curl https://<site>/rest/...` works from the workspace.
 Any other path is forwarded with none. The Confluence tools call through the same
 provider, so `forgePolicy` covers them too.
 """

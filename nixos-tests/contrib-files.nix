@@ -1,4 +1,4 @@
-# nixosTest: contrib/files' sandbox half, booted. The viewer's own behaviour is
+# nixosTest: contrib/files' workspace half, booted. The viewer's own behaviour is
 # covered by its pytest suite; what only a VM can show is the wiring around it —
 # that the contrib's module renders a webservice-files unit, that the unit is
 # explicit-start like every other web service, and that the base path the viewer

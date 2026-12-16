@@ -1,6 +1,6 @@
 { lib, buildNpmPackage, nodejs, makeWrapper, ... }:
 
-# The in-sandbox Agent Host Protocol server code-server bridges to (see src/main.ts). Shipped
+# The in-workspace Agent Host Protocol server code-server bridges to (see src/main.ts). Shipped
 # as a nix-stubs shim (../stubs.nix), so it costs nothing until VS Code starts.
 buildNpmPackage {
   pname = "scooter-vscode-ahp";
@@ -21,7 +21,7 @@ buildNpmPackage {
   '';
 
   meta = {
-    description = "Agent Host Protocol server exposing the sandbox's Scooter conversation to VS Code";
+    description = "Agent Host Protocol server exposing the workspace's Scooter conversation to VS Code";
     mainProgram = "scooter-vscode-ahp";
   };
 }

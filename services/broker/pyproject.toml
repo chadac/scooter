@@ -2,7 +2,7 @@
 name = "kubenix-agent-manager-broker"
 version = "0.0.0"
 license = "MIT"
-description = "Extensible credential broker for kubenix-agent-manager sandboxes"
+description = "Extensible credential broker for kubenix-agent-manager workspaces"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi",

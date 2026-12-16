@@ -1,7 +1,7 @@
 { lib, python3Packages, ... }:
 
 # The warm /nix/store PVC pool controller (Python): a leader-elected reconcile loop
-# that keeps a pool of overlay-upper PVCs warmed against the current sandbox image
+# that keeps a pool of overlay-upper PVCs warmed against the current workspace image
 # tag, while the agent-host provisioner does the claim.
 
 python3Packages.buildPythonApplication {

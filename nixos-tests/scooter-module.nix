@@ -1,4 +1,4 @@
-# nixosTest: a mounted `.scooter/module.nix` is applied to the running sandbox by
+# nixosTest: a mounted `.scooter/module.nix` is applied to the running workspace by
 # `scooter-apply-module`, and both its package and its systemd service go live
 # without a reboot and without losing PID 1. The in-pod `nix build` runs offline,
 # so the nixpkgs source and the re-converged toplevel's closure are pre-seeded via
@@ -77,7 +77,7 @@ pkgs.testers.runNixOSTest {
     current = machine.succeed("readlink -f /run/current-system").strip()
     assert current == "${reconverged}", f"the pod built {current}, not the pre-built ${reconverged}"
 
-    # The sandbox's own rebuild tools must survive the switch.
+    # The workspace's own rebuild tools must survive the switch.
     machine.succeed("command -v scooter-rebuild")
     machine.succeed("command -v scooter-apply-module")
     machine.succeed("command -v scooter-env-status")

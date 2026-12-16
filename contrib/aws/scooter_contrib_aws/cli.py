@@ -1,10 +1,10 @@
-"""Sandbox-side AWS tools: the credential_process helper and the request CLI.
+"""Workspace-side AWS tools: the credential_process helper and the request CLI.
 
-These ship in the sandbox image and call the broker with the pod's projected SA
+These ship in the workspace image and call the broker with the pod's projected SA
 token. `scooter-aws-credentials --profile <name>` resolves the conversation's active
 grant for the profile and prints credential_process JSON, failing closed otherwise;
 `scooter-aws <request|escalate|status|accounts|refresh|revoke>` is the CLI the agent
-uses to ask for access. ~/.aws/config is rendered at sandbox start with one profile
+uses to ask for access. ~/.aws/config is rendered at workspace start with one profile
 per enabled account.
 """
 
@@ -208,7 +208,7 @@ def cli_main(argv: list[str] | None = None) -> int:
         if args.cmd == "escalate":
             route = "escalate"
             req_body["parent_request_id"] = args.request_id
-        # The agent-host injects CONVERSATION_URL into the sandbox so the request links back to where the human approves.
+        # The agent-host injects CONVERSATION_URL into the workspace so the request links back to where the human approves.
         conv_url = os.environ.get("CONVERSATION_URL")
         if conv_url:
             req_body["conversation_url"] = conv_url

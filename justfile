@@ -23,7 +23,7 @@ check-flakehub:
 check-manifests:
     @nix eval --impure --raw -f examples/check.nix
 
-# Build the generic Nix sandbox image.
+# Build the generic Nix workspace image.
 build-image:
     nix build .#sandbox-image
 
@@ -88,7 +88,7 @@ e2e *ARGS:
     fi
     npx playwright test --project=fast "$@"
 
-# e2e external — against a live deployment (real sandbox, exec, Bedrock); usage:
+# e2e external — against a live deployment (real workspace, exec, Bedrock); usage:
 # just test-e2e-external https://chat.example.com [user:pass].
 test-e2e-external url basic_auth="":
     RUN_EXTERNAL_E2E=1 AGENT_HOST_URL={{url}} EXTERNAL_BASIC_AUTH={{basic_auth}} \
@@ -389,7 +389,7 @@ e2e-full *ARGS:
     kubectl -n scooter get events --sort-by=.lastTimestamp >"$out/events.txt" 2>&1 || true
     kubectl -n scooter describe pods >"$out/describe-pods.txt" 2>&1 || true
     # The node's view: allocatable vs requested and taints/conditions, which is the
-    # only place a sandbox Pending on Insufficient cpu shows.
+    # only place a workspace Pending on Insufficient cpu shows.
     kubectl describe nodes >"$out/node.txt" 2>&1 || true
     kubectl get sandboxes.agents.x-k8s.io -n scooter -o yaml >"$out/sandboxes.yaml" 2>&1 || true
     echo ""

@@ -38,7 +38,7 @@ import { SecretRedactor } from "./agent/sensitiveTools.js";
 
 const log = logger("bridge");
 
-/** Where user-attached binary files are materialized inside the sandbox; the prompt
+/** Where user-attached binary files are materialized inside the workspace; the prompt
  *  gets a note listing the saved paths. */
 export const UPLOADS_DIR = "/workspace/uploads";
 
@@ -50,7 +50,7 @@ export function safeUploadName(name: string): string {
   return cleaned || "file";
 }
 
-/** Write a base64 file to `dir`/<sanitized name> in the sandbox; returns the path. */
+/** Write a base64 file to `dir`/<sanitized name> in the workspace; returns the path. */
 export async function writeWorkspaceFile(exec: ExecBackend, dir: string, file: { name: string; data: string }): Promise<string> {
   const path = `${dir}/${safeUploadName(file.name)}`;
   await exec.writeBinaryFile(path, file.data);
@@ -59,10 +59,10 @@ export async function writeWorkspaceFile(exec: ExecBackend, dir: string, file: {
 
 /** The note appended to the prompt listing where uploaded files were saved. */
 export function buildFileNote(paths: string[]): string {
-  return "The following file attachment(s) have been saved into your sandbox:\n" + paths.map((p) => `- ${p}`).join("\n");
+  return "The following file attachment(s) have been saved into your workspace:\n" + paths.map((p) => `- ${p}`).join("\n");
 }
 
-/** Tells the agent which hooks a cold sandbox pod skipped. */
+/** Tells the agent which hooks a cold workspace pod skipped. */
 export function coldHookNote(ids: string[]): string {
   return (
     `Hooks skipped because your workspace is still starting: ${ids.join(", ")}. ` +
@@ -249,7 +249,7 @@ class SetupAbandonedError extends Error {
   }
 }
 
-// The sandbox never came up; retrying cannot help.
+// The workspace never came up; retrying cannot help.
 class WorkspaceUnavailableError extends Error {
   constructor(cause: unknown) {
     super(`The workspace could not be started: ${errorText(cause)}`);
@@ -292,7 +292,7 @@ export function providerDiagnostic(lines: readonly string[] | undefined): string
 export function deadOnArrivalMessage(diagnostic?: string): string {
   return (
     "The agent didn't respond — it started but produced nothing. This has several " +
-    "possible causes: a sandbox/platform version skew (the workspace pod is running an " +
+    "possible causes: a workspace/platform version skew (the workspace pod is running an " +
     "image from before the last upgrade), a model or credential error (e.g. the " +
     "Bedrock role can't be assumed), or the agent stalling on a tool permission " +
     "prompt nobody can answer. " +
@@ -308,7 +308,7 @@ export interface PromptImage {
   mimeType: string;
 }
 
-/** A binary file attached to a user prompt, materialized into the sandbox at
+/** A binary file attached to a user prompt, materialized into the workspace at
  *  /workspace/uploads/<name> rather than sent as an ACP content block. */
 export interface PromptFile {
   name: string;
@@ -323,7 +323,7 @@ export interface PromptInput {
   text: string;
   /** Images the user attached: ACP image blocks, also written to /workspace/uploads/<assetId>. */
   images?: PromptImage[];
-  /** Binary file attachments, written to /workspace/uploads/<name> in the sandbox when the run prompts. */
+  /** Binary file attachments, written to /workspace/uploads/<name> in the workspace when the run prompts. */
   files?: PromptFile[];
   /** Set when the platform injected this prompt: the agent receives a system-message
    *  decoration and the turn persists as a SYSTEM_MESSAGE event. */
@@ -489,7 +489,7 @@ export interface BridgeDeps {
   workspaceReady?: () => Promise<void>;
   /** Why the pod wait failed; retries can't help while set. */
   workspaceNotReady?: () => string | undefined;
-  /** The pod wait in progress, e.g. "the sandbox pod has not been Ready for 5m (…)". */
+  /** The pod wait in progress, e.g. "the workspace pod has not been Ready for 5m (…)". */
   workspaceWaiting?: () => string | undefined;
   /** The ACP client, or an async factory that creates one on first start(), wrapped into a
    *  one-entry provider registry; mutually exclusive with `acpProviders`. */
@@ -1488,11 +1488,11 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           if (!bytes) continue;
           const data = bytes.data.toString("base64");
           imageBlocks.push({ type: "image", data, mimeType: bytes.mimeType });
-          // Also saved as a file so sandbox tools can open it.
+          // Also saved as a file so workspace tools can open it.
           files.push({ name: img.assetId, data, mimeType: bytes.mimeType });
         }
       }
-      // Materialize binary file attachments into the sandbox, logging and skipping a failed
+      // Materialize binary file attachments into the workspace, logging and skipping a failed
       // write.
       const savedFilePaths: string[] = [];
       for (const f of files) {
@@ -1502,7 +1502,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           savedFilePaths.push(path);
           void deps.exec.writeBinaryFileLater(path, f.data).catch((err: unknown) => {
             log.warn("failed to write an uploaded file", { conversation_id: conversationId, path, error: formatError(err) });
-            self.addNote?.("sandbox", `The upload ${path} could not be written into your sandbox; ask the user to attach it again.`);
+            self.addNote?.("sandbox", `The upload ${path} could not be written into your workspace; ask the user to attach it again.`);
           });
           continue;
         }
@@ -1795,7 +1795,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     }
     if (res.retryable) {
       if (notReady) {
-        log.error("run FAILED: sandbox not ready", { attempts, reason: notReady });
+        log.error("run FAILED: workspace not ready", { attempts, reason: notReady });
         emit({
           type: "RUN_ERROR",
           message:
@@ -1877,7 +1877,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     provider: deps.pickedProvider,
   });
 
-  // Undefined until the sandbox first answers.
+  // Undefined until the workspace first answers.
   let mcpKnown: OfferedMcpServer[] | undefined;
   // One resolve in flight; a slow one is shared, not stacked.
   let mcpResolving: Promise<void> | undefined;
@@ -1891,7 +1891,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       .then((servers) => {
         mcpKnown = servers;
       }, (err: unknown) => {
-        log.warn("could not resolve sandbox MCP servers; using the last known set", {
+        log.warn("could not resolve workspace MCP servers; using the last known set", {
           conversation_id: conversationId,
           error: formatError(err),
         });
@@ -1940,7 +1940,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         : (known ?? (deps.config.mcpServers as OfferedMcpServer[] | undefined));
       const mcpServers = resolved;
       // Remember what this session was created with, so a later run can tell whether the
-      // sandbox's set changed.
+      // workspace's set changed.
       const mcpFingerprint = fingerprintOffered((resolved ?? []) as OfferedMcpServer[]);
       const { sessionId: sid } = await client.newSession({
         cwd: deps.config.cwd,
@@ -2061,13 +2061,13 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       debug("[bridge] dropSessionIfMcpChanged: cached session had failed (%s)", formatError(err));
       return;
     }
-    // The sandbox never answered: keep the session.
+    // The workspace never answered: keep the session.
     const known = await currentMcp();
     if (!known) return;
     // An ended run must not close the retry's session.
     const offered = provider.mcpServersFor ? provider.mcpServersFor(conversationId, known) : known;
     if (fingerprintOffered(offered) === settled.mcpFingerprint || abandoned?.()) return;
-    log.info("sandbox MCP servers changed; rebuilding the agent session", {
+    log.info("workspace MCP servers changed; rebuilding the agent session", {
       conversation_id: conversationId,
       provider: providerId,
     });

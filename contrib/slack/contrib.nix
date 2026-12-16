@@ -13,7 +13,7 @@ in
 
         Enabling this contrib enables the Slack provider: an http-proxy to
         slack.com/api with the bot token injected, and read-only access to
-        files.slack.com through the forge proxy, so sandboxes can download
+        files.slack.com through the forge proxy, so workspaces can download
         attachments.
       '';
     };

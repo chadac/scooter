@@ -57,7 +57,7 @@ export function createWorkspaceClientHandlers(
 
     async createTerminal(params) {
       debug("[acp] createTerminal:", JSON.stringify({ command: params.command, args: params.args, cwd: params.cwd }));
-      // goose passes its own session cwd, which does not exist in the sandbox, so run in
+      // goose passes its own session cwd, which does not exist in the workspace, so run in
       // the workspace unless goose gave a path under /workspace.
       const workspaceCwd =
         params.cwd && params.cwd.startsWith("/workspace") ? params.cwd : "/workspace";

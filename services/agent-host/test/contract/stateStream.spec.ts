@@ -1,4 +1,4 @@
-// State hub, sandbox watcher and the state stream routes.
+// State hub, workspace watcher and the state stream routes.
 
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { PassThrough } from "node:stream";
@@ -77,7 +77,7 @@ describe("state hub", () => {
   });
 });
 
-describe("sandbox watcher", () => {
+describe("workspace watcher", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 

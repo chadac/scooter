@@ -42,7 +42,7 @@ async function createExternalConversation(
 }
 
 test.describe("live monitoring", () => {
-  // On the full target the remote run execs in a real sandbox and the row waits allow the
+  // On the full target the remote run execs in a real workspace and the row waits allow the
   // aggregated sidebar to settle.
   test.setTimeout(240_000);
 

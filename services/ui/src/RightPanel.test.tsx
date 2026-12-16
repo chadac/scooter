@@ -2,7 +2,7 @@
  * The right-side panel: the Session and Approvals tabs.
  *
  * SSR render, so this covers the structure: the persistent Session tab (leftmost,
- * default-active on first paint) holding the sandbox status and its collapsible
+ * default-active on first paint) holding the workspace status and its collapsible
  * sections, the two-tab bar and the count badges. Tab clicks, section toggles and the
  * auto-focus-Approvals effect need a real DOM and are covered by the Playwright e2e.
  * The sessions store always seeds a current conversation, so the panel is always shown.

@@ -1,8 +1,8 @@
 /**
- * Shared types for the agent-host, which runs outside the sandbox and per
+ * Shared types for the agent-host, which runs outside the workspace and per
  * conversation bridges ACP to the agent (./acp/), AG-UI to the browser (./agui/),
  * and the agent's terminal/* and fs/* actions to the session's pod via the K8s exec
- * API (./exec/). The sandbox image contains neither the agent nor this host.
+ * API (./exec/). The workspace image contains neither the agent nor this host.
  */
 
 import type { BlockingTool } from "./acp/client.js";
@@ -16,13 +16,13 @@ export type RunId = string;
 export type ThreadId = string;
 
 export interface SessionConfig {
-  /** Working directory inside the sandbox pod (agent's cwd). */
+  /** Working directory inside the workspace pod (agent's cwd). */
   cwd: string;
   /** Directory of injected skill files (markdown), loaded as agent context. */
   skillsDir: string;
   /** Model/provider config passed through to the agent (env/flags). */
   agent: AgentLaunchConfig;
-  /** How to reach the session's sandbox pod for exec. */
+  /** How to reach the session's workspace pod for exec. */
   sandbox: SandboxRef;
   /** MCP servers offered to the agent on newSession, passed through ACP. */
   mcpServers?: unknown[];
@@ -44,7 +44,7 @@ export interface AgentLaunchConfig {
   env: Record<string, string>;
 }
 
-/** Identifies the agent-sandbox sandbox a session executes in. */
+/** Identifies the agent-sandbox workspace a session executes in. */
 export interface SandboxRef {
   /** SandboxClaim / Sandbox name. */
   name: string;
@@ -74,7 +74,7 @@ export interface ExecResult {
   exitCode: number;
 }
 
-/** Executes the agent's tool actions in the remote sandbox pod; one ExecBackend is bound to one SandboxRef. */
+/** Executes the agent's tool actions in the remote workspace pod; one ExecBackend is bound to one SandboxRef. */
 export interface ExecBackend {
   /** Run a command and collect its output. */
   run(req: ExecRequest, signal?: AbortSignal): Promise<ExecResult>;
@@ -82,11 +82,11 @@ export interface ExecBackend {
   /** Streaming variant for ACP terminal/*. */
   spawn(req: ExecRequest): TerminalHandle;
 
-  /** Read a text file from the sandbox. */
+  /** Read a text file from the workspace. */
   readTextFile(path: string): Promise<string>;
-  /** Write a text file into the sandbox. */
+  /** Write a text file into the workspace. */
   writeTextFile(path: string, content: string): Promise<void>;
-  /** Write raw bytes (base64) to a file in the sandbox, creating parent dirs, streamed over stdin so the single-argv limit does not apply. */
+  /** Write raw bytes (base64) to a file in the workspace, creating parent dirs, streamed over stdin so the single-argv limit does not apply. */
   writeBinaryFile(path: string, base64: string): Promise<void>;
   /** Queue a binary write that every later call waits for; resolves when it lands. */
   writeBinaryFileLater?(path: string, base64: string): Promise<void>;
@@ -100,5 +100,5 @@ export interface TerminalHandle {
   release(): Promise<void>;
 }
 
-/** Constructs an ExecBackend bound to a sandbox. */
+/** Constructs an ExecBackend bound to a workspace. */
 export declare function createWorkspaceExecBackend(ref: SandboxRef): ExecBackend;

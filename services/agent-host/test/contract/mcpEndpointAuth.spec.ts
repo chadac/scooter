@@ -1,5 +1,5 @@
 /**
- * The agent-host MCP endpoint's conversation scoping. The endpoint hands out sandbox
+ * The agent-host MCP endpoint's conversation scoping. The endpoint hands out workspace
  * exec, subagents, model switching and scheduled-task management for one conversation,
  * and the only thing that names that conversation is a token the agent-host signed.
  */

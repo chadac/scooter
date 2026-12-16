@@ -1,6 +1,6 @@
 /**
  * ExecBackend: services ACP terminal/* and fs/* by running commands in the
- * session's sandbox pod via the Kubernetes exec API, with no in-pod HTTP server.
+ * session's workspace pod via the Kubernetes exec API, with no in-pod HTTP server.
  * `run` execs and collects output, `readTextFile`/`writeTextFile` exec `cat`,
  * and `spawn` execs with streamed output. `connectWorkspace` resolves a SandboxRef to
  * a pod-exec client; the unit tier injects a fake SandboxApiClient directly.
@@ -18,7 +18,7 @@ import { formatError, logger } from "../log.js";
 
 const log = logger("exec");
 
-/** Thin exec client for one sandbox pod; production wraps pods/exec and tests inject a fake. */
+/** Thin exec client for one workspace pod; production wraps pods/exec and tests inject a fake. */
 export interface SandboxApiClient {
   execute(req: ExecRequest, signal?: AbortSignal): Promise<ExecResult>;
   download(path: string): Promise<string>;
@@ -27,7 +27,7 @@ export interface SandboxApiClient {
   uploadBinary(path: string, base64: string): Promise<void>;
   /** How the exec stream is reached. "k8s-exec" in production. */
   readonly mode: "k8s-exec" | "direct";
-  /** Set while commands can't start because the sandbox pod isn't Ready; undefined once it is. */
+  /** Set while commands can't start because the workspace pod isn't Ready; undefined once it is. */
   waitingFor?(): string | undefined;
 }
 
@@ -42,7 +42,7 @@ export interface WorkspaceExecOptions {
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 
-/** Constructs an ExecBackend bound to one sandbox. */
+/** Constructs an ExecBackend bound to one workspace. */
 export function createWorkspaceExecBackend(raw: SandboxApiClient, opts: WorkspaceExecOptions = {}): ExecBackend {
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
   // Every call waits for queued background writes, so a tool sees its uploads.
@@ -129,7 +129,7 @@ export function createWorkspaceExecBackend(raw: SandboxApiClient, opts: Workspac
 
       // A user kill settles the terminal at once rather than waiting for `execute` to notice
       // the abort: in production `execute` first waits (up to 90s, signal-blind) for a ready
-      // sandbox pod, so a Stop pressed during a cold start would otherwise do nothing until the
+      // workspace pod, so a Stop pressed during a cold start would otherwise do nothing until the
       // pod came up. The late execute then sees an already-aborted signal and never runs.
       let killed = false;
       let resolveKilled: (r: { exitCode: number }) => void = () => {};

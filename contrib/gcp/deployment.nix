@@ -1,4 +1,4 @@
-# gcp's deployment half: env that points gcloud and terraform in every sandbox pod at the forge proxy.
+# gcp's deployment half: env that points gcloud and terraform in every workspace pod at the forge proxy.
 { config, lib, ... }:
 
 let

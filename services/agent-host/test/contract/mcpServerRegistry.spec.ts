@@ -129,8 +129,8 @@ describe("McpServerRegistry", () => {
     await expect(reg.running("conv-1")).rejects.toThrow(/No such file/);
   });
 
-  it("caches an empty manifest too, so a sandbox without servers costs one read per TTL", async () => {
-    // Most sandboxes declare none; the resolver runs every message.
+  it("caches an empty manifest too, so a workspace without servers costs one read per TTL", async () => {
+    // Most workspaces declare none; the resolver runs every message.
     const pod = fakePod({ manifest: EMPTY });
     const reg = make(pod.exec);
     await reg.running("conv-1");

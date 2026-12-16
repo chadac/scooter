@@ -1,4 +1,4 @@
-# github's deployment half: env that points `gh` in every sandbox pod at the forge
+# github's deployment half: env that points `gh` in every workspace pod at the forge
 # proxy, and the OAuth callback URL user auth hands GitHub.
 { config, lib, ... }:
 

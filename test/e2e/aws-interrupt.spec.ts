@@ -71,7 +71,7 @@ async function requestAws(
   const post = () =>
     request.post(`${base}/conversations/${encodeURIComponent(conversationId)}/approvals/aws`, {
       headers: { "Content-Type": "application/json" },
-      timeout: 120_000, // the route may revive the sandbox before its 202
+      timeout: 120_000, // the route may revive the workspace before its 202
       // The generic payload: an id plus the prose the contrib rendered.
       data: {
         request_id: requestId,
@@ -91,12 +91,12 @@ async function requestAws(
   return res;
 }
 
-/** Timeout for the API POSTs that await real sandbox work on the full target before
+/** Timeout for the API POSTs that await real workspace work on the full target before
  *  replying, past Playwright's 30s APIRequest default. */
 const API_BUDGET_MS = 120_000;
 
 test.describe("AWS approval interrupt", () => {
-  // Each test funds a sandbox provision plus, for the suspend tests, a real suspend and resume.
+  // Each test funds a workspace provision plus, for the suspend tests, a real suspend and resume.
   test.beforeEach(() => test.setTimeout(240_000));
 
   test("the approval panel appears when the broker requests AWS access", async ({ chat, page, baseURL, request }) => {
@@ -134,7 +134,7 @@ test.describe("AWS approval interrupt", () => {
 
     // Suspend it (drops the in-memory bridge).
     const susp = await request.post(`${base}/conversations/${encodeURIComponent(conversationId)}/suspend`, {
-      timeout: API_BUDGET_MS, // awaits the real sandbox suspend on the full target
+      timeout: API_BUDGET_MS, // awaits the real workspace suspend on the full target
     });
     expect(susp.ok()).toBeTruthy();
 
@@ -143,7 +143,7 @@ test.describe("AWS approval interrupt", () => {
     expect(res.status(), "the approvals route must revive an inactive conversation, not 404").toBe(202);
 
     // The 202 only acknowledges the raise; on the full target the interrupt reaches the
-    // integrity stream behind the revive, which re-attaches a real sandbox.
+    // integrity stream behind the revive, which re-attaches a real workspace.
     await expect(page.locator(panel.root)).toBeVisible({ timeout: isFull ? API_BUDGET_MS : 30_000 });
     await expect(page.locator(panel.option).filter({ hasText: /approve/i })).toHaveCount(1);
   });
@@ -165,14 +165,14 @@ test.describe("AWS approval interrupt", () => {
     expect(
       (
         await request.post(`${base}/conversations/${encodeURIComponent(conversationId)}/suspend`, {
-          timeout: API_BUDGET_MS, // awaits the real sandbox suspend on the full target
+          timeout: API_BUDGET_MS, // awaits the real workspace suspend on the full target
         })
       ).ok(),
     ).toBeTruthy();
 
     // Answer like InterruptPanel.tsx does and assert on elapsed time: a hang resolves only
     // at the request timeout, and the bounds are per-target because the full target's
-    // revive is a real sandbox resume.
+    // revive is a real workspace resume.
     const hangTimeoutMs = isFull ? 150_000 : 20_000;
     const promptReturnMs = isFull ? 120_000 : 8_000;
     const started = Date.now();

@@ -1,4 +1,4 @@
-# What aws is; its deployment half is ./deployment.nix and its sandbox half ./workspace.nix.
+# What aws is; its deployment half is ./deployment.nix and its workspace half ./workspace.nix.
 { lib, ... }:
 
 let

@@ -1,4 +1,4 @@
-# scooter-skills: the sandbox's own skills under ~/.scooter/skills.
+# scooter-skills: the workspace's own skills under ~/.scooter/skills.
 set -euo pipefail
 
 SKILLS="$HOME/.scooter/skills"
@@ -13,7 +13,7 @@ NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
 
 usage() {
   cat >&2 <<'EOF'
-scooter-skills — skills that live in this sandbox.
+scooter-skills — skills that live in this workspace.
 
   scooter-skills list            list the skills under ~/.scooter/skills
   scooter-skills dump            print them as JSON

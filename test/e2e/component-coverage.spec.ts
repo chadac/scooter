@@ -1,6 +1,6 @@
 /**
  * Tier 3 E2E for wide component coverage: the sidebar rows and their controls, the right
- * panel's tabs, the sandbox panel, the model picker and the context-fill bar. At every step
+ * panel's tabs, the workspace panel, the model picker and the context-fill bar. At every step
  * it also asserts the whole-UI invariants (assertConsistent), so touching one component
  * cannot quietly corrupt another.
  */
@@ -8,7 +8,7 @@
 import { test, expect, snapshot, assertConsistent, fillStable } from "./fixtures.js";
 import { isFull } from "./target.js";
 
-/** Full-target cards wait on a real sandbox exec. */
+/** Full-target cards wait on a real workspace exec. */
 const TOOL_CARD_MS = isFull ? 90_000 : 45_000;
 
 const sb = {
@@ -41,7 +41,7 @@ test.describe("sidebar / session components", () => {
   });
 
   test("STARRING a conversation persists across a reload and disturbs nothing else", async ({ chat, page, request, baseURL }) => {
-    // On the full target the first exec of a conversation waits for its sandbox pod, so the
+    // On the full target the first exec of a conversation waits for its workspace pod, so the
     // default budget is too short.
     test.setTimeout(120_000);
     await chat.open();
@@ -102,10 +102,10 @@ test.describe("sidebar / session components", () => {
   });
 
   test("SEARCH narrows the sidebar and restores the full list when cleared", async ({ chat, page }) => {
-    // Two conversations, each with its own first-exec sandbox wait on the full target.
+    // Two conversations, each with its own first-exec workspace wait on the full target.
     test.setTimeout(180_000);
     await chat.open();
-    // Both are first turns of their own conversation, so each waits for its own cold sandbox pod.
+    // Both are first turns of their own conversation, so each waits for its own cold workspace pod.
     await chat.sendTurn("alpha searchable", 90_000);
     await chat.waitForIdle();
     await page.locator(sb.newSession).click();
@@ -129,7 +129,7 @@ test.describe("sidebar / session components", () => {
   });
 
   test("switching between conversations swaps the transcript AND keeps the UI consistent", async ({ chat, page }) => {
-    // Two conversations are two cold sandboxes on the full target, plus time for the
+    // Two conversations are two cold workspaces on the full target, plus time for the
     // aggregated list to settle.
     test.setTimeout(180_000);
     await chat.open();
@@ -170,7 +170,7 @@ test.describe("sidebar / session components", () => {
   });
 });
 
-test.describe("right panel: tabs + sandbox surface", () => {
+test.describe("right panel: tabs + workspace surface", () => {
   test("the right panel renders and its tabs SWITCH without corrupting other surfaces", async ({ chat, page }) => {
     await chat.open();
     await chat.sendTurn("panel coverage");
@@ -192,14 +192,14 @@ test.describe("right panel: tabs + sandbox surface", () => {
     expect(after.userMessages, "switching tabs must not disturb the thread").toBe(before.userMessages);
   });
 
-  test("the sandbox panel reports a live conversation's sandbox as running", async ({ chat, page }) => {
+  test("the workspace panel reports a live conversation's workspace as running", async ({ chat, page }) => {
     await chat.open();
-    await chat.sendTurn("!echo sandbox state");
+    await chat.sendTurn("!echo workspace state");
     await page.locator(panel.workspaceTab).click();
     await expect(page.locator(panel.workspacePanel)).toBeVisible({ timeout: 20_000 });
-    // A turn ran, so the sandbox is up: never stuck on "starting".
+    // A turn ran, so the workspace is up: never stuck on "starting".
     await expect(page.locator(panel.workspaceState)).toHaveAttribute("data-state", "running", { timeout: 60_000 });
-    assertConsistent(await snapshot(page), "sandbox panel shown");
+    assertConsistent(await snapshot(page), "workspace panel shown");
   });
 });
 

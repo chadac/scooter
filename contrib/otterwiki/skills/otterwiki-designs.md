@@ -13,7 +13,7 @@ comments that wake you.
 
 - `<YYYY-MM>` is the month you start the design. Keep the page there when it's
   revised in a later month.
-- `<Title>` is a short readable name, like `Keep a sandbox awake for a set time`.
+- `<Title>` is a short readable name, like `Keep a workspace awake for a set time`.
 - Run `wiki_list` on `Designs` first; if a page on the topic exists,
   `wiki-sync pull` it and revise it rather than starting a new one.
 - Link the user to the file in the files viewer as usual

@@ -45,7 +45,7 @@ export function createWarmStoreReserver(opts: WarmStoreOptions): ReserveFn {
       log.info("reserved an overlay volume", { sandbox, pv: out.pv, pool: out.pool, reason: out.reason, ms: Date.now() - started });
       return out;
     } catch (e) {
-      log.warn("warm-store reserve failed; the sandbox gets a fresh overlay volume", {
+      log.warn("warm-store reserve failed; the workspace gets a fresh overlay volume", {
         sandbox,
         ms: Date.now() - started,
         error: formatError(e),

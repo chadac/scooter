@@ -16,7 +16,7 @@ _CACHE_MAX = 128
 
 
 def _entry(item: object) -> dict | None:
-    """One result row, or None if nothing runs in a sandbox."""
+    """One result row, or None if nothing runs in a workspace."""
     srv = item.get("server") if isinstance(item, dict) else None
     if not isinstance(srv, dict):
         return None

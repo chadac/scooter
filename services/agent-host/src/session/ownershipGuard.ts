@@ -18,7 +18,7 @@ export interface OwnershipGuard {
    *  row, an unassigned one, or a deleted one) is NOT owned. Optional; absent means canWrite. */
   owns?(id: SessionId): boolean;
   /** Re-read `id`'s row and answer owns() from it, for callers about to do something a stale cache
-   *  makes dangerous (an exec probe resumes a missing sandbox). False on a failed read. Optional. */
+   *  makes dangerous (an exec probe resumes a missing workspace). False on a failed read. Optional. */
   confirmOwns?(id: SessionId): Promise<boolean>;
   /** The generation of the cached assignment for `id` (undefined when unobserved), so a caller
    *  holding a pushed generation can tell a stale cache from a stale push; optional. */

@@ -68,7 +68,7 @@ describe("concurrent revive", () => {
       releaseResume();
       await Promise.all([a, b]);
 
-      expect(provisioner.resume, "one revive must resume the sandbox once").toHaveBeenCalledTimes(1);
+      expect(provisioner.resume, "one revive must resume the workspace once").toHaveBeenCalledTimes(1);
       expect(bridges.length - before, "concurrent prompts must share one bridge").toBe(1);
       const live = bridges[bridges.length - 1];
       expect(live.prompts).toEqual(["review", "review comment"]);

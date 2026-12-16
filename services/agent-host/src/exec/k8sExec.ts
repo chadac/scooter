@@ -198,7 +198,7 @@ export interface K8sExecOptions {
   container?: string;
   /** Explicit pod name; otherwise resolved from the Sandbox's labelled pod. */
   podName?: string;
-  /** Called once when the pod-readiness poll finds no pod at all, to resume a sandbox suspended out from under a live bridge; absent means no self-heal. */
+  /** Called once when the pod-readiness poll finds no pod at all, to resume a workspace suspended out from under a live bridge; absent means no self-heal. */
   ensureRunning?: () => Promise<void>;
   /** How long to wait for a Ready pod (ms); defaults to 90s. */
   readyDeadlineMs?: number;
@@ -258,7 +258,7 @@ export function isReadyPod(p: Pod): boolean {
   );
 }
 
-/** One in-flight Ready-pod wait per sandbox, which every caller joins. */
+/** One in-flight Ready-pod wait per workspace, which every caller joins. */
 interface SharedPodWait {
   pod: Promise<Pod>;
   /** The latest deadline any joined caller asked for. */
@@ -273,12 +273,12 @@ const sharedPodWaits = new Map<string, SharedPodWait>();
 function noReadyPodError(ref: SandboxRef, reason: string | undefined): Error {
   // The agent runs without the pod, so point it at the wait tool.
   return new Error(
-    `no ready pod for sandbox ${ref.namespace}/${ref.name}${reason ? `: ${reason}` : ""}; ` +
+    `no ready pod for workspace ${ref.namespace}/${ref.name}${reason ? `: ${reason}` : ""}; ` +
       "it may still be starting, so call wait_for_workspace, then retry",
   );
 }
 
-/** Wait for a Running and Ready pod, sharing one poll per sandbox; `deadlineMs` bounds this caller only. */
+/** Wait for a Running and Ready pod, sharing one poll per workspace; `deadlineMs` bounds this caller only. */
 export function pollForReadyPod(ref: SandboxRef, deps: ResolveReadyPodDeps): Promise<Pod> {
   const key = `${ref.namespace}/${ref.name}`;
   const until = Date.now() + (deps.deadlineMs ?? 90_000);
@@ -315,7 +315,7 @@ export function pollForReadyPod(ref: SandboxRef, deps: ResolveReadyPodDeps): Pro
   return Promise.race([shared.pod, mine]).finally(() => clearTimeout(timer));
 }
 
-/** Poll until a Running and Ready pod backs the sandbox, firing `ensureRunning` once if the first lookup finds no pod at all. */
+/** Poll until a Running and Ready pod backs the workspace, firing `ensureRunning` once if the first lookup finds no pod at all. */
 async function pollShared(ref: SandboxRef, deps: ResolveReadyPodDeps, w: SharedPodWait): Promise<Pod> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const started = Date.now();
@@ -329,9 +329,9 @@ async function pollShared(ref: SandboxRef, deps: ResolveReadyPodDeps, w: SharedP
     // No pod at all: resume once so the controller recreates it, then keep polling.
     if (candidates.length === 0 && w.ensureRunning && !healed) {
       healed = true;
-      // Logged loudly because a resume fired against a just-suspended sandbox leaves a
+      // Logged loudly because a resume fired against a just-suspended workspace leaves a
       // pod running with no conversation attached.
-      log.warn("resume-on-missing-pod: no pod for this sandbox; resuming it", {
+      log.warn("resume-on-missing-pod: no pod for this workspace; resuming it", {
         namespace: ref.namespace,
         pod_name: ref.name,
       });
@@ -349,7 +349,7 @@ async function pollShared(ref: SandboxRef, deps: ResolveReadyPodDeps, w: SharedP
         });
         // A 404 means the Sandbox CR itself is gone, so fail now rather than poll to the deadline.
         if ((err as { code?: number }).code === 404) {
-          throw new Error(`sandbox ${ref.namespace}/${ref.name} is gone (404 on resume)`);
+          throw new Error(`workspace ${ref.namespace}/${ref.name} is gone (404 on resume)`);
         }
       }
       await sleep(1500);
@@ -395,7 +395,7 @@ async function pollShared(ref: SandboxRef, deps: ResolveReadyPodDeps, w: SharedP
     lastRunning = candidates.find((p) => p.status?.phase === "Running") ?? lastRunning;
     w.lastRunning = lastRunning;
     if (expired) {
-      // Fall back to any Running pod (or fail) rather than hang forever, warning once per sandbox.
+      // Fall back to any Running pod (or fail) rather than hang forever, warning once per workspace.
       log.warnOnce(`ready-pod:${ref.namespace}/${ref.name}`, "ready-pod deadline expired", {
         namespace: ref.namespace,
         sandbox: ref.name,
@@ -410,7 +410,7 @@ async function pollShared(ref: SandboxRef, deps: ResolveReadyPodDeps, w: SharedP
   }
 }
 
-/** The sandbox's pods, by label selector or else direct pod name. */
+/** The workspace's pods, by label selector or else direct pod name. */
 async function listWorkspacePods(core: CoreV1Api, ref: SandboxRef): Promise<Pod[]> {
   const pods = await core.listNamespacedPod({
     namespace: ref.namespace,
@@ -425,7 +425,7 @@ async function listWorkspacePods(core: CoreV1Api, ref: SandboxRef): Promise<Pod[
   }
 }
 
-/** Poll until a Running and Ready pod backs the sandbox, since exec against a ContainerCreating pod fails. */
+/** Poll until a Running and Ready pod backs the workspace, since exec against a ContainerCreating pod fails. */
 async function resolveReadyPod(
   kc: KubeConfig,
   ref: SandboxRef,
@@ -441,7 +441,7 @@ async function resolveReadyPod(
   });
 }
 
-/** Whether a Ready pod backs the sandbox now: one lookup, no waiting. */
+/** Whether a Ready pod backs the workspace now: one lookup, no waiting. */
 export async function workspacePodReady(ref: SandboxRef, opts: { kubeConfig?: KubeConfig } = {}): Promise<boolean> {
   const core = (opts.kubeConfig ?? defaultKubeConfig()).makeApiClient(CoreV1Api);
   return (await listWorkspacePods(core, ref)).some(isReadyPod);
@@ -470,11 +470,11 @@ async function resolvePodName(
 ): Promise<string> {
   const pod = await resolveReadyPod(kc, ref, ensureRunning, deadlineMs);
   const name = pod.metadata?.name;
-  if (!name) throw new Error(`ready pod for sandbox ${ref.namespace}/${ref.name} has no name`);
+  if (!name) throw new Error(`ready pod for workspace ${ref.namespace}/${ref.name} has no name`);
   return name;
 }
 
-/** Resolve a sandbox to its pod name and routable pod IP for the web-service reverse proxy; throws if no ready pod has an IP. */
+/** Resolve a workspace to its pod name and routable pod IP for the web-service reverse proxy; throws if no ready pod has an IP. */
 export async function resolvePodTarget(
   ref: SandboxRef,
   opts: { kubeConfig?: KubeConfig } = {},
@@ -486,7 +486,7 @@ export async function resolvePodTarget(
   const name = pod.metadata?.name;
   const podIP = pod.status?.podIP;
   if (!name || !podIP) {
-    throw new Error(`ready pod for sandbox ${ref.namespace}/${ref.name} has no name/podIP`);
+    throw new Error(`ready pod for workspace ${ref.namespace}/${ref.name} has no name/podIP`);
   }
   return { name, podIP };
 }
@@ -612,8 +612,8 @@ export function createK8sSandboxApiClient(
               ws_close: lastClose ?? null,
             });
             const result = { stdout: out.text(), stderr: err.text(), exitCode: exit_code };
-            // Only a kill, or a close with no status, can mean the sandbox died.
-            // The wrapper already named an in-sandbox OOM kill.
+            // Only a kill, or a close with no status, can mean the workspace died.
+            // The wrapper already named an in-workspace OOM kill.
             const named = result.stderr.includes(OOM_NOTE_HEAD);
             if (signal?.aborted || named || (status && exit_code !== 137 && exit_code !== 143)) {
               resolve(result);
@@ -647,7 +647,7 @@ export function createK8sSandboxApiClient(
         });
     });
 
-  /** Why the sandbox died under a command started at `since`, or is down, if it did. */
+  /** Why the workspace died under a command started at `since`, or is down, if it did. */
   const explainDisruption = async (since: Date, opened: boolean): Promise<string | undefined> => {
     const core = (opts.kubeConfig ?? defaultKubeConfig()).makeApiClient(CoreV1Api);
     // Kubelet can take seconds to record a kill; a failed open finds it settled.
@@ -664,7 +664,7 @@ export function createK8sSandboxApiClient(
       }
       const note = describeWorkspaceDisruption(pod, container, since) ?? (opened ? undefined : describeWorkspaceDown(pod, container));
       if (note) {
-        log.info("sandbox disrupted under a command", { namespace: ref.namespace, pod_name: podName, note });
+        log.info("workspace disrupted under a command", { namespace: ref.namespace, pod_name: podName, note });
         return note;
       }
     }
@@ -710,7 +710,7 @@ export function writeStdinCommand(path: string, filter = "cat"): string[] {
   return ["sh", "-c", `mkdir -p ${shellQuote(dir)} && ${filter} > ${shellQuote(path)}`];
 }
 
-/** POSIX dirname for sandbox-absolute paths. */
+/** POSIX dirname for workspace-absolute paths. */
 function posixDirname(p: string): string {
   const i = p.lastIndexOf("/");
   return i <= 0 ? (i === 0 ? "/" : ".") : p.slice(0, i);

@@ -1,6 +1,6 @@
 package main
 
-// Subagent creation: a child conversation that inherits owner, sandbox and model from its parent row.
+// Subagent creation: a child conversation that inherits owner, workspace and model from its parent row.
 
 import (
 	"context"

@@ -51,7 +51,7 @@ class Config:
     orphan_grace_seconds: float = 600.0
     # Delete overlay-store PVCs suspended this long; 0 disables.
     overlay_retention_seconds: float = 7 * 86400.0
-    # Delete an idle, suspended, unstarred root sandbox after this long; 0 disables.
+    # Delete an idle, suspended, unstarred root workspace after this long; 0 disables.
     workspace_retention_seconds: float = 28 * 86400.0
     # Agent-host autoscaling: the controller scales the agent-host Deployment to fit demand, so
     # no HPA may also write its replicas.

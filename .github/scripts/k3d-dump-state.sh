@@ -41,7 +41,7 @@ nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c ba
   echo "===== agent-pg-* secrets present ====="
   kubectl -n scooter get secrets 2>/dev/null | grep agent-pg || echo "(NONE — services cannot start)"
 
-  # The conv-* sandbox pods carry none of the `app` labels above, and one sandbox
+  # The conv-* workspace pods carry none of the `app` labels above, and one workspace
   # that never goes ready reads as many unrelated spec failures.
   for pod in $(kubectl -n scooter get pods -o name 2>/dev/null | grep "^pod/conv-"); do
     ready=$(kubectl -n scooter get "$pod" \
@@ -49,7 +49,7 @@ nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c ba
     restarts=$(kubectl -n scooter get "$pod" \
       -o jsonpath="{.status.containerStatuses[0].restartCount}" 2>/dev/null || echo 0)
     [ "$ready" = "true" ] && [ "${restarts:-0}" -eq 0 ] && continue
-    echo "===== NOT-READY sandbox: $pod (ready=$ready restarts=$restarts) ====="
+    echo "===== NOT-READY workspace: $pod (ready=$ready restarts=$restarts) ====="
     kubectl -n scooter describe "$pod" || true
     kubectl -n scooter logs "$pod" --tail=200 || true
     name=${pod#pod/}
@@ -68,7 +68,7 @@ nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c ba
     # --timestamps so the boot sequence lines up against the runtime log below.
     kubectl -n scooter logs "$pod" --previous --timestamps --tail=400 || true
   done
-  # A healthy sandbox from the same cluster, captured only when a broken one
+  # A healthy workspace from the same cluster, captured only when a broken one
   # exists, to diff against.
   bad=$(kubectl -n scooter get pods -o json 2>/dev/null \
     | jq -r ".items[] | select(.metadata.name | startswith(\"conv-\")) | select((.status.containerStatuses[0].ready != true) or ((.status.containerStatuses[0].restartCount // 0) > 0)) | .metadata.name" | head -1)
@@ -89,7 +89,7 @@ nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c ba
       done
     fi
   fi
-  # The sandbox journal: systemd PID 1 logs to the journal rather than stdio, so the
+  # The workspace journal: systemd PID 1 logs to the journal rather than stdio, so the
   # container log ends at "starting systemd..." and only this says what systemd did.
   # A live container is read via kubectl exec and a crash-looping one by copying the
   # journal files off the PVC via the node; -D rather than --merge because each
@@ -98,11 +98,11 @@ nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c ba
   JDIR=/workspace/.scooter/journal
   jpods=$(kubectl -n scooter get pods -o name 2>/dev/null | grep "pod/conv-" | cut -d/ -f2)
   # Say so rather than emit nothing.
-  [ -n "$jpods" ] || echo "===== SANDBOX JOURNAL: no conv-* pods found ====="
+  [ -n "$jpods" ] || echo "===== WORKSPACE JOURNAL: no conv-* pods found ====="
   for pod in $jpods; do
     restarts=$(kubectl -n scooter get "pod/$pod" \
       -o jsonpath="{.status.containerStatuses[?(@.name==\"sandbox\")].restartCount}" 2>/dev/null)
-    echo "===== SANDBOX JOURNAL: $pod (restarts=${restarts:-?}) ====="
+    echo "===== WORKSPACE JOURNAL: $pod (restarts=${restarts:-?}) ====="
     if kubectl -n scooter exec "$pod" -c sandbox -- test -d "$JDIR" 2>/dev/null; then
       kubectl -n scooter exec "$pod" -c sandbox -- \
         journalctl --directory "$JDIR" --no-pager --list-boots 2>&1 | tail -10 || true
@@ -136,7 +136,7 @@ nix shell nixpkgs#kubectl nixpkgs#jq nixpkgs#docker-client nixpkgs#systemd -c ba
   # The k3d nodes share the kernel of this runner, so cgroup exhaustion or a
   # kernel-side refusal lands here.
   echo "===== KERNEL RING BUFFER (host runner; k3d nodes share this kernel) ====="
-  # CNI bridge churn is dropped before the tail, since a sandbox pod emits several
+  # CNI bridge churn is dropped before the tail, since a workspace pod emits several
   # veth lines per create and delete.
   (dmesg --ctime 2>/dev/null || sudo -n dmesg --ctime 2>/dev/null || echo "(dmesg unavailable)") \
     | grep -vE "cni0: port [0-9]+\(veth|device veth[0-9a-f]+ (entered|left) promiscuous mode|ADDRCONF\(NETDEV_CHANGE\)" \

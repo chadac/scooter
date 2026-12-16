@@ -1,18 +1,18 @@
-// Sandbox hosts: each conversation's web services are served from their own origin,
-// https://<label>.<sandbox domain>/<service>/, where <label> is a prefix of the
+// Workspace hosts: each conversation's web services are served from their own origin,
+// https://<label>.<workspace domain>/<service>/, where <label> is a prefix of the
 // conversation id. The router resolves the label to the conversation, rewrites the
 // request onto the internal /c/<id>/<service>/ shape the agent-host proxy already
 // serves, and marks it with WorkspaceHostHeader so the proxy forwards /<service>/...
 // (not /c/<id>/...) to the pod.
 //
-// The bytes go straight to the sandbox pod when the agent-host says the service is up
+// The bytes go straight to the workspace pod when the agent-host says the service is up
 // (workspacedirect.go); otherwise, and for the loading page's poll, the agent-host serves it.
 //
-// Sandbox hosts are served by their own listener (newWorkspaceRouter, on
+// Workspace hosts are served by their own listener (newWorkspaceRouter, on
 // WORKSPACE_LISTEN_ADDR), which is all the public wildcard Ingress reaches. It serves a
 // conversation's web services and nothing else: an unknown host, a bad label or a
 // path with no service is a 404, and no router endpoint is behind it. The main
-// listener in turn refuses every sandbox-domain host.
+// listener in turn refuses every workspace-domain host.
 package main
 
 import (
@@ -29,7 +29,7 @@ import (
 // /_scooter/acp), so it never goes straight to the pod.
 const platformService = "_scooter"
 
-// WorkspaceHostHeader carries the sandbox label of a host-routed request to the
+// WorkspaceHostHeader carries the workspace label of a host-routed request to the
 // agent-host. The router always removes a client-supplied copy first, so only the
 // router can set it.
 const WorkspaceHostHeader = "X-Scooter-Sandbox-Host"
@@ -39,10 +39,10 @@ const WorkspaceHostHeader = "X-Scooter-Sandbox-Host"
 var workspaceLabelRE = regexp.MustCompile(`^[0-9a-f][0-9a-f-]{6,34}[0-9a-f]$`)
 
 // ErrAmbiguousLabel is returned when a label is a prefix of more than one conversation.
-var ErrAmbiguousLabel = errors.New("sandbox label matches more than one conversation")
+var ErrAmbiguousLabel = errors.New("workspace label matches more than one conversation")
 
 // WorkspaceLabel returns the conversation label of host under domain, or ("", false)
-// when host is not a sandbox host. domain == "" disables sandbox hosts.
+// when host is not a workspace host. domain == "" disables workspace hosts.
 func WorkspaceLabel(host, domain string) (string, bool) {
 	if domain == "" {
 		return "", false
@@ -61,7 +61,7 @@ func WorkspaceLabel(host, domain string) (string, bool) {
 	return label, true
 }
 
-// labelResolver maps a sandbox label to its conversation id.
+// labelResolver maps a workspace label to its conversation id.
 type labelResolver interface {
 	ConversationByLabel(ctx context.Context, label string) (id string, found bool, err error)
 }
@@ -101,7 +101,7 @@ func (s *Store) ConversationByLabel(ctx context.Context, label string) (string, 
 	}
 }
 
-// rewriteWorkspaceRequest resolves a sandbox-host request and rewrites it in place onto
+// rewriteWorkspaceRequest resolves a workspace-host request and rewrites it in place onto
 // /c/<id>/<service>/..., marked with WorkspaceHostHeader. It writes the error response
 // itself and returns false when the request must not be proxied.
 func rewriteWorkspaceRequest(w http.ResponseWriter, r *http.Request, label string, labels labelResolver) bool {
@@ -109,7 +109,7 @@ func rewriteWorkspaceRequest(w http.ResponseWriter, r *http.Request, label strin
 		http.Error(w, "conversation store unavailable", http.StatusServiceUnavailable)
 		return false
 	}
-	// A sandbox origin serves only services: /<service>/... with a service segment.
+	// A workspace origin serves only services: /<service>/... with a service segment.
 	if len(splitPath(r.URL.Path)) == 0 {
 		http.NotFound(w, r)
 		return false
@@ -117,11 +117,11 @@ func rewriteWorkspaceRequest(w http.ResponseWriter, r *http.Request, label strin
 	id, found, err := labels.ConversationByLabel(r.Context(), label)
 	switch {
 	case errors.Is(err, ErrAmbiguousLabel):
-		logger("route").Warn("sandbox label is ambiguous", "label", label)
-		http.Error(w, "this sandbox address matches more than one conversation", http.StatusConflict)
+		logger("route").Warn("workspace label is ambiguous", "label", label)
+		http.Error(w, "this workspace address matches more than one conversation", http.StatusConflict)
 		return false
 	case err != nil:
-		logger("route").Warn("sandbox label lookup failed", "label", label, errAttr(err))
+		logger("route").Warn("workspace label lookup failed", "label", label, errAttr(err))
 		http.Error(w, "conversation lookup failed", http.StatusServiceUnavailable)
 		return false
 	case !found:
@@ -138,7 +138,7 @@ func rewriteWorkspaceRequest(w http.ResponseWriter, r *http.Request, label strin
 	return true
 }
 
-// IsWorkspaceDomainHost reports whether host is any name under domain (a sandbox host or
+// IsWorkspaceDomainHost reports whether host is any name under domain (a workspace host or
 // not), which the main listener refuses.
 func IsWorkspaceDomainHost(host, domain string) bool {
 	if domain == "" {
@@ -151,10 +151,10 @@ func IsWorkspaceDomainHost(host, domain string) bool {
 	return strings.HasSuffix(host, "."+strings.ToLower(strings.TrimSuffix(domain, ".")))
 }
 
-// newWorkspaceRouter is the sandbox listener's whole handler: a valid sandbox host is
+// newWorkspaceRouter is the workspace listener's whole handler: a valid workspace host is
 // rewritten onto its conversation's /c/<id>/<service>/... and proxied to the owning
 // agent-host; anything else is a 404.
-// direct is nil when sandbox-direct is off.
+// direct is nil when workspace-direct is off.
 func newWorkspaceRouter(shutdownCtx context.Context, cfg config, resolver ownerResolver, store *Store, direct *directProxy) http.Handler {
 	fallback := cfg.fallback
 	// A typed-nil *Store in an interface is not nil.

@@ -219,7 +219,7 @@ async def test_relay_lists_named_conversation_shares(store):
 async def test_only_the_relay_lists_another_conversation(store):
     alice = _client(store, "conv-alice")
     alice.post("/shares", json=_inline("mine"))
-    # A sandbox, even the owning one, is not the relay.
+    # A workspace, even the owning one, is not the relay.
     assert _client(store, "conv-bob").get("/shares/conversation/conv-alice/list").status_code == 403
     assert alice.get("/shares/conversation/conv-alice/list").status_code == 403
     assert _relay_client(store, relayed_user=None).get("/shares/conversation/conv-alice/list").status_code == 403

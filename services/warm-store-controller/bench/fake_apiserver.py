@@ -33,7 +33,7 @@ def _meta(name: str, i: int, **extra) -> dict:
 
 
 def cluster(n: int) -> dict[str, list[dict]]:
-    """Half pool PVs, half workspace PVs pinning sandboxes."""
+    """Half pool PVs, half workspace PVs pinning workspaces."""
     pvs, pvcs, sandboxes = [], [], []
     for i in range(n):
         node = NODES[i % len(NODES)]

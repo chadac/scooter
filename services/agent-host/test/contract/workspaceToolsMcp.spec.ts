@@ -1,4 +1,4 @@
-// goose's shell and file tools reach only the token's conversation sandbox.
+// goose's shell and file tools reach only the token's conversation workspace.
 
 import { createServer, type Server } from "node:http";
 
@@ -66,7 +66,7 @@ function rpc(token: string | undefined, method: string, params: unknown) {
   };
 }
 
-describe("the sandbox tools endpoint", () => {
+describe("the workspace tools endpoint", () => {
   it("lists the shell and file tools", async () => {
     const url = await serve({ "conv-a": fakeExec("").exec });
     const res = await fetch(url, rpc(mintConvToken("conv-a", SECRET), "tools/list", {}));
@@ -77,13 +77,13 @@ describe("the sandbox tools endpoint", () => {
   });
 
   it("runs bash through the conversation's exec backend", async () => {
-    const a = fakeExec("hello from the sandbox\n");
+    const a = fakeExec("hello from the workspace\n");
     const url = await serve({ "conv-a": a.exec });
     const res = await fetch(
       url,
       rpc(mintConvToken("conv-a", SECRET), "tools/call", { name: "bash", arguments: { command: "hostname" } }),
     );
-    expect(await res.text()).toContain("hello from the sandbox");
+    expect(await res.text()).toContain("hello from the workspace");
     expect(a.spawned).toEqual([expect.objectContaining({ command: "sh", args: ["-lc", "hostname"] })]);
   });
 
@@ -93,7 +93,7 @@ describe("the sandbox tools endpoint", () => {
     expect(res.status).toBe(401);
   });
 
-  it("REFUSES a conversation with no live sandbox on this pod, touching no other", async () => {
+  it("REFUSES a conversation with no live workspace on this pod, touching no other", async () => {
     const a = fakeExec("");
     const url = await serve({ "conv-a": a.exec });
     const res = await fetch(

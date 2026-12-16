@@ -1,7 +1,7 @@
 /**
  * pollForReadyPod's idle-suspend self-heal: a live bridge can keep issuing tool calls
  * against a Sandbox that was suspended underneath it, so when the readiness poll finds
- * no pod it resumes the sandbox once and re-polls.
+ * no pod it resumes the workspace once and re-polls.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -17,9 +17,9 @@ const readyPod = () => ({
 const noSleep = async () => {};
 
 describe("pollForReadyPod — idle-suspend self-heal", () => {
-  it("resumes the sandbox (ensureRunning) ONCE when no pod exists, then returns the recreated pod", async () => {
+  it("resumes the workspace (ensureRunning) ONCE when no pod exists, then returns the recreated pod", async () => {
     let resumed = false;
-    // No pod until the sandbox is resumed, as with a Suspended sandbox.
+    // No pod until the workspace is resumed, as with a Suspended Sandbox.
     const listCandidates = vi.fn(async () => (resumed ? [readyPod()] : []));
     const ensureRunning = vi.fn(async () => {
       resumed = true;
@@ -52,15 +52,15 @@ describe("pollForReadyPod — idle-suspend self-heal", () => {
     expect(pod.metadata?.name).toBe("conv-qis9hm-abc");
   });
 
-  it("without ensureRunning, an always-empty sandbox still times out with 'no ready pod' (unchanged)", async () => {
+  it("without ensureRunning, an always-empty workspace still times out with 'no ready pod' (unchanged)", async () => {
     await expect(
       pollForReadyPod(REF, { listCandidates: async () => [], sleep: noSleep, deadlineMs: -1 }),
-    ).rejects.toThrow(/no ready pod for sandbox agent-manager\/conv-qis9hm/);
+    ).rejects.toThrow(/no ready pod for workspace agent-manager\/conv-qis9hm/);
   });
 });
 
-describe("pollForReadyPod — the deadline warn is de-duped per sandbox", () => {
-  // Every sweep re-probes a wedged sandbox, so an un-de-duped warn repeats per conversation per sweep forever.
+describe("pollForReadyPod — the deadline warn is de-duped per workspace", () => {
+  // Every sweep re-probes a wedged workspace, so an un-de-duped warn repeats per conversation per sweep forever.
   const notReady = () => [
     { metadata: { name: "conv-qis9hm-abc" }, status: { phase: "Running", containerStatuses: [{ ready: false }] } },
   ];
@@ -86,11 +86,11 @@ describe("pollForReadyPod — the deadline warn is de-duped per sandbox", () => 
     log.forgetWarned();
   });
 
-  it("THE SPAM: one sandbox warns once, then drops to debug", async () => {
+  it("THE SPAM: one workspace warns once, then drops to debug", async () => {
     expect([await pollLevel(), await pollLevel(), await pollLevel()]).toEqual(["warn", "debug", "debug"]);
   });
 
-  it("a DIFFERENT sandbox still warns — one noisy wedge must not mask a new one", async () => {
+  it("a DIFFERENT workspace still warns — one noisy wedge must not mask a new one", async () => {
     await pollLevel();
     expect(await pollLevel({ name: "conv-other", namespace: "agent-manager" })).toBe("warn");
   });

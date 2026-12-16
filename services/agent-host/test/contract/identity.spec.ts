@@ -105,7 +105,7 @@ describe("ALB OIDC resolver", () => {
   });
 });
 
-describe("ingress session cookies (kept out of sandboxes)", () => {
+describe("ingress session cookies (kept out of workspaces)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("strips oauth2-proxy's cookie and its split/csrf siblings, and the ALB shards, keeping the rest", () => {

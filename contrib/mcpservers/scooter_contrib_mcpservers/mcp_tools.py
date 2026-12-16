@@ -44,7 +44,7 @@ _OUTSIDE = "a user's own MCP servers are managed only in the owner's private con
 @gate(_is_private)
 @mcp.tool
 async def user_mcp_servers_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """The user's own MCP servers (Settings → MCP servers; not sandbox or deployment ones), with each one's last state in this sandbox and any pending proposals."""
+    """The user's own MCP servers (Settings → MCP servers; not workspace or deployment ones), with each one's last state in this workspace and any pending proposals."""
     user = await _acting(ctx)
     if user is None or _store is None or _proposals is None:
         return ToolResult.error(_OUTSIDE)
@@ -80,8 +80,8 @@ async def user_mcp_server_propose(
     why you propose it; the user reads it on the card above the command that will run.
     Nothing changes until the user approves it in Approvals. Do not wait on it: carry
     on, and tell the user it is waiting there.
-    These are the user's personal servers, started in every sandbox of theirs; this
-    does not touch this sandbox's `mcpServers` or the deployment's MCP servers.
+    These are the user's personal servers, started in every workspace of theirs; this
+    does not touch this workspace's `mcpServers` or the deployment's MCP servers.
     """
     user = await _acting(ctx)
     if user is None or _store is None or _proposals is None:

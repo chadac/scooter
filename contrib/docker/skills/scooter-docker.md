@@ -1,7 +1,7 @@
 ---
 name: scooter-docker
 description: >-
-  Docker and k3d (local Kubernetes) in this sandbox. `docker`, `k3d` and `kubectl`
+  Docker and k3d (local Kubernetes) in this workspace. `docker`, `k3d` and `kubectl`
   work as usual against a nested dockerd that starts on first use. Run anything that
   must reach a container's published port or a k3d API server through
   `docker-netns`, e.g. `docker-netns kubectl get nodes`. Use it whenever a task
@@ -30,7 +30,7 @@ skill). Plain `docker run` fits in the default size.
 ## Docker
 
 ```bash
-docker run --rm alpine echo hi      # pulls go through the sandbox's proxy
+docker run --rm alpine echo hi      # pulls go through the workspace's proxy
 docker build -t myapp .             # RUN steps need the proxy; see Limits
 ```
 

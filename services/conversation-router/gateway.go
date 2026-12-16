@@ -44,7 +44,7 @@ type gateway struct {
 	prefixes []string
 	session  *sessionChecker // nil: no session proof
 	alb      *albVerifier    // nil: no ALB proof
-	// services verifies bearers; nil ignores Authorization, which sandbox apps use.
+	// services verifies bearers; nil ignores Authorization, which workspace apps use.
 	services *svcauth.Verifier
 	// legacy accepts the `agent-host` audience until callers migrate.
 	legacy *svcauth.Verifier

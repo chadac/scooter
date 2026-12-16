@@ -20,7 +20,7 @@ const panel = {
 };
 
 test.describe("agent option dropdown (interrupt)", () => {
-  // On the full target a fresh conversation provisions a real sandbox before its first run
+  // On the full target a fresh conversation provisions a real workspace before its first run
   // event, and the answer steps retry the click with 60-90s windows.
   test.beforeEach(() => test.setTimeout(180_000));
 

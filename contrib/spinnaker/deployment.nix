@@ -1,5 +1,5 @@
 # spinnaker's deployment half: mount the session Secret into the broker and tell
-# the sandbox where Gate is.
+# the workspace where Gate is.
 { config, lib, ... }:
 
 let

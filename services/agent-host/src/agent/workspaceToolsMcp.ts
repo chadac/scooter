@@ -1,4 +1,4 @@
-// goose's shell and file tools, served over MCP and run in the sandbox.
+// goose's shell and file tools, served over MCP and run in the workspace.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 

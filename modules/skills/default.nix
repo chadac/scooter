@@ -9,9 +9,9 @@
 # A deployment declares them here directly. A contrib is only a convenient way to
 # add entries: `contribs.<name>.skillDirs` lands here when the contrib is enabled.
 #
-# The directory is split between the agent and the sandbox:
+# The directory is split between the agent and the workspace:
 #   - the agent gets SKILL.md (modules/platform.nix ships it in the skills ConfigMap);
-#   - the sandbox gets the whole directory at /etc/scooter/skills/<name>
+#   - the workspace gets the whole directory at /etc/scooter/skills/<name>
 #     (./workspace.nix), where the agent's shell runs its scripts.
 #
 # A `source` names only the repo; its commit and narHash are pinned in ./skills.lock
@@ -86,7 +86,7 @@ in
       description = ''
         Agent skills that are DIRECTORIES, keyed by the skill name the agent sees.
         The agent gets SKILL.md, with a note after its frontmatter naming
-        /etc/scooter/skills/<name>, where the sandbox gets the whole directory.
+        /etc/scooter/skills/<name>, where the workspace gets the whole directory.
         Set exactly one of `path` or `source` per entry. An enabled contrib's
         `contribs.<name>.skillDirs` are added here.
       '';

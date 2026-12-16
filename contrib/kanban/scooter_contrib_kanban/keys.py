@@ -1,8 +1,8 @@
 """The card key for an agent's conversation.
 
-Cards are keyed by the sandbox key, which the board and the hooks (SA-token callers)
+Cards are keyed by the workspace key, which the board and the hooks (SA-token callers)
 already use. An MCP caller is named by its thread id instead, so the tools look its
-sandbox up on the agent-host, which answers for either form.
+workspace up on the agent-host, which answers for either form.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ class CardKeys:
     timeout: float = 10.0
     # For tests (httpx.MockTransport).
     transport: httpx.AsyncBaseTransport | None = None
-    # A conversation's sandbox never changes, so a hit is kept for good.
+    # A conversation's workspace never changes, so a hit is kept for good.
     _cache: dict[str, str] = field(default_factory=dict)
 
     async def key(self, conversation_id: str) -> str | None:

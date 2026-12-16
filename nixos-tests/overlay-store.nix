@@ -41,7 +41,7 @@ pkgs.testers.runNixOSTest {
       before = lib.mkForce [ "nix-daemon.service" "nix-daemon.socket" ];
     };
 
-    # Stand in for a pooled upper returned by another sandbox: a foreign owner with its own roots and profile.
+    # Stand in for a pooled upper returned by another workspace: a foreign owner with its own roots and profile.
     systemd.services.seed-foreign-upper = {
       wantedBy = [ "overlay-store-setup.service" ];
       before = [ "overlay-store-setup.service" ];
@@ -107,7 +107,7 @@ pkgs.testers.runNixOSTest {
     # The built tool runs from the merged view.
     machine.succeed(f"{out}/bin/hello >/dev/null")
 
-    # The foreign sandbox's roots and profile are gone, and this machine owns the upper.
+    # The foreign workspace's roots and profile are gone, and this machine owns the upper.
     machine.succeed(f"test \"$(cat {up}/.scooter-owner)\" = machine")
     machine.succeed(f"test -z \"$(ls -A {up}/state/gcroots/auto)\"")
     machine.succeed(f"test -z \"$(ls -A {up}/state/profiles/per-user)\"")

@@ -1,4 +1,4 @@
-"""The files provider: the annotation store the sandbox viewer syncs to.
+"""The files provider: the annotation store the workspace viewer syncs to.
 
 Mounted as an ordinary provider, so the broker core carries no annotation code and
 nothing about this feature appears in `modules/broker.nix`. What it takes from the

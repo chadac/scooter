@@ -1,4 +1,4 @@
-# Stubs the sandbox or several contribs use; others live per contrib.
+# Stubs the workspace or several contribs use; others live per contrib.
 
 # `uvNixSrc` is the source of the uv-nix flake's `bin` branch: the image build passes the
 # flake input, the re-converge the copy vendored at stub-args/uvNixSrc.

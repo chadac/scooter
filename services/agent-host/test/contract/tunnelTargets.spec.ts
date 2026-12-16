@@ -41,7 +41,7 @@ describe("tunnel target resolution", () => {
     }
   });
 
-  it("refuses workspace-<name> when the deployment has no sandbox MCP proxy", async () => {
+  it("refuses workspace-<name> when the deployment has no workspace MCP proxy", async () => {
     const r = await resolveTunnelTarget("workspace-my-server", "conv-a", deps);
     expect(r.ok).toBe(false);
     expect(r.ok === false && r.reason).toMatch(/not configured/);
@@ -141,7 +141,7 @@ describe("scooter-broker — the contrib provider tools", () => {
 });
 
 
-// --- sandbox-declared MCP servers ---------------------------------------------------
+// --- workspace-declared MCP servers ---------------------------------------------------
 describe("workspace-<name> — the pod's own MCP servers", () => {
   // conv-a's pod declares jupyter; conv-b's declares fetch.
   const declared: Record<string, string[]> = { "conv-a": ["jupyter"], "conv-b": ["fetch"] };
@@ -154,7 +154,7 @@ describe("workspace-<name> — the pod's own MCP servers", () => {
   const running = (...names: string[]): OfferedMcpServer[] =>
     names.map((n) => ({ type: "http", name: `workspace-${n}`, url: `http://127.0.0.1:8080/workspace-mcp/${n}`, headers: [{ name: "Authorization", value: "Bearer x" }] }));
 
-  it("resolves a declared server to the sandbox-MCP proxy, with THIS conversation's token", async () => {
+  it("resolves a declared server to the workspace-MCP proxy, with THIS conversation's token", async () => {
     const r = await resolveTunnelTarget("workspace-jupyter", "conv-a", withWorkspace);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -181,7 +181,7 @@ describe("workspace-<name> — the pod's own MCP servers", () => {
     }
   });
 
-  it("offers each running sandbox server by name, never its URL or token", () => {
+  it("offers each running workspace server by name, never its URL or token", () => {
     const offered = offeredTunnelServers(withWorkspace, [
       { type: "http", name: "scooter-env", url: "http://127.0.0.1:8080/mcp", headers: [] },
       ...running("fetch", "jupyter"),
@@ -193,7 +193,7 @@ describe("workspace-<name> — the pod's own MCP servers", () => {
     }
   });
 
-  it("offers no sandbox server when the deployment cannot resolve one", () => {
+  it("offers no workspace server when the deployment cannot resolve one", () => {
     expect(offeredTunnelServers(deps, running("jupyter")).map((s) => s.name)).toEqual(["scooter-env"]);
   });
 });

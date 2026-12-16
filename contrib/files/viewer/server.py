@@ -1,12 +1,12 @@
-"""The files viewer: a read-only HTTP view of the sandbox workspace.
+"""The files viewer: a read-only HTTP view of /workspace.
 
-Runs INSIDE the sandbox, so listing and reading are ordinary local filesystem calls
+Runs INSIDE the workspace, so listing and reading are ordinary local filesystem calls
 and there is no file-read endpoint on the control plane to secure. The agent-host
 reverse-proxies it at /c/<conversation>/files/ and does NOT strip that prefix, so
 every route is resolved after `base` is removed and every link the page emits is
 rooted at `base`.
 
-Stdlib only, deliberately: this ships in the sandbox image, where a FastAPI/uvicorn
+Stdlib only, deliberately: this ships in the workspace image, where a FastAPI/uvicorn
 closure would be paid for by every conversation whether or not anyone opens the
 viewer.
 """

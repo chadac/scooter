@@ -33,7 +33,7 @@ in
         workdir, must be on the same volume as upper), and `state/` (the
         local-overlay store's own Nix DB for new paths). If the volume isn't
         mounted, the store stays as-is (no upper) — degrade, don't break.
-        `.scooter-owner` names the sandbox whose GC roots and profiles `state/`
+        `.scooter-owner` names the workspace whose GC roots and profiles `state/`
         holds; on a mismatch they are dropped at boot and the store paths kept.
 
         Named `.scooter-rw` (not `.rw-store`/`.ro-store`) to avoid colliding with
@@ -86,7 +86,7 @@ in
           exit 0
         fi
 
-        # A pooled upper keeps store paths, not another sandbox's roots.
+        # A pooled upper keeps store paths, not another workspace's roots.
         owner=$(cat /proc/sys/kernel/hostname)
         stamp="$upper_root/.scooter-owner"
         if [ "$(cat "$stamp" 2>/dev/null || true)" != "$owner" ]; then

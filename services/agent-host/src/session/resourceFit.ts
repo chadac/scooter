@@ -1,8 +1,8 @@
 /**
- * Does a declared workload fit the sandbox it is about to run in? A web service's
+ * Does a declared workload fit the workspace it is about to run in? A web service's
  * declared resources are advisory: they never size the pod or block a start, and only
- * turn "my notebook died" into "marimo wants 8Gi, this sandbox is 4Gi". Needs are compared
- * against the sandbox's limits, the hard cap a workload is killed against. Every function
+ * turn "my notebook died" into "marimo wants 8Gi, this workspace is 4Gi". Needs are compared
+ * against the workspace's limits, the hard cap a workload is killed against. Every function
  * is total: an unparseable or absent quantity yields no shortfall rather than a guess.
  */
 
@@ -41,17 +41,17 @@ export function memoryToBytes(q: string | undefined): number | undefined {
   return m[2] ? n * MEMORY_UNITS[m[2]] : n;
 }
 
-/** One dimension where the workload wants more than the sandbox has. */
+/** One dimension where the workload wants more than the workspace has. */
 export interface Shortfall {
   dimension: "cpu" | "memory" | "gpu";
   /** The declared requirement, as written. */
   need: string;
-  /** What the sandbox actually caps at, as written. */
+  /** What the workspace actually caps at, as written. */
   have: string;
 }
 
 /**
- * The dimensions where `need` exceeds the sandbox's limits; empty means it fits or we could
+ * The dimensions where `need` exceeds the workspace's limits; empty means it fits or we could
  * not tell, and an uncapped dimension never produces a shortfall.
  */
 export function shortfalls(need: ResourceNeed, have: WorkspaceResources | undefined): Shortfall[] {

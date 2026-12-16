@@ -1,8 +1,8 @@
 /**
  * The show_workspace_resources / set_workspace_resources MCP tools, which let the agent
- * see and right-size its own sandbox. These are pure handlers registered by
+ * see and right-size its own workspace. These are pure handlers registered by
  * mcpServer.ts; validation lives here, and the wiring's setResources writes the
- * broker size spec, which the broker applies on the next sandbox restart.
+ * broker size spec, which the broker applies on the next workspace restart.
  */
 
 import type { ToolResult } from "./mcpServer.js";
@@ -18,9 +18,9 @@ const log = logger("resourceTools");
 export interface WorkspaceResourceToolsWiring {
   /** This conversation's stored size spec from the broker, `{}` when nothing is stored. */
   currentResources(conversationId: string): WorkspaceResources | Promise<WorkspaceResources>;
-  /** Write a preset name or raw resources to the broker, which applies it on the next sandbox restart; rejects if the write fails. */
+  /** Write a preset name or raw resources to the broker, which applies it on the next workspace restart; rejects if the write fails. */
   setResources(conversationId: string, resources: WorkspaceResources | { size: string }): Promise<boolean>;
-  /** The named sandbox size presets and the default preset name, from the broker. */
+  /** The named workspace size presets and the default preset name, from the broker. */
   availableSizes?(): Promise<{ sizes: Record<string, WorkspaceSizePreset>; default: string | null }>;
   /** Restarts onto the current image and size; enables restart_workspace. */
   restartWorkspace?(conversationId: string): Promise<WorkspaceRestartResult>;
@@ -196,7 +196,7 @@ export async function handleSetWorkspaceResources(
   }
 }
 
-/** Web-service traffic this recent means someone is using the sandbox. */
+/** Web-service traffic this recent means someone is using the workspace. */
 export const WEB_ACTIVE_WINDOW_MS = 2 * 60_000;
 
 /** Recent web-service use; a failed read counts as idle. */
@@ -259,7 +259,7 @@ export async function handleRestartWorkspace(
   try {
     r = await deps.restartWorkspace(conversationId);
   } catch (e) {
-    return { isError: true, content: [{ type: "text", text: `Could not restart the sandbox: ${(e as Error).message}` }] };
+    return { isError: true, content: [{ type: "text", text: `Could not restart the workspace: ${(e as Error).message}` }] };
   }
   if (inUse) deps.notifyUser?.(conversationId, `The agent force-restarted the workspace while ${serviceLabel(inUse)} was in use.`);
   const lines = [
@@ -276,7 +276,7 @@ export async function handleRestartWorkspace(
   return { content: [{ type: "text", text: lines.join("\n") }] };
 }
 
-/** stop_workspace: stop the pod; the next sandbox call restarts it. */
+/** stop_workspace: stop the pod; the next workspace call restarts it. */
 export async function handleStopWorkspace(
   deps: WorkspaceResourceToolsWiring,
   conversationId: string,
@@ -291,7 +291,7 @@ export async function handleStopWorkspace(
   try {
     r = await deps.stopWorkspace(conversationId);
   } catch (e) {
-    return { isError: true, content: [{ type: "text", text: `Could not stop the sandbox: ${(e as Error).message}` }] };
+    return { isError: true, content: [{ type: "text", text: `Could not stop the workspace: ${(e as Error).message}` }] };
   }
   if (inUse) deps.notifyUser?.(conversationId, `The agent force-stopped the workspace while ${serviceLabel(inUse)} was in use.`);
   const pending = pendingLine(r.pending);

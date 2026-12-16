@@ -102,14 +102,14 @@ export class Chat {
   /** Wait for an assistant reply containing `re`; this matches the first occurrence, which
    *  a prior identical reply already satisfies, so use `sendTurn` for multi-turn loops. */
   // Same budget as sendTurn/completeTurn: on the full target the reply waits out a cold
-  // sandbox boot, which alone can outlast the fast target's whole budget.
+  // workspace boot, which alone can outlast the fast target's whole budget.
   async waitForReply(re: RegExp = /\S/, timeout = process.env.E2E_TARGET === "full" ? 120_000 : 45_000) {
     await expect(this.page.getByText(re).first()).toBeVisible({ timeout });
   }
 
   /** Send one turn and wait for the assistant-message count to grow past the pre-send
    *  baseline, which proves this turn's run finished before the next send. */
-  // On the full target a turn first waits for a ready sandbox pod, so it gets a longer budget.
+  // On the full target a turn first waits for a ready workspace pod, so it gets a longer budget.
   async sendTurn(text: string, timeout = process.env.E2E_TARGET === "full" ? 120_000 : 45_000) {
     const before = await this.assistantMessages().count();
     await this.send(text);
@@ -123,12 +123,12 @@ export class Chat {
     await this.submit(text);
   }
 
-  /** Start a long in-flight run (the fake agent runs a real `sleep <sec>` in the sandbox) and
+  /** Start a long in-flight run (the fake agent runs a real `sleep <sec>` in the workspace) and
    *  wait until its sleep tool call is running, so a subsequent sendWhileRunning() queues. */
   async startLongRun(sec = 20) {
     await this.send(`!sleep ${sec}`);
     // Until a tool runs, a mid-run message preempts at once.
-    // On the full target the run first waits for a ready sandbox pod, which can be a cold boot.
+    // On the full target the run first waits for a ready workspace pod, which can be a cold boot.
     await expect(this.page.locator('[data-testid="provider-tool-running"]')).toBeVisible({
       timeout: process.env.E2E_TARGET === "full" ? 90_000 : 30_000,
     });
@@ -146,7 +146,7 @@ export class Chat {
 
   /** Send a turn and wait for the reply to land and the run to end, without returning early
    *  when the run has not started yet. */
-  // The full target's default budget covers a cold sandbox boot before the exec starts.
+  // The full target's default budget covers a cold workspace boot before the exec starts.
   async completeTurn(text: string, timeout = process.env.E2E_TARGET === "full" ? 120_000 : 60_000) {
     const before = await this.assistantMessages().count();
     await this.send(text);

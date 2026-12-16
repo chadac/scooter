@@ -1151,7 +1151,7 @@ in
       description = ''
         Skill DIRECTORIES this contrib adds to the platform's `skillDirs`
         (modules/skills) when it is enabled. Same shape as `skillDirs.<name>`;
-        see there for how a directory reaches the agent and the sandbox.
+        see there for how a directory reaches the agent and the workspace.
       '';
       type = types.attrsOf (types.submodule ../modules/skills/dir.nix);
     };
@@ -1233,7 +1233,7 @@ in
             example = "http://billing.tools.svc.cluster.local:8080";
             description = ''
               The API's base URL. An `https://` host is also intercepted by the forge proxy, so
-              its own URL works in the sandbox; a plain `http://` one (a Service in the cluster,
+              its own URL works in the workspace; a plain `http://` one (a Service in the cluster,
               say) is reached only as `agent-broker <name>/…`. Empty leaves the provider off.
             '';
           };

@@ -386,7 +386,7 @@ func TestWorkspaceGatewayIgnoresAuthorization(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer scooter-router:"+gwBroker)
 	if _, err := g.authenticate(context.Background(), r); !errors.Is(err, errNoCredentials) {
-		t.Fatalf("a sandbox host must need a session, got %v", err)
+		t.Fatalf("a workspace host must need a session, got %v", err)
 	}
 }
 
@@ -535,7 +535,7 @@ func TestBuildGatewaysPicksProofPerListener(t *testing.T) {
 		{"header inherits", "header", "http://proxy/oauth2/auth", "", true, true},
 		{"header override", "header", "http://proxy/oauth2/auth", "http://sbx/oauth2/auth", true, true},
 		{"alb ignores main check", "alb-oidc", "http://proxy/oauth2/auth", "", false, false},
-		{"alb sandbox check", "alb-oidc", "", "http://sbx/oauth2/auth", false, true},
+		{"alb workspace check", "alb-oidc", "", "http://sbx/oauth2/auth", false, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

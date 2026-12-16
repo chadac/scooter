@@ -66,7 +66,7 @@ export function ServiceRows({
               >
                 {s.displayName}
               </div>
-              {/* Advisory that this service declares more than the sandbox caps at; full sentence on hover. */}
+              {/* Advisory that this service declares more than the workspace caps at; full sentence on hover. */}
               {s.fitShort ? (
                 <div
                   data-testid="service-fit"

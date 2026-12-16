@@ -14,7 +14,7 @@ import { formatPodWait, podWaitStatus } from "../exec/podReadiness.js";
 import type { ResolvedAuthor } from "../session/authorStore.js";
 import { describeTaint } from "../session/taint.js";
 
-/** " — but the sandbox pod has not been Ready for 3m" while a readiness wait on this sandbox hasn't succeeded. */
+/** " — but the workspace pod has not been Ready for 3m" while a readiness wait on this workspace hasn't succeeded. */
 function podWaitNote(sandbox: SandboxRef | undefined, now: number): string {
   const w = sandbox && podWaitStatus(sandbox, now);
   return w ? ` — but ${formatPodWait(w, now)}` : "";
@@ -32,7 +32,7 @@ export interface ConversationToolsWiring {
   sealed?(rootId: string): Promise<Sealed | undefined>;
   /** Card asking the owner to seal the tree; absent where sealing isn't stored. */
   requestSeal?(conversationId: string, reason: string): Promise<void>;
-  /** The sandbox's recorded size; absent for a fake sandbox. */
+  /** The workspace's recorded size; absent for a fake workspace. */
   resources?(rootId: string): Promise<WorkspaceResources>;
   /** Authors other than the owner across the tree. */
   taint?(conversationId: string, owner: string | undefined): Promise<ResolvedAuthor[]>;
@@ -85,7 +85,7 @@ export async function handleConversationStatus(
     ...(visibility === "private" ? [await sealedLine(deps, root.id)] : []),
     ...(visibility === "private" ? [await credentialsLine(deps, self.id, root.owner)] : []),
     `model: ${self.model ?? "(host default)"}`,
-    `sandbox: ${root.status}` + podWaitNote(root.sandbox, now),
+    `workspace: ${root.status}` + podWaitNote(root.sandbox, now),
     `age: ${formatDuration(now - self.createdAt)}; last activity ${formatDuration(now - self.lastActivityAt)} ago`,
   ];
   if (deps.resources) {

@@ -40,7 +40,7 @@ describe("SDK tool hooks", () => {
     expect(await pre({ tool_name: "mcp__workspace__bash", tool_input: { command: "ls" } })).toEqual({ continue: true });
   });
 
-  it("passes sandbox tools to hooks by their built-in name and honours a deny", async () => {
+  it("passes workspace tools to hooks by their built-in name and honours a deny", async () => {
     const seen: string[] = [];
     const { pre } = await hooksFor({
       pre: async (name) => {

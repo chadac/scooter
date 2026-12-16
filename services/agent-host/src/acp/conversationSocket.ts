@@ -1,6 +1,6 @@
 /**
  * The ACP WebSocket for a conversation, at /c/<id>/_scooter/acp on the main host and
- * /_scooter/acp on the conversation's sandbox host (the router rewrites the latter onto the
+ * /_scooter/acp on the conversation's workspace host (the router rewrites the latter onto the
  * former). A client on the conversation's pages shares their origin, so the user's session
  * cookie authenticates it.
  * The ACP mapping itself is conversationAgent.ts.
@@ -55,7 +55,7 @@ export interface AcpSocketDeps {
     entry: { interruptId: string; status: "resolved"; payload: { optionId: string; result?: Record<string, unknown> } },
     approver: ApproverIdentity | undefined,
   ) => Promise<{ ok: boolean; reason?: string }>;
-  /** When set, the socket is served only on sandbox hosts. */
+  /** When set, the socket is served only on workspace hosts. */
   workspaceDomain?: string;
   /** The chat UI's base URL, for links to the full chat. */
   publicUrl?: string;
@@ -98,7 +98,7 @@ export function createAcpSocket(deps: AcpSocketDeps) {
   async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const urlId = acpConversationOf(new URL(req.url ?? "/", "http://localhost").pathname)!;
     const label = workspaceLabelOf(req);
-    // Like the web-service proxy: with sandbox hosts on, only there.
+    // Like the web-service proxy: with workspace hosts on, only there.
     if (deps.workspaceDomain ? label === undefined : label !== undefined) return refuse(socket, 404, "Not Found");
     // It answers approvals as the user, so same-site only.
     if (!sameOrigin(req)) return refuse(socket, 403, "Forbidden");

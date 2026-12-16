@@ -1,5 +1,5 @@
 /**
- * The sandbox-MCP proxy, how the agent reaches MCP servers declared in its own pod
+ * The workspace-MCP proxy, how the agent reaches MCP servers declared in its own pod
  * (`mcpServers.<name>`). The agent connects to a stable agent-host URL per server
  * with its conversation token; each request is resolved to the server's current pod
  * IP and port, so neither a suspend/resume nor a renumbered port changes the URL the
@@ -11,7 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { describeError, formatError, logger } from "../log.js";
 import type { McpServerDescriptor } from "./mcpServerRegistry.js";
 
-const log = logger("sandbox-mcp-proxy");
+const log = logger("workspace-mcp-proxy");
 
 export interface WorkspaceMcpProxy {
   /** Handle a request the agent made for server `name`. */
@@ -107,7 +107,7 @@ export function createWorkspaceMcpProxy(deps: WorkspaceMcpProxyDeps): WorkspaceM
         // The pod or port may have moved; re-resolve both.
         podIPs.delete(conversationId);
         deps.invalidate(conversationId);
-        log.warn("could not reach a sandbox MCP server", {
+        log.warn("could not reach a workspace MCP server", {
           conversation_id: conversationId,
           server: name,
           upstream,
@@ -135,7 +135,7 @@ export function createWorkspaceMcpProxy(deps: WorkspaceMcpProxyDeps): WorkspaceM
         }
       } catch (err) {
         if (gone.signal.aborted) return;
-        log.warn("sandbox MCP response stream failed mid-flight", {
+        log.warn("workspace MCP response stream failed mid-flight", {
           conversation_id: conversationId,
           server: name,
           error: formatError(err),

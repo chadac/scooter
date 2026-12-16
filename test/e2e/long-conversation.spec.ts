@@ -13,7 +13,7 @@ const sidebar = { item: '[data-testid="session-item"]', newSession: '[data-testi
 const LONG = ["m1-aaa", "m2-bbb", "m3-ccc", "m4-ddd", "m5-eee", "m6-fff", "m7-ggg", "m8-hhh"];
 
 test.describe("long conversation doesn't block a new one", () => {
-  // On the full target every turn is a real sandbox exec and each test funds two
+  // On the full target every turn is a real workspace exec and each test funds two
   // conversation boots.
   test.setTimeout(240_000);
 

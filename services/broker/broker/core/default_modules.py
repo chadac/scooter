@@ -1,5 +1,5 @@
 """Deployment-default module serving: GET /modules/default.tar.gz returns a gzipped tar of
-the `.nix` files mounted at WORKSPACE_DEFAULT_MODULES_DIR, which the sandbox pod
+the `.nix` files mounted at WORKSPACE_DEFAULT_MODULES_DIR, which the workspace pod
 fetchTarballs and imports at re-converge.
 
 Unauthenticated because the pod fetches it at boot and module Nix is not a secret; an

@@ -377,7 +377,7 @@ def test_zero_retention_disables_the_reaper():
     assert find_expired_overlays(sbs, {"scooter-rw-conv-old"}, 0) == []
 
 
-# --- find_expired_workspaces (the whole-sandbox retention decision) ------------
+# --- find_expired_workspaces (the whole-workspace retention decision) ------------
 
 
 def test_workspace_suspended_past_retention_with_reapable_rows_expires():

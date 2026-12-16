@@ -4,7 +4,7 @@ A tab declared with ``api = true`` reaches its contrib's broker routes under
 ``/<contrib>/user/*`` through the agent-host's ``/contrib-api`` relay. The relay calls as
 the agent-host's service account and names the user in ``X-Scooter-User``; the core
 trusts that header only from an account in ``USER_RELAY_SERVICE_ACCOUNTS`` and exposes it
-as ``Identity.relayed_user``. A sandbox, or any other caller, gets ``None`` there.
+as ``Identity.relayed_user``. A workspace, or any other caller, gets ``None`` there.
 
 A transport depends on the user id and scopes every query to it::
 

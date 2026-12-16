@@ -3,7 +3,7 @@
 Mounts no routes. The broker's ForgeProxy server (services/broker/broker/forge/)
 collects every enabled provider's `ForgeHosts`, intercepts TLS for exactly those
 hosts and injects the provider's credential, so `git`, `gh` and `glab` work against
-the real hostnames while the token never enters the sandbox.
+the real hostnames while the token never enters the workspace.
 """
 
 from __future__ import annotations

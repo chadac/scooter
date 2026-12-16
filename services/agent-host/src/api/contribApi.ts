@@ -41,7 +41,7 @@ export interface ContribApiDeps {
   brokerUrl: string;
   /** The agent-host's own broker auth headers (its SA token). */
   authHeaders: () => Promise<Record<string, string>>;
-  /** A conversation id or sandbox key -> the broker's key for it; null when unknown. */
+  /** A conversation id or workspace key -> the broker's key for it; null when unknown. */
   conversationKey?: (id: string) => Promise<string | null>;
   /** AUTH_ENFORCE: refuse anonymous callers. Unset, anonymous is the single user and is relayed as such. */
   authEnforced?: boolean;

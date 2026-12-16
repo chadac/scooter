@@ -7,7 +7,7 @@
 import { test, expect } from "./fixtures.js";
 
 test.describe("conversation happy path", () => {
-  // On the full target every turn runs a real exec in the sandbox, so each test's first
+  // On the full target every turn runs a real exec in the workspace, so each test's first
   // turn funds a cold boot.
   test.setTimeout(240_000);
 
@@ -20,9 +20,9 @@ test.describe("conversation happy path", () => {
     await expect(chat.userMessages().first()).toContainText(/review the auth module/i);
   });
 
-  test("!cmd runs a real sandbox command and shows its output", async ({ chat, page }) => {
+  test("!cmd runs a real workspace command and shows its output", async ({ chat, page }) => {
     await chat.open();
-    // The "!" prefix runs the rest as a bash command in the sandbox via the real exec path
+    // The "!" prefix runs the rest as a bash command in the workspace via the real exec path
     // (local subprocess in fake mode, pod exec in cluster mode).
     await chat.send("!echo zxcvbnm-marker");
 

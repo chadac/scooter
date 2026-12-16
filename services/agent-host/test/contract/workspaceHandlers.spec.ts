@@ -1,5 +1,5 @@
 /**
- * Contract tests for the ACP sandbox client handlers under concurrency. Goose can
+ * Contract tests for the ACP workspace client handlers under concurrency. Goose can
  * fire several bash tool calls at once, each a createTerminal -> terminalOutput ->
  * waitForTerminalExit -> releaseTerminal sequence over the same handler set keyed
  * by terminal id, so concurrent terminals must never share an id or a buffer.
@@ -63,7 +63,7 @@ function createControllableExec() {
   return { exec, finish };
 }
 
-describe("ACP sandbox handlers — concurrent terminals", () => {
+describe("ACP workspace handlers — concurrent terminals", () => {
   it("three identical concurrent createTerminal calls get DISTINCT ids", async () => {
     const { exec } = createControllableExec();
     const h = createWorkspaceClientHandlers(exec);
@@ -166,7 +166,7 @@ function createKillTrackingExec() {
   return { exec, spawned };
 }
 
-describe("ACP sandbox handlers — a cancel that beats its terminal", () => {
+describe("ACP workspace handlers — a cancel that beats its terminal", () => {
   const spawnTerminal = (h: ReturnType<typeof createWorkspaceClientHandlers>) =>
     h.createTerminal({ command: "sleep", args: ["20"] } as never);
 

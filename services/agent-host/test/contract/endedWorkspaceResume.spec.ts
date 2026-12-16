@@ -2,7 +2,7 @@
  * An exec still polling for its pod when a DELETE lands must not recreate the deleted Sandbox.
  * Seen on the nightly e2e-full: queue-durability's teardown left three conv-* pods recreated by
  * resume-on-missing-pod, each holding a CPU request until the orphan reap ~10 min later, and the
- * next spec's sandbox sat Pending past the 90s ready-pod deadline on the saturated node.
+ * next spec's workspace sat Pending past the 90s ready-pod deadline on the saturated node.
  */
 
 import { describe, it, expect, vi } from "vitest";

@@ -206,7 +206,7 @@ describe("bridge: binary file attachments", () => {
       (b) => b.type === "text" && (b as { text: string }).text.includes("/workspace/uploads/report.pdf"),
     ) as { type: "text"; text: string } | undefined;
     expect(noteBlock).toBeTruthy();
-    expect(noteBlock!.text).toContain("saved into your sandbox");
+    expect(noteBlock!.text).toContain("saved into your workspace");
   });
 
   it("writes an attached image to /workspace/uploads/<assetId> as well as sending it as a block", async () => {

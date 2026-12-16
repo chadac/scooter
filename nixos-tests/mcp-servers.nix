@@ -51,7 +51,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine = { lib, ... }: {
     imports = [ sandboxModule ];
 
-    # `ss` for the bind-address assertions; it is not in the sandbox image's systemPackages.
+    # `ss` for the bind-address assertions; it is not in the workspace image's systemPackages.
     environment.systemPackages = [ pkgs.iproute2 ];
 
     # Unrecognised kernel cmdline args land on PID 1's environ but not in the systemd manager env, so the module must recover CONVERSATION_ID itself.

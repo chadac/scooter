@@ -1,5 +1,5 @@
 /**
- * ScooterBackend: an AHP backend exposing this sandbox's Scooter conversation to VS Code,
+ * ScooterBackend: an AHP backend exposing this workspace's Scooter conversation to VS Code,
  * plus one child "session" conversation per chat VS Code opens with the session agent.
  *
  *  - Root advertises two agents, each with one model and no protected resources, so

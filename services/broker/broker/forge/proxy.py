@@ -1,11 +1,11 @@
 """The forge egress proxy: a CONNECT proxy that terminates TLS for forge hosts and injects the provider's credential.
 
-A sandbox reaches it through its in-pod shim (pkgs/forge-shim), which forwards
+A workspace reaches it through its in-pod shim (pkgs/forge-shim), which forwards
 only CONNECTs for forge hosts and adds the pod's SA token as Proxy-Authorization.
 Inside the tunnel each HTTP/1.1 request is classified (git, API or other web),
 checked against the provider's ForgePolicy, stripped of any client credential and
 sent upstream with the real one. Anything that is not a forge host is refused:
-this is not a general egress proxy, so a sandbox cannot use it to reach what the
+this is not a general egress proxy, so a workspace cannot use it to reach what the
 broker can reach.
 """
 

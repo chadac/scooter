@@ -64,7 +64,7 @@ type createRequest struct {
 	Owner string `json:"owner"`
 	// Visibility is "shared" (the default) or "private"; private needs an owner to be private for.
 	Visibility string `json:"visibility"`
-	// Oneshot deletes the conversation, its sandbox and its volumes once its last run ends.
+	// Oneshot deletes the conversation, its workspace and its volumes once its last run ends.
 	Oneshot bool `json:"oneshot"`
 }
 

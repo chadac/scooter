@@ -1,5 +1,5 @@
-// The direct path for sandbox hosts: the router carries a web service's bytes to the
-// conversation's sandbox pod itself, instead of through the agent-host's Node proxy.
+// The direct path for workspace hosts: the router carries a web service's bytes to the
+// conversation's workspace pod itself, instead of through the agent-host's Node proxy.
 //
 // The agent-host still decides everything: GET /internal/web-services/target on the
 // owning agent-host answers the pod address, the service port, whether to strip the
@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-// DirectRouteHeader marks a response the router carried straight from the sandbox pod.
+// DirectRouteHeader marks a response the router carried straight from the workspace pod.
 const DirectRouteHeader = "X-Scooter-Route"
 
 // internalPrefix is the agent-host's cluster-internal web-service routes
@@ -130,7 +130,7 @@ func (d *directProxy) cacheKey(convID, service, label string, r *http.Request) s
 	return convID + "\x00" + service + "\x00" + label + "\x00" + hex.EncodeToString(h.Sum(nil))
 }
 
-// lookup returns the pod target for a sandbox-host request, or nil when the agent-host
+// lookup returns the pod target for a workspace-host request, or nil when the agent-host
 // must serve it. One lookup per key is in flight however many requests wait on it.
 func (d *directProxy) lookup(ctx context.Context, owner, fallback *url.URL, convID, service, label string, r *http.Request) *directTarget {
 	key := d.cacheKey(convID, service, label, r)
@@ -296,7 +296,7 @@ func (d *directProxy) touch(owner *url.URL, convID, service string) {
 	}()
 }
 
-// workspaceService splits a sandbox host's browser path (/<service>/rest, escaped) into the
+// workspaceService splits a workspace host's browser path (/<service>/rest, escaped) into the
 // decoded service name and the escaped remainder ("/" when empty).
 func workspaceService(escapedPath string) (service, rest string, ok bool) {
 	p := strings.TrimPrefix(escapedPath, "/")
@@ -377,7 +377,7 @@ func (c touchingConn) Write(p []byte) (int, error) {
 	return c.ReadWriteCloser.Write(p)
 }
 
-// serve proxies a sandbox-host request straight to the pod. browserPath is the escaped
+// serve proxies a workspace-host request straight to the pod. browserPath is the escaped
 // path the browser sent (/<service>/...), rest its remainder after the service.
 // agentHost serves the request the old way when the pod refuses a body-less request.
 func (d *directProxy) serve(shutdownCtx context.Context, w http.ResponseWriter, r *http.Request, t *directTarget, owner *url.URL, browserPath, rest string, agentHost func(http.ResponseWriter, *http.Request)) {

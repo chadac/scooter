@@ -1,6 +1,6 @@
 /**
- * A conversation never waits on its sandbox pod: a message lands at once, and only the
- * reply waits for the pod. The fast stack holds a cold-pod-* owner's fake sandbox for
+ * A conversation never waits on its workspace pod: a message lands at once, and only the
+ * reply waits for the pod. The fast stack holds a cold-pod-* owner's fake workspace for
  * FAKE_WORKSPACE_COLD_MS (8s); the full target uses real cold pods, checked via the hook.
  */
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
@@ -28,11 +28,11 @@ async function createCold(page: Page): Promise<string> {
   const t0 = Date.now();
   const res = await page.request.post("/conversations", { data: {} });
   expect(res.ok(), `create: ${res.status()}`).toBeTruthy();
-  expect(Date.now() - t0, "POST /conversations waited for the sandbox").toBeLessThan(PROMPT_MS);
+  expect(Date.now() - t0, "POST /conversations waited for the workspace").toBeLessThan(PROMPT_MS);
   return ((await res.json()) as { id: string }).id;
 }
 
-fastOnly("the cold-pod hold is a fake-sandbox knob")("cold sandbox pod", () => {
+fastOnly("the cold-pod hold is a fake-workspace knob")("cold workspace pod", () => {
   test.beforeEach(() => test.setTimeout(90_000));
 
   test("OUTCOME: the first message posts at once and is answered once the pod is up", async ({ browser }) => {
@@ -86,7 +86,7 @@ fastOnly("the cold-pod hold is a fake-sandbox knob")("cold sandbox pod", () => {
   });
 });
 
-/** The sandbox pod's Ready status: "True", "False" or "absent". */
+/** The workspace pod's Ready status: "True", "False" or "absent". */
 async function podReady(request: APIRequestContext, thread: string): Promise<string> {
   const res = await request.get(`${HOOK}/pod-ready/${thread}`);
   expect(res.ok(), `pod-ready: ${res.status()}`).toBeTruthy();
@@ -100,7 +100,7 @@ async function sendWhileCold(chat: Chat, request: APIRequestContext, thread: str
   expect(await podReady(request, thread), "the pod was already Ready, so nothing was cold").not.toBe("True");
 }
 
-fullOnly("needs real sandbox pods and the rollout hook")("cold sandbox pod (cluster)", () => {
+fullOnly("needs real workspace pods and the rollout hook")("cold workspace pod (cluster)", () => {
   test.beforeEach(() => {
     test.skip(!HOOK, "no rollout hook configured for this run");
     test.setTimeout(BOOT_MS * 2 + 120_000);

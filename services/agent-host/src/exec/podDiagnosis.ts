@@ -1,5 +1,5 @@
 /**
- * Says why a sandbox pod isn't Ready: its phase, the container's waiting reason, and the
+ * Says why a workspace pod isn't Ready: its phase, the container's waiting reason, and the
  * latest Warning events on it (a stalled volume attach, a failed mount, no node fits).
  */
 
@@ -61,7 +61,7 @@ async function podEvents(
   }
 }
 
-/** Why the sandbox's pods aren't Ready, events included. */
+/** Why the workspace's pods aren't Ready, events included. */
 export async function diagnosePodWait(
   core: Pick<CoreV1Api, "listNamespacedEvent">,
   namespace: string,
