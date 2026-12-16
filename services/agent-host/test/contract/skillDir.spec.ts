@@ -83,6 +83,10 @@ describe("provider-split prompts", () => {
     }
   });
 
+  it("sdkPrompt asks for user-facing remarks wrapped in <message>", () => {
+    expect(sdkPrompt()).toContain("<message></message>");
+  });
+
   it("sdkPrompt carries NO skill bodies — the SDK discovers them itself", () => {
     writeSkill("scooter-github", "name: scooter-github\ndescription: use the broker for GitHub", "UNIQUE_BODY_MARKER");
     expect(sdkPrompt()).not.toContain("UNIQUE_BODY_MARKER");
