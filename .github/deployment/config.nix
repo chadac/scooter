@@ -45,6 +45,7 @@
     slack.enable = true;
     snowflake.enable = true;
     spinnaker.enable = true;
+    selfconfig.enable = true;
     settings.enable = true;
     ssh.enable = true;
     tour.enable = true;

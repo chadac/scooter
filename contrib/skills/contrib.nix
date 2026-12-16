@@ -24,6 +24,13 @@
       description = "Skills in ~/.scooter/skills, and the sources from Settings.";
     };
 
+    # Agents propose sources; each is approved in-conversation, at /skills/approvals.
+    approvals = { };
+    ui.interruptRenderers."skills.source" = {
+      entry = "ui/SourceCard.tsx";
+      requires = [ "untainted" ];
+    };
+
     skills."scooter-skills.md" = ./skills/scooter-skills.md;
 
     ui.settingsTabs = [{

@@ -272,7 +272,7 @@ function StatementTable({ statements, writes }: { statements: Statement[]; write
 export default function PermissionsCard({ message, data, view, ...answers }: InterruptRendererProps) {
   const [raw, setRaw] = useState(false);
   const grant = grantOf(data);
-  // An unrecognised shape fails over to the core's plain Approve/Deny card.
+  // Unknown shapes fall back to the plain Approve/Deny card.
   if (!grant) throw new Error(`"${message}" carries no AWS grant this card can show`);
   const writes = new Set(grant.writeActions);
   const statements = statementsOf(grant.policyDocument);

@@ -2084,6 +2084,76 @@ describe("management API", () => {
       expect(nope.status).toBe(404);
       expect(rows.map((r) => r.id)).toEqual(["s2"]);
     });
+
+    describe("/internal/user-skills (broker, keyed by name)", () => {
+      const svc = (userSkills: UserSkillStore, isService = true) =>
+        createManagementApi({
+          sessions: fakeSessions(),
+          store: fakeStore([]),
+          server: stubServer,
+          answerInterrupt: async () => ({ ok: true }),
+          userSkills,
+          authEnforced: true,
+          serviceCaller: async () => isService,
+        });
+
+      it("refuses a caller that isn't a platform service", async () => {
+        const { store, calls } = fakeSkills([skill()]);
+        for (const [method, path] of [
+          ["GET", "/internal/user-skills?owner=alice"],
+          ["PUT", "/internal/user-skills/acme?owner=alice"],
+          ["DELETE", "/internal/user-skills/acme?owner=alice"],
+        ] as const) {
+          expect((await call(svc(store, false), method, path, { description: "d", body: "b" })).status).toBe(403);
+        }
+        expect(calls).toEqual([]);
+      });
+
+      it("400s without an owner", async () => {
+        const { store } = fakeSkills();
+        expect((await call(svc(store), "GET", "/internal/user-skills")).status).toBe(400);
+      });
+
+      it("GET lists the named owner's skills", async () => {
+        const { store } = fakeSkills([skill(), skill({ id: "s2", owner: "bob", name: "bobs" })]);
+        const res = await call(svc(store), "GET", "/internal/user-skills?owner=bob");
+        expect((res.json as { skills: Array<{ id: string }> }).skills.map((s) => s.id)).toEqual(["s2"]);
+      });
+
+      it("PUT creates a missing skill and replaces an existing one by name", async () => {
+        const { store, rows } = fakeSkills([skill()]);
+        const created = await call(svc(store), "PUT", "/internal/user-skills/deploys?owner=alice", {
+          description: "How to deploy.",
+          body: "Run just deploy.",
+        });
+        expect(created.status).toBe(201);
+        const replaced = await call(svc(store), "PUT", "/internal/user-skills/acme?owner=alice", {
+          description: "New.",
+          body: "New body.",
+        });
+        expect(replaced.status).toBe(200);
+        expect(rows.map((r) => [r.name, r.body])).toEqual([
+          ["acme", "New body."],
+          ["deploys", "Run just deploy."],
+        ]);
+      });
+
+      it("PUT 400s a store rejection", async () => {
+        const { store } = fakeSkills();
+        const res = await call(svc(store), "PUT", "/internal/user-skills/Bad%20Name?owner=alice", {
+          description: "d",
+          body: "b",
+        });
+        expect(res.status).toBe(400);
+      });
+
+      it("DELETE removes by name within the owner only", async () => {
+        const { store, rows } = fakeSkills([skill(), skill({ id: "s2", owner: "bob" })]);
+        expect((await call(svc(store), "DELETE", "/internal/user-skills/acme?owner=alice")).status).toBe(204);
+        expect((await call(svc(store), "DELETE", "/internal/user-skills/acme?owner=alice")).status).toBe(404);
+        expect(rows.map((r) => r.owner)).toEqual(["bob"]);
+      });
+    });
   });
 
 

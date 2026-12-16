@@ -543,6 +543,7 @@
             contrib-handoff = contribs.packages.handoff.broker;
             contrib-personalization = contribs.packages.personalization.broker;
             contrib-ask-user = contribs.packages.ask-user.broker;
+            contrib-selfconfig = contribs.packages.selfconfig.broker;
             contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
             contrib-tour = contribs.packages.tour.broker;
@@ -822,6 +823,7 @@
             contrib-handoff = contribs.packages.handoff.broker;
             contrib-personalization = contribs.packages.personalization.broker;
             contrib-ask-user = contribs.packages.ask-user.broker;
+            contrib-selfconfig = contribs.packages.selfconfig.broker;
             contrib-settings = contribs.packages.settings.broker;
             contrib-shares = contribs.packages.shares.broker;
             contrib-tour = contribs.packages.tour.broker;

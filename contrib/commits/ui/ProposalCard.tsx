@@ -20,7 +20,7 @@ export function proposedOf(data: unknown): Proposed | null {
 
 export default function ProposalCard({ message, data, view, options, blocked, busy, choose, dismiss }: InterruptRendererProps) {
   const p = proposedOf(data);
-  // An unrecognised shape fails over to the core's plain Approve/Deny card.
+  // Unknown shapes fall back to the plain Approve/Deny card.
   if (!p) throw new Error(`"${message}" carries no commit identity this card can show`);
   const detail = view === "detail";
   return (

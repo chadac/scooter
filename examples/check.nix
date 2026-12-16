@@ -2272,7 +2272,7 @@ let
     ++ (let r = renderersWith { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; placement = "overlay"; }; }; in
         if r."ask-user.more".placement or null == "overlay" && r."ask-user.questions".placement or null == "thread" then [ ]
         else [ "an interrupt renderer's placement is not in the manifest" ])
-    ++ (if cardRequiresOf { contribs.settings.enable = nixpkgsLib.mkForce false; } == null then [ ]
+    ++ (if cardRequiresOf { contribs = { settings.enable = nixpkgsLib.mkForce false; selfconfig.enable = nixpkgsLib.mkForce false; skills.enable = nixpkgsLib.mkForce false; }; } == null then [ ]
         else [ "broker.env.CARD_REQUIRES is set though no card kind requires anything" ])
     ++ (if (cardRequiresOf { contribs.ask-user.ui.interruptRenderers."ask-user.more" = { entry = "ui/QuestionCard.tsx"; requires = [ "sealed" ]; }; })."ask-user.more" or null
           == [ "sealed" ] then [ ]

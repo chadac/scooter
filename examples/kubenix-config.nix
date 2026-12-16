@@ -288,6 +288,8 @@
     ssh.enable = true;
     # Coachmarks: the agent points at a part of the app.
     tour.enable = true;
+    # Agents propose personal skills; the user approves each on a card.
+    selfconfig.enable = true;
     # Opens a settings tab as a card in a sealed conversation.
     settings.enable = true;
     # Personal API keys: a Settings tab and a webhooks endpoint.

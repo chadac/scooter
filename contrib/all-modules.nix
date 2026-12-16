@@ -40,6 +40,7 @@
     ./otterwiki/contrib.nix
     ./personalization/contrib.nix
     ./recipe/contrib.nix
+    ./selfconfig/contrib.nix
     ./settings/contrib.nix
     ./shares/contrib.nix
     ./skills/contrib.nix

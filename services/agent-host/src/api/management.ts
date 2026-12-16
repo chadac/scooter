@@ -1947,6 +1947,45 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return gone ? { status: 204, json: null } : { status: 404, json: { error: "not found" } };
   });
 
+  // --- Personal skills for the broker's selfconfig contrib ------------------------
+  // Service-only: the broker writes once the owner approved.
+  const ownerParam = (ctx: { query: URLSearchParams }) => (ctx.query.get("owner") ?? "").trim();
+  const noOwner = { status: 400, json: { error: "owner is required" } };
+
+  r.get("/internal/user-skills", async (ctx) => {
+    if (!(await fromService(ctx.req))) return serviceOnly;
+    if (!userSkills) return noSkillStore;
+    const owner = ownerParam(ctx);
+    if (!owner) return noOwner;
+    const skills = await userSkills.list(owner);
+    return { json: { skills: skills.map(skillView), builtinNames: deps.builtinSkillNames?.() ?? [] } };
+  });
+
+  r.on("PUT", "/internal/user-skills/:name", async (ctx) =>
+    skillWrite(async () => {
+      if (!(await fromService(ctx.req))) return serviceOnly;
+      if (!userSkills) return noSkillStore;
+      const owner = ownerParam(ctx);
+      if (!owner) return noOwner;
+      const body = await ctx.body<{ description?: string; body?: string }>();
+      const input = { name: ctx.params.name, description: (body.description ?? "").trim(), body: body.body ?? "" };
+      const existing = (await userSkills.list(owner)).find((s) => s.name === input.name);
+      if (!existing) return { status: 201, json: skillView(await userSkills.create(owner, input)) };
+      const updated = await userSkills.patch(owner, existing.id, input);
+      return updated ? { json: skillView(updated) } : { status: 404, json: { error: "not found" } };
+    }),
+  );
+
+  r.del("/internal/user-skills/:name", async (ctx) => {
+    if (!(await fromService(ctx.req))) return serviceOnly;
+    if (!userSkills) return noSkillStore;
+    const owner = ownerParam(ctx);
+    if (!owner) return noOwner;
+    const existing = (await userSkills.list(owner)).find((s) => s.name === ctx.params.name);
+    const gone = existing ? await userSkills.remove(owner, existing.id) : false;
+    return gone ? { status: 204, json: null } : { status: 404, json: { error: "not found" } };
+  });
+
   // --- Hooks (UI settings page) ---------------------------------------------------
   const deployedIds = () => new Set((deps.hooks ?? []).map((h) => h.id));
   /** The deployment's hooks with one owner's on/off, and that owner's own. */
@@ -2018,7 +2057,6 @@ export function createManagementApi(deps: ManagementDeps): Router {
 
   // contrib/selfconfig writes approved proposals here.
   const internalOwner = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-  const noOwner = { status: 400, json: { error: "owner is required" } };
 
   r.get("/internal/user-hooks", async (ctx) => {
     if (!(await fromService(ctx.req))) return serviceOnly;
