@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -23,6 +23,7 @@ import { createFileConversationStore } from "../../src/session/fileStore.js";
 import { createManagementApi } from "../../src/api/management.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import type { SessionId } from "../../src/types.js";
+import { removeRoot, trackWrites } from "../support/tempRoot.js";
 
 const fakeProvisioner = (): SandboxProvisioner => ({
   create: vi.fn(async (id) => ({ name: `conv-${id}`, namespace: "ns" })),
@@ -88,7 +89,7 @@ function makeFakeBridge(onEmit: (e: AguiEvent) => void) {
 
 /** Build the real manager + a real file store, wired to fake bridges. */
 function harness(root: string) {
-  const store = createFileConversationStore(root);
+  const store = trackWrites(root, createFileConversationStore(root));
   const bridges = new Map<string, ReturnType<typeof makeFakeBridge>>();
   const revived: string[] = [];
   const sessions = createSessionManager({
@@ -167,7 +168,7 @@ describe("recovered (suspended → revived) conversations", () => {
       expect(body).toContain('"kind":"synced"');
       expect(body, "history must replay off the durable log with no live pod").toContain("before the nap");
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -198,7 +199,7 @@ describe("recovered (suspended → revived) conversations", () => {
         "please wake up",
       );
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -217,7 +218,7 @@ describe("recovered (suspended → revived) conversations", () => {
       const bridge = bridges.get(conv.id)!;
       expect(bridge.started, "onRevived is useless without a started bridge to raise onto").toBe(true);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -244,7 +245,7 @@ describe("recovered (suspended → revived) conversations", () => {
         "awsreq-after-revive",
       );
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 });
@@ -269,7 +270,7 @@ describe("post-revive interrupt durability (reload survival)", () => {
       );
       expect(raised.length, "the post-revive interrupt must be persisted exactly once").toBe(1);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 });
@@ -295,7 +296,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
         "the broker addresses the conversation ONLY by its sandbox key — a suspend must not orphan it",
       ).toBe(conv.id);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -311,7 +312,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
       expect(found?.id).toBe(conv.id);
       expect(found?.status, "a revived conversation must present as running").toBe("running");
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -325,7 +326,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
       expect(found?.id).toBe("legacy-1");
       expect(found?.sandbox.name).toBe(`conv-${shortId("legacy-1")}`);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -340,7 +341,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
 
       expect(await sessions.getBySandboxKey(shortId("legacy-Aa"))).toBeUndefined();
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -350,7 +351,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
       const { sessions } = harness(root);
       await expect(sessions.start("Not_A_Name")).rejects.toThrow(/cannot name a sandbox/);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 });
@@ -374,7 +375,7 @@ describe("queued messages survive suspend → revive", () => {
         "the message queued at suspend must RUN on the revived bridge",
       ).toContain("queued before the suspend");
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -408,7 +409,7 @@ describe("queued messages survive suspend → revive", () => {
         "a message queued while suspend was saving must not be discarded by stop()",
       ).toEqual(expect.arrayContaining(["in flight at the suspend", "queued during the save"]));
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -432,7 +433,7 @@ describe("queued messages survive suspend → revive", () => {
         "a re-enqueued message must not replay on every later revive",
       ).toHaveLength(0);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 });
@@ -458,7 +459,7 @@ describe("pendingQueue survives a RESTART (not just an in-process revive)", () =
         "pendingQueue must survive the meta round-trip, or the queued message is lost on restart",
       ).toContain("survive the restart");
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 });
@@ -494,7 +495,7 @@ describe("in-flight replay is DEDUPED against the durable log", () => {
         "an already-logged message must NOT be re-run (it would duplicate the turn)",
       ).toHaveLength(0);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -527,7 +528,7 @@ describe("in-flight replay is DEDUPED against the durable log", () => {
         "only USER turns may dedupe a replay — an assistant echo must not swallow it",
       ).toHaveLength(1);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 
@@ -547,7 +548,7 @@ describe("in-flight replay is DEDUPED against the durable log", () => {
         "a message that never ran MUST still be replayed",
       ).toHaveLength(1);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      await removeRoot(root);
     }
   });
 });

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,6 +16,7 @@ import { createFileConversationStore } from "../../src/session/fileStore.js";
 import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
 import type { SessionId } from "../../src/types.js";
+import { removeRoot, trackWrites } from "../support/tempRoot.js";
 
 /** An agent that answers every prompt "ok" and records what it was sent. */
 function recordingAgent() {
@@ -53,7 +54,7 @@ function harness(root: string, resume: (ref: { name: string; namespace: string }
     resume: vi.fn(resume),
     destroy: vi.fn(async () => {}),
   };
-  const store = createFileConversationStore(root);
+  const store = trackWrites(root, createFileConversationStore(root));
   const sessions = createSessionManager({
     provisioner,
     store,
@@ -88,11 +89,9 @@ const userTexts = (events: AguiEvent[]): string[] => {
   return out;
 };
 
-// A run's reply is logged after its prompt resolves, and meta saves are fire-and-forget, so
-// tests wait for RUN_FINISHED and the removal retries ENOTEMPTY (#1363).
+// A run's reply is logged after its prompt resolves.
 const runFinished = async (logged: (id: SessionId) => Promise<AguiEvent[]>, id: SessionId) =>
   vi.waitFor(async () => expect((await logged(id)).some((e) => e.type === "RUN_FINISHED")).toBe(true));
-const removeRoot = (root: string) => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
 
 describe("a prompt to a conversation that is still waking up", () => {
   it("is logged and queued before the sandbox is ready, and runs in the order sent", async () => {
@@ -123,7 +122,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       expect(agent.prompts.map((p) => p.match(/message [AB]/)?.[0])).toEqual(["message A", "message B"]);
       expect(userTexts(await logged(conv.id))).toEqual(["message A", "message B"]);
     } finally {
-      removeRoot(root);
+      await removeRoot(root);
     }
   });
 
@@ -150,7 +149,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       await vi.waitFor(() => expect(sessions.get(conv.id)?.status).toBe("running"));
       expect(agent.prompts, "a stopped message is never sent").toEqual([]);
     } finally {
-      removeRoot(root);
+      await removeRoot(root);
     }
   });
 
@@ -179,7 +178,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       expect(attempts, "the second send revives again").toBe(2);
       expect(userTexts(await logged(conv.id))).toEqual(["first try", "second try"]);
     } finally {
-      removeRoot(root);
+      await removeRoot(root);
     }
   });
 });
@@ -214,7 +213,7 @@ describe("start() with a provisioner that knows the ref up front", () => {
       expect(agent.prompts.some((p) => p.includes("hello"))).toBe(true);
       await runFinished(logged, conv.id);
     } finally {
-      removeRoot(root);
+      await removeRoot(root);
     }
   });
 
@@ -235,7 +234,7 @@ describe("start() with a provisioner that knows the ref up front", () => {
       expect(agent.prompts.some((p) => p.includes("second"))).toBe(true);
       await runFinished(logged, conv.id);
     } finally {
-      removeRoot(root);
+      await removeRoot(root);
     }
   });
 });
