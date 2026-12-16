@@ -2,7 +2,7 @@
  * RemoteAgentClient, the container's core. It dials the cloud WS, sends the hello, then
  * bridges Channel A to a local SdkAcpClient: ACP requests from the cloud drive the local
  * Claude, its updates and permission requests go back up, and its tool calls tunnel to
- * the cloud sandbox over Channel B. The Claude subscription token stays local.
+ * the cloud workspace over Channel B. The Claude subscription token stays local.
  */
 
 import { randomUUID } from "node:crypto";

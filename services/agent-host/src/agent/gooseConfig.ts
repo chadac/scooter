@@ -7,7 +7,7 @@ import { formatError, logger } from "../log.js";
 
 const log = logger("agent-host");
 
-/** goose platform extensions that would run on agent-host rather than in the sandbox. */
+/** goose platform extensions that would run on agent-host rather than in the workspace. */
 const HOST_SIDE_EXTENSIONS = ["developer", "analyze", "apps", "Extension Manager", "summon", "scheduler", "code_execution"];
 
 /** Write goose's config.yaml under `home`, disabling every host-side extension. */
@@ -58,6 +58,6 @@ export function ensureGooseConfig(
         { cause: e },
       );
     }
-    log.warn("failed to write goose config (non-fatal, fake sandbox)", { error: formatError(e) });
+    log.warn("failed to write goose config (non-fatal, fake workspace)", { error: formatError(e) });
   }
 }

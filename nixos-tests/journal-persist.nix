@@ -45,7 +45,7 @@ pkgs.testers.runNixOSTest {
     assert dev("/var/log/journal") != dev("/"), "journal still on the root layer"
 
     # The bind happens in the activation script, so its report lands on the pre-systemd stream: the console here, the container log in production.
-    assert "sandbox-journal: /var/log/journal -> " in machine.get_console_log(), \
+    assert "workspace-journal: /var/log/journal -> " in machine.get_console_log(), \
         "activation did not report the bind on the pre-systemd stream"
 
     # --- 2. journald wrote to disk from the start, not /run. -------------------
@@ -98,7 +98,7 @@ pkgs.testers.runNixOSTest {
     # --- 6. no PVC: degraded, but booted, and it says which. -------------------
     nopvc.wait_for_unit("default.target")
     nopvc.fail("mountpoint -q /var/log/journal")
-    assert "sandbox-journal: /workspace is not a mountpoint" in nopvc.get_console_log(), \
+    assert "workspace-journal: /workspace is not a mountpoint" in nopvc.get_console_log(), \
         "degraded boot did not report WHY the journal is container-local"
   '';
 }

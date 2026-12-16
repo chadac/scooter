@@ -655,7 +655,7 @@ func TestPgConversationByLabel(t *testing.T) {
 	s := &Store{pool: pool}
 	ctx := context.Background()
 	insertConv(t, pool, "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff", "", "")
-	// A subagent sharing the prefix is not a sandbox of its own.
+	// A subagent sharing the prefix is not a workspace of its own.
 	insertConv(t, pool, "5a515e73-ffff-0000-0000-000000000000", "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff", "")
 	insertConv(t, pool, "aaaaaaaa-0000-0000-0000-000000000001", "", "")
 	insertConv(t, pool, "aaaaaaaa-0000-0000-0000-000000000002", "", "")

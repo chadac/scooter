@@ -1,9 +1,9 @@
 /**
  * Tier 3 E2E for skill providers: echo's sample provider, declared on the k3d render, runs
- * in the conversation's real sandbox and its skill reaches the agent. The fake agent's
+ * in the conversation's real workspace and its skill reaches the agent. The fake agent's
  * "~hints <text>" directive reports whether the skills the host wrote contain <text>.
  *
- * Full only: the fast stack has no sandbox to exec into, so it runs no providers.
+ * Full only: the fast stack has no workspace to exec into, so it runs no providers.
  */
 
 import { test, expect } from "./fixtures.js";
@@ -11,9 +11,9 @@ import { fullOnly } from "./target.js";
 
 const MARKER = "echo-provided-skill-marker";
 
-fullOnly("providers exec into a real sandbox")("skill providers", () => {
+fullOnly("providers exec into a real workspace")("skill providers", () => {
   test("a provided skill reaches the agent", async ({ chat }) => {
-    // A cold sandbox boot, then a turn once the provider can exec into it.
+    // A cold workspace boot, then a turn once the provider can exec into it.
     test.setTimeout(300_000);
     await chat.open();
     await chat.completeTurn("say hello");

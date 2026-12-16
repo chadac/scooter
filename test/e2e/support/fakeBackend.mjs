@@ -141,10 +141,10 @@ const spawnAgentHost = (name, port, statePath, mirrorPath) =>
     PORT: port,
     // E2E_AGENT_BIN swaps in another ACP agent, e.g. scooter-demos' replay agent.
     GOOSE_BIN: process.env.E2E_AGENT_BIN || "fake",
-    // Force the fake sandbox (noop provisioner, no k8s) rather than letting agent-host infer it
+    // Force the fake workspace (noop provisioner, no k8s) rather than letting agent-host infer it
     // from the environment.
     FAKE_WORKSPACE: "1",
-    // Sandboxes of cold-pod-* owners take this long to come up (cold-workspace.spec.ts).
+    // Workspaces of cold-pod-* owners take this long to come up (cold-workspace.spec.ts).
     FAKE_WORKSPACE_COLD_MS: "8000",
     LOCAL_STATE_PATH: statePath,
     // Production's two-store topology (mirroredConversationStore only exists with MIRROR_STATE_PATH).

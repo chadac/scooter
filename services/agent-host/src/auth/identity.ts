@@ -118,7 +118,7 @@ export function resolverFromEnv(): IdentityResolver {
   });
 }
 
-// --- handoff into a sandbox (web-service proxy) ------------------------------
+// --- handoff into a workspace (web-service proxy) ------------------------------
 
 /** Set by the proxy so an in-pod service knows who is calling. */
 export const HANDOFF_USER_HEADER = "x-scooter-user";

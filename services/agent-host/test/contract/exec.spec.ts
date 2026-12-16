@@ -92,8 +92,8 @@ describe("ExecBackend (agent-sandbox SDK)", () => {
   });
 });
 
-describe("ExecBackend kill before the exec starts (Stop during a sandbox cold start)", () => {
-  // Production's execute() first waits for a ready sandbox pod, and that wait ignores the
+describe("ExecBackend kill before the exec starts (Stop during a workspace cold start)", () => {
+  // Production's execute() first waits for a ready workspace pod, and that wait ignores the
   // AbortSignal; model it as an execute that only settles when the test releases it.
   function podWaitApi() {
     let release: () => void = () => {};
@@ -179,7 +179,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
   it("says the command never started when the pod wasn't Ready, instead of 'narrow it'", async () => {
     vi.useFakeTimers();
     try {
-      const api = { ...hangingApi(), waitingFor: () => "the sandbox pod has not been Ready for 5s" };
+      const api = { ...hangingApi(), waitingFor: () => "the workspace pod has not been Ready for 5s" };
       const exec = createWorkspaceExecBackend(api, { commandTimeoutMs: 5000 });
       const term = exec.spawn({ command: "echo", args: ["ok"] });
       const chunks: string[] = [];
@@ -189,7 +189,7 @@ describe("ExecBackend hard command timeout (P0 — runaway-command deadlock fix)
       const { exitCode } = await exitP;
       const out = chunks.join("");
       expect(exitCode).toBe(124);
-      expect(out).toMatch(/never started: the sandbox pod has not been Ready/);
+      expect(out).toMatch(/never started: the workspace pod has not been Ready/);
       expect(out).not.toMatch(/narrow it/);
     } finally {
       vi.useRealTimers();

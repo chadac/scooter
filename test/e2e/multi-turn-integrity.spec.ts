@@ -7,11 +7,11 @@
 import { test, expect } from "./fixtures.js";
 
 test.describe("long multi-turn conversation integrity", () => {
-  // On the full target every turn is a real sandbox exec, the first waits for a cold pod,
+  // On the full target every turn is a real workspace exec, the first waits for a cold pod,
   // and the switch-away test adds a second conversation boot.
   test.setTimeout(240_000);
 
-  // The first turn of a conversation is the only one that waits for a cold sandbox pod
+  // The first turn of a conversation is the only one that waits for a cold workspace pod
   // before its exec starts.
   const FIRST_TURN_MS = 90_000;
 
@@ -33,7 +33,7 @@ test.describe("long multi-turn conversation integrity", () => {
     await chat.sendTurn("!echo turn-1", FIRST_TURN_MS);
     for (let i = 2; i <= N; i++) await chat.sendTurn(`!echo turn-${i}`);
     await expect(chat.userMessages()).toHaveCount(N, { timeout: 45_000 });
-    // Each `!echo` turn ran a real sandbox command, so there is a tool card per turn.
+    // Each `!echo` turn ran a real workspace command, so there is a tool card per turn.
     await expect.poll(async () => chat.toolCalls().count(), { timeout: 45_000 }).toBeGreaterThanOrEqual(N);
   });
 

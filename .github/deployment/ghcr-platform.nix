@@ -4,7 +4,7 @@
   agent.skills = scooterSkills;
   # The real agent: this is a production deploy.
   fakeAgent = false;
-  # Confined sandboxes, as every production deploy must run them.
+  # Confined workspaces, as every production deploy must run them.
   workspace.runtimeClass = "crun";
   broker.enable = true;
   # No testWebhook -- /webhooks/test is e2e-only.

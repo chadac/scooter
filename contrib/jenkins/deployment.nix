@@ -1,5 +1,5 @@
 # jenkins's deployment half: mount the session Secret into the broker and tell
-# the sandbox where Jenkins is.
+# the workspace where Jenkins is.
 { config, lib, ... }:
 
 let

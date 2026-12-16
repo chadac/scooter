@@ -2,11 +2,11 @@
 
     GET  /user/key       the caller's public key, created on first visit
     POST /user/rotate    replace it with a fresh key
-    GET  /identities     the keys a sandbox's ssh-agent offers
+    GET  /identities     the keys a workspace's ssh-agent offers
     POST /sign           {key, data, flags, host_key?}: an agent signature
 
 /user/* is reached only through the /contrib-api relay. /identities and /sign
-serve sandboxes, and offer the key only in its owner's private conversation
+serve workspaces, and offer the key only in its owner's private conversation
 (OwnerResolver.grant); everywhere else the agent has no identity. Every route
 opens the key under a UserGrant, so the store cannot hand it out any other way.
 """

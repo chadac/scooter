@@ -276,7 +276,7 @@ describe("post-revive interrupt durability (reload survival)", () => {
 });
 
 describe("broker-shaped AWS request against a recovered conversation", () => {
-  // The broker addresses a conversation only by the key in its sandbox SA name, so the host must resolve it even after a suspend.
+  // The broker addresses a conversation only by the key in its workspace SA name, so the host must resolve it even after a suspend.
   // An older conversation, recorded with the short-hash Sandbox it was created in.
   const legacyMeta = (id: string) => ({
     id: id as SessionId, threadId: id as never, title: "t", createdAt: 1, lastActivityAt: 1,

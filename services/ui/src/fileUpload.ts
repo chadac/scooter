@@ -1,7 +1,7 @@
 /**
  * Client-side helpers for the composer's file upload path, the non-image sibling of
  * imageUpload.ts. Images ride as vision content blocks; arbitrary files are
- * materialized into the sandbox at /workspace/uploads/<name> by the agent-host. This
+ * materialized into the workspace at /workspace/uploads/<name> by the agent-host. This
  * module turns an attached File into a `{type:"file"}` content part carrying base64
  * bytes, and pulls those parts back out of a composer message so RuntimeProvider can
  * forward them to `agent.send(..., { files })`.
@@ -135,7 +135,7 @@ let attachmentSeq = 0;
  * Attachment adapter for arbitrary files. It accepts "*", so in a
  * CompositeAttachmentAdapter placed after the image adapter it is the wildcard
  * fallback; send() reads the File into a `{type:"file"}` content part, which
- * RuntimeProvider forwards and the agent-host materializes into the sandbox. A file
+ * RuntimeProvider forwards and the agent-host materializes into the workspace. A file
  * over maxFileBytes, or one past maxFilesPerMessage pending files, is rejected at
  * add() time. The caps are read on each add(), so /whoami arriving later applies.
  *

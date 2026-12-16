@@ -37,7 +37,7 @@ def as_(app, relayed_user: str | None) -> AsyncClient:
 
 
 async def test_a_caller_the_relay_did_not_name_is_refused(app):
-    """A sandbox (or any non-relay caller) has no relayed user, so every /user route is 403."""
+    """A workspace (or any non-relay caller) has no relayed user, so every /user route is 403."""
     async with as_(app, None) as c:
         for method, path in [("GET", "profile"), ("GET", "notes"), ("POST", "refresh"), ("DELETE", "notes")]:
             r = await c.request(method, f"/personalization/user/{path}")

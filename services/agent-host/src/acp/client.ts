@@ -132,7 +132,7 @@ export interface AcpClient {
   newSession(params: NewSessionParams): Promise<{ sessionId: string }>;
   prompt(params: PromptParams): Promise<{ stopReason: string }>;
   cancel(sessionId: string): Promise<void>;
-  /** Best-effort kill of every live sandbox terminal for this client, stopping a running command rather than only future ones.
+  /** Best-effort kill of every live workspace terminal for this client, stopping a running command rather than only future ones.
    *  `sessionId` scopes the kill on a client that multiplexes several conversations (a BYOC container). */
   killActiveTerminals(graceForPendingSpawn?: boolean, sessionId?: string): Promise<void>;
 
@@ -158,7 +158,7 @@ export interface AcpClientDeps {
   env: Record<string, string>;
   /** Services Goose's fs/* and terminal/* client-method calls. */
   exec: ExecBackend;
-  /** goose's shell and file tools, an MCP server that runs them in the sandbox. */
+  /** goose's shell and file tools, an MCP server that runs them in the workspace. */
   workspaceTools?: { server: OfferedMcpServer; timeoutS: number };
   /** Back-pressure: when set, goose runs with GOOSE_MODE=approve and each per-tool permission request is auto-answered, allowed normally but rejected when this returns true so goose ends the turn and the queued item injects. */
   shouldYield?: () => boolean;

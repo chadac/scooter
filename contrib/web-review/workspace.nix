@@ -1,4 +1,4 @@
-# web-review's sandbox half: "Review" (webServices.review), the chat beside an app the
+# web-review's workspace half: "Review" (webServices.review), the chat beside an app the
 # user is building, and the proxy in front of that app (webServices.review-app,
 # unlisted), which injects the review overlay and runs the notes API under
 # /review-app/__review/. Starting Review starts the proxy and the app's unit. Review

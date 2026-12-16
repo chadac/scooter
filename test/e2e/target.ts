@@ -1,7 +1,7 @@
 /**
  * Which target a spec runs against. The same specs run against two stacks: fast (the
  * default) is the local fake stack, where the browser, the UI and agent-host are real and
- * the agent and sandbox are faked; full is a real cluster (k3d in CI, or a live
+ * the agent and workspace are faked; full is a real cluster (k3d in CI, or a live
  * deployment), the only place the browser meets the real server. full is not a superset
  * of fast (fault-proxy specs only run fast), so the default is "runs on both" and a spec
  * opts out with `fastOnly` / `fullOnly`, which record the reason in the report.

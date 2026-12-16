@@ -2,7 +2,7 @@
 
 Attachments are split three ways: images become multimodal image parts, text files
 are inlined into the message as fenced blocks, and binary files become file parts
-the agent-host writes into the sandbox. Best-effort throughout: a file that cannot
+the agent-host writes into the workspace. Best-effort throughout: a file that cannot
 be downloaded, is over a cap or lacks a URL is skipped, and listed in `skipped` so
 the message can say so. Files Slack sends without a URL are looked up via files.info.
 """

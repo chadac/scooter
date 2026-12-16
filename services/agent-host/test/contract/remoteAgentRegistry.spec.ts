@@ -166,7 +166,7 @@ describe("remote-personalized: the pod's own MCP servers", () => {
     { type: "http" as const, name: "workspace-jupyter", url: "http://agent-host/workspace-mcp/jupyter", headers: [{ name: "Authorization", value: "t" }] },
   ];
 
-  it("offers each running sandbox server as a tunnel name", () => {
+  it("offers each running workspace server as a tunnel name", () => {
     const provider = createRemotePersonalizedProvider({
       ...base,
       workspaceMcpUrlFor: (n: string) => `http://agent-host/workspace-mcp/${n}`,

@@ -1,4 +1,4 @@
-# files' sandbox half: a read-only viewer over the workspace PVC, served under
+# files' workspace half: a read-only viewer over the workspace PVC, served under
 # /c/<id>/files/. The viewer runs in the pod, so listing and reading are ordinary
 # local filesystem calls and nothing on the control plane grows a file-read
 # endpoint. Like every web service the unit is explicit-start, so declaring it

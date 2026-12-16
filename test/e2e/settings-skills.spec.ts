@@ -124,7 +124,7 @@ test.describe("settings — personal skills", () => {
  */
 fullOnly("needs the production nginx and a real agent boot")("personal skills on a real cluster", () => {
   test("a conversation still starts and answers with a personal skill injected", async ({ chat, page }) => {
-    // A cold sandbox boot plus a turn, on top of the CRUD round trip.
+    // A cold workspace boot plus a turn, on top of the CRUD round trip.
     test.setTimeout(300_000);
 
     const name = uniqueName();

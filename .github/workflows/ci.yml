@@ -146,7 +146,7 @@ jobs:
 
       # Building .#agentHost under nix resolves @scooter/schema through the nix
       # symlink, which the workspace-resolving `just typecheck` cannot exercise.
-      - name: agent-host + byoc-controller + generated Drizzle schema + sandbox VS Code and web review pieces (nix)
+      - name: agent-host + byoc-controller + generated Drizzle schema + workspace VS Code and web review pieces (nix)
         if: matrix.shard == 'repo'
         run: nix build .#scooter-schema-js .#scooter-svcauth-js .#agentHost .#byoc-controller .#scooter-vscode-ahp .#code-server-bin .#scooter-review --print-build-logs
 
@@ -653,7 +653,7 @@ jobs:
 
   # Decides from the changed paths which cluster jobs need to run; a release runs all.
   cluster-changes:
-    name: detect sandbox-image changes
+    name: detect workspace-image changes
     needs: tier
     if: needs.tier.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -684,7 +684,7 @@ jobs:
               - 'test/cluster/userns-migration.spec.ts'
               - 'test/cluster/workspace-docker.spec.ts'
               - 'contrib/docker/**'
-              # The warm-seed unit lives in the sandbox image and the warm-store spec
+              # The warm-seed unit lives in the workspace image and the warm-store spec
               # needs only that image.
               - 'test/cluster/warm-store.spec.ts'
               - 'modules/warm-store-controller.nix'
@@ -695,7 +695,7 @@ jobs:
               - 'test/support/cluster.ts'
               - 'test/support/k3d-crun.sh'
             # `example` and `platform` are separate outputs so the platform smoke and
-            # the sandbox-image specs can run independently.
+            # the workspace-image specs can run independently.
             example:
               - 'examples/**'
               - 'local/**'
@@ -704,7 +704,7 @@ jobs:
             platform:
               - 'modules/platform.nix'
               - 'modules/conversation-controller.nix'
-              # Sandbox NetworkPolicy: only a real CNI shows whether it blocks too much.
+              # Workspace NetworkPolicy: only a real CNI shows whether it blocks too much.
               - 'modules/network-policy.nix'
               - 'services/conversation-controller/**'
               - 'services/conversation-router/**'
@@ -814,7 +814,7 @@ jobs:
 
       # `<attr>.copyTo docker-daemon:<name>:<tag>` loads the nix2container image
       # straight into Docker, and k3d then imports it by name.
-      - name: build + import sandbox image
+      - name: build + import workspace image
         run: |
           set -euo pipefail
           # The overlay-store spec uses this same image (OVERLAY_IMAGE == WORKSPACE_OS_IMAGE).
@@ -849,7 +849,7 @@ jobs:
   # SYS_ADMIN, the overlay store mounts through idmapped volumes, and Nix builds run in Nix's own
   # build sandbox. Pinned to the production k3s line, since user namespaces need Kubernetes >= 1.33.
   cluster-userns:
-    name: cluster user-namespace sandbox (k3d)
+    name: cluster user-namespace workspace (k3d)
     needs: cluster-changes
     if: needs.cluster-changes.outputs.run == 'true'
     permissions:
@@ -877,7 +877,7 @@ jobs:
           nix shell nixpkgs#k3d -c k3d kubeconfig merge scooter-userns --kubeconfig-merge-default
           nix shell nixpkgs#kubectl -c bash -c ". test/support/k3d-crun.sh && wait_for_crun_runtimeclass"
 
-      - name: build + import sandbox image
+      - name: build + import workspace image
         run: |
           set -euo pipefail
           nix run ".#workspace-os-image.copyTo" -- docker-daemon:agent-workspace-os:latest
@@ -1084,7 +1084,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Every spec on a shard competes for sandbox provisioning (CI forces
+      # Every spec on a shard competes for workspace provisioning (CI forces
       # CONVERSATION_POD_CAP=1), so the shard count is a provisioning-concurrency
       # control as much as a wall-clock one.
       - id: budget
@@ -1324,9 +1324,9 @@ jobs:
             /tmp/rollout-hook.log
             /tmp/platform-logs/
           retention-days: 7
-      # always(): a sandbox can crash, be retried by the kubelet, and the spec still
+      # always(): a workspace can crash, be retried by the kubelet, and the spec still
       # pass, so the census runs on green too; it exits 0 and only annotates.
-      - name: sandbox crash census
+      - name: workspace crash census
         if: always()
         run: .github/scripts/k3d-sandbox-census.sh
       - name: dump platform state on failure
@@ -2198,10 +2198,10 @@ jobs:
   # Focused flake check against the full target, PR opt-in via the
   # `e2e-full-flake-check` label. Same contract as `flake-focus` (`flake-test:` /
   # `flake-specs:` in the PR body), but the repetitions run on a real k3d cluster,
-  # because the fast stack has no sandbox pods and so cannot reproduce the cold
+  # because the fast stack has no workspace pods and so cannot reproduce the cold
   # boots, CPU saturation or provisioning contention the full-target flakes live
   # in. Runs on the self-hosted fleet, where those flakes are observed, with lower
-  # repeat counts since each repetition costs a real sandbox pod.
+  # repeat counts since each repetition costs a real workspace pod.
   flake-focus-full-shard:
     name: flake focus full shard
     needs: flake-plan
@@ -2307,8 +2307,8 @@ jobs:
           nix develop --command .github/scripts/flake-focus-run.sh run
 
       # Before the control, which replaces this cluster with the base's; always(),
-      # since a sandbox can crash, be retried by the kubelet, and the spec still pass.
-      - name: sandbox crash census
+      # since a workspace can crash, be retried by the kubelet, and the spec still pass.
+      - name: workspace crash census
         if: always()
         run: .github/scripts/k3d-sandbox-census.sh
       - name: dump platform state on failure

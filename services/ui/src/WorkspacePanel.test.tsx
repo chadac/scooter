@@ -1,4 +1,4 @@
-/** The Sandbox panel view (pure): pod status plus the web services when running, or a Start prompt when the pod is down. */
+/** The Workspace panel view (pure): pod status plus the web services when running, or a Start prompt when the pod is down. */
 
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
@@ -10,7 +10,7 @@ const noop = () => {};
 const base = { services: [], busy: {}, onStartWorkspace: noop, onStartService: noop, onStopService: noop };
 
 describe("WorkspacePanelView", () => {
-  it("running: shows Running, no Start-sandbox button", () => {
+  it("running: shows Running, no Start-workspace button", () => {
     const html = renderToStaticMarkup(createElement(WorkspacePanelView, { ...base, state: "running" }));
     expect(html).toContain('data-state="running"');
     expect(html).not.toContain('data-testid="sandbox-start"');
@@ -32,7 +32,7 @@ describe("WorkspacePanelView", () => {
     expect(html).toContain("service-start"); // vscode stopped
   });
 
-  it("suspended: shows Suspended + a Start-sandbox button, no service list", () => {
+  it("suspended: shows Suspended + a Start-workspace button, no service list", () => {
     const html = renderToStaticMarkup(createElement(WorkspacePanelView, { ...base, state: "suspended" }));
     expect(html).toContain('data-state="suspended"');
     expect(html).toContain('data-testid="sandbox-start"');

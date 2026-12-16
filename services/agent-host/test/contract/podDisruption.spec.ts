@@ -1,4 +1,4 @@
-/** describeWorkspaceDisruption turns a sandbox pod's status into a reason the agent can act on. */
+/** describeWorkspaceDisruption turns a workspace pod's status into a reason the agent can act on. */
 
 import { describe, it, expect } from "vitest";
 import type { V1Pod } from "@kubernetes/client-node";

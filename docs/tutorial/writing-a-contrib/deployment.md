@@ -20,7 +20,7 @@ in
 {
   # Render nothing unless the contrib is enabled and its service is deployed.
   config = lib.mkIf (config.scooter.broker.enable && ccfg.enable) {
-    # Tell the `acme` CLI in every sandbox where the instance is.
+    # Tell the `acme` CLI in every workspace where the instance is.
     scooter.workspace.pod.extraEnv = [
       { name = "ACME_SITE_URL"; value = ccfg.siteUrl; }
     ];

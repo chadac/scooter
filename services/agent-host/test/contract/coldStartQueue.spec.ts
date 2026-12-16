@@ -1,6 +1,6 @@
 /**
  * A message sent to a conversation with no live bridge must be logged and queued at once,
- * not held in the request until the sandbox is ready. Held, it was invisible for the whole
+ * not held in the request until the workspace is ready. Held, it was invisible for the whole
  * cold start, lost if the host exited, and overtaken by a retry sent meanwhile.
  */
 
@@ -45,7 +45,7 @@ function recordingAgent() {
   return { client, prompts, sessions: () => sessions };
 }
 
-/** A manager over real bridges whose sandbox resume waits for `release()`. */
+/** A manager over real bridges whose workspace resume waits for `release()`. */
 function harness(root: string, resume: (ref: { name: string; namespace: string }) => Promise<{ name: string; namespace: string }>) {
   const agent = recordingAgent();
   const provisioner: WorkspaceProvisioner = {
@@ -94,7 +94,7 @@ const runFinished = async (logged: (id: SessionId) => Promise<AguiEvent[]>, id: 
   vi.waitFor(async () => expect((await logged(id)).some((e) => e.type === "RUN_FINISHED")).toBe(true));
 
 describe("a prompt to a conversation that is still waking up", () => {
-  it("is logged and queued before the sandbox is ready, and runs in the order sent", async () => {
+  it("is logged and queued before the workspace is ready, and runs in the order sent", async () => {
     const root = mkdtempSync(join(tmpdir(), "cold-queue-"));
     try {
       let release!: () => void;
@@ -115,7 +115,7 @@ describe("a prompt to a conversation that is still waking up", () => {
         const queued = events.filter((e) => e.type === "QUEUE_UPDATED").at(-1) as { items?: Array<{ text: string }> } | undefined;
         expect(queued?.items?.map((i) => i.text), "B is durably queued behind A").toEqual(["message B"]);
       });
-      expect(agent.sessions(), "nothing touches the agent before the sandbox is ready").toBe(0);
+      expect(agent.sessions(), "nothing touches the agent before the workspace is ready").toBe(0);
 
       release();
       await Promise.all([a, b]);
@@ -126,7 +126,7 @@ describe("a prompt to a conversation that is still waking up", () => {
     }
   });
 
-  it("a Stop while the sandbox is still coming up ends the run, and the agent never sees it", async () => {
+  it("a Stop while the workspace is still coming up ends the run, and the agent never sees it", async () => {
     const root = mkdtempSync(join(tmpdir(), "cold-stop-"));
     try {
       let release!: () => void;
@@ -153,7 +153,7 @@ describe("a prompt to a conversation that is still waking up", () => {
     }
   });
 
-  it("fails the queued run visibly when the sandbox cannot be resumed, and the next send revives afresh", async () => {
+  it("fails the queued run visibly when the workspace cannot be resumed, and the next send revives afresh", async () => {
     const root = mkdtempSync(join(tmpdir(), "cold-fail-"));
     try {
       let attempts = 0;
@@ -217,7 +217,7 @@ describe("start() with a provisioner that knows the ref up front", () => {
     }
   });
 
-  it("a failed create fails the queued run, and the next prompt recreates the sandbox", async () => {
+  it("a failed create fails the queued run, and the next prompt recreates the workspace", async () => {
     const root = mkdtempSync(join(tmpdir(), "cold-start-fail-"));
     try {
       let calls = 0;

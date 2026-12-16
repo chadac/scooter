@@ -1,4 +1,4 @@
-# The sandbox dev-environment NixOS configuration shared by the image build
+# The workspace dev-environment NixOS configuration shared by the image build
 # (pkgs/workspace-os) and the nixosTest VMs.
 #
 # `boot.isContainer` stays out of here because the VM tests need the kernel and

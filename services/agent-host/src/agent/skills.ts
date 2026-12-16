@@ -53,7 +53,7 @@ export function identityCore(id: AgentIdentity = DEFAULT_IDENTITY): string {
     .join("\n");
 }
 
-/** goose-only notes (its sandbox tool names, run_background), appended to identityCore for the goose path only. */
+/** goose-only notes (its workspace tool names, run_background), appended to identityCore for the goose path only. */
 export function gooseAddendum(): string {
   return [
     `Your shell and file tools are \`bash\`, \`read\`, \`write\`, \`edit\`, \`glob\` and`,
@@ -213,11 +213,11 @@ export const MAX_PROVIDED_TOTAL_BYTES = 128 * 1024;
 export interface ProvidedSkillFile {
   name: string;
   content: string;
-  /** Its sandbox directory, holding its scripts and references. */
+  /** Its workspace directory, holding its scripts and references. */
   dir?: string;
 }
 
-/** A provided SKILL.md as a `Skill`, noting any sandbox directory. */
+/** A provided SKILL.md as a `Skill`, noting any workspace directory. */
 export function providedSkill(f: ProvidedSkillFile): Skill {
   if (!f.dir) return { name: f.name, text: f.content, description: skillDescription(f.name, f.content) };
   const note =

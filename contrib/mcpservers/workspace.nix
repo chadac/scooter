@@ -1,4 +1,4 @@
-# mcpservers' sandbox half: starts the owner's MCP servers from Settings as
+# mcpservers' workspace half: starts the owner's MCP servers from Settings as
 # mcp-user@<name> units and lists them in the runtime MCP manifest
 # (modules/workspace-os/mcp-servers.nix), which the agent-host merges in.
 { config, lib, pkgs, ... }:
@@ -27,8 +27,8 @@ in
     type = lib.types.str;
     default = "2min";
     description = ''
-      How often the sandbox re-reads the owner's MCP servers from Settings, as a
-      systemd time span. A change made in Settings reaches a running sandbox within
+      How often the workspace re-reads the owner's MCP servers from Settings, as a
+      systemd time span. A change made in Settings reaches a running workspace within
       this interval; `scooter-mcp-servers sync` applies it at once.
     '';
   };

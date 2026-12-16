@@ -5,7 +5,7 @@
  * permission prompt. Enforcement is the PreToolUse hook, which runs for every call.
  */
 
-/** Built-ins that run in the sandbox via the aliased MCP tools (see workspaceMcp.ts). */
+/** Built-ins that run in the workspace via the aliased MCP tools (see workspaceMcp.ts). */
 export const ALIASED_BUILTINS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] as const;
 
 /** Built-ins that are safe as-is, where ToolSearch enumerates the deferred scooter-env tools and Skill invokes a discovered .claude/skills entry. */
@@ -61,7 +61,7 @@ export function decideTool(toolName: string, extraAllowed: readonly string[] = [
   const redirect = TOOL_REDIRECTS[toolName];
   if (redirect) return { allow: false, reason: redirect };
 
-  // An aliased built-in reaching here means the model asked for the local tool rather than the sandbox one.
+  // An aliased built-in reaching here means the model asked for the local tool rather than the workspace one.
   if ((ALIASED_BUILTINS as readonly string[]).includes(toolName)) {
     return {
       allow: false,

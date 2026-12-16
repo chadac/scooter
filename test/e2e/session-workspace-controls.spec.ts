@@ -1,5 +1,5 @@
 /**
- * The Session tab's sandbox controls: resources, the size picker, the update banner, and
+ * The Session tab's workspace controls: resources, the size picker, the update banner, and
  * restart and stop. The fake stack has no provisioner, so the routes are stubbed here; the
  * test catches the panel losing its data loading or handlers.
  */
@@ -15,7 +15,7 @@ const SIZES = {
 };
 const SMALL = { cpu: "1", memory: "2Gi" };
 
-/** Stubs the sandbox routes; returns the requests the UI sends. */
+/** Stubs the workspace routes; returns the requests the UI sends. */
 async function stubWorkspace(page: Page) {
   const sent: string[] = [];
   await page.route("**/workspace-sizes", (route) => route.fulfill(json(SIZES)));

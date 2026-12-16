@@ -1,6 +1,6 @@
 /**
  * The Services panel's "Add service" dialog: a short form whose answers become a chat
- * message asking Scooter to declare the service, since services are declared in-sandbox.
+ * message asking Scooter to declare the service, since services are declared in-workspace.
  */
 
 import { useEffect, useState, type FormEvent } from "react";

@@ -1,4 +1,4 @@
-# Who the sandbox's commits are authored by, as the broker says (GET /git/identity): the
+# Who the workspace's commits are authored by, as the broker says (GET /git/identity): the
 # owner in their private conversation, crediting the bot, else the bot, crediting
 # the owner. The credit goes in a Co-authored-by trailer.
 #

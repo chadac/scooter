@@ -1,7 +1,7 @@
 /**
  * Local exec backend for fake mode: implements the SandboxApiClient seam with local
  * subprocesses so the fake agent's real tool calls exercise the full chain without
- * a sandbox pod.
+ * a workspace pod.
  */
 
 import { spawn } from "node:child_process";
@@ -16,7 +16,7 @@ export function createLocalSandboxApiClient(): SandboxApiClient {
 
   const run = (req: ExecRequest, signal?: AbortSignal): Promise<ExecResult> =>
     new Promise((resolve) => {
-      // The sandbox's /workspace does not exist locally, so fall back to a real writable dir.
+      // The workspace's /workspace does not exist locally, so fall back to a real writable dir.
       const cwd = req.cwd && existsSync(req.cwd) ? req.cwd : tmpdir();
       if (signal?.aborted) {
         resolve({ stdout: "", stderr: "aborted", exitCode: 130 });

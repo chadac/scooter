@@ -1,4 +1,4 @@
-"""Who a sandbox's commits are authored by, and who they credit as co-author.
+"""Who a workspace's commits are authored by, and who they credit as co-author.
 
 In the owner's private conversation the owner authors and the bot co-authors.
 Anywhere else the bot authors and the conversation's owner, when known, co-authors.

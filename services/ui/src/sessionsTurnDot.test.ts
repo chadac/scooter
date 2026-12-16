@@ -1,6 +1,6 @@
 /**
  * The sidebar's turn dot: green while the agent works, blue for an unread reply, yellow once that
- * reply's sandbox has gone idle, red for a dead sandbox; and the open conversation is never unread.
+ * reply's workspace has gone idle, red for a dead workspace; and the open conversation is never unread.
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
@@ -25,29 +25,29 @@ describe("turnDot", () => {
   it("is blue for a reply newer than the last one seen", () => {
     expect(turnDot({ ...base, lastReplyAt: 10, lastSeenAt: 5 })).toBe("unread");
   });
-  it("is yellow for an unread reply whose sandbox is suspended", () => {
+  it("is yellow for an unread reply whose workspace is suspended", () => {
     expect(turnDot({ ...base, status: "suspended", lastReplyAt: 10, lastSeenAt: 5 })).toBe("unread-idle");
   });
-  it("ignores a stale in-flight mark on a sandbox that is not running", () => {
+  it("ignores a stale in-flight mark on a workspace that is not running", () => {
     expect(turnDot({ ...base, status: "suspended", runStartedAt: 5 })).toBeUndefined();
   });
-  it("is red for a failed sandbox whatever else holds", () => {
+  it("is red for a failed workspace whatever else holds", () => {
     expect(turnDot({ ...base, status: "failed", runStartedAt: 5 })).toBe("failed");
   });
-  it("is grey once the reply has been seen while the sandbox is still up", () => {
+  it("is grey once the reply has been seen while the workspace is still up", () => {
     expect(turnDot({ ...base, lastReplyAt: 10, lastSeenAt: 10 })).toBe("idle");
   });
   it("is the pink ! while the agent waits on the user, over a run or an unread reply @proves", () => {
     expect(turnDot({ ...base, awaitingInputAt: 7 })).toBe("question");
     expect(turnDot({ ...base, awaitingInputAt: 7, runStartedAt: 5 })).toBe("question");
     expect(turnDot({ ...base, awaitingInputAt: 7, lastReplyAt: 10, lastSeenAt: 5 })).toBe("question");
-    // An external approval outlives the sandbox, so a suspended row still asks.
+    // An external approval outlives the workspace, so a suspended row still asks.
     expect(turnDot({ ...base, status: "suspended", awaitingInputAt: 7 })).toBe("question");
   });
-  it("leaves a failed sandbox red even with a question pending", () => {
+  it("leaves a failed workspace red even with a question pending", () => {
     expect(turnDot({ ...base, status: "failed", awaitingInputAt: 7 })).toBe("failed");
   });
-  it("shows nothing for a read conversation whose sandbox is suspended", () => {
+  it("shows nothing for a read conversation whose workspace is suspended", () => {
     expect(turnDot({ ...base, status: "suspended", lastReplyAt: 10, lastSeenAt: 10 })).toBeUndefined();
   });
 });

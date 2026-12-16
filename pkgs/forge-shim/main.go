@@ -1,10 +1,10 @@
-// scooter-forge-shim: the sandbox's local HTTPS proxy (HTTPS_PROXY=http://127.0.0.1:3128).
+// scooter-forge-shim: the workspace's local HTTPS proxy (HTTPS_PROXY=http://127.0.0.1:3128).
 //
 // A CONNECT to a forge host (the hosts file the broker publishes) is relayed to
 // the broker's forge proxy with the pod's projected SA token as
 // Proxy-Authorization, re-read per connection because kubelet rotates it. The
 // broker terminates TLS and injects the forge credential, so no token ever enters
-// the sandbox. Every other CONNECT is tunnelled directly, keeping general egress
+// the workspace. Every other CONNECT is tunnelled directly, keeping general egress
 // off the broker.
 package main
 
@@ -41,7 +41,7 @@ func main() {
 	broker := flag.String("broker", os.Getenv("FORGE_PROXY_ADDR"), "broker forge proxy host:port")
 	tokenPath := flag.String("token", envOr("BROKER_TOKEN_PATH", "/var/run/secrets/broker/token"), "projected SA token")
 	hostsPath := flag.String("hosts", "/etc/scooter/forge-ca/hosts", "forge hosts file, one per line")
-	trustedPath := flag.String("trusted-hosts", "", "hosts whose CA the sandbox trusts, one per line; empty trusts every forge host")
+	trustedPath := flag.String("trusted-hosts", "", "hosts whose CA the workspace trusts, one per line; empty trusts every forge host")
 	flag.Parse()
 
 	s := &shim{
@@ -90,7 +90,7 @@ func (s *shim) isForge(host string) bool {
 	return s.hosts.has(s.hostsPath, host)
 }
 
-// isTrusted reports whether the sandbox trusted host's CA when its bundles were last built.
+// isTrusted reports whether the workspace trusted host's CA when its bundles were last built.
 func (s *shim) isTrusted(host string) bool {
 	if s.trustedPath == "" {
 		return true
@@ -149,7 +149,7 @@ func (s *shim) handle(client net.Conn) {
 	if s.broker != "" && port == "443" && s.isForge(host) {
 		if !s.isTrusted(host) {
 			// The broker's CA for a host added after boot is not in the bundles, so TLS would fail with a bare signature error.
-			msg := fmt.Sprintf("forge host %s was added after this sandbox started, so the sandbox does not trust its CA yet; restart the sandbox to use it", host)
+			msg := fmt.Sprintf("forge host %s was added after this workspace started, so the workspace does not trust its CA yet; restart the workspace to use it", host)
 			log.Print(msg)
 			writeStatus(client, http.StatusServiceUnavailable, msg)
 			return

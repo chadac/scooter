@@ -1,4 +1,4 @@
-"""The forge proxy's CA: a name-constrained root sandboxes trust, and the per-host leaf certificates it signs."""
+"""The forge proxy's CA: a name-constrained root workspaces trust, and the per-host leaf certificates it signs."""
 
 from __future__ import annotations
 

@@ -19,7 +19,7 @@ let
       description = ''
         Under `auth = "token"`, the ${name} site root, with any context path
         (`https://corp.example.com/${lib.toLower name}`). Its host is the one the forge
-        proxy intercepts, so use the hostname the sandbox calls, not an alias.
+        proxy intercepts, so use the hostname the workspace calls, not an alias.
       '';
     };
     flavor = mkOption {

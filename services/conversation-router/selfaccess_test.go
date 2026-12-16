@@ -13,7 +13,7 @@ const selfNS = "scooter"
 
 func strp(s string) *string { return &s }
 
-// selfFixture: sandbox "abc123" runs conversation "conv-1" (and subagent "sub-1"); "conv-2" belongs to another sandbox.
+// selfFixture: workspace "abc123" runs conversation "conv-1" (and subagent "sub-1"); "conv-2" belongs to another workspace.
 func selfFixture(t *testing.T) (*selfAccess, *int, *http.Request) {
 	t.Helper()
 	reviews := 0
@@ -185,8 +185,8 @@ func TestSelfAccessRejections(t *testing.T) {
 		{"no token", "GET", "/conversations/conv-1/events", "", http.StatusUnauthorized},
 		{"bad token", "GET", "/conversations/conv-1/events", "nope", http.StatusForbidden},
 		{"other namespace", "GET", "/conversations/conv-1/events", "other-ns", http.StatusForbidden},
-		{"not a sandbox SA", "GET", "/conversations/conv-1/events", "not-sandbox", http.StatusForbidden},
-		{"another sandbox's conversation", "GET", "/conversations/conv-2/events", "good", http.StatusForbidden},
+		{"not a workspace SA", "GET", "/conversations/conv-1/events", "not-sandbox", http.StatusForbidden},
+		{"another workspace's conversation", "GET", "/conversations/conv-2/events", "good", http.StatusForbidden},
 		{"unknown conversation", "GET", "/conversations/nope/events", "good", http.StatusForbidden},
 		{"sandbox_ref not yet written", "GET", "/conversations/conv-3/events", "good", http.StatusForbidden},
 		{"route not allowed", "POST", "/conversations/conv-1/permission/t1", "good", http.StatusNotFound},

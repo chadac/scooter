@@ -1,4 +1,4 @@
-# docker's sandbox half: dockerd in nested namespaces, socket-activated on /run/docker.sock.
+# docker's workspace half: dockerd in nested namespaces, socket-activated on /run/docker.sock.
 
 { config, lib, pkgs, ... }:
 

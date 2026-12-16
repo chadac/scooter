@@ -4,7 +4,7 @@
  * e2e render's broker holds only `view`, and `scooter-k8s` holds `edit` in the scooter namespace
  * (.github/deployment/test-platform.nix). So an approved write that lands, or an exec that
  * answers, proves it ran as `scooter-k8s`. The rollout hook makes the tool calls from the
- * conversation's own sandbox, with its own token, and reads the cluster back.
+ * conversation's own workspace, with its own token, and reads the cluster back.
  */
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
@@ -23,7 +23,7 @@ const panel = {
 
 type ToolAnswer = { error: boolean; text: string };
 
-/** Call a k8s_* tool from the conversation's sandbox, as its agent would. */
+/** Call a k8s_* tool from the conversation's workspace, as its agent would. */
 async function tool(request: APIRequestContext, thread: string, name: string, args: object): Promise<ToolAnswer> {
   const res = await request.post(`${HOOK}/k8s/${thread}`, { data: { tool: name, arguments: args }, timeout: 180_000 });
   expect(res.ok(), `the hook must reach the broker: ${await res.text()}`).toBeTruthy();
@@ -47,10 +47,10 @@ async function approved(page: Page, request: APIRequestContext, thread: string, 
   expect(done.error, done.text).toBe(false);
 }
 
-/** A conversation with a running sandbox; its thread id. */
+/** A conversation with a running workspace; its thread id. */
 async function liveThread(chat: { open(): Promise<void>; completeTurn(t: string, ms?: number): Promise<void> }, page: Page) {
   await chat.open();
-  await chat.completeTurn("bring the sandbox up", 100_000);
+  await chat.completeTurn("bring the workspace up", 100_000);
   const thread = new URL(page.url()).searchParams.get("thread");
   expect(thread, "the URL must name a conversation").toBeTruthy();
   return thread!;

@@ -1,7 +1,7 @@
 ---
 name: scooter-marimo
 description: >-
-  marimo notebooks in this sandbox: the `notebook` web service and how to pair on it
+  marimo notebooks in this workspace: the `notebook` web service and how to pair on it
   with the marimo-pair skill. Use when the user wants a notebook, data exploration,
   plots or an interactive report, asks you to work in their open notebook, or a
   notebook needs a package or a setting changed. Each notebook has its own

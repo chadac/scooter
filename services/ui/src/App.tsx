@@ -1,7 +1,7 @@
 /**
  * Conversation UI — session sidebar + the styled assistant-ui Thread, driven by
  * the agent-host's AG-UI stream. Messages, tool calls, and reasoning stream in
- * live as the agent works in the sandbox.
+ * live as the agent works in the workspace.
  */
 
 import { Fragment, useContext, useEffect } from "react";
@@ -56,7 +56,7 @@ export function GuardedThread() {
   );
 }
 
-/** The conversation area is always the thread, even when the pod is asleep; the only other state is the spinner while a Sandbox-tab Start is in flight. */
+/** The conversation area is always the thread, even when the pod is asleep; the only other state is the spinner while a Workspace-tab Start is in flight. */
 export function ConversationArea() {
   const { starting } = useWorkspaceStatus();
   if (starting) return <StartingPodLanding />;
@@ -220,7 +220,7 @@ export function App() {
                   <ConversationArea />
                 </div>
               </main>
-              {/* Right-side tabbed panel (Sandbox, Approvals, Subagents, Shares). */}
+              {/* Right-side tabbed panel (Workspace, Approvals, Subagents, Shares). */}
               <RightPanel />
             </div>
           )}

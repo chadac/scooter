@@ -1,5 +1,5 @@
 /**
- * show_video: plays a video file from the conversation's sandbox inline in the chat. Models
+ * show_video: plays a video file from the conversation's workspace inline in the chat. Models
  * cannot watch video, so the bytes go to the AssetStore and the tool result carries only a
  * reference the UI renders as a player.
  */
@@ -41,7 +41,7 @@ export interface VideoRef {
 
 const err = (text: string): ImageToolResult => ({ content: [{ type: "text", text }], isError: true });
 
-/** Store `path` from the sandbox as an asset and return a result the UI shows as a video. */
+/** Store `path` from the workspace as an asset and return a result the UI shows as a video. */
 export async function handleShowVideo(
   wiring: VideoToolsWiring,
   conversationId: string,

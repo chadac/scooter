@@ -137,7 +137,7 @@ test.describe("two tabs on the same conversation", () => {
   });
 
   test("SIMULTANEOUS sends from both tabs lose neither message", async ({ chat, page, context }) => {
-    // The baseline turn funds a sandbox boot on the full target before the four 90s polls start.
+    // The baseline turn funds a workspace boot on the full target before the four 90s polls start.
     test.setTimeout(300_000);
     await chat.open();
     await chat.completeTurn("baseline before simultaneous sends");

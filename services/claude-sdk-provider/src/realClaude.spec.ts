@@ -12,7 +12,7 @@ import type { ExecBackend, ExecRequest, TerminalHandle } from "./types.js";
 const run = process.env.RUN_REAL_CLAUDE === "1";
 const TIMEOUT = 180_000;
 
-/** A local ExecBackend running the sandbox tools as subprocesses, so the test needs no cluster. */
+/** A local ExecBackend running the workspace tools as subprocesses, so the test needs no cluster. */
 function localExec(): ExecBackend {
   return {
     async run(): Promise<never> {
@@ -131,7 +131,7 @@ describe.skipIf(!run)("real Claude — tool policy", () => {
   );
 
   it(
-    "an ALLOWED sandbox tool still runs end to end",
+    "an ALLOWED workspace tool still runs end to end",
     async () => {
       // Deny-by-default must not break what should work.
       const { text, toolCalls, threw } = await realTurn(

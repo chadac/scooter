@@ -247,7 +247,7 @@ describe("WebServiceRegistry", () => {
     expect(await reg.ready("conv-1")).toBe(false);
   });
 
-  it("ready() is false when there is no sandbox for the conversation", async () => {
+  it("ready() is false when there is no workspace for the conversation", async () => {
     const reg = createWebServiceRegistry({ workspaceFor: () => undefined, connect: async () => fakeExec() });
     expect(await reg.ready("conv-1")).toBe(false);
   });

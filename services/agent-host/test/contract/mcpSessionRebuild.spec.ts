@@ -1,5 +1,5 @@
 /**
- * The bridge rebuilds its agent session when the sandbox's MCP server set changes and
+ * The bridge rebuilds its agent session when the workspace's MCP server set changes and
  * leaves it alone when it does not. Port auto-assignment in
  * modules/workspace-os/mcp-servers.nix can hand a port to a different server on a
  * `scooter-rebuild`, so the set is re-resolved per run and compared by fingerprint.
@@ -63,11 +63,11 @@ function recordingProvider(exec: ReturnType<typeof createWorkspaceExecBackend>) 
   return { provider, sessions: () => sessions, clients: () => clients };
 }
 
-describe("bridge — sandbox MCP servers change under a live conversation", () => {
+describe("bridge — workspace MCP servers change under a live conversation", () => {
   it("rebuilds the session when a server's port is reassigned", async () => {
     const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
-    // The sandbox's set as the registry would resolve it; a rebuild moves it.
+    // The workspace's set as the registry would resolve it; a rebuild moves it.
     let offered = [server("alpha", 9700)];
 
     const bridge = createSessionBridge({
@@ -182,7 +182,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     await bridge.stop();
   });
 
-  it("starts at once on a cold sandbox and picks its servers up on a later run", async () => {
+  it("starts at once on a cold workspace and picks its servers up on a later run", async () => {
     const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     // A pod still starting: the resolve hangs until released.
@@ -208,7 +208,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
 
     release([server("static", 1234), server("kubernetes", 9700)]);
     await bridge.prompt({ threadId: "t1", text: "three" });
-    expect(rec.clients(), "the sandbox's servers rebuild the session").toBe(2);
+    expect(rec.clients(), "the workspace's servers rebuild the session").toBe(2);
     expect(rec.sessions()[1].map((s) => s.name)).toEqual(["workspace-static", "workspace-kubernetes"]);
 
     await bridge.stop();
@@ -237,7 +237,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     await bridge.stop();
   });
 
-  it("re-offers a BYO provider's set when the sandbox's servers change", async () => {
+  it("re-offers a BYO provider's set when the workspace's servers change", async () => {
     // A server added by scooter-rebuild or Settings reaches a BYO session on the next message.
     const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);

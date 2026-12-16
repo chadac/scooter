@@ -1,5 +1,5 @@
 # The developer shell shared by `.envrc` and `nix develop`, kept on the flake's
-# single pinned nixpkgs so the sandbox image, its stubs and the dev tools resolve
+# single pinned nixpkgs so the workspace image, its stubs and the dev tools resolve
 # against the same package set.
 { pkgs, conversationRouter }:
 

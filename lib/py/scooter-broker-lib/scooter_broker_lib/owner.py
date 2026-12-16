@@ -4,7 +4,7 @@ A shared conversation can be prompted by anyone who can see it, so acting as its
 owner there would let any viewer act as that owner. A private one admits only its
 owner, but it may still hold text someone else wrote: a webhook event, or a message
 from while it was shared. Any author other than the owner taints the conversation's
-tree, and a tainted conversation acts as nobody. Every per-user secret a sandbox
+tree, and a tainted conversation acts as nobody. Every per-user secret a workspace
 reaches is opened under `OwnerResolver.grant`, which fails closed: an unknown
 conversation, a failed lookup, a shared conversation or a view without its authors
 all resolve to None.

@@ -43,7 +43,7 @@ async function currentConversationId(
   return id;
 }
 
-/** Suspend for real — drops the in-memory bridge and the sandbox pod. */
+/** Suspend for real — drops the in-memory bridge and the workspace pod. */
 async function suspend(
   request: import("@playwright/test").APIRequestContext,
   base: string,
@@ -73,7 +73,7 @@ async function requestAws(
   });
 }
 
-// Every test here funds two sandbox boots on the full target (the opening turn and the
+// Every test here funds two workspace boots on the full target (the opening turn and the
 // revive), so the suite default is too short.
 const TWO_BOOT_BUDGET = 240_000;
 
@@ -170,7 +170,7 @@ test.describe("recovered conversation — sending a message revives it", () => {
     await chat.send("wake up and answer me");
 
     // The send must first revive the conversation, which on the full target provisions a
-    // fresh sandbox pod.
+    // fresh workspace pod.
     await expect(
       chat.userMessages().filter({ hasText: /wake up and answer me/i }),
       "the message sent to a suspended conversation must appear in the thread",
@@ -203,7 +203,7 @@ test.describe("recovered conversation — sending a message revives it", () => {
 
     await chat.send("this must not get stuck"); // see the sendTurn note above
 
-    // On the full target the row clears only after the revive's fresh sandbox boot.
+    // On the full target the row clears only after the revive's fresh workspace boot.
     await expect(
       chat.queuedMessages(),
       "the queue must DRAIN after the revive — a pinned row is the reported bug",
@@ -291,7 +291,7 @@ test.describe("recovered conversation — approvals after a revive", () => {
     expect(res.status(), "the approval must be accepted on the revived conversation").toBe(202);
 
     // The approval is accepted (202 above); this waits on it reaching the browser through a
-    // rebuilt bridge, which on the full target sits behind the revive's sandbox wait.
+    // rebuilt bridge, which on the full target sits behind the revive's workspace wait.
     await expect(
       page.locator(panel.root),
       "an approval raised after a revive must appear — the reported invisible-approval bug",
@@ -317,7 +317,7 @@ test.describe("recovered conversation — approvals after a revive", () => {
     // Revive by sending and wait for that turn to finish before reloading, polling the
     // run-status bar rather than counts or text.
     await chat.send("resume the infra task");
-    // On the full target this idle-wait spans the revive's fresh sandbox boot.
+    // On the full target this idle-wait spans the revive's fresh workspace boot.
     await chat.waitForIdle(90_000);
 
     const raised = await requestAws(request, base, id, `awsreq-durable-${Date.now()}`);
@@ -381,7 +381,7 @@ test.describe("recovered conversation — approvals after a revive", () => {
     const body = await resume.text();
     expect(body.length, "the resume stream must carry frames, not 0 bytes").toBeGreaterThan(0);
     // The decisive assertion is that it returned promptly: the revive-before-answer path
-    // does not wait for a sandbox pod, so a healthy answer lands far under the 20s hang ceiling.
+    // does not wait for a workspace pod, so a healthy answer lands far under the 20s hang ceiling.
     expect(elapsed, `resume took ${elapsed}ms — a hang would run to the ~20s timeout`).toBeLessThan(12_000);
   });
 });

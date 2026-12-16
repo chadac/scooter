@@ -19,7 +19,7 @@ triggers:
 - need more cpu
 - more compute
 - scale up
-- resize my sandbox
+- resize my workspace
 - large model
 - big dataset
 - data processing

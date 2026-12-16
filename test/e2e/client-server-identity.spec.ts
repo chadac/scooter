@@ -48,7 +48,7 @@ async function expectServerHas(
 }
 
 test.describe("client/server conversation identity", () => {
-  // The new-conversation test funds two sequential sandbox boots at cluster pace;
+  // The new-conversation test funds two sequential workspace boots at cluster pace;
   // completeTurn's own poll has its own default, which test.setTimeout does not extend.
   test.setTimeout(240_000);
 

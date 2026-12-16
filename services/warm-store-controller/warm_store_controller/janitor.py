@@ -154,7 +154,7 @@ Action = (
 
 
 def workspace_of(pvc: str) -> str | None:
-    """The sandbox an overlay PVC belongs to, or None for any other PVC."""
+    """The workspace an overlay PVC belongs to, or None for any other PVC."""
     return pvc[len(OVERLAY_PREFIX):] if pvc.startswith(OVERLAY_PREFIX) else None
 
 

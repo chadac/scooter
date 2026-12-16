@@ -28,7 +28,7 @@
 # `-t` filter, which `flake-mode: contention` drops.
 #
 # The two repeat keys are deliberately per-target: a repetition on the fast stack
-# is a browser against fakes, while a full one boots a real sandbox pod on the
+# is a browser against fakes, while a full one boots a real workspace pod on the
 # shared fleet, so one number must not silently apply to both.
 #
 # Emits `runner=`, `pattern=`, `specs=`, `specs_full=`, `specs_run=`, `mode=`, `repeat=`,
@@ -46,7 +46,7 @@ full_target=0
 
 # Default repetition budgets. Targeted runs one test, so it can afford many;
 # contention runs whole spec files, so each repetition is several tests. The full
-# target pays a real sandbox pod and a cold boot per repetition, hence the step
+# target pays a real workspace pod and a cold boot per repetition, hence the step
 # down.
 if (( full_target )); then
   default_repeat_targeted=5

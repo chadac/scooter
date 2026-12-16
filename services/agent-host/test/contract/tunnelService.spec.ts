@@ -225,7 +225,7 @@ describe("tunnel credential injection", () => {
 });
 
 describe("tunnel service — a target that resolves asynchronously", () => {
-  it("keeps the frames that arrive while a sandbox server is being checked", async () => {
+  it("keeps the frames that arrive while a workspace server is being checked", async () => {
     // The tunnel client dispatches frames without awaiting, so the chunk and end land mid-check.
     const out = collector();
     let release!: (ok: boolean) => void;

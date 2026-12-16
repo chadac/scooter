@@ -1,8 +1,8 @@
 /**
- * Tier 2: bringing a web service up from the browser, against a real sandbox pod. PR #799.
+ * Tier 2: bringing a web service up from the browser, against a real workspace pod. PR #799.
  *
  * Drives the production proxy, registry, wake and a real SessionManager in-process, with the
- * sandbox image's own `terminal` service, so the manifest carries the literal
+ * workspace image's own `terminal` service, so the manifest carries the literal
  * `${CONVERSATION_ID}` basePath that web-services.nix writes. The SessionManager hydrates the
  * conversation before its Sandbox exists, the state a replica the router picks can be in.
  * Gated on RUN_CLUSTER_TESTS=1 and needs the platform (Sandbox CRD + controller), so it runs under
@@ -107,7 +107,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
     if (stateDir) rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("a replica that hydrated mid-create still sees the running sandbox", async () => {
+  it("a replica that hydrated mid-create still sees the running workspace", async () => {
     // Without the refresh the placeholder reads as an asleep pod and the poll never leaves "sandbox".
     const s = await status(port, base);
     expect(s.phase).toBe("service");
@@ -130,7 +130,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
     expect(app.body).not.toContain("__scooter_status");
   }, 300_000);
 
-  it("opening a service on a suspended sandbox wakes it", async () => {
+  it("opening a service on a suspended workspace wakes it", async () => {
     await provisioner.suspend(ref);
     await cluster.waitFor("Sandbox", `conv-${id}`, suspendedP, 120_000, NS);
     // Past the refresh throttle, so the navigation sees the suspend.

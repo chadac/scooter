@@ -1,4 +1,4 @@
-# The sandbox half of the broker's forge proxy (scooter.broker.forgeProxy): the
+# The workspace half of the broker's forge proxy (scooter.broker.forgeProxy): the
 # local shim HTTPS_PROXY points at, and trust in the forge CA.
 #
 # Both are inert until the pod mounts the broker's `scooter-forge-ca` ConfigMap at

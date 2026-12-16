@@ -4,7 +4,7 @@
 # process per conversation and bridges ACP to AG-UI. Its SA needs to create,
 # patch and delete Sandboxes, ServiceAccounts and PVCs in cfg.namespace, plus
 # `create pods/exec`, because exec is how the ExecBackend runs the agent's
-# commands in the sandbox pod.
+# commands in the workspace pod.
 
 let
   inherit (lib) mkOption types;

@@ -10,7 +10,7 @@ in
   imports = [
     ./workspace-template.nix
     ./conversation.nix
-    # conversation.nix renders the contributed sandbox-pod parts, so their options
+    # conversation.nix renders the contributed workspace-pod parts, so their options
     # must be declared in this tree too.
     ./workspace-pod.nix
     ./agent-host.nix
@@ -22,12 +22,12 @@ in
     namespace = mkOption {
       type = types.str;
       default = "scooter";
-      description = "Namespace for the platform + sandboxes.";
+      description = "Namespace for the platform + workspaces.";
     };
 
     workspace.image = mkOption {
       type = types.str;
-      description = "OCI ref of the NixOS systemd-PID-1 dev sandbox image (pkgs/workspace-os).";
+      description = "OCI ref of the NixOS systemd-PID-1 dev workspace image (pkgs/workspace-os).";
     };
 
     agentHostImage = mkOption {

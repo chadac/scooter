@@ -80,7 +80,7 @@ export interface ViewConversation {
   owner?: string;
   /** Last user activity (ms epoch). */
   lastActivityAt: number;
-  /** The sandbox's lifecycle state. */
+  /** The workspace's lifecycle state. */
   status?: "running" | "suspended" | "failed" | "ended";
   /** Set while the agent is mid-turn. */
   running: boolean;

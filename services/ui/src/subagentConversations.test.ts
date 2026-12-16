@@ -1,7 +1,7 @@
 /**
  * Subagent conversations in the sidebar and the parent's panel.
  *
- * A subagent is a full conversation that shares its parent's sandbox; it renders
+ * A subagent is a full conversation that shares its parent's workspace; it renders
  * nested under its parent, the parent's Subagents panel lists it, and it stays listed
  * until the server says it ended. A conversation started in this tab keeps a local
  * placeholder key for life (`id` is a client UUID, `serverId` the server's) while a

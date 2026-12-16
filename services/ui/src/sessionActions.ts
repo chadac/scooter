@@ -25,7 +25,7 @@ export async function commitRename(s: Session, title: string): Promise<void> {
   await renameConversation(agentHostConfig, id, next);
 }
 
-/** Delete the sandbox and data server-side; a never-created conversation is local-only, so dropping the row is the whole delete. */
+/** Delete the workspace and data server-side; a never-created conversation is local-only, so dropping the row is the whole delete. */
 export async function removeSession(s: Session): Promise<void> {
   const conv = conversationFor(s);
   const creating = conv.creating;
@@ -77,7 +77,7 @@ export const clearTaintWarning = (labels: string[]): string =>
   "\n\nIt stays in the agent's context and could steer it while it uses your SSH key, commit " +
   "identity and forge tokens. Anything they write later taints the conversation again.";
 
-/** Start a web session in `root`'s sandbox and select it once listed; returns an error or null. */
+/** Start a web session in `root`'s workspace and select it once listed; returns an error or null. */
 export async function startSession(root: Session, select: (id: string) => void = (id) => sessionStore.requestSelect(id)): Promise<string | null> {
   const parentId = serverIdOf(root);
   if (parentId === undefined) return "this conversation has not started yet";

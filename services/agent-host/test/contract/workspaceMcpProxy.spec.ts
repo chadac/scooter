@@ -1,5 +1,5 @@
 /**
- * The sandbox-MCP proxy: the agent's stable per-server URL, resolved per request to the
+ * The workspace-MCP proxy: the agent's stable per-server URL, resolved per request to the
  * server's pod IP and manifest port, behind the conversation token.
  */
 
@@ -64,7 +64,7 @@ async function front(over: Partial<WorkspaceMcpProxyDeps> & { port?: number } = 
 
 const auth = { authorization: "Bearer good", "content-type": "application/json" };
 
-describe("sandbox MCP proxy", () => {
+describe("workspace MCP proxy", () => {
   it("advertises a stable URL per server name", () => {
     const proxy = createWorkspaceMcpProxy({
       baseUrl: "http://127.0.0.1:8080/",
@@ -83,7 +83,7 @@ describe("sandbox MCP proxy", () => {
     expect(f.deps.serverFor).not.toHaveBeenCalled();
   });
 
-  it("404s a server this sandbox does not declare", async () => {
+  it("404s a server this workspace does not declare", async () => {
     const f = await front();
     const res = await fetch(f.url("nope"), { method: "POST", headers: auth, body: "{}" });
     expect(res.status).toBe(404);
@@ -171,7 +171,7 @@ describe("sandbox MCP proxy", () => {
     expect(f.deps.podIPFor, "the cached pod IP was dropped").toHaveBeenCalledTimes(2);
   });
 
-  it("503s when the sandbox is not running", async () => {
+  it("503s when the workspace is not running", async () => {
     const f = await front({
       podIPFor: async () => {
         throw new Error("no ready pod");

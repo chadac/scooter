@@ -1,5 +1,5 @@
 /**
- * The warm overlay pool on the deployed platform: a new sandbox takes an idle pool volume,
+ * The warm overlay pool on the deployed platform: a new workspace takes an idle pool volume,
  * suspend hands that volume back with its contents, resume takes it again, and a missing
  * controller never blocks a conversation from starting. test/cluster/warm-store.spec.ts covers the pieces;
  * this drives them through the agent-host and the controller as users trigger them.
@@ -51,7 +51,7 @@ async function boundVolume(request: APIRequestContext, thread: string): Promise<
   return volume!;
 }
 
-/** Wait for at least one idle pool volume; the first warm Job is a full sandbox boot. */
+/** Wait for at least one idle pool volume; the first warm Job is a full workspace boot. */
 async function idlePool(request: APIRequestContext): Promise<string[]> {
   let names: string[] = [];
   await expect
@@ -107,7 +107,7 @@ fullOnly("needs the warm-store controller and kubectl access to the pool")("warm
       .poll(async () => {
         const pv = (await overlay(request, thread)).pv;
         return pv && `${pv.name} ${pv.phase} ${pv.pool}`;
-      }, { message: "the suspended sandbox's volume must rejoin the pool", timeout: 240_000, intervals: [5_000] })
+      }, { message: "the suspended workspace's volume must rejoin the pool", timeout: 240_000, intervals: [5_000] })
       .toBe(`${volume} Available returned`);
 
     // Sending into the suspended conversation revives it.

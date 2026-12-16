@@ -43,7 +43,7 @@ function recordingAgent() {
   return { client, prompts, sessions: () => sessions };
 }
 
-/** A manager over real bridges with a scripted sandbox resume. */
+/** A manager over real bridges with a scripted workspace resume. */
 function harness(root: string, resume: (ref: { name: string; namespace: string }) => Promise<{ name: string; namespace: string; fresh?: boolean; updatePending?: boolean }>) {
   const agent = recordingAgent();
   const provisioner: WorkspaceProvisioner = {

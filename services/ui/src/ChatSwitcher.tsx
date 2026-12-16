@@ -1,5 +1,5 @@
 /**
- * The embedded chat's switcher: its header title opens a menu of the sandbox's chats (the
+ * The embedded chat's switcher: its header title opens a menu of the workspace's chats (the
  * conversation, its sessions and its subagents) to switch between or start one, in place.
  */
 
@@ -37,7 +37,7 @@ export interface ChatSwitcherProps {
   members: FamilyMember[];
   activeId: string;
   onSelect: (id: string) => void;
-  /** Absent when no session can start, e.g. while the sandbox is suspended. */
+  /** Absent when no session can start, e.g. while the workspace is suspended. */
   onNew?: () => void;
 }
 

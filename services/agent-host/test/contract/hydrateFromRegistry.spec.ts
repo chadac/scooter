@@ -436,7 +436,7 @@ describe("on-demand hydration reads only its own rows", () => {
     expect(store.listConversations).not.toHaveBeenCalled();
   });
 
-  it("getByWorkspaceKey answers each user's sandbox with that user's conversation", async () => {
+  it("getByWorkspaceKey answers each user's workspace with that user's conversation", async () => {
     const carol = "0a1b2c3d-1111-4222-8333-000000000001";
     const dave = "0a1b2c3d-1111-4222-8333-000000000002";
     const { sessions } = singleRowWorld(

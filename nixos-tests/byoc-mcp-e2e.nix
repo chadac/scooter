@@ -79,7 +79,7 @@ pkgs.testers.runNixOSTest {
           # One structured line per tunnel event, without which a stalled stream looks
           # identical to a frame that never arrived.
           TUNNEL_TRACE = "1";
-          # A fake agent and a fake sandbox, so a BYOC run starts in a bare VM with no
+          # A fake agent and a fake workspace, so a BYOC run starts in a bare VM with no
           # model API or k8s to reconcile against.
           GOOSE_BIN = "fake";
           FAKE_WORKSPACE = "1";

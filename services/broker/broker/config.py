@@ -96,13 +96,13 @@ class BrokerSettings(ScooterBaseSettings):
     # Seconds between role-tuple syncs, besides each agent-host nudge.
     roles_sync_interval_s: float = 300.0
 
-    # --- Sandbox-adjacent settings --------------------------------------------
+    # --- Workspace-adjacent settings --------------------------------------------
     # A mounted directory of `.nix` files served unauthenticated as the deployment's
     # default modules at GET /modules/default.tar.gz; empty serves an empty tarball.
     workspace_default_modules_dir: str = ""
 
     # --- The forge egress proxy (broker/forge/) --------------------------------
-    # Sandboxes reach git/gh/glab hosts through this CONNECT proxy, which injects the provider credential.
+    # Workspaces reach git/gh/glab hosts through this CONNECT proxy, which injects the provider credential.
     forge_proxy_port: int = 3128
 
     port: int = 8080

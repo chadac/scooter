@@ -1,8 +1,8 @@
-// Writes held in localStorage while the sandbox sleeps.
+// Writes held in localStorage while the workspace sleeps.
 
 import type { Annotation, Question } from "./api";
 
-/** The sandbox is down, or nothing answered at all. */
+/** The workspace is down, or nothing answered at all. */
 export class Asleep extends Error {}
 
 export type AddBody = {
@@ -39,9 +39,9 @@ export const STALL_MS = 3 * 60_000;
 type Storage = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
 
 export type Deps = {
-  /** Performs one write; throws Asleep while the sandbox is down. */
+  /** Performs one write; throws Asleep while the workspace is down. */
   send: (w: Write) => Promise<unknown>;
-  /** Wakes the sandbox if needed; true once the viewer can take writes. */
+  /** Wakes the workspace if needed; true once the viewer can take writes. */
   awake: () => Promise<boolean>;
   storage: Storage | null;
   key: string;

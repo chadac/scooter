@@ -41,7 +41,7 @@ type ConversationRow struct {
 	Kind *string
 	// Where a session was started from, e.g. "vscode"; nil otherwise.
 	Origin *string
-	// Deleted, with its sandbox and volumes, once its last run ends.
+	// Deleted, with its workspace and volumes, once its last run ends.
 	Oneshot bool
 }
 

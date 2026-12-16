@@ -22,7 +22,7 @@ const tunnelLog = logger("tunnel");
 /** The human-trigger allowlist: a BYO remote agent may only be driven by one of these sources (or an undefined source, a plain UI prompt), and any other source must be added here explicitly. */
 export const HUMAN_TRIGGER_SOURCES: ReadonlySet<string> = new Set(["ui", "slack", "github", "gitlab", "vscode"]);
 
-/** Human sources a sandbox service may post for the user. */
+/** Human sources a workspace service may post for the user. */
 export const USER_RELAY_SOURCES: ReadonlySet<string> = new Set(["vscode"]);
 
 /** Whether this run is human-initiated and so eligible for a BYO remote agent. */
@@ -110,7 +110,7 @@ export function createRemoteAgentRegistry(hooks: RemoteAgentRegistryHooks = {}):
 /**
  * The `remote-personalized` provider: eligible when the run's owner has a connected agent
  * and the trigger is human, at a higher priority than the cloud floor. createClient binds
- * a RemoteAcpClient to the owner's connection, with tools exec'ing into the cloud sandbox
+ * a RemoteAcpClient to the owner's connection, with tools exec'ing into the cloud workspace
  * via the passed ExecBackend.
  */
 export function createRemotePersonalizedProvider(deps: {
@@ -131,7 +131,7 @@ export function createRemotePersonalizedProvider(deps: {
   /** The in-process MCP endpoint's URL for a conversation (mcpEndpoint.urlFor), which drives
    *  the tunnel offer; absent means no scooter-env is offered and the container starts no proxy. */
   mcpUrlFor?: (conversationId: string) => string;
-  /** The cloud sandbox ExecBackend the agent's tools tunnel into. */
+  /** The cloud workspace ExecBackend the agent's tools tunnel into. */
   exec: ExecBackend;
   /** Priority above the cloud floor, defaulting to 10. */
   priority?: number;
@@ -239,7 +239,7 @@ export function createRemotePersonalizedProvider(deps: {
       // dedicated inbound stream open for as long as this client lives, but only when
       // scooter-env is actually offered.
       if (!deps.mcpUrlFor) {
-        tunnelLog.info("NOT started: no MCP endpoint configured — the BYO agent gets sandbox tools only", {
+        tunnelLog.info("NOT started: no MCP endpoint configured — the BYO agent gets workspace tools only", {
           conversation_id: ctx.conversationId,
           session_id: sessionId,
         });

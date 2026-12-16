@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Scooter",
   "short_name": "Scooter",
-  "description": "Chat with coding agents that work in their own sandbox.",
+  "description": "Chat with coding agents that work in their own workspace.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -17,7 +17,7 @@ const panel = {
   approvalsBadge: '[data-testid="right-panel-badge-approvals"]',
 };
 
-// On the full target a fresh conversation provisions a real sandbox, and answering an
+// On the full target a fresh conversation provisions a real workspace, and answering an
 // interrupt resumes a run whose exec waits for that pod, so both the ceiling and the
 // post-answer waits need cluster budgets.
 const CLUSTER_BUDGET_MS = 180_000;
@@ -70,7 +70,7 @@ test.describe("interrupt + queue coexistence", () => {
     await answerInterrupt(page, /green/i, /you picked: green/i);
 
     // The queued message becomes a real user turn, which on the full target runs a real
-    // sandbox exec.
+    // workspace exec.
     await expect(chat.userMessages().filter({ hasText: "run after I approve" })).toHaveCount(1, {
       timeout: ANSWER_BUDGET_MS,
     });
@@ -134,7 +134,7 @@ test.describe("interrupt persistence + recovery", () => {
     await expect(page.locator(panel.root)).toBeVisible({ timeout: 30_000 });
     await answerInterrupt(page, null, /you picked: \(cancelled\)/i);
     await expect(page.locator(panel.root)).toHaveCount(0, { timeout: 10_000 });
-    // This is the conversation's first completed exec, so it funds the cold sandbox boot.
+    // This is the conversation's first completed exec, so it funds the cold workspace boot.
     await chat.sendTurn("works after a cancel", ANSWER_BUDGET_MS);
     await expect(chat.userMessages().filter({ hasText: "works after a cancel" })).toHaveCount(1);
   });

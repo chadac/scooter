@@ -1,5 +1,5 @@
 /**
- * Tier 2: subagents share one sandbox pod, so several agent-host bridges exec concurrently
+ * Tier 2: subagents share one workspace pod, so several agent-host bridges exec concurrently
  * into the same pod.
  *
  * A subagent reuses its parent's SandboxRef. This drives the production exec path with two
@@ -22,7 +22,7 @@ const IMAGE = process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest";
 
 const sh = (script: string) => ({ command: "bash", args: ["-c", script] });
 
-maybe("subagents share one pod — concurrent exec into a shared sandbox", () => {
+maybe("subagents share one pod — concurrent exec into a shared workspace", () => {
   let cluster: Cluster;
   let provisioner: WorkspaceProvisioner;
   let ref: SandboxRef;

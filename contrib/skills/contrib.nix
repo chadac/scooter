@@ -1,4 +1,4 @@
-# skills' declaration: skill sources from Settings, installed into each sandbox.
+# skills' declaration: skill sources from Settings, installed into each workspace.
 {
   contribs.skills = {
     src = ./.;

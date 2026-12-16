@@ -210,7 +210,7 @@ describe("workspaceManifest(overlay)", () => {
     expect(env.BROKER_URL).toMatch(/^http:\/\/agent-broker/);
   });
 
-  it("cannot re-enable host users or privilege on a user-namespaced sandbox", () => {
+  it("cannot re-enable host users or privilege on a user-namespaced workspace", () => {
     const m = confinedManifest({
       spec: {
         podTemplate: {

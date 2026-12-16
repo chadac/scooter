@@ -1,6 +1,6 @@
-# k8s's sandbox half: kubectl and helm (nix-stubs shims), and ~/.kube/config rendered
+# k8s's workspace half: kubectl and helm (nix-stubs shims), and ~/.kube/config rendered
 # at boot from the deployment's kubeconfig ConfigMap. Its clusters are forge-proxy
-# hosts holding a placeholder token, so the sandbox holds no credential.
+# hosts holding a placeholder token, so the workspace holds no credential.
 { config, pkgs, lib, ... }:
 let
   home = config.programs.scooterCarryOver.home;

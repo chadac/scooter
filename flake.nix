@@ -1,8 +1,8 @@
 {
-  description = "Nix-powered agent sandbox platform layered over the Kubernetes agent-sandbox controller";
+  description = "Nix-powered agent workspace platform layered over the Kubernetes agent-sandbox controller";
 
   inputs = {
-    # The single nixpkgs both the platform and sandbox build from.
+    # The single nixpkgs both the platform and workspace build from.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
     nix2container = {
@@ -152,7 +152,7 @@
             (lib.mapAttrsToList (name: path: { inherit name path; })
               contribsWithExamples.all);
 
-          # The sandbox image, with the shipped build's inputs unless overridden.
+          # The workspace image, with the shipped build's inputs unless overridden.
           # Stub sets follow the contribs, so each test gets matching pkgs.
           workspacePkgsFor = deploymentModules: import build.config.buildPkgs.path {
             inherit system;
@@ -179,8 +179,8 @@
           });
           # `nix build .#platform-manifests-k3d`
           platformK3d = mkTestPlatform (lib.recursiveUpdate (mkTestPlatformConfig k3dRegistry) {
-            # The warm overlay pool, so e2e-full runs every sandbox through /reserve.
-            # One warm volume at a time, since each warm Job is a full sandbox boot.
+            # The warm overlay pool, so e2e-full runs every workspace through /reserve.
+            # One warm volume at a time, since each warm Job is a full workspace boot.
             warmStore = {
               enable = true;
               minWarm = 1;
@@ -234,7 +234,7 @@
             buildable = lib.foldl' (acc: r: acc // buildableImages r.config.scooter.images) { } (lib.attrValues localRenders);
           };
 
-          # Tier-1-style config-correctness tests for the dev-environment sandbox
+          # Tier-1-style config-correctness tests for the dev-environment workspace
           devEnvTests =
             if pkgs.stdenv.isLinux
             then import ./nixos-tests {
@@ -248,7 +248,7 @@
             }
             else { };
 
-          # The contrib sandbox surface, without building an image
+          # The contrib workspace surface, without building an image
           contribSandbox =
             let
               # What this repo ships first; a fixture layers on top.
@@ -355,7 +355,7 @@
             # The Notebook is marimo itself, listed; the chat is in its sidebar, not a page around it.
             assert notebookCfg.displayName == "Notebook" && notebookCfg.visibleInMenu && !notebookCfg.stripBasePath;
             assert !(shipped.nixos.config.webServices ? marimo) || !shipped.nixos.config.webServices.marimo.enable;
-            # commits switches on the git-identity poller in the sandbox.
+            # commits switches on the git-identity poller in the workspace.
             assert builtins.elem "contrib/commits/workspace.nix" (derive [ ]).treeRelative;
             assert shipped.nixos.config.programs.scooterGitIdentity.enable;
             # skills ships the scooter-skills CLI its skill provider runs.
@@ -401,7 +401,7 @@
               # Both halves are in the baked list.
               ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/aws/workspace.nix")) | any' ${listFile} >/dev/null
               ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/echo/workspace.nix")) | any' ${listFile} >/dev/null
-              # aws's sandbox half embeds the CLI source from its own tree.
+              # aws's workspace half embeds the CLI source from its own tree.
               test -f ${tree}/contrib/aws/scooter_contrib_aws/cli.py
 
               # A skill directory is installed whole, and baked into the tree with the
@@ -444,7 +444,7 @@
             };
           };
 
-          # Outputs needing the Linux-only sandbox image or claude-code.
+          # Outputs needing the Linux-only workspace image or claude-code.
           linuxOnlyPackages = [
             "default" "workspace-os-image" "sandbox-os-image" "example-manifests" "ghcr-image-refs"
             "k3d-ci-deps" "k3d-image-refs" "platform-manifests-ghcr"
@@ -461,7 +461,7 @@
           legacyPackages.mkScooterTask = build.config.mkScooterTask;
 
           packages = lib.removeAttrs {
-            # The NixOS systemd-PID-1 sandbox image.
+            # The NixOS systemd-PID-1 workspace image.
             default = builtImages.agent-workspace-os.package;
 
             # `nix build .#options-doc` -> the scooter.* option reference as JSON
@@ -537,7 +537,7 @@
             contrib-snowflake = contribs.packages.snowflake.broker;
             contrib-spinnaker = contribs.packages.spinnaker.broker;
             # files' broker half is the annotation store; its build carries the whole
-            # suite, the sandbox viewer's stdlib tests included, as check inputs.
+            # suite, the workspace viewer's stdlib tests included, as check inputs.
             contrib-commits = contribs.packages.commits.broker;
             contrib-files = contribs.packages.files.broker;
             contrib-handoff = contribs.packages.handoff.broker;
@@ -574,7 +574,7 @@
             # The broker tools (agent-broker)
             broker-tools = p.scooter-broker-tools;
 
-            # nix build .#forge-shim  ->  the sandbox's local forge proxy shim (runs go test)
+            # nix build .#forge-shim  ->  the workspace's local forge proxy shim (runs go test)
             forge-shim = p.scooter-forge-shim;
             # nix build .#scooter-review -> contrib/web-review's proxy, shell and CLI (runs go test)
             scooter-review = p.scooter-review;

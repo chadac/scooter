@@ -10,7 +10,7 @@
     { "name": "playwright", "kind": "nixpkgs", "spec": "playwright-mcp", "description": "Browser automation, browsers included" },
     { "name": "chrome-devtools", "kind": "npm", "spec": "chrome-devtools-mcp", "description": "Drive and debug a live Chrome" },
     { "name": "context7", "kind": "npm", "spec": "@upstash/context7-mcp", "description": "Up-to-date library documentation lookup" },
-    { "name": "kubernetes", "kind": "npm", "spec": "mcp-server-kubernetes", "description": "kubectl against the sandbox kubeconfig" },
+    { "name": "kubernetes", "kind": "npm", "spec": "mcp-server-kubernetes", "description": "kubectl against the workspace kubeconfig" },
     { "name": "youtube-transcript", "kind": "npm", "spec": "@kimtaeyoon83/mcp-server-youtube-transcript", "description": "Fetch YouTube video transcripts" },
     { "name": "markitdown", "kind": "pypi", "spec": "markitdown-mcp", "description": "Convert pdf, docx, pptx and more to markdown" },
     { "name": "pandoc", "kind": "pypi", "spec": "mcp-pandoc", "description": "Document format conversion via pandoc" },

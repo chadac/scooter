@@ -28,10 +28,10 @@ export type SdkStreamEvent =
   | { type: "content_block_delta"; delta: { type: "thinking_delta"; thinking: string } }
   | { type: string; [k: string]: unknown };
 
-/** The tool-name prefix of the in-process sandbox MCP server; must match createWorkspaceMcpServer's name. */
+/** The tool-name prefix of the in-process workspace MCP server; must match createWorkspaceMcpServer's name. */
 export const WORKSPACE_MCP_PREFIX = "mcp__workspace__";
 
-/** Human title for a sandbox tool_use, without the mcp__workspace__ prefix. */
+/** Human title for a workspace tool_use, without the mcp__workspace__ prefix. */
 function toolTitle(name: string): string {
   return name.startsWith(WORKSPACE_MCP_PREFIX) ? name.slice(WORKSPACE_MCP_PREFIX.length) : name;
 }

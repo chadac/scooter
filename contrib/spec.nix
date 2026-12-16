@@ -1,5 +1,5 @@
 # The contrib schema, lib-only because it is imported by the package build, the
-# sandbox image and the kubenix platform, and only the first has a `pkgs`.
+# workspace image and the kubenix platform, and only the first has a `pkgs`.
 { lib, ... }:
 
 {

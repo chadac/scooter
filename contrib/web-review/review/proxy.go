@@ -211,7 +211,7 @@ func (a *App) upstreamDown(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusBadGateway)
 	fmt.Fprintf(w, waitingPage, "Waiting for the dev server",
-		fmt.Sprintf("<p>Nothing answers on port <code>%d</code> in the sandbox yet (%s). This page retries on its own.</p>",
+		fmt.Sprintf("<p>Nothing answers on port <code>%d</code> in the workspace yet (%s). This page retries on its own.</p>",
 			t.Port, html.EscapeString(err.Error()))+
 			ifLogs(unit, logs))
 }

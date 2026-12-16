@@ -60,7 +60,7 @@ def test_user_whoami_returns_the_relayed_user():
 
 
 def test_user_whoami_refuses_a_workspace():
-    """A sandbox's own header names nobody: the core never sets relayed_user for it."""
+    """A workspace's own header names nobody: the core never sets relayed_user for it."""
     from scooter_broker_lib.types import Identity
 
     ident = Identity(conversation_id="c1", namespace="ns", service_account="sandbox-c1")

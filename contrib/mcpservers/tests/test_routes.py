@@ -1,4 +1,4 @@
-"""Only the relay manages servers; a sandbox reads its owner's enabled ones."""
+"""Only the relay manages servers; a workspace reads its owner's enabled ones."""
 
 from __future__ import annotations
 

@@ -28,7 +28,7 @@ describe("ServiceRows", () => {
     expect(html).toContain('data-running="false"');
   });
 
-  it("warns on a service that declares more than the sandbox caps at", () => {
+  it("warns on a service that declares more than the workspace caps at", () => {
     const html = renderToStaticMarkup(
       createElement(ServiceRows, {
         services: [
@@ -38,7 +38,7 @@ describe("ServiceRows", () => {
             url: "/c/x/marimo/",
             running: false,
             fitShort: "Needs 8Gi memory",
-            fit: "marimo declares it needs 8Gi memory (this sandbox caps at 4Gi). It will still start, but may be throttled or OOM-killed — consider a larger sandbox size.",
+            fit: "marimo declares it needs 8Gi memory (this workspace caps at 4Gi). It will still start, but may be throttled or OOM-killed — consider a larger workspace size.",
           },
         ],
         starting: {},

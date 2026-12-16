@@ -30,7 +30,7 @@ describe("useAgentImage", () => {
     expect(remoteImageConsent.has(src)).toBe(true);
   });
 
-  it("blocks sandbox paths, svg and other schemes", () => {
+  it("blocks workspace paths, svg and other schemes", () => {
     for (const src of ["/workspace/a.png", "https://x.io/a.svg", "javascript:alert(1)", "data:image/svg+xml;base64,AA", undefined]) {
       expect(seen(src).status).toBe("blocked");
     }

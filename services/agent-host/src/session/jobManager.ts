@@ -1,6 +1,6 @@
 /**
  * Background-job orchestrator, running in the agent-host outside the pod. A job is a
- * process detached inside the sandbox pod with its command, combined stdout+stderr, exit
+ * process detached inside the workspace pod with its command, combined stdout+stderr, exit
  * code and pid captured to files under JOBS_DIR on the workspace PVC, which the
  * agent-host reads on demand via one-shot exec. A per-conversation registry (Postgres)
  * records which jobs exist, and a completion watcher (pollCompletions) announces each
@@ -34,9 +34,9 @@ export interface JobStatus {
   /** The job's process is gone with no status file (killed before it could record an exit), so the
    *  exit code is a guess and the log stops wherever the process was. */
   died?: boolean;
-  /** The kernel OOM-killed a sandbox process while the job ran. */
+  /** The kernel OOM-killed a workspace process while the job ran. */
   oomKilled?: boolean;
-  /** The sandbox memory limit, e.g. "4096Mi"; set only with oomKilled. */
+  /** The workspace memory limit, e.g. "4096Mi"; set only with oomKilled. */
   memoryLimit?: string;
   /** Cleaned log window, at most maxOutputBytes. */
   output: string;
@@ -56,7 +56,7 @@ export interface StartResult {
 }
 
 export interface JobManager {
-  /** Launch `command` detached in the conversation's sandbox and return its jobId without waiting. */
+  /** Launch `command` detached in the conversation's workspace and return its jobId without waiting. */
   start(id: SessionId, command: string): Promise<StartResult>;
   /** Read a job's current state from its in-pod files. */
   check(id: SessionId, jobId: string, opts?: CheckOptions): Promise<JobStatus>;
@@ -104,7 +104,7 @@ export interface JobManagerDeps {
   registry: JobRegistry;
   /** The in-pod jobs dir (on the workspace PVC). Default JOBS_DIR. */
   jobsDir?: string;
-  /** The sandbox cgroup mount read for OOM kills; default CGROUP_ROOT. */
+  /** The workspace cgroup mount read for OOM kills; default CGROUP_ROOT. */
   cgroupRoot?: string;
   /** Container OOM-killed since `since`? Its memory limit, else null. */
   containerOom?: (id: SessionId, since: Date) => Promise<{ limit?: string } | null>;

@@ -5,7 +5,7 @@ A deterministic ACP *agent* used by Tier 2/3 tests instead of real Goose.
 Two forms:
 - **In-process** (`agent-host/test/fakes/fakeAcpAgent.ts`) — for Tier 1.
 - **In-pod** (this dir) — a small `goose acp`-compatible stdio binary baked into
-  a sandbox-image variant, so the agent-host can spawn it and cluster/E2E tests
+  a workspace-image variant, so the agent-host can spawn it and cluster/E2E tests
   stay key-free and reproducible.
 
 The script is selected via env / query param (e.g. `?script=permission`) so E2E
@@ -18,4 +18,4 @@ program (any language) honoring the ACP agent methods and emitting scripted
 
     pkgs.callPackage ./fake-acp-agent { }  ->  bin/fake-acp-agent
 
-and a sandbox-image variant that uses it as the spawned ACP agent.
+and a workspace-image variant that uses it as the spawned ACP agent.

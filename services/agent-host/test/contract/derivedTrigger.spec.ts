@@ -25,7 +25,7 @@ describe("humanTriggerFromLog", () => {
   it("the LATEST direct trigger wins: a scheduler prompt after a UI one is not human", () => {
     expect(humanTriggerFromLog([user("u1"), sys("scheduler"), sys("background job")])).toBe(false);
   });
-  it("a sandbox's own message after a UI prompt is not human", () => {
+  it("a workspace's own message after a UI prompt is not human", () => {
     expect(humanTriggerFromLog([user("u1"), sys(WORKSPACE_SOURCE), sys("resume")])).toBe(false);
   });
   it("a log with no direct trigger fails closed", () => {

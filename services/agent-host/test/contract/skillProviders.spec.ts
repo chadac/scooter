@@ -1,4 +1,4 @@
-/** Skill providers: sandbox commands whose skills fill gaps. */
+/** Skill providers: workspace commands whose skills fill gaps. */
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -48,7 +48,7 @@ describe("frontmatter as published skills write it", () => {
 });
 
 describe("providedSkill", () => {
-  it("names the sandbox directory after the frontmatter, so relative paths resolve there", () => {
+  it("names the workspace directory after the frontmatter, so relative paths resolve there", () => {
     const s = providedSkill(file("pdf"));
     expect(s.description).toBe("Use for pdf.");
     const rendered = renderSkillFile(s);
@@ -180,7 +180,7 @@ describe("skill provider registry", () => {
     expect((await registry.skills("c1")).map((f) => f.name)).toEqual(["pdf"]);
   });
 
-  it("stops asking a sandbox that lacks the provider's command", async () => {
+  it("stops asking a workspace that lacks the provider's command", async () => {
     const { registry, calls } = fakePod([provider("p")], {
       "provide p": async () => ({ stdout: "", stderr: "not found", exitCode: 127 }),
     });
@@ -189,7 +189,7 @@ describe("skill provider registry", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("answers none without a sandbox, running nothing", async () => {
+  it("answers none without a workspace, running nothing", async () => {
     const calls: unknown[] = [];
     const registry = createSkillProviderRegistry({
       providers: [provider("p")],

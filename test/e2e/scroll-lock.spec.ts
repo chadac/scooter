@@ -16,7 +16,7 @@ const AT_BOTTOM_PX = 40;
 async function fillUntilScrollable(chat: Chat, minScroll = 400): Promise<number> {
   let scrollable = 0;
   for (let i = 0; i < 12 && scrollable < minScroll; i++) {
-    // On the full target every turn execs in a real sandbox and the first one waits for a cold pod.
+    // On the full target every turn execs in a real workspace and the first one waits for a cold pod.
     await chat.sendTurn(
       `turn number ${i} — please review something moderately long so the thread grows`,
       90_000,
@@ -27,7 +27,7 @@ async function fillUntilScrollable(chat: Chat, minScroll = 400): Promise<number>
 }
 
 test.describe("conversation scroll-lock", () => {
-  // fillUntilScrollable sends up to 12 turns, each a real sandbox exec on the full target.
+  // fillUntilScrollable sends up to 12 turns, each a real workspace exec on the full target.
   test.setTimeout(360_000);
 
   test("auto-follows new turns to the bottom", async ({ chat }) => {

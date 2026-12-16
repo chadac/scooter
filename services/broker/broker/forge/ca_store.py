@@ -1,10 +1,10 @@
-"""Where the forge CA lives: its key in a Secret only the broker reads, its public half in a ConfigMap sandboxes mount.
+"""Where the forge CA lives: its key in a Secret only the broker reads, its public half in a ConfigMap workspaces mount.
 
 Every broker replica must sign with the same CAs, so the first replica creates them
 and the rest adopt them; the resourceVersion-guarded replace lets exactly one replica win.
 Each CA is name-constrained to the hosts it was minted for and never changes, so a
-running sandbox's trust stays valid. A new host (a new GHES or self-hosted GitLab)
-gets a CA of its own that sandboxes trust from their next start; a CA none of whose
+running workspace's trust stays valid. A new host (a new GHES or self-hosted GitLab)
+gets a CA of its own that workspaces trust from their next start; a CA none of whose
 hosts are wanted any more is dropped.
 """
 
@@ -94,7 +94,7 @@ def load_or_create_cas(core: client.CoreV1Api, namespace: str, hosts: list[str])
 
 
 def _publish(core: client.CoreV1Api, namespace: str, cas: list[CaMaterial], hosts: list[str]) -> None:
-    """Write the public certs and the intercepted hosts where sandboxes mount them; never the keys."""
+    """Write the public certs and the intercepted hosts where workspaces mount them; never the keys."""
     data = {"ca.crt": "".join(ca.cert_pem.decode() for ca in cas), "hosts": "\n".join(hosts) + "\n"}
     body = client.V1ConfigMap(
         metadata=client.V1ObjectMeta(

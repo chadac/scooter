@@ -1,4 +1,4 @@
-# commits' sandbox half: switches on the git-identity poller.
+# commits' workspace half: switches on the git-identity poller.
 { lib, ... }:
 
 {

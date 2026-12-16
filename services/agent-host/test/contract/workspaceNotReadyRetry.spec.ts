@@ -1,4 +1,4 @@
-// A never-ready sandbox fails a run once, without retries.
+// A never-ready workspace fails a run once, without retries.
 
 import { describe, it, expect } from "vitest";
 
@@ -34,8 +34,8 @@ async function wedgedRun(workspaceNotReady?: () => string | undefined) {
   return events;
 }
 
-describe("a run on a never-ready sandbox", () => {
-  it("is not retried, and says the sandbox is not ready and why", async () => {
+describe("a run on a never-ready workspace", () => {
+  it("is not retried, and says the workspace is not ready and why", async () => {
     const events = await wedgedRun(() => "pod Pending (ContainerCreating); FailedAttachVolume x3: attach timed out");
 
     expect(events.filter((e) => e.type === "RUN_STARTED")).toHaveLength(1);
@@ -45,7 +45,7 @@ describe("a run on a never-ready sandbox", () => {
     expect(last.message).toContain("FailedAttachVolume x3: attach timed out");
   });
 
-  it("is still retried while the sandbox's pod wait hasn't failed", async () => {
+  it("is still retried while the workspace's pod wait hasn't failed", async () => {
     const events = await wedgedRun(() => undefined);
 
     expect(events.filter((e) => e.type === "RUN_RETRYING")).toHaveLength(2);

@@ -13,7 +13,7 @@ const MAX_CONTRIB_DATA_BYTES = 64 * 1024;
 
 export interface StateStreamDeps {
   hub: StateHub;
-  /** Conversation id or sandbox key to conversation id, hydrating if absent. */
+  /** Conversation id or workspace key to conversation id, hydrating if absent. */
   resolve(id: string): Promise<string | null>;
   fromService(req: IncomingMessage): Promise<boolean>;
 }

@@ -1,6 +1,6 @@
 /**
  * OpenTelemetry metrics for the agent-host over OTLP: operational metrics (run
- * count and duration by model and outcome, sandbox gauges, errors) and cost/usage
+ * count and duration by model and outcome, workspace gauges, errors) and cost/usage
  * metrics (per-run token counts from goose's session DB via gooseUsage.ts and the
  * derived USD cost via pricing.ts). Configured by the standard OTEL_EXPORTER_OTLP_*
  * env vars plus an on/off flag; when disabled, createMetrics() returns a no-op sink
@@ -35,7 +35,7 @@ export interface MetricsSink {
     ownerEmail?: string | null;
   }): void;
 
-  /** Observed sandbox population (emitted from the idle sweep / provisioner). */
+  /** Observed workspace population (emitted from the idle sweep / provisioner). */
   setWorkspaceCounts(counts: { running: number; suspended: number }): void;
 
   /** A broker request passed through (provider + outcome), if wired. */

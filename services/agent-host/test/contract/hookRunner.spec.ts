@@ -115,7 +115,7 @@ describe("merge", () => {
 });
 
 describe("createHookRunner", () => {
-  it("runs matching hooks in the sandbox with the event JSON on stdin", async () => {
+  it("runs matching hooks in the workspace with the event JSON on stdin", async () => {
     const { exec, calls } = fakeExec(() => ok());
     const runner = createHookRunner({
       exec,
@@ -224,7 +224,7 @@ describe("hook preconditions (when)", () => {
   });
 });
 
-describe("hooks on a cold sandbox pod", () => {
+describe("hooks on a cold workspace pod", () => {
   const ctx = (text: string) => ok(JSON.stringify({ hookSpecificOutput: { additionalContext: text } }));
 
   it("skips optional pre-prompt hooks without an exec, keeping required ones", async () => {

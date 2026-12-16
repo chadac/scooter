@@ -7,7 +7,7 @@ function check(res: Response, what: string): void {
   if (!res.ok || !res.body) throw new Error(`${what}: ${res.status}`);
 }
 
-/** The conversation-router's sandbox self-access API, authenticated as this pod (see conversation-router/selfaccess.go). */
+/** The conversation-router's workspace self-access API, authenticated as this pod (see conversation-router/selfaccess.go). */
 export function routerApi(baseUrl: string, conversationId: string, tokenPath?: string): SessionsApi {
   const root = `${baseUrl.replace(/\/$/, "")}/conversations/`;
   const urlOf = (id: string) => root + encodeURIComponent(id);

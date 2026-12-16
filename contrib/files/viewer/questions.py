@@ -6,7 +6,7 @@ viewer only finds them; answers are stored as annotations and the agent is what 
 a decision back into the prose.
 
 Scanning is deliberately line-based rather than a markdown parse: the viewer ships in
-the sandbox image, where the pinned browser renderer is the only markdown implementation
+the workspace image, where the pinned browser renderer is the only markdown implementation
 and it runs in the page, not here.
 """
 

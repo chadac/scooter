@@ -1,4 +1,4 @@
-# mcpservers' declaration: MCP servers listed in Settings, started in each sandbox.
+# mcpservers' declaration: MCP servers listed in Settings, started in each workspace.
 {
   contribs.mcpservers = {
     src = ./.;

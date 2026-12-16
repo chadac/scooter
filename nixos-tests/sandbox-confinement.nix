@@ -1,4 +1,4 @@
-# Default-config sandboxes are user-namespaced and unprivileged (no VM).
+# Default-config workspaces are user-namespaced and unprivileged (no VM).
 
 { pkgs, lib, agentHost, platform }:
 
@@ -35,14 +35,14 @@ let
     assertConfined("provisioner", m.spec.podTemplate.spec);
     assertConfined("mkConversation", JSON.parse(readFileSync("${fallback}", "utf8")).spec.podTemplate.spec);
 
-    // agent-host must refuse an unconfined sandbox without the waiver.
+    // agent-host must refuse an unconfined workspace without the waiver.
     const refused = await checkWorkspaceConfinement({
       userNamespace: false,
       allowUnconfined: false,
       serverVersion: async () => ({ major: "1", minor: "35" }),
     }).then(() => false, () => true);
-    if (!refused) fail("agent-host accepted an unconfined sandbox");
-    console.log("agent-host: refuses an unconfined sandbox");
+    if (!refused) fail("agent-host accepted an unconfined workspace");
+    console.log("agent-host: refuses an unconfined workspace");
   '';
 in
 pkgs.runCommand "sandbox-confinement"

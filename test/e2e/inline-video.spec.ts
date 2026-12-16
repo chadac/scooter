@@ -1,7 +1,7 @@
 /**
  * E2E for show_video: a tool result carrying a video ref renders a playable <video> in the
  * thread. The fake agent's `~video` directive emits the result; this spec serves the clip,
- * honouring Range, since the fake stack has no sandbox to store one from.
+ * honouring Range, since the fake stack has no workspace to store one from.
  */
 
 import { readFileSync } from "node:fs";
