@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
-from scooter_broker_lib import commit_identity
-from scooter_broker_lib.commit_identity import Person
 from scooter_broker_lib.owner import ConversationAccess
 from scooter_broker_lib.permissions import Permissions
 from scooter_broker_lib.types import Identity, Provider
@@ -19,6 +18,7 @@ from scooter_contrib_otterwiki.wiki_proxy import WikiProxy
 
 PRIVATE = ConversationAccess(owner="chadac", visibility="private", author_users=("chadac",))
 SHARED = ConversationAccess(owner="chadac", visibility="shared", author_users=("chadac",))
+TAINTED = ConversationAccess(owner="chadac", visibility="private", author_users=("chadac", None))
 API = "/-/api/v1"
 # As contrib.nix renders them.
 POLICY = {
@@ -33,8 +33,11 @@ POLICY = {
         "delete": {"tools": ["wiki_delete"], "match": [{"method": "DELETE", "path": f"{API}/pages/**"}]},
         "push": {"match": [{"kind": "git", "method": "POST", "git": {"service": "receive-pack"}}]},
     },
-    "rules": {"read": "allow", "write": "allow", "rename": "ask", "delete": "ask", "push": "ask"},
+    "rules": {"read": {"effect": "allow", "requires": []}, "write": "allow", "rename": "ask", "delete": "ask", "push": "ask"},
+    "defaultRequires": ["untainted"],
 }
+# A deployment letting any conversation write: `rules.write = { effect = "allow"; requires = [ ]; }`.
+OPEN = {**POLICY, "rules": {**POLICY["rules"], "write": {"effect": "allow", "requires": []}}}
 
 
 class FakeOwners:
@@ -43,16 +46,6 @@ class FakeOwners:
 
     async def access(self, conversation_id: str) -> ConversationAccess | None:
         return self.found
-
-
-@pytest.fixture(autouse=True)
-def identity_of_chad():
-    async def chosen(user: str) -> Person | None:
-        return Person("Chad", "chad@example.com") if user == "chadac" else None
-
-    commit_identity.provide_chosen(chosen)
-    yield
-    commit_identity.provide_chosen(None)
 
 
 class Wiki401:
@@ -68,7 +61,7 @@ class Wiki401:
         return httpx.Response(self.status, content=b"ok", headers={**headers, "set-cookie": "session=owner"})
 
 
-def _client(access: ConversationAccess | None, wiki: Wiki401) -> httpx.AsyncClient:
+def _client(access: ConversationAccess | None, wiki: Wiki401, policy: dict = POLICY) -> httpx.AsyncClient:
     owners = FakeOwners(access)
     proxy = WikiProxy(
         upstream="http://otterwiki.wiki.svc:8080",
@@ -76,7 +69,7 @@ def _client(access: ConversationAccess | None, wiki: Wiki401) -> httpx.AsyncClie
         transport=httpx.MockTransport(wiki),
     )
     provider = Provider(name="otterwiki", transports=[proxy])
-    provider.forge_policy = replace(Permissions.from_json("otterwiki", POLICY), owners=owners)
+    provider.forge_policy = replace(Permissions.from_json("otterwiki", policy), owners=owners)
 
     async def authed() -> Identity:
         return Identity(conversation_id="conv-1", namespace="ns", service_account="sa")
@@ -86,7 +79,7 @@ def _client(access: ConversationAccess | None, wiki: Wiki401) -> httpx.AsyncClie
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://broker")
 
 
-async def test_read_carries_the_owner_and_drops_forged_identity():
+async def test_read_in_a_shared_conversation_acts_as_the_bot_and_drops_forged_identity():
     wiki = Wiki401()
     async with _client(SHARED, wiki) as c:
         r = await c.get(f"/otterwiki{API}/pages/Home", headers={
@@ -94,23 +87,47 @@ async def test_read_carries_the_owner_and_drops_forged_identity():
         })
     assert r.status_code == 200 and "set-cookie" not in r.headers
     sent = wiki.seen[0].headers
-    assert sent["x-forwarded-user"] == "chadac" and sent["x-forwarded-email"] == "chad@example.com"
+    assert sent["x-forwarded-user"] == "scooter" and sent["x-forwarded-email"] == "bot@example.com"
     assert API_HEADER.lower() not in sent and "cookie" not in sent
 
 
-async def test_page_write_in_the_owners_private_conversation():
+@pytest.mark.parametrize("policy", [POLICY, OPEN])
+async def test_page_write_in_the_owners_private_conversation_acts_as_the_owner(policy):
     wiki = Wiki401()
-    async with _client(PRIVATE, wiki) as c:
+    async with _client(PRIVATE, wiki, policy) as c:
         r = await c.put(f"/otterwiki{API}/pages/Designs/X", json={"content": "x"})
-    assert r.status_code == 200 and wiki.seen[0].headers[API_HEADER] == "1"
+    sent = wiki.seen[0].headers
+    assert r.status_code == 200 and sent[API_HEADER] == "1"
+    assert sent["x-forwarded-user"] == "chadac" and sent["x-forwarded-email"] == "chad@example.com"
 
 
-async def test_page_write_refused_in_a_shared_conversation():
+@pytest.mark.parametrize("access,remedy", [(SHARED, "make_conversation_private"), (TAINTED, "request_untaint")])
+async def test_page_write_refused_by_default_outside_the_owners_private_conversation(access, remedy):
     wiki = Wiki401()
-    async with _client(SHARED, wiki) as c:
+    async with _client(access, wiki) as c:
         r = await c.put(f"/otterwiki{API}/pages/Designs/X", json={"content": "x"})
-    assert r.status_code == 403 and "private conversation" in r.json()["message"]
+    assert r.status_code == 403 and remedy in r.json()["message"]
     assert wiki.seen == []
+
+
+@pytest.mark.parametrize("access", [SHARED, TAINTED])
+async def test_open_page_write_acts_as_the_bot(access):
+    wiki = Wiki401()
+    async with _client(access, wiki, OPEN) as c:
+        r = await c.put(f"/otterwiki{API}/pages/Designs/X", json={"content": "x", "message": "Add X\n\nScooter-Conversation: c"})
+    sent = wiki.seen[0].headers
+    assert r.status_code == 200 and sent[API_HEADER] == "1"
+    assert sent["x-forwarded-user"] == "scooter" and sent["x-forwarded-email"] == "bot@example.com"
+    assert json.loads(wiki.seen[0].content)["message"] == (
+        "Add X\n\nScooter-Conversation: c\nCo-authored-by: Chad <chad@example.com>"
+    )
+
+
+async def test_open_page_write_refused_without_a_bot_identity(no_bot):
+    wiki = Wiki401()
+    async with _client(SHARED, wiki, OPEN) as c:
+        r = await c.put(f"/otterwiki{API}/pages/Designs/X", json={"content": "x"})
+    assert r.status_code == 403 and "bot" in r.json()["message"] and wiki.seen == []
 
 
 @pytest.mark.parametrize("method,path", [
@@ -130,9 +147,10 @@ async def test_clone_and_pull_run(method, path):
     ("POST", f"{API}/pages/A/rename"),
     ("DELETE", f"{API}/pages/A"),
 ])
-async def test_push_rename_and_delete_ask_first(method, path):
+@pytest.mark.parametrize("policy", [POLICY, OPEN])
+async def test_push_rename_and_delete_ask_first(method, path, policy):
     wiki = Wiki401()
-    async with _client(PRIVATE, wiki) as c:
+    async with _client(PRIVATE, wiki, policy) as c:
         r = await c.request(method, f"/otterwiki{path}")
     # No approvals in this test, so asking ends in a refusal.
     assert r.status_code == 403 and "approval" in r.json()["message"]
@@ -152,3 +170,18 @@ async def test_wiki_401_becomes_a_403_naming_the_permission():
         r = await c.get("/otterwiki/.git/info/refs?service=git-receive-pack")
     assert r.status_code == 403 and "www-authenticate" not in r.headers
     assert "UPLOAD" in r.json()["message"]
+    assert "scooter" in r.json()["message"]
+
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/.git/git-receive-pack"),
+    ("POST", f"{API}/pages/A/rename"),
+    ("DELETE", f"{API}/pages/A"),
+])
+async def test_open_writes_leave_push_rename_and_delete_to_the_owners_private_conversation(method, path):
+    wiki = Wiki401()
+    async with _client(SHARED, wiki, OPEN) as c:
+        r = await c.request(method, f"/otterwiki{path}")
+    assert r.status_code == 403 and "make_conversation_private" in r.json()["message"]
+    assert wiki.seen == []

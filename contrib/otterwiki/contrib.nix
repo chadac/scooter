@@ -49,6 +49,17 @@ in
         description = "The wiki's name, shown in its header and page titles.";
       };
 
+      botUser = lib.mkOption {
+        type = lib.types.str;
+        default = "scooter";
+        description = ''
+          The wiki user id agents act as outside their owner's untainted private
+          conversation, where edits are authored as the deployment's bot and credit the
+          owner as co-author. Put it in `editors` for those writes, and in `readers` or
+          `editors` for those reads; `permissions` decides which conversations may write.
+        '';
+      };
+
       readers = users "may read the wiki";
       editors = users "may read, edit and upload attachments";
       admins = users "may change the wiki's settings";
@@ -144,6 +155,7 @@ in
           OTTERWIKI_PUBLIC_URL = lib.optionalString (config.host != "") "https://${config.host}";
           OTTERWIKI_USER_HEADER = config.headers.user;
           OTTERWIKI_EMAIL_HEADER = config.headers.email;
+          OTTERWIKI_BOT_USER = config.botUser;
         };
       };
 
@@ -151,6 +163,8 @@ in
 
       # A deployment may tighten these, never loosen them.
       permissions = {
+        # Changes need the owner's untainted private conversation unless a rule says otherwise.
+        defaultRequires = lib.mkDefault [ "untainted" ];
         capabilities = let api = "/-/api/v1"; in {
           read = {
             description = "Search, list and read wiki pages and their history, or clone and pull it with git.";
@@ -182,7 +196,7 @@ in
           };
         };
         rules = {
-          read = lib.mkDefault "allow";
+          read = lib.mkDefault { effect = "allow"; requires = [ ]; };
           write = lib.mkDefault "allow";
           rename = lib.mkDefault "ask";
           delete = lib.mkDefault "ask";

@@ -12,3 +12,5 @@ class OtterwikiSettings(ScooterBaseSettings):
     otterwiki_public_url: str = ""
     otterwiki_user_header: str = "x-forwarded-user"
     otterwiki_email_header: str = "x-forwarded-email"
+    # The wiki user the bot acts as outside the owner's private conversation.
+    otterwiki_bot_user: str = "scooter"

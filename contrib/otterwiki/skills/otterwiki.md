@@ -1,8 +1,14 @@
 # The wiki: reading and writing pages
 
 The deployment has a shared wiki (An Otter Wiki) where people keep notes and
-finished designs. The `wiki_*` tools reach it as the conversation's owner, so you
-see what they can see, and your edits are commits authored as them.
+finished designs. Who the `wiki_*` tools act as depends on the conversation:
+
+- In the owner's private conversation that nobody else has written in, they act
+  as the owner. You see what the owner can see, and your edits are commits
+  authored as them.
+- Anywhere else (a shared conversation, or one someone else wrote in), they act
+  as the deployment's bot. You see what the bot's wiki user can see, and your
+  edits are authored by the bot, with a `Co-authored-by:` line naming the owner.
 
 **Reading** works in any conversation:
 
@@ -12,9 +18,18 @@ see what they can see, and your edits are commits authored as them.
 - `wiki_read` returns a page's Markdown and the revision you read.
 - `wiki_history` and `wiki_changes` show who changed what, and when.
 
-**Writing** works only in the owner's private conversation that nobody else has
-written in, and only if the owner may edit the wiki. Anywhere else the write tools
-return an error saying why; tell the user rather than retrying.
+**Writing** works where two things allow it:
+
+1. The deployment's permission rules. By default every change needs the owner's
+   private conversation that nobody else has written in. A deployment may let
+   other conversations write pages too. Renames, deletes and pushes usually
+   still ask a person first.
+2. The wiki's own roles. Whoever you act as (the owner or the bot) must be one
+   of the wiki's editors.
+
+If either says no, the tool returns an error saying why. The error may tell you
+to call `make_conversation_private` or `request_untaint`; that is the owner's
+decision, so tell the user rather than retrying.
 
 - To create a page, call `wiki_write` with no `base_revision`. It fails if the
   page exists; read it and edit it instead.
@@ -22,7 +37,7 @@ return an error saying why; tell the user rather than retrying.
   `base_revision`. If someone saved in between you get a conflict: read again and
   apply your change on top of theirs. Never overwrite a page you haven't read.
 - Write a short commit message saying what changed, as for a git commit.
-- `wiki_rename` and `wiki_delete` ask a person first. A deleted page stays in the
+- `wiki_rename` and `wiki_delete` usually ask a person first. A deleted page stays in the
   history, so it can be restored.
 
 Page paths are folders and names, like `Designs/Wiki sync`. When you tell the user
@@ -30,7 +45,7 @@ about a page you wrote, send the link the tool gave you.
 
 ## Writing pages as files: `/workspace/wiki/`
 
-In the owner's conversations, `/workspace/wiki/` mirrors the wiki. A Markdown file
+Where you may write pages, `/workspace/wiki/` mirrors the wiki. A Markdown file
 there is published 30 seconds after your last save, at the page with the same
 path: `wiki/Designs/2026-12/Wiki sync.md` becomes `Designs/2026-12/Wiki sync`.
 Images the file links to become attachments, and links to other files under

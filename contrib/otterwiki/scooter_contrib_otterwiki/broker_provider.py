@@ -22,6 +22,7 @@ def otterwiki(ctx: BrokerContext) -> Provider:
         user_header=settings.otterwiki_user_header,
         email_header=settings.otterwiki_email_header,
         public_url=settings.otterwiki_public_url.rstrip("/"),
+        bot_user=settings.otterwiki_bot_user,
     )
     mcp_tools.configure(wiki)
     tools = McpTools(server=mcp_tools.otterwiki_mcp_server(), upstream=f"{url}/-/api/v1" if url else "")
