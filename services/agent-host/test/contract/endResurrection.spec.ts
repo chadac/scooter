@@ -86,7 +86,7 @@ describe("end() vs a concurrent revive", () => {
         "a late saveMeta must not resurrect the row the DELETE removed",
       ).not.toContain(conv.id);
       // A revive that resumed a pod after end()'s destroy must clean it up itself.
-      expect([...live], "the DELETE must leave no sandbox behind").toEqual([]);
+      expect([...live], "the DELETE must leave no workspace behind").toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -26,7 +26,7 @@ in
       default = true;
       description = ''
         Run the bundled dummy ACP agent (GOOSE_BIN=fake) instead of a real model. The cluster and
-        e2e suites need this: they assert on the AG-UI event stream and sandbox behaviour, not on
+        e2e suites need this: they assert on the AG-UI event stream and workspace behaviour, not on
         model output, and a real model would make them slow, costly, and nondeterministic.
       '';
     };
@@ -50,7 +50,7 @@ in
       # e2e signs in with a bare x-auth-user header.
       auth.enforce = lib.mkForce false;
       # Requests must stay something the node can honour, or the scheduler admits every
-      # sandbox a leaking suite creates and the admitted pods starve instead of queueing.
+      # workspace a leaking suite creates and the admitted pods starve instead of queueing.
       # Limits stay real because a tiny memory limit would OOM-kill the systemd pod at boot.
       workspace.resources = lib.mkForce {
         requests = { cpu = "250m"; memory = "256Mi"; };

@@ -10,7 +10,7 @@ Wiki edits come down only when asked: `wiki-sync pull [path...]` fetches the wik
 repository (read-only) and updates the files nobody changed here; where both sides changed it
 keeps the file and prints the diff. `wiki-sync diff [path...]` shows the same without writing.
 
-Standard library only: it runs on the sandbox's plain python3.
+Standard library only: it runs on the workspace's plain python3.
 """
 
 from __future__ import annotations
@@ -536,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
     while not stopping:
         try:
             sync.tick()
-        except Exception:  # a dead loop would stop syncing for the sandbox's life
+        except Exception:  # a dead loop would stop syncing for the workspace's life
             logger.exception("wiki sync pass crashed")
         deadline = time.time() + cfg.interval
         while not stopping and time.time() < deadline:

@@ -25,7 +25,7 @@ const TABS = [
 ];
 
 test.describe("settings page tabs", () => {
-  // The round-trip test opens with a completeTurn, which on the full target funds a sandbox boot.
+  // The round-trip test opens with a completeTurn, which on the full target funds a workspace boot.
   test.setTimeout(120_000);
 
   test("the sidebar link opens /settings and shows every tab", async ({ chat, page }) => {
@@ -133,7 +133,7 @@ test.describe("settings page tabs", () => {
   });
 
   test("leaving settings returns to chat with the app still consistent", async ({ chat, page }) => {
-    // The only test in this file that runs a turn, so the only one that funds a sandbox boot.
+    // The only test in this file that runs a turn, so the only one that funds a workspace boot.
     test.setTimeout(180_000);
     await chat.open();
     await chat.completeTurn("a turn before visiting settings");

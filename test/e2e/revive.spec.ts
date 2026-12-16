@@ -18,7 +18,7 @@ test.describe("conversation persistence (UI)", () => {
     await chat.waitForReply(/dummy agent/i);
 
     // Start a new conversation, then return to the first; this turn funds the second
-    // conversation's sandbox boot on the full target.
+    // conversation's workspace boot on the full target.
     await page.locator('[data-testid="new-session"]').click();
     await chat.send("a different conversation");
     await chat.waitForReply(/dummy agent/i, 100_000);

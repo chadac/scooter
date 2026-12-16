@@ -42,7 +42,7 @@ mkdirSync(join(ws, "src"), { recursive: true });
 // A selection across a hard wrap and inline markup quotes all of it.
 const DOC = `# Review me
 
-The viewer renders a document from the sandbox so that a **reader** can select a
+The viewer renders a document from the workspace so that a **reader** can select a
 passage of it and leave a comment the agent will see on its next turn.
 
 A second paragraph, so that two threads have somewhere different to live.
@@ -624,10 +624,10 @@ fetch("${url}/api/list?path=").then(() => out.push("fetch:ok"), () => out.push("
   );
   check("the thread renders inline under its lines", (await page.locator("[data-thread]").count()) === 1);
 
-  // --- asleep: a comment waits in the browser, wakes the sandbox, then sends ------
+  // --- asleep: a comment waits in the browser, wakes the workspace, then sends ------
 
   // Playwright plays the proxy: 503 on writes, a status route.
-  writeFileSync(join(ws, "docs/asleep.md"), "# Asleep\n\nA paragraph to comment on while the sandbox sleeps.\n");
+  writeFileSync(join(ws, "docs/asleep.md"), "# Asleep\n\nA paragraph to comment on while the workspace sleeps.\n");
   let asleep = true;
   let statusPolls = 0;
   await page.route(`${url}/api/annotations`, (route) =>
@@ -648,14 +648,14 @@ fetch("${url}/api/list?path=").then(() => out.push("fetch:ok"), () => out.push("
   const waking = page.getByText("submitting…");
   check("asleep: the comment shows at once as submitting", await waking.waitFor({ timeout: 5000 }).then(() => true, () => false));
   check("asleep: the composer clears and shows no error", !(await page.getByText("files is asleep").count()));
-  check("asleep: a bar says the sandbox is waking", await page.getByRole("status").getByText("waking it to send 1 change").isVisible());
+  check("asleep: a bar says the workspace is waking", await page.getByRole("status").getByText("waking it to send 1 change").isVisible());
   check("asleep: nothing reached the server yet", (await notes("docs/asleep.md")).length === 0);
   await page.reload();
   await page.locator("article h1").waitFor();
   check("asleep: the queued comment survives a reload", await waking.waitFor({ timeout: 5000 }).then(() => true, () => false));
   check("asleep: the page polls the proxy's status route to wake it", await until(() => statusPolls > 1), `${statusPolls} polls`);
   asleep = false;
-  check("asleep: the badge clears once the sandbox is up", await waking.waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false));
+  check("asleep: the badge clears once the workspace is up", await waking.waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false));
   const sent = (await notes("docs/asleep.md")).filter((a) => a.text === "written while asleep");
   check("asleep: the comment is delivered exactly once", sent.length === 1, `${sent.length} written`);
   check("asleep: the bar goes away", (await page.getByRole("status").count()) === 0);

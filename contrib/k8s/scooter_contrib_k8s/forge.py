@@ -1,6 +1,6 @@
 """kubectl and helm through the broker's forge proxy: one virtual host per cluster.
 
-The sandbox's kubeconfig points each cluster at `<name>.k8s.scooter`. The proxy
+The workspace's kubeconfig points each cluster at `<name>.k8s.scooter`. The proxy
 routes it here: `KubePolicy` and contribs.k8s.permissions decide, `KubeCredential`
 adds the token (and `Impersonate-*` for privileged calls) and `KubeTransport` sends
 it to the real API server over the cluster's own TLS settings.

@@ -1,6 +1,6 @@
-# gcp's sandbox half: gcloud, a nix-stubs shim (./stubs.nix) that
+# gcp's workspace half: gcloud, a nix-stubs shim (./stubs.nix) that
 # materialises on first use, and the placeholder token file it reads. The broker's
-# forge proxy replaces the token, so the sandbox holds no credential.
+# forge proxy replaces the token, so the workspace holds no credential.
 { pkgs, ... }:
 let
   # The image ships these whatever the deployment enables; ./deployment.nix sets the env.

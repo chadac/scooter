@@ -1,6 +1,6 @@
 /**
  * The container's ExecBackend, which forwards the local Claude agent's tool calls to the
- * cloud over Channel B so tools run in the cloud sandbox. Each call sends an exec/fs frame
+ * cloud over Channel B so tools run in the cloud workspace. Each call sends an exec/fs frame
  * and awaits the cloud's exec_result (see protocol.ts).
  */
 

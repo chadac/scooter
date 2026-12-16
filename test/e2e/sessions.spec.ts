@@ -36,7 +36,7 @@ const folders = {
 const headerTitle = '[data-testid="header-conversation-title"]';
 
 test.describe("session selector & titles", () => {
-  // Most tests here run two conversations, which on the full target is two sandbox boots.
+  // Most tests here run two conversations, which on the full target is two workspace boots.
   test.setTimeout(180_000);
 
   test("a started conversation appears in the session list", async ({ chat, page }) => {
@@ -425,7 +425,7 @@ test.describe("session selector & titles", () => {
     page.on("dialog", (d) => d.accept());
     // It is the open conversation, so the header delete acts on it.
     await page.locator(header.deleteButton).click();
-    // On the full target the DELETE also tears down the sandbox pod before the row clears.
+    // On the full target the DELETE also tears down the workspace pod before the row clears.
     await expect(deleteRow).toHaveCount(0, { timeout: 30_000 });
     // The other conversation is untouched.
     await expect(keepRow).toHaveCount(1);
@@ -488,7 +488,7 @@ test.describe("session selector & titles", () => {
     page.on("dialog", (d) => d.accept()); // accept the delete confirm
     await page.locator(header.deleteButton).click();
 
-    // On the full target the DELETE also tears down the sandbox pod; assert the doomed row
+    // On the full target the DELETE also tears down the workspace pod; assert the doomed row
     // went away and the survivor stayed, not a fleet-wide count.
     await expect(page.locator(sidebar.item).filter({ hasText: /doomed/i })).toHaveCount(0, {
       timeout: 30_000,

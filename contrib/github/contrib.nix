@@ -45,7 +45,7 @@ let
       description = ''
         The GitHub host: `github.com`, or a GitHub Enterprise Server hostname. The
         broker's forge proxy, http-proxy and App token minting, the webhooks' API
-        calls, and `gh` in the sandbox all target it.
+        calls, and `gh` in the workspace all target it.
       '';
     });
 
@@ -277,7 +277,7 @@ in
         });
         default = null;
         description = ''
-          Who sandbox commits are authored by when no linked account applies, in
+          Who workspace commits are authored by when no linked account applies, in
           place of the App's bot. Mostly for `tokenSecret`: the token's user.
         '';
       };

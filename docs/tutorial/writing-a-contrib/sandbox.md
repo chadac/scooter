@@ -36,7 +36,7 @@ There's no special schema. A package is `environment.systemPackages`, a daemon i
 `systemd.services.<name>`, and a file is `environment.etc`. You don't need `mkIf` either:
 a disabled contrib's module is never imported.
 
-A contrib can be **sandbox-only**, with no `services.*` at all. `contrib/code-server` is:
+A contrib can be **workspace-only**, with no `services.*` at all. `contrib/code-server` is:
 it just puts VS Code in the workspace.
 
 ## Rules for workspace modules

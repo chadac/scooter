@@ -20,7 +20,7 @@ CERTS = os.environ["CERTS"]
 
 async def authenticate(token: str) -> Identity:
     if token != SANDBOX_TOKEN:
-        raise ProxyAuthError(407, "unknown sandbox token")
+        raise ProxyAuthError(407, "unknown workspace token")
     return Identity(
         conversation_id="forge01",
         namespace="scooter",

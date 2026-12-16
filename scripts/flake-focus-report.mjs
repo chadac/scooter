@@ -521,7 +521,7 @@ export function renderMarkdown(summary, opts = {}) {
     );
     if (suggestFull)
       L.push(
-        `<br>⚠️ This ran the FAST target, which has no sandbox pods — no cold boots, no node CPU saturation, no provisioning contention, i.e. none of the machinery most nightly \`e2e-full\` flakes live in. If the flake was seen there, a green run here shows no <em>regression</em>; add the <code>e2e-full-flake-check</code> label for evidence it is fixed.`,
+        `<br>⚠️ This ran the FAST target, which has no workspace pods — no cold boots, no node CPU saturation, no provisioning contention, i.e. none of the machinery most nightly \`e2e-full\` flakes live in. If the flake was seen there, a green run here shows no <em>regression</em>; add the <code>e2e-full-flake-check</code> label for evidence it is fixed.`,
       );
   }
   L.push("</sub>", "");

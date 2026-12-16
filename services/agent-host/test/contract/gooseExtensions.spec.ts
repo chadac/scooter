@@ -11,7 +11,7 @@ const sandbox = { type: "http", name: "workspace", url: "http://127.0.0.1/worksp
 const goose = { name: "goose", version: "1.60.2" };
 
 describe("enabledExtensions", () => {
-  it("lists only the offered servers, the sandbox tools with their timeout", () => {
+  it("lists only the offered servers, the workspace tools with their timeout", () => {
     expect(enabledExtensions([env], { server: sandbox, timeoutS: 1860 })).toEqual([
       { type: "mcp", server: env },
       { type: "mcp", server: sandbox, timeout: 1860 },
@@ -92,7 +92,7 @@ describe("createAcpClient's goose sessions", () => {
       workspaceTools: { server: sandbox, timeoutS: 1860 },
     });
 
-  it("opens a session that has only the offered servers and the sandbox tools", async () => {
+  it("opens a session that has only the offered servers and the workspace tools", async () => {
     const client = await start([]);
     await expect(client.newSession({ cwd: "/tmp", mcpServers: [env] })).resolves.toEqual({ sessionId: "s1" });
     await client.close();

@@ -42,7 +42,7 @@ maybe("multi-replica platform smoke", () => {
   it("a conversation routed through the front door is assigned a host pod with an IP", async () => {
     const threadId = await createConversation(cluster);
 
-    // The run only needs to start so the conversation is claimed and its sandbox provisioned.
+    // The run only needs to start so the conversation is claimed and its workspace provisioned.
     const body = await cluster.curlInCluster(`${AGENT_HOST}/agui`, {
       method: "POST",
       headers: ["Content-Type: application/json", "Accept: text/event-stream"],
@@ -75,7 +75,7 @@ maybe("multi-replica platform smoke", () => {
   });
 
   it("a SHORT-ID-addressed request routes to the OWNER, not a random pod", async () => {
-    // The broker addresses approval-notify by the sandbox short-id, and only a multi-replica cluster can show a request landing on a non-owner.
+    // The broker addresses approval-notify by the workspace short-id, and only a multi-replica cluster can show a request landing on a non-owner.
     const threadId = await createConversation(cluster);
     await cluster.curlInCluster(`${AGENT_HOST}/agui`, {
       method: "POST",
@@ -88,7 +88,7 @@ maybe("multi-replica platform smoke", () => {
       timeoutMs: 60_000,
     });
 
-    // Wait for assignment so the row carries both the owner and the sandbox the short-id names.
+    // Wait for assignment so the row carries both the owner and the workspace the short-id names.
     const row = await waitForConversationRow(NS, threadId, (r) => !!r.host_pod && !!r.sandbox_ref);
     const shortId = (row.sandbox_ref ?? "").replace(/^conv-/, "");
     expect(shortId, "the row must carry a sandbox_ref to derive a short-id from").toMatch(/\S/);
@@ -151,7 +151,7 @@ maybe("multi-replica platform smoke", () => {
     }
   });
 
-  it("a sandbox reaches the broker but not the agent-host (sandbox-isolation NetworkPolicy)", async () => {
+  it("a workspace reaches the broker but not the agent-host (sandbox-isolation NetworkPolicy)", async () => {
     const threadId = await createConversation(cluster);
     await cluster.curlInCluster(`${AGENT_HOST}/agui`, {
       method: "POST",
@@ -187,10 +187,10 @@ maybe("multi-replica platform smoke", () => {
         )
       ).stdout.trim();
 
-    // The allowed path first, so a sandbox with no network at all cannot pass as "isolated".
+    // The allowed path first, so a workspace with no network at all cannot pass as "isolated".
     expect(await httpCode(`http://agent-broker.${NS}.svc.cluster.local:8080/health`)).toBe("200");
-    // The main listener trusts identity headers, so a sandbox must not get a connection at all.
-    expect(await httpCode(`${AGENT_HOST}/whoami`), "sandbox reached the agent-host front door").toBe("000");
-    expect(await httpCode(`http://agent-host-pods.${NS}.svc.cluster.local:8080/whoami`), "sandbox reached an agent-host pod").toBe("000");
+    // The main listener trusts identity headers, so a workspace must not get a connection at all.
+    expect(await httpCode(`${AGENT_HOST}/whoami`), "workspace reached the agent-host front door").toBe("000");
+    expect(await httpCode(`http://agent-host-pods.${NS}.svc.cluster.local:8080/whoami`), "workspace reached an agent-host pod").toBe("000");
   }, 300_000);
 });

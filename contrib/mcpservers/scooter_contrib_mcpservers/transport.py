@@ -6,8 +6,8 @@
     DELETE /user/servers/{id}
     GET    /user/catalog         the curated catalog (catalog.json)
     GET    /user/registry?q=     live search over the official MCP registry
-    GET    /servers              the conversation owner's enabled servers, for its sandbox
-    POST   /servers/status       {servers: [{name, state}], error?}, from that sandbox
+    GET    /servers              the conversation owner's enabled servers, for its workspace
+    POST   /servers/status       {servers: [{name, state}], error?}, from that workspace
     GET    /conversation/{id}/servers   the owner's servers with their last reported state
 
 The /user/* and /conversation/* routes are reached only through the /contrib-api relay,

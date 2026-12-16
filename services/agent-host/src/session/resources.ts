@@ -62,7 +62,7 @@ export interface RenderedResources {
 
 /**
  * Platform fallback when a conversation has no size and the deployment configures no
- * presets; requests == limits gives Guaranteed QoS, so one runaway sandbox cannot starve
+ * presets; requests == limits gives Guaranteed QoS, so one runaway workspace cannot starve
  * its neighbours.
  */
 export const PLATFORM_DEFAULT: WorkspaceResources = {

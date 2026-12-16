@@ -140,7 +140,7 @@ describe("k8sProvisioner size — the CR is the store", () => {
     expect(creates.some((c) => c.body?.metadata?.name === "sandbox-abc")).toBe(true);
   });
 
-  it("gives the sandbox its own services origin only when sandbox origins are configured", async () => {
+  it("gives the workspace its own services origin only when workspace origins are configured", async () => {
     const envOf = async (extra: Obj, thread: string) => {
       const { kc, creates } = fakeKc({ cr: null });
       await provisioner(kc, extra).setSize("abc", { size: "small" }, thread);

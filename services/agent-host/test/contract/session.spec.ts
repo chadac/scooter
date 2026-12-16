@@ -1,6 +1,6 @@
 /**
  * Contract test for the SessionManager lifecycle against a fake provisioner and
- * store: start (cold sandbox), prompt, suspend (keep the handle), revive (replay
+ * store: start (cold workspace), prompt, suspend (keep the handle), revive (replay
  * the event log), end.
  */
 
@@ -57,14 +57,14 @@ const inMemoryStore = (): ConversationStore => {
 describe("SessionManager", () => {
   beforeEach(() => routerRows.clear());
 
-  it("start() provisions a cold sandbox and a running conversation", async () => {
+  it("start() provisions a cold workspace and a running conversation", async () => {
     const provisioner = fakeProvisioner();
     const sessions = createSessionManager({ provisioner, store: inMemoryStore() });
 
     const conv = await sessions.start("thread-1");
 
     expect(provisioner.create).toHaveBeenCalledOnce();
-    // A new sandbox is named by the full id, which the broker reads back off its ServiceAccount.
+    // A new workspace is named by the full id, which the broker reads back off its ServiceAccount.
     const [nameId, urlThread] = (provisioner.create as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(urlThread).toBe("thread-1");
     expect(nameId).toBe("thread-1");
@@ -72,7 +72,7 @@ describe("SessionManager", () => {
     expect(conv.sandbox.name).toBe("conv-thread-1");
   });
 
-  it("registers the conversation BEFORE the (slow) sandbox provisioning finishes", async () => {
+  it("registers the conversation BEFORE the (slow) workspace provisioning finishes", async () => {
     // The UI opens events.integrity right after POST /agui, so the conversation must be get()-able from the moment start() begins provisioning.
     let releaseCreate!: () => void;
     const gate = new Promise<void>((r) => { releaseCreate = r; });
@@ -154,7 +154,7 @@ describe("SessionManager", () => {
     expect(register).toHaveBeenCalledWith(conv.id, expect.objectContaining({ sandboxRef: expect.any(String) }));
   });
 
-  it("revive() resumes the same sandbox and replays the event log", async () => {
+  it("revive() resumes the same workspace and replays the event log", async () => {
     const provisioner = fakeProvisioner();
     const store = inMemoryStore();
     const sessions = createSessionManager({ provisioner, store });
@@ -382,7 +382,7 @@ describe("SessionManager", () => {
         onPersist: () => () => {},
         onTitle: () => () => {},
       }) as never;
-    // The order of register against the slow sandbox provisioning is what matters, since register fires either way.
+    // The order of register against the slow workspace provisioning is what matters, since register fires either way.
     const order: string[] = [];
     const register = vi.fn(async () => {
       order.push("register");
@@ -426,7 +426,7 @@ describe("SessionManager", () => {
       undefined,
     );
 
-    // The router derives its routing short-id from spec.sandboxRef, so it must be published on adoption rather than after the sandbox boots.
+    // The router derives its routing short-id from spec.sandboxRef, so it must be published on adoption rather than after the workspace boots.
     expect(register).toHaveBeenCalledWith(
       threadId,
       expect.objectContaining({ sandboxRef: expect.stringMatching(/^conv-/) }),
@@ -455,7 +455,7 @@ describe("SessionManager", () => {
     expect(sessions.get(conv.id)?.owner).toBe("user-alice");
   });
 
-  it("end() destroys the sandbox and GCs the conversation", async () => {
+  it("end() destroys the workspace and GCs the conversation", async () => {
     const provisioner = fakeProvisioner();
     const sessions = createSessionManager({ provisioner, store: inMemoryStore() });
     const conv = await sessions.start("thread-1");
@@ -1369,9 +1369,9 @@ describe("SessionManager", () => {
 });
 
 
-describe("sweepIdle is OWNER-ONLY (the zombie-sandbox bug)", () => {
+describe("sweepIdle is OWNER-ONLY (the zombie-workspace bug)", () => {
   it("a non-owner neither suspends NOR probes an idle conversation", async () => {
-    // The background-job exec probe rides the pollForReadyPod self-heal that resumes a sandbox, so a non-owner must not probe at all.
+    // The background-job exec probe rides the pollForReadyPod self-heal that resumes a workspace, so a non-owner must not probe at all.
     const provisioner = fakeProvisioner();
     let probes = 0;
     const sessions = createSessionManager({
@@ -1392,7 +1392,7 @@ describe("sweepIdle is OWNER-ONLY (the zombie-sandbox bug)", () => {
   });
 
   it("an UNOBSERVED conversation (deleted through another pod) is neither suspended NOR probed", async () => {
-    // Its row is gone so canWrite fails open, but the probe would recreate the deleted sandbox.
+    // Its row is gone so canWrite fails open, but the probe would recreate the deleted workspace.
     const provisioner = fakeProvisioner();
     let probes = 0;
     const sessions = createSessionManager({

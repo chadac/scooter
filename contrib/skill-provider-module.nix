@@ -16,10 +16,10 @@ in
       default = null;
       example = lib.literalExpression ''"my-skills dump"'';
       description = ''
-        A bash script, run as `bash -c` in /workspace inside the sandbox before each agent
+        A bash script, run as `bash -c` in /workspace before each agent
         run, with `{"conversation_id", "owner"}` on stdin. It prints
         `{"skills": [{"name", "content", "dir"?}]}`: `content` is a whole SKILL.md, and
-        `dir` is the sandbox directory its relative paths resolve against. A provided skill
+        `dir` is the workspace directory its relative paths resolve against. A provided skill
         never replaces a deployment or personal skill of the same name.
       '';
     };
@@ -29,8 +29,8 @@ in
       example = "kanban/skills";
       description = ''
         A broker path the agent-host GETs as the conversation, instead of running
-        `command`. It answers the same `{"skills": [...]}` and needs no sandbox, so it is
-        ready before the sandbox starts. Set `command` or `broker`.
+        `command`. It answers the same `{"skills": [...]}` and needs no workspace, so it is
+        ready before the workspace starts. Set `command` or `broker`.
       '';
     };
     timeout = mkOption {

@@ -8,13 +8,13 @@
 import { test, expect } from "./fixtures.js";
 import { isFull } from "./target.js";
 
-/** Full-target cards wait on a real sandbox exec. */
+/** Full-target cards wait on a real workspace exec. */
 const TOOL_CARD_MS = isFull ? 90_000 : 30_000;
 
 test.describe("history survives a page refresh", () => {
   test("a tool call is still rendered after reload", async ({ chat, page }) => {
     await chat.open();
-    // "!" runs a real sandbox command, so the bridge emits TOOL_CALL events that are persisted.
+    // "!" runs a real workspace command, so the bridge emits TOOL_CALL events that are persisted.
     await chat.send("!echo zxcvbnm-marker");
 
     // Live: the tool call renders and its output flows into the reply.

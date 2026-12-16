@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agent-broker: a thin curl wrapper for calling the credential broker from
-# inside the sandbox, authenticated with the pod's projected ServiceAccount
+# inside the workspace, authenticated with the pod's projected ServiceAccount
 # token (BROKER_URL, BROKER_TOKEN_PATH). The broker path is a positional first
 # argument and curl flags come after it; `link add`/`link ls` attach or list
 # links on this conversation.

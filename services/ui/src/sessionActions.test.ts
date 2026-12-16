@@ -72,7 +72,7 @@ describe("sidebar actions address the server by serverId, not the local key", ()
     expect(current(s.id).userTitled).toBe(true);
   });
 
-  it("DELETE deletes /conversations/<serverId> — an unaddressable delete leaks the sandbox", async () => {
+  it("DELETE deletes /conversations/<serverId> — an unaddressable delete leaks the workspace", async () => {
     const calls = stubFetch(204);
     const s = await startedInThisBrowser("conv-D");
 

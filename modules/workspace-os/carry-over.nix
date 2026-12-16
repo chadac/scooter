@@ -1,4 +1,4 @@
-# The broker tooling in the sandbox image: agent-broker on PATH, and a oneshot that
+# The broker tooling in the workspace image: agent-broker on PATH, and a oneshot that
 # drops the `broker` git credential helper older images wrote (git is authenticated
 # by the forge proxy, modules/workspace-os/forge-proxy.nix). The pod env (HOME, BROKER_URL,
 # BROKER_TOKEN_PATH) and the token mount are set by the provisioner; these
@@ -14,7 +14,7 @@ let
 in
 {
   options.programs.scooterCarryOver = {
-    enable = lib.mkEnableOption "the broker/git carry-over from the legacy sandbox image";
+    enable = lib.mkEnableOption "the broker/git carry-over from the legacy workspace image";
 
     # systemd PID 1 resets its own HOME to /root, so boot-time units target this path directly.
     home = lib.mkOption {

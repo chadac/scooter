@@ -45,11 +45,11 @@ type config struct {
 	fallback *url.URL
 	// Parent domain of the per-conversation service hosts (<label>.<domain>); empty disables them.
 	workspaceDomain string
-	// The sandbox listener's address, the only one serving sandbox hosts (see workspacehost.go).
+	// The workspace listener's address, the only one serving workspace hosts (see workspacehost.go).
 	workspaceListenAddr string
-	// The sandbox self-access listener's address (SELF_LISTEN_ADDR); empty disables it.
+	// The workspace self-access listener's address (SELF_LISTEN_ADDR); empty disables it.
 	selfListenAddr string
-	// Whether sandbox hosts are proxied straight to the pod (workspacedirect.go) rather than
+	// Whether workspace hosts are proxied straight to the pod (workspacedirect.go) rather than
 	// through the agent-host. WORKSPACE_DIRECT=0 turns it off.
 	workspaceDirect bool
 }
@@ -240,7 +240,7 @@ func main() {
 		}()
 	}
 	if cfg.workspaceDomain != "" {
-		// The public wildcard Ingress points here, and this port serves sandbox hosts only.
+		// The public wildcard Ingress points here, and this port serves workspace hosts only.
 		sb := &http.Server{Addr: cfg.workspaceListenAddr, Handler: guarded(workspaceGate, newWorkspaceRouter(ctx, cfg, resolver, store, direct))}
 		go func() {
 			<-ctx.Done()
@@ -249,9 +249,9 @@ func main() {
 			_ = sb.Shutdown(sctx)
 		}()
 		go func() {
-			log.Info("sandbox listener", slog.String("listen_addr", cfg.workspaceListenAddr), slog.String("workspace_domain", cfg.workspaceDomain))
+			log.Info("workspace listener", slog.String("listen_addr", cfg.workspaceListenAddr), slog.String("workspace_domain", cfg.workspaceDomain))
 			if err := sb.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Error("sandbox listener failed", errAttr(err))
+				log.Error("workspace listener failed", errAttr(err))
 				os.Exit(1)
 			}
 		}()
@@ -290,9 +290,9 @@ func newRouter(shutdownCtx context.Context, cfg config, resolver ownerResolver, 
 	deliver := internalDeliver(self, identityConfigFromEnv())
 	get := internalGet(self, identityConfigFromEnv())
 	h = func(w http.ResponseWriter, r *http.Request) {
-		// Only the router's sandbox listener may mark a request as host-routed.
+		// Only the router's workspace listener may mark a request as host-routed.
 		r.Header.Del(WorkspaceHostHeader)
-		// Sandbox hosts are served only by the sandbox listener (newWorkspaceRouter); one that
+		// Workspace hosts are served only by the workspace listener (newWorkspaceRouter); one that
 		// reaches this listener is misrouted and gets nothing, least of all the API.
 		if IsWorkspaceDomainHost(r.Host, cfg.workspaceDomain) {
 			http.NotFound(w, r)
@@ -648,7 +648,7 @@ func buildFolderServices(kubeCfg *rest.Config, log *slog.Logger) FolderService {
 	return newFolderService(review, allowed)
 }
 
-// buildSelfServer returns the sandbox self-access listener (see selfaccess.go), or nil when SELF_LISTEN_ADDR is unset or it cannot verify tokens.
+// buildSelfServer returns the workspace self-access listener (see selfaccess.go), or nil when SELF_LISTEN_ADDR is unset or it cannot verify tokens.
 func buildSelfServer(kubeCfg *rest.Config, cfg config, store *Store, handler http.Handler, log *slog.Logger) *http.Server {
 	addr := cfg.selfListenAddr
 	if addr == "" {

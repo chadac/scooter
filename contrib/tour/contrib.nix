@@ -13,8 +13,8 @@ in
     options.intro = lib.mkOption {
       type = lib.types.str;
       default = ''
-        Welcome to Scooter. Each conversation is an agent with its own sandbox: a Linux
-        workspace where it runs commands, keeps files, runs services and opens pull
+        Welcome to Scooter. Each conversation is an agent with its own workspace: a Linux
+        computer where it runs commands, keeps files, runs services and opens pull
         requests. This tour walks you through what it can do and sets up what it needs,
         one step at a time.
       '';
@@ -113,8 +113,8 @@ in
           anchor = "header.privacy";
         };
         services = {
-          title = "See the sandbox and its tools";
-          why = "Each conversation's sandbox can be scaled up for heavy work, and runs Files, a terminal, notebooks and VS Code, each opened in your browser.";
+          title = "See the workspace and its tools";
+          why = "Each conversation's workspace can be scaled up for heavy work, and runs Files, a terminal, notebooks and VS Code, each opened in your browser.";
           order = 50;
           anchor = "panel.session";
           optional = true;

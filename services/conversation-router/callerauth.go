@@ -39,5 +39,5 @@ func callerTokenSourceFromEnv() *svcauth.TokenSource {
 	return &svcauth.TokenSource{Path: path}
 }
 
-// agentHostTransport is every agent-host-bound request's transport; never a sandbox's.
+// agentHostTransport is every agent-host-bound request's transport; never a workspace's.
 var agentHostTransport http.RoundTripper = callerTokenTransport{base: upstreamTransport, source: callerTokenSourceFromEnv()}

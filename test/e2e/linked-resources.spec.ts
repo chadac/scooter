@@ -39,7 +39,7 @@ async function currentThreadId(page: import("@playwright/test").Page): Promise<s
 
 test.describe("linked resources panel", () => {
   test("a pushed link appears in the panel for the current conversation", async ({ chat, page, request, baseURL }) => {
-    // On the full target the first reply is gated on a real sandbox boot, plus the panel's link poll.
+    // On the full target the first reply is gated on a real workspace boot, plus the panel's link poll.
     test.setTimeout(150_000);
     const base = baseURL ?? "http://localhost:5173";
 

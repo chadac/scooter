@@ -11,7 +11,7 @@ the workspace. It lives in a Kubernetes Secret that only the **broker** reads. W
 agent calls the API, the broker adds the credential to the outbound request:
 
 ```text
-agent, in its sandbox
+agent, in its workspace
   │  agent-broker github/repos/acme/app
   ▼
 broker
@@ -248,7 +248,7 @@ contribs = {
   # each comment wakes the agent.
   files.enable = true;
 
-  # code-server (VS Code in the browser) inside the sandbox.
+  # code-server (VS Code in the browser) inside the workspace.
   code-server.enable = true;
 };
 ```

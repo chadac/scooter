@@ -283,7 +283,7 @@ async def _handle_mention(event: dict, workspace: str = ""):
 
     comment_text = f"<@{user}> said:\n\n{message_text}\n\n(message_ts: {ts} — pass this to slack_react to react to THIS message)"
 
-    # Images ride as content parts, text files are inlined, binary files become file parts the agent-host writes to the sandbox.
+    # Images ride as content parts, text files are inlined, binary files become file parts the agent-host writes to the workspace.
     dl = await download_files(event.get("files"))
     images = dl.images
     files = dl.file_parts

@@ -10,7 +10,7 @@ import { test, expect } from "./fixtures.js";
 const sidebar = { item: '[data-testid="session-item"]', newSession: '[data-testid="new-session"]' };
 
 test.describe("multi-turn re-render (tail + replay)", () => {
-  // On the full target every turn is a real sandbox exec and the switch-away tests fund a
+  // On the full target every turn is a real workspace exec and the switch-away tests fund a
   // second conversation boot.
   test.setTimeout(240_000);
 

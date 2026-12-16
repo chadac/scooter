@@ -90,7 +90,7 @@ response is Loki's own shape rather than Grafana frames:
 
 ```bash
 DS=grafanacloud-logs   # from api/datasources; do NOT name this variable UID,
-                       # which is readonly in the sandbox shell and fails
+                       # which is readonly in the workspace shell and fails
 agent-broker "grafana/api/datasources/proxy/uid/$DS/loki/api/v1/labels"
 agent-broker "grafana/api/datasources/proxy/uid/$DS/loki/api/v1/query_range?query=%7Bnamespace%3D%22scooter%22%7D&limit=50"
 ```
@@ -109,7 +109,7 @@ Every service logs structured JSON with a `service` field, so filter on it:
 ```
 {namespace="scooter"} | json | service="agent-host"
 {namespace="scooter"} | json | level="error"
-{namespace="scooter", pod=~"conv-.*"}          # a sandbox's own logs
+{namespace="scooter", pod=~"conv-.*"}          # a workspace's own logs
 {namespace="scooter"} |= "<conversation-id>"   # follow one conversation
 ```
 

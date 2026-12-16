@@ -23,9 +23,9 @@ export interface ExecLike {
 }
 
 export interface WebServiceRegistryDeps {
-  /** Resolve a conversation id to its sandbox ref. */
+  /** Resolve a conversation id to its workspace ref. */
   workspaceFor(conversationId: string): SandboxRef | undefined;
-  /** Connect an exec client for a sandbox. */
+  /** Connect an exec client for a workspace. */
   connect(ref: SandboxRef): Promise<ExecLike>;
 }
 

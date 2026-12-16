@@ -51,7 +51,7 @@ describe("bridge setup watchdog (setupTimeoutMs)", () => {
       exec,
       acpClient: client,
       firstActivityTimeoutMs: 30,
-      // Setup outlasting the DOA window, like a sandbox cold start.
+      // Setup outlasting the DOA window, like a workspace cold start.
       loadHistory: async () => (await sleep(80), []),
     });
     const events = collect(bridge);
@@ -86,7 +86,7 @@ describe("bridge setup watchdog (setupTimeoutMs)", () => {
     await bridge.stop();
   });
 
-  it("says why the sandbox is holding setup up (#1506)", async () => {
+  it("says why the workspace is holding setup up (#1506)", async () => {
     const { agent, exec, client } = setup();
     agent.setScript(finishes());
     const bridge = createSessionBridge({
@@ -95,7 +95,7 @@ describe("bridge setup watchdog (setupTimeoutMs)", () => {
       acpClient: client,
       setupTimeoutMs: 30,
       deathRetryMax: 0,
-      workspaceWaiting: () => "the sandbox pod has not been Ready for 5m (pod Pending; FailedAttachVolume x9: …)",
+      workspaceWaiting: () => "the workspace pod has not been Ready for 5m (pod Pending; FailedAttachVolume x9: …)",
       loadHistory: async () => (await sleep(120), []),
     });
     const events = collect(bridge);

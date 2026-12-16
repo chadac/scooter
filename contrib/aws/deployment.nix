@@ -67,7 +67,7 @@ in
         inboxPath = "/aws/aws/inbox";
       };
 
-      # The sandbox's half of the same registry, from which contrib/aws/workspace.nix renders ~/.aws/config.
+      # The workspace's half of the same registry, from which contrib/aws/workspace.nix renders ~/.aws/config.
       scooter.workspace.pod = {
         extraVolumeMounts = [
           { name = "aws-accounts"; mountPath = "/etc/scooter/aws"; readOnly = true; }
@@ -80,7 +80,7 @@ in
         ];
       };
 
-      # The account registry, mounted in the broker and in every sandbox.
+      # The account registry, mounted in the broker and in every workspace.
       kubernetes.resources.configMaps.agent-broker-aws-accounts = {
         metadata = { name = "agent-broker-aws-accounts"; namespace = cfg.namespace; };
         data."accounts.json" = builtins.toJSON accounts;

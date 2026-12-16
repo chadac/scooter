@@ -87,7 +87,7 @@ def server_approvals(store: McpServerStore) -> Approvals[Proposed]:
         if p.action == REMOVE:
             assert current is not None
             await store.delete(req.owner, current.id)
-            return Decision(f"The user approved removing their MCP server {p.name}; sandboxes stop it on their next sync.")
+            return Decision(f"The user approved removing their MCP server {p.name}; workspaces stop it on their next sync.")
         fields = {"kind": p.kind, "spec": p.spec, "args": tuple(p.args), "description": p.summary}
         if current is None:
             srv = await store.create(req.owner, name=p.name, **fields)
@@ -96,7 +96,7 @@ def server_approvals(store: McpServerStore) -> Approvals[Proposed]:
         assert srv is not None
         return Decision(
             f"The user approved their MCP server {p.name} ({p.command()}). Run `scooter-mcp-servers sync` to start it "
-            f"now; its tools reach you as mcp__sandbox-{p.name}__<tool> from the next message.",
+            f"now; its tools reach you as mcp__workspace-{p.name}__<tool> from the next message.",
             body={"server": srv.payload()},
         )
 

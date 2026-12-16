@@ -20,7 +20,7 @@ type Assignment struct {
 
 // AssignStore reads and claims assignments on the conversations row.
 type AssignStore interface {
-	// Lookup resolves a thread id or sandbox short-id.
+	// Lookup resolves a thread id or workspace short-id.
 	Lookup(ctx context.Context, id string) (a Assignment, found bool, err error)
 	// Claim assigns if still at seenGen; mine if this won.
 	Claim(ctx context.Context, convID string, seenGen int64, candidates []string) (Assignment, bool, error)

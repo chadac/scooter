@@ -1,5 +1,5 @@
 /**
- * Tier 3 E2E against a live deployment: a real conversation spawns a real sandbox and runs
+ * Tier 3 E2E against a live deployment: a real conversation spawns a real workspace and runs
  * a real shell tool call via the in-cluster pods/exec path, which catches cluster-only
  * failures the fake stack cannot. Gated by RUN_EXTERNAL_E2E=1 and AGENT_HOST_URL=<base url
  * of the live agent-host>, with optional EXTERNAL_BASIC_AUTH=user:pass. It talks to the
@@ -72,7 +72,7 @@ maybe("external deployment", () => {
     expect(res.ok(), `GET /models failed: ${res.status()}`).toBeTruthy();
   });
 
-  test("a real shell tool call runs in the sandbox (in-cluster exec works)", async () => {
+  test("a real shell tool call runs in the workspace (in-cluster exec works)", async () => {
     // A working in-cluster pods/exec produces the sentinel; a broken one yields a RUN_ERROR
     // or no sentinel.
     const sentinel = `EXEC_OK_${Date.now()}`;

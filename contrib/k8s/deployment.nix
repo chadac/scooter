@@ -1,5 +1,5 @@
 # k8s deployment half: agent-broker's in-cluster roles, its impersonated user, and the
-# sandbox kubeconfig that points kubectl and helm at the forge proxy.
+# workspace kubeconfig that points kubectl and helm at the forge proxy.
 # No `pkgs`: platform.nix may be imported without one.
 { config, lib, ... }:
 

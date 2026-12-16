@@ -50,7 +50,7 @@ const MODEL_SWITCH_NUDGE =
 /** The title a conversation is created with, before the agent's <title> marker names it. */
 export const PLACEHOLDER_TITLE = "New chat";
 
-/** The last web-service traffic on a conversation's sandbox. */
+/** The last web-service traffic on a conversation's workspace. */
 export interface WebActivity {
   at: number;
   /** The service's name, e.g. files or notebook; absent when unknown. */
@@ -174,7 +174,7 @@ export interface ConversationMeta {
   modelSetBy?: ModelSetBy;
   /** Creating user (ingress identity); undefined = unowned/public. */
   owner?: string;
-  /** The spawning conversation when this is a subagent, which shares its parent's sandbox pod. */
+  /** The spawning conversation when this is a subagent, which shares its parent's workspace pod. */
   parentId?: SessionId;
   /** Written by the router's insert, never by saveMeta. */
   kind?: ConversationKind;
@@ -360,7 +360,7 @@ export interface Conversation {
   readonly kind?: ConversationKind;
   /** Where a session was started from, e.g. "vscode" or "web". */
   readonly origin?: string;
-  /** Deleted, with its sandbox and volumes, once its last run ends. */
+  /** Deleted, with its workspace and volumes, once its last run ends. */
   readonly oneshot?: boolean;
   /** The title is user-set and locked against the agent's <title> marker. */
   readonly userTitled?: boolean;
@@ -381,13 +381,13 @@ export interface SessionManager {
   /** Subscribe to one-shot conversations whose run ended with nothing queued, no busy child and
    *  no star; returns an unsubscribe. */
   onCleanupDue(cb: (id: SessionId) => void): () => void;
-  /** Spawn a subagent: a new conversation with its own bridge that shares the parent's sandbox pod,
+  /** Spawn a subagent: a new conversation with its own bridge that shares the parent's workspace pod,
    *  inherits its owner and carries `parentId`; throws if the parent is unknown. */
   spawnChild(parentId: SessionId, childThreadId: ThreadId, args: SpawnChildArgs): Promise<Conversation>;
   /** Subscribe to subagent completions, fired as (subagentId, parentId) when a subagent's run
    *  finishes or errors (an interrupt pause does not count); returns an unsubscribe. */
   onSubagentComplete(cb: (subagentId: SessionId, parentId: SessionId) => void): () => void;
-  /** Revive a suspended conversation already known to this pod: resume the sandbox and rebuild the
+  /** Revive a suspended conversation already known to this pod: resume the workspace and rebuild the
    *  bridge. */
   revive(id: SessionId): Promise<Conversation>;
   /** Revive a conversation this pod was just assigned, which may be unknown to it; idempotent, and
@@ -403,7 +403,7 @@ export interface SessionManager {
   relinquish(id: SessionId): Promise<void>;
   /** A write was fenced: cancel and drop this pod's bridge, whatever the cache says. */
   stopFencedRun(id: SessionId): Promise<void>;
-  /** Make a conversation's history readable on this pod without starting its sandbox or bridge;
+  /** Make a conversation's history readable on this pod without starting its workspace or bridge;
    *  returns false when the conversation is genuinely unknown. */
   ensureReadable(id: SessionId): Promise<boolean>;
   /** Re-read a bridgeless entry's Sandbox ref and status from the cluster, since a hydrated entry
@@ -430,13 +430,13 @@ export interface SessionManager {
   switchModelNow(id: SessionId, model: string): Promise<boolean>;
   /** Switch models without a prompt, deferring a busy bridge's rebuild. */
   setModel(id: SessionId, model: string, provider?: string): Promise<{ deferred: boolean }>;
-  /** Pending restart changes for this conversation's sandbox. */
+  /** Pending restart changes for this conversation's workspace. */
   pendingRestart?(id: SessionId): Promise<PendingRestart | undefined>;
-  /** Restarts the sandbox (the root's, for a subagent). */
+  /** Restarts the workspace (the root's, for a subagent). */
   restartWorkspace?(id: SessionId): Promise<WorkspaceRestartResult>;
-  /** Stops the sandbox; mid-run, suspends once the run ends. */
+  /** Stops the workspace; mid-run, suspends once the run ends. */
   stopWorkspace?(id: SessionId): Promise<{ deferred: boolean; pending?: PendingRestart }>;
-  /** A sandbox call resumed the pod; cancel deferred stops. */
+  /** A workspace call resumed the pod; cancel deferred stops. */
   noteWorkspaceResumed?(id: SessionId): void;
   suspend(id: SessionId): Promise<void>;
   /** Delete a conversation and its subtree; `volumes` also deletes its PVCs now. */
@@ -445,14 +445,14 @@ export interface SessionManager {
   get(id: SessionId): Conversation | undefined;
   /** Whether end() tore this conversation down on this pod, so nothing may provision for it again. */
   isEnded?(id: SessionId): boolean;
-  /** A top-level conversation by the broker's sandbox key; undefined if ambiguous. */
+  /** A top-level conversation by the broker's workspace key; undefined if ambiguous. */
   getByWorkspaceKey(key: string): Promise<Conversation | undefined>;
   /** Mark a conversation active now so the idle sweep does not suspend it, for non-agent activity
    *  such as web-service proxy traffic. Recorded in the shared store too, because a long-lived
    *  proxied WebSocket stays on the replica it connected through while the owner (the one that
    *  sweeps) may have moved. */
   touchById(id: SessionId, service?: string): void;
-  /** Latest web-service traffic on this sandbox, from any replica. */
+  /** Latest web-service traffic on this workspace, from any replica. */
   webActivity?(id: SessionId): Promise<WebActivity | undefined>;
   /** Show a system note, also prepended to the next prompt. */
   addNote?(id: SessionId, source: string, text: string): void;
@@ -553,7 +553,7 @@ interface Entry {
   pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
   /** Last web-service traffic seen by this replica (in memory). */
   lastWeb?: WebActivity;
-  /** Suspend the sandbox when this run ends (in memory). */
+  /** Suspend the workspace when this run ends (in memory). */
   stopAfterRun?: boolean;
   /** The live bridge runs an older model (in memory). */
   modelStale?: boolean;
@@ -576,7 +576,7 @@ async function collectEvents(it: AsyncIterable<AguiEvent>): Promise<AguiEvent[]>
 /** Matches every shortId output: an int32 in base 36. */
 const LEGACY_KEY = /^[0-9a-z]{1,6}$/;
 
-/** Older sandboxes' 32-bit name hash; it collides, so retired. */
+/** Older workspaces' 32-bit name hash; it collides, so retired. */
 export function shortId(threadId: string): string {
   let h = 0;
   for (let i = 0; i < threadId.length; i++) h = (h * 31 + threadId.charCodeAt(i)) | 0;
@@ -988,7 +988,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     });
     for (const bridge of bridges) {
       doomed.add(bridge);
-      // cancel() kills sandbox execs; stop() alone leaves them running.
+      // cancel() kills workspace execs; stop() alone leaves them running.
       await bridge.cancel().catch((err: unknown) =>
         log.warn("cancel of a fenced run failed", { conversation_id: id, error: formatError(err) }),
       );
@@ -1243,7 +1243,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  /** The entry owning `e`'s sandbox: itself or its root. */
+  /** The entry owning `e`'s workspace: itself or its root. */
   const rootEntry = (e: Entry): Entry => {
     let cur = e;
     for (let depth = 0; cur.parentId && depth < 32; depth++) {
@@ -1257,7 +1257,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const qs = e.bridge?.queueState();
     return !!qs && (qs.running || qs.queued > 0);
   };
-  /** Another conversation with a run in flight on this sandbox. */
+  /** Another conversation with a run in flight on this workspace. */
   const otherBusyOnWorkspace = (root: Entry, self: SessionId): Entry | undefined => {
     const shares = (c: Entry): boolean => {
       for (let cur: Entry | undefined = c, d = 0; cur && d < 32; cur = cur.parentId ? entries.get(cur.parentId) : undefined, d++) {
@@ -1287,7 +1287,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const finishDeferredStop = async (e: Entry): Promise<void> => {
     // RUN_FINISHED lands before the bridge clears running.
     for (let i = 0; i < 50 && e.bridge?.queueState().running; i++) await new Promise((r) => setTimeout(r, 100));
-    if (!e.stopAfterRun) return; // a later sandbox call revived it
+    if (!e.stopAfterRun) return; // a later workspace call revived it
     e.stopAfterRun = false;
     if (entries.get(e.id) !== e || e.status === "ended") return;
     let root: Entry;
@@ -1329,7 +1329,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // Answering a colliding legacy hash could leak another conversation.
   const ambiguous = (key: string, n: number): undefined => {
-    log.warn("sandbox key matches several conversations; refusing", { workspace_key: key, conversations: n });
+    log.warn("workspace key matches several conversations; refusing", { workspace_key: key, conversations: n });
     return undefined;
   };
 
@@ -1357,7 +1357,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (opts?.oneshot) await store.setOneshot?.(id);
 
       // Publish sandbox_ref and creator_pod before provisioning so the router can route and the
-      // controller place it while the sandbox spins up; idempotent and non-throwing.
+      // controller place it while the workspace spins up; idempotent and non-throwing.
       await conversationRegistry.register(id, { model, owner, sandboxRef: entry.sandbox.name, creatorPod: deps.selfPod });
 
       const key = workspaceKey(name);
@@ -1367,7 +1367,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         entry.sandbox = created;
         entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner });
         wireEventLog(entry); // after the bridge exists
-        // Re-persist with the real sandbox ref so a crash mid-provision leaves a resumable entry.
+        // Re-persist with the real workspace ref so a crash mid-provision leaves a resumable entry.
         await saveMeta(entry);
         return toConversation(entry);
       }
@@ -1391,11 +1391,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           if (endedIds.has(id)) await provisioner.destroy(ref);
         },
         (err: unknown) => {
-          log.errorWith("sandbox create failed; the next prompt retries it", err, { conversation_id: id });
+          log.errorWith("workspace create failed; the next prompt retries it", err, { conversation_id: id });
           // Queued runs fail on the gate; the next prompt revives.
           if (entry.bridge === early) entry.bridge = undefined;
         },
-      ).catch((err: unknown) => log.errorWith("failed to destroy a sandbox created for an ended conversation", err, { conversation_id: id }));
+      ).catch((err: unknown) => log.errorWith("failed to destroy a workspace created for an ended conversation", err, { conversation_id: id }));
       return toConversation(entry);
     },
 
@@ -1403,7 +1403,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const parent = entries.get(parentId);
       if (!parent) throw new Error(`unknown parent conversation: ${parentId}`);
       const id: SessionId = childThreadId;
-      // A subagent shares the parent's sandbox pod, inherits its owner and carries parentId; its
+      // A subagent shares the parent's workspace pod, inherits its owner and carries parentId; its
       // bridge execs into the parent's pod with its own goose session.
       const model = args.model ?? parent.model;
       const entry: Entry = {
@@ -1783,7 +1783,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     async ensureReadable(id) {
       const known = entries.get(id) !== undefined;
-      // Read-only: hydrateByThread registers a suspended placeholder without starting the sandbox
+      // Read-only: hydrateByThread registers a suspended placeholder without starting the workspace
       // or bridge.
       if (known) return true;
       const entry = await hydrateByThread(id as ThreadId);
@@ -1898,7 +1898,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await provisioner.suspend(root.sandbox);
       deps.onWorkspaceCycled?.(root.sandbox);
       entry.stopAfterRun = true;
-      log.info("stop_workspace: sandbox stopped mid-run; suspending the conversation when the run ends", {
+      log.info("stop_workspace: workspace stopped mid-run; suspending the conversation when the run ends", {
         conversation_id: id,
         sandbox: root.sandbox.name,
       });
@@ -2314,7 +2314,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       for (const entry of entries.values()) {
         if (entry.status !== "running") continue;
         // Positive owner only: the job probe resumes a missing pod, so probing a conversation deleted
-        // elsewhere (canWrite fails open once its row is gone) recreates its sandbox as a zombie.
+        // elsewhere (canWrite fails open once its row is gone) recreates its workspace as a zombie.
         if (!(ownershipGuard.owns?.(entry.id) ?? ownershipGuard.canWrite(entry.id))) continue;
         if (now - entry.lastActivityAt < idleMs) continue;
         // Another replica may have recorded activity this one never saw (a proxied WebSocket

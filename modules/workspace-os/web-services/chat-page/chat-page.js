@@ -26,7 +26,7 @@ window.ChatPage = {
     if (cfg.chatUrl) {
       chat.append(el("iframe", { title: "Scooter chat", src: cfg.chatUrl, allow: "clipboard-read; clipboard-write" }));
     } else {
-      chat.append(el("p", { id: "missing", textContent: "No chat URL: this sandbox has no CONVERSATION_URL." }));
+      chat.append(el("p", { id: "missing", textContent: "No chat URL: this workspace has no CONVERSATION_URL." }));
     }
 
     const KEY_W = `scooter.${cfg.storageKey}.chatWidth`, KEY_C = `scooter.${cfg.storageKey}.chatCollapsed`;

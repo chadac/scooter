@@ -206,7 +206,7 @@ describe("bridge: binary file attachments", () => {
       (b) => b.type === "text" && (b as { text: string }).text.includes("/workspace/uploads/report.pdf"),
     ) as { type: "text"; text: string } | undefined;
     expect(noteBlock).toBeTruthy();
-    expect(noteBlock!.text).toContain("saved into your sandbox");
+    expect(noteBlock!.text).toContain("saved into your workspace");
   });
 
   it("a failed write still completes the turn and tells the agent on its next prompt", async () => {

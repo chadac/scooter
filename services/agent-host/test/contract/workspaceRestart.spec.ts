@@ -1,4 +1,4 @@
-/** Sandbox restart, pending-restart detection and reconcile retry. */
+/** Workspace restart, pending-restart detection and reconcile retry. */
 
 import { describe, it, expect } from "vitest";
 
@@ -132,7 +132,7 @@ describe("k8sProvisioner.pendingRestart", () => {
     expect(await provisioner(kc).pendingRestart(ref)).toEqual({ size: true });
   });
 
-  it("does not report size for a suspended sandbox, which applies it on its next start anyway", async () => {
+  it("does not report size for a suspended workspace, which applies it on its next start anyway", async () => {
     const { kc } = fakeCluster({ image: "workspace-os:new", mode: "Suspended", resources: big });
     expect(await provisioner(kc).pendingRestart(ref)).toBeUndefined();
   });
@@ -180,7 +180,7 @@ describe("k8sProvisioner — image reconcile retry", () => {
     expect(cluster.state.mode).toBe("Running");
   });
 
-  it("runs the sandbox as-is after the last try, and pendingRestart still reports the stale image", async () => {
+  it("runs the workspace as-is after the last try, and pendingRestart still reports the stale image", async () => {
     const cluster = fakeCluster({ image: "workspace-os:old", mode: "Suspended" }, { failImagePatches: 99 });
     await provisioner(cluster.kc).resume(ref);
     expect(cluster.imagePatchAttempts()).toBe(3);

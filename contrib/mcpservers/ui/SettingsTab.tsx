@@ -1,4 +1,4 @@
-// Settings → MCP servers: npm, PyPI and nixpkgs MCP servers started in each sandbox.
+// Settings → MCP servers: npm, PyPI and nixpkgs MCP servers started in each workspace.
 //
 // Calls go through contribFetch, relayed to /mcpservers/user/<path> as the signed-in user.
 import { useCallback, useEffect, useState } from "react";

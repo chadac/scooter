@@ -30,7 +30,7 @@ in
       example = "Bash|Edit|Write";
       description = ''
         Anchored regex over the tool name (tool events) or the session source (SessionStart);
-        empty matches everything. Claude sees sandbox tools by their built-in names (`Bash`,
+        empty matches everything. Claude sees workspace tools by their built-in names (`Bash`,
         `Edit`); goose names them by title (`Shell`, `Read`).
       '';
     };
@@ -39,7 +39,7 @@ in
       type = types.lines;
       example = lib.literalExpression "builtins.readFile ./check.sh";
       description = ''
-        A bash script, run as `bash -c` in /workspace inside the sandbox with the event JSON
+        A bash script, run as `bash -c` in /workspace with the event JSON
         on stdin. Exit 2 blocks, with stderr as the reason; exit 0 may print a JSON object
         (`decision`, `reason`, `hookSpecificOutput`, `systemMessage`, `continue`).
       '';
@@ -50,7 +50,7 @@ in
       default = null;
       description = ''
         A precondition agent-host checks itself before running the hook, so other events
-        cost no sandbox exec. `untitled`: the conversation has no title yet (Stop only).
+        cost no workspace exec. `untitled`: the conversation has no title yet (Stop only).
         `filed`: the owner filed the conversation in one of their folders.
         `getting-started`: it is the owner's Getting started conversation, where the tour
         runs. There, only these hooks and `failClosed` ones run; every other hook is off.

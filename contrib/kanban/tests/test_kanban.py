@@ -47,7 +47,7 @@ class FakeFolders:
         # Change pushes, as (owner, conversation ids).
         self.pushed: list[tuple[str, list[str]]] = []
         self.push_error = False
-        # Ids looked up one at a time, and keys agent_host hasn't recorded a sandbox for.
+        # Ids looked up one at a time, and keys agent_host hasn't recorded a workspace for.
         self.lookups: list[str] = []
         self.unkeyed: set[str] = set()
 
@@ -1019,7 +1019,7 @@ async def test_a_board_load_reads_its_cards_in_one_join(app, boards, folders):
     folders.placements[("alice", "conv-off")] = "elsewhere"
     assert not (await mcp_tools.kanban_set_blockers(blocked_by=["conv-schema"], ctx=_ctx("thread-api"))).is_error
     boards.filings = folders
-    # Only a row with no sandbox recorded needs its key looked up.
+    # Only a row with no workspace recorded needs its key looked up.
     folders.unkeyed.add("key-ui")
     folders.lookups.clear()
     async with as_(app, user="alice") as c:

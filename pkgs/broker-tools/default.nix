@@ -1,5 +1,5 @@
-# The broker CLI the agent's exec'd commands use in the sandbox,
-# prebuilt onto the sandbox image since every sandbox needs them.
+# The broker CLI the agent's exec'd commands use in the workspace,
+# prebuilt onto the workspace image since every workspace needs them.
 
 { pkgs }:
 

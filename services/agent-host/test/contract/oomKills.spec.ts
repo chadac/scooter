@@ -1,4 +1,4 @@
-/** An OOM kill inside the sandbox is named as such, not left as a bare "Killed". */
+/** An OOM kill inside the workspace is named as such, not left as a bare "Killed". */
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -105,7 +105,7 @@ describe("OOM kill notes", () => {
       return exited(m);
     };
 
-    it("flags a died job when the sandbox container was OOM-killed after it started", async () => {
+    it("flags a died job when the workspace container was OOM-killed after it started", async () => {
       const asked: Date[] = [];
       const m = manager(async (_id, since) => {
         asked.push(since);

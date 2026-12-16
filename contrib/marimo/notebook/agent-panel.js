@@ -29,7 +29,7 @@
     // No storage (private mode): the panel still works, opened by hand.
   }
 
-  // The panel's "Claude" agent dials ws(s)://<page host>:3017/message, a port the sandbox
+  // The panel's "Claude" agent dials ws(s)://<page host>:3017/message, a port the workspace
   // doesn't serve; that one socket opens on the conversation's ACP endpoint instead.
   const target = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}`;
   const isClaudeSlot = (url) => {

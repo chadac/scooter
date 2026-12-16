@@ -1,4 +1,4 @@
-// Settings → Skills, its Skill sources section: skills.sh packages and GitHub repos installed in each sandbox.
+// Settings → Skills, its Skill sources section: skills.sh packages and GitHub repos installed in each workspace.
 //
 // Calls go through contribFetch, relayed to /skills/user/<path> as the signed-in user.
 import { useCallback, useEffect, useState } from "react";

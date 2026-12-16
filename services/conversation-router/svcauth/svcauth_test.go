@@ -100,9 +100,9 @@ func TestResolve(t *testing.T) {
 			Principal{Kind: KindService, ServiceAccount: webhooks, User: "chadac", Email: "chad@example.com"}, nil, 0},
 		{"a non-asserter's user header is ignored", req("broker", user),
 			Principal{Kind: KindService, ServiceAccount: broker}, nil, 0},
-		{"a sandbox is bound to its id and cannot name a user", req("sandbox", user),
+		{"a workspace is bound to its id and cannot name a user", req("sandbox", user),
 			Principal{Kind: KindSandbox, ServiceAccount: workspaceUser, WorkspaceID: "abc123"}, nil, 0},
-		{"a sandbox SA in another namespace is refused", req("stranger", nil), Principal{}, ErrNotAllowed, 403},
+		{"a workspace SA in another namespace is refused", req("stranger", nil), Principal{}, ErrNotAllowed, 403},
 		{"no token", req("", user), Principal{}, ErrNoToken, 401},
 		{"forged token", req("forged", nil), Principal{}, ErrUnauthenticated, 401},
 		{"review failure", req("boom", nil), Principal{}, nil, 503},
@@ -131,7 +131,7 @@ func TestResolve(t *testing.T) {
 
 func TestWorkspaceIDNeedsANamespace(t *testing.T) {
 	if _, ok := WorkspaceID(workspaceUser, ""); ok {
-		t.Fatal("an empty WorkspaceNamespace must admit no sandbox")
+		t.Fatal("an empty WorkspaceNamespace must admit no workspace")
 	}
 }
 

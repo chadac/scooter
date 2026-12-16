@@ -55,7 +55,7 @@ in
     maxWarmJobs = mkOption {
       type = types.int;
       default = 2;
-      description = "Warm Jobs (each a full sandbox boot) allowed to run at once.";
+      description = "Warm Jobs (each a full workspace boot) allowed to run at once.";
     };
     cooldown = mkOption {
       type = types.int;
@@ -69,14 +69,14 @@ in
         description = ''
           How the warm target is set. `fixed` keeps `minWarm` idle volumes. `reactive` keeps
           the expected arrivals over one warm-Job duration (times `headroom`) plus recent
-          misses, between `minWarm` and `maxWarm`, split across nodes by where sandboxes land.
+          misses, between `minWarm` and `maxWarm`, split across nodes by where workspaces land.
         '';
       };
       reactive = {
         window = mkOption {
           type = types.int;
           default = 900;
-          description = "Seconds of sandbox arrivals and misses the reactive policy looks at.";
+          description = "Seconds of workspace arrivals and misses the reactive policy looks at.";
         };
         headroom = mkOption {
           type = types.str;
@@ -88,7 +88,7 @@ in
     maxReturned = mkOption {
       type = types.int;
       default = 5;
-      description = "Cap on idle volumes released by suspended sandboxes; the longest idle are wiped first.";
+      description = "Cap on idle volumes released by suspended workspaces; the longest idle are wiped first.";
     };
     returnedTtl = mkOption {
       type = types.int;
@@ -103,7 +103,7 @@ in
     reserveTimeoutMs = mkOption {
       type = types.int;
       default = 2000;
-      description = "How long the agent-host waits on /reserve before starting the sandbox on a fresh volume.";
+      description = "How long the agent-host waits on /reserve before starting the workspace on a fresh volume.";
     };
     storage = mkOption {
       type = types.str;
@@ -137,7 +137,7 @@ in
       example = ''nixpkgs#awscli2 nixpkgs#nodejs nixpkgs#python3'';
       description = ''
         The golden seed: a Nix expression / installable spec the warm Job builds into the
-        overlay upper (via the sandbox image's nix, landing in `upper/` + registered in
+        overlay upper (via the workspace image's nix, landing in `upper/` + registered in
         `state/`). Empty ⇒ a minimal warm (a valid empty upper — the pool then self-enriches
         as conversations install tools and return their PVCs on suspend). This is the ONLY
         knob for "what golden tools to pre-warm".
@@ -178,7 +178,7 @@ in
         metadata = { name = "warm-store-controller"; namespace = cfg.namespace; };
         rules = [
           { apiGroups = [ "" ]; resources = [ "persistentvolumeclaims" ]; verbs = [ "get" "list" "watch" "create" "update" "patch" "delete" ]; }
-          # deletecollection clears a sandbox's marker-check Jobs by label.
+          # deletecollection clears a workspace's marker-check Jobs by label.
           { apiGroups = [ "batch" ]; resources = [ "jobs" "jobs/status" ]; verbs = [ "get" "list" "watch" "create" "delete" "deletecollection" ]; }
           # Read for suspend state, image tag and arrival times.
           { apiGroups = [ "agents.x-k8s.io" ]; resources = [ "sandboxes" ]; verbs = [ "get" "list" "watch" ]; }
@@ -259,7 +259,7 @@ in
                   { name = "WARM_STORE_STORAGE_CLASS"; value = wcfg.storageClass; }
                   { name = "WARM_STORE_GOLDEN_EXPR"; value = wcfg.goldenExpr; }
                 ]
-                # The warm Job's systemd pod needs the same runtimeClass as the per-conversation sandboxes.
+                # The warm Job's systemd pod needs the same runtimeClass as the per-conversation workspaces.
                 ++ lib.optional (cfg.workspace.runtimeClass != null)
                   { name = "WORKSPACE_RUNTIME_CLASS"; value = cfg.workspace.runtimeClass; }
                 # The warm Job boots the same image, so it gets the same user-namespace posture.

@@ -90,7 +90,7 @@ describe("warm overlay pool: reserve before the pod exists", () => {
     expect(names(calls)).not.toContain("reserve");
   });
 
-  it("a failed reservation still starts the sandbox", async () => {
+  it("a failed reservation still starts the workspace", async () => {
     const { p, calls } = setup({}, async () => undefined);
     await p.resume({ name: "conv-abc", namespace: "ns" });
     expect(names(calls)).toContain("mode");

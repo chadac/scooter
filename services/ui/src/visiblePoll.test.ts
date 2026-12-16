@@ -122,7 +122,7 @@ describe("the UI's repeating polls are visibility-gated", () => {
 
   // The conversation state stream pushes these.
   const pushed = {
-    "WorkspacePanel.tsx": "sandbox status and services",
+    "WorkspacePanel.tsx": "workspace status and services",
     "LinkedResources.tsx": "linked resources",
     "../../../contrib/shares/ui/Panel.tsx": "the Shares section",
   };

@@ -1,8 +1,8 @@
-"""The files contrib: a sandbox viewer over the workspace, and the store its review surface syncs to.
+"""The files contrib: a workspace viewer over /workspace, and the store its review surface syncs to.
 
 Three parts, and the annotations are the last two:
 
-  viewer/            the sandbox-side web service (workspace.nix); stdlib only, not packaged
+  viewer/            the workspace-side web service (workspace.nix); stdlib only, not packaged
   store.py           the `annotations` table in this contrib's own `contrib_files` database
   annotations_transport.py + broker_provider.py   the broker routes the viewer pushes to
 
@@ -15,6 +15,6 @@ any other integration — the broker core learns nothing about annotations, and
 the only general capabilities it supplies.
 
 This module is import-light on purpose: it imports NEITHER broker nor webhooks, so
-the sandbox image can vendor the tree without either service's surface.
+the workspace image can vendor the tree without either service's surface.
 Design doc: chadac-me/scooter#768.
 """

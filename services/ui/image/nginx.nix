@@ -33,7 +33,7 @@ let
       # WebSocket upgrade passthrough for the proxied web services.
       map $http_upgrade $connection_upgrade { default upgrade; "" ""; }
 
-      # CSP frame-ancestors: only /chat/<id>, and only by its own sandbox origin. $request_uri,
+      # CSP frame-ancestors: only /chat/<id>, and only by its own workspace origin. $request_uri,
       # since the SPA fallback rewrites $uri to /index.html. Why: PR #843.
       map $request_uri $ui_frame_ancestors {
         default "'none'";
@@ -118,7 +118,7 @@ let
         location /user-skills   { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # Personal-hooks listing and enable toggle for the Settings page.
         location /user-hooks    { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
-        # The deployment's sandbox size presets, for the size picker.
+        # The deployment's workspace size presets, for the size picker.
         location /workspace-sizes { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # Pending approvals across conversations, for the Needs attention page.
         location /approval-inbox { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
@@ -219,7 +219,7 @@ let
     # Fits the pod's grace period after preStop (modules/platform.nix).
     : "''${SHUTDOWN_TIMEOUT:=15s}"
     export SHUTDOWN_TIMEOUT
-    # Who may frame /chat/<id>: its own sandbox origin, or the UI's own without a sandbox
+    # Who may frame /chat/<id>: its own workspace origin, or the UI's own without a workspace
     # domain. $chat_label is nginx's capture of the id's first 8 hex characters.
     sandbox_domain="''${WORKSPACE_DOMAIN:-}"
     sandbox_domain="''${sandbox_domain%.}"

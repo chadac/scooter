@@ -30,7 +30,7 @@ in
     };
   };
 
-  # The NixOS dev-environment sandbox image (systemd as PID 1).
+  # The NixOS dev-environment workspace image (systemd as PID 1).
   scooter.images.agent-workspace-os = {
     package = lib.mkDefault (import ./image.nix {
       inherit lib;

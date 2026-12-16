@@ -2,7 +2,7 @@
  * Tier 2: webhooks spawn-from-event end to end on the cluster.
  *
  * POST /webhooks/test makes webhooks spawn a conversation in the agent-host, the fake agent
- * runs in a real sandbox, and the result flows back; the conversation must also appear in
+ * runs in a real workspace, and the result flows back; the conversation must also appear in
  * the agent-host management API. Gated on RUN_CLUSTER_TESTS=1 and RUN_WEBHOOKS_TESTS=1, with
  * the platform deployed with the test webhook and the fakeAgent agent-host.
  */

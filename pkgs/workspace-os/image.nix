@@ -1,4 +1,4 @@
-# NixOS dev-environment sandbox image: the shared modules/workspace-os config
+# NixOS dev-environment workspace image: the shared modules/workspace-os config
 # evaluated with `boot.isContainer = true` and packaged as a nix2container OCI
 # image whose entrypoint boots systemd as PID 1. Container-only packaging concerns
 # (isContainer, the overlay store, the unmanaged /etc/hosts) live in ./container.nix
@@ -29,7 +29,7 @@ let
   # uses at re-converge so the derivations hash identically on both sides.
   nixpkgsSourceStr = builtins.unsafeDiscardStringContext (toString nixpkgsSource);
 
-  # The enabled contribs' sandbox halves, evaluated only here at image build and
+  # The enabled contribs' workspace halves, evaluated only here at image build and
   # carried by the generic re-converge list below.
   contribSandbox = import ../../contrib/workspace-modules.nix {
     inherit lib;
@@ -70,7 +70,7 @@ let
     };
     # Ship the same source object the script references, so the in-pod build is offline.
     system.extraDependencies = [ nixpkgsSource ]
-      # Uncached, so each sandbox would otherwise build it from stdenv.
+      # Uncached, so each workspace would otherwise build it from stdenv.
       ++ lib.optional (pkgs.uv ? real) pkgs.uv.real;
   });
 
@@ -160,23 +160,23 @@ let
       # cgroup2 mount over it is allowed and comes up writable.
       cg_err="$cg_err; fresh mount: $(${pkgs.util-linux}/bin/mount -t cgroup2 -o nsdelegate cgroup2 /sys/fs/cgroup 2>&1)"
       cg_rc=$?
-      [ "$cg_rc" -eq 0 ] && echo "sandbox-init: mounted a fresh cgroup2 at /sys/fs/cgroup (user namespace)"
+      [ "$cg_rc" -eq 0 ] && echo "workspace-init: mounted a fresh cgroup2 at /sys/fs/cgroup (user namespace)"
       # systemd needs the subtree owned by our root; report what we got.
-      echo "sandbox-init: cgroup owner=$(${pkgs.busybox}/bin/stat -c %u:%g /sys/fs/cgroup) procs=$(${pkgs.busybox}/bin/stat -c %u:%g /sys/fs/cgroup/cgroup.procs 2>&1) self=$(${pkgs.busybox}/bin/cat /proc/self/cgroup)"
+      echo "workspace-init: cgroup owner=$(${pkgs.busybox}/bin/stat -c %u:%g /sys/fs/cgroup) procs=$(${pkgs.busybox}/bin/stat -c %u:%g /sys/fs/cgroup/cgroup.procs 2>&1) self=$(${pkgs.busybox}/bin/cat /proc/self/cgroup)"
       if ${pkgs.busybox}/bin/mkdir /sys/fs/cgroup/.probe 2>/tmp/cg-probe; then
-        ${pkgs.busybox}/bin/rmdir /sys/fs/cgroup/.probe; echo "sandbox-init: cgroup subtree writable"
+        ${pkgs.busybox}/bin/rmdir /sys/fs/cgroup/.probe; echo "workspace-init: cgroup subtree writable"
       else
-        echo "sandbox-init: cgroup subtree NOT writable: $(${pkgs.busybox}/bin/cat /tmp/cg-probe)"
+        echo "workspace-init: cgroup subtree NOT writable: $(${pkgs.busybox}/bin/cat /tmp/cg-probe)"
       fi
     else
-      echo "sandbox-init: remount rw /sys/fs/cgroup OK"
+      echo "workspace-init: remount rw /sys/fs/cgroup OK"
     fi
     if [ "$cg_rc" -ne 0 ]; then
-      echo "sandbox-init: remount rw /sys/fs/cgroup FAILED rc=$cg_rc -- systemd will exit 255"
-      echo "sandbox-init: mount said: $cg_err"
-      echo "sandbox-init: CapEff=$(${pkgs.busybox}/bin/grep ^CapEff /proc/self/status 2>/dev/null)"
+      echo "workspace-init: remount rw /sys/fs/cgroup FAILED rc=$cg_rc -- systemd will exit 255"
+      echo "workspace-init: mount said: $cg_err"
+      echo "workspace-init: CapEff=$(${pkgs.busybox}/bin/grep ^CapEff /proc/self/status 2>/dev/null)"
       ${pkgs.busybox}/bin/grep cgroup /proc/mounts 2>/dev/null \
-        | ${pkgs.busybox}/bin/sed "s/^/sandbox-init: /" || true
+        | ${pkgs.busybox}/bin/sed "s/^/workspace-init: /" || true
     fi
     # Opt-in verbose systemd boot, for tests chasing a silent exit.
     if [ "''${SANDBOX_INIT_DEBUG:-}" = 1 ]; then

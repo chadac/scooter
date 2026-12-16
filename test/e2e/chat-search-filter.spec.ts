@@ -46,14 +46,14 @@ async function currentThreadId(page: import("@playwright/test").Page): Promise<s
 test.describe("sidebar search + filter + label mode", () => {
   test("search, provider chips, and the Titles/Links toggle", async ({ chat, page, request, baseURL }) => {
     // This test creates two conversations, and on the full target each first reply is gated
-    // on a real sandbox boot, with two 90s row waits on top.
+    // on a real workspace boot, with two 90s row waits on top.
     test.setTimeout(360_000);
     const base = baseURL ?? "http://localhost:5173";
     // A per-run nonce on the GitHub link name keeps the link-name assertions naming exactly
     // this run's conversation on the shared fleet; the rows themselves are pinned by server id.
     const nonce = `n${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 
-    // Conversation A will be linked to a GitHub PR; the 90s reply budget covers a cold sandbox provision.
+    // Conversation A will be linked to a GitHub PR; the 90s reply budget covers a cold workspace provision.
     await chat.open();
     await chat.send(`investigate the flaky broker test ${nonce}`);
     await chat.waitForReply(/dummy agent/i, 90_000);
@@ -80,7 +80,7 @@ test.describe("sidebar search + filter + label mode", () => {
       expect(r.ok(), `linking conversation A failed: ${r.status()} ${why}`).toBeTruthy();
     }
 
-    // Conversation B: plain, no links, with its own sandbox under podCap=1.
+    // Conversation B: plain, no links, with its own workspace under podCap=1.
     await page.locator('[data-testid="new-session"]').click();
     await chat.send(`just some scratch notes ${nonce}`);
     await chat.waitForReply(/dummy agent/i, 90_000);

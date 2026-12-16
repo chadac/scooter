@@ -1,6 +1,6 @@
-# files' declaration: a sandbox-side viewer over the workspace, the broker-side
+# files' declaration: a workspace-side viewer over /workspace, the broker-side
 # store its review surface syncs to, and the skill that teaches the agent to open
-# it for the user. Its deployment half is ./deployment.nix and its sandbox half
+# it for the user. Its deployment half is ./deployment.nix and its workspace half
 # ./workspace.nix. `enable` stays opt-in like every other contrib; this repo's own
 # builds turn it on in .github/deployment/config.nix.
 { lib, ... }:
@@ -14,13 +14,13 @@
         Mount the annotation store (PUT/GET /files/annotations/*) the viewer syncs
         a reviewer's comments and answers to, persisted in this contrib's own
         database. Once the broker stores a remark, the viewer prompts its
-        conversation through the conversation router's sandbox self-access
+        conversation through the conversation router's workspace self-access
         listener, so the agent wakes on it; that needs
         `scooter.conversationController.selfAccess.enable`, and without it remarks are
         stored but the agent is not told.
 
         On by default: a viewer whose comments are not durable loses them with the
-        sandbox, and the agent never hears them. Set false to ship the viewer as a
+        workspace, and the agent never hears them. Set false to ship the viewer as a
         read-only file browser — the routes are then ABSENT, which is the 404 the
         viewer reads as "not enabled here".
       '';
@@ -42,7 +42,7 @@
       };
 
       # The broker half is the annotation store; the viewer itself runs in the
-      # sandbox (./workspace.nix) on the stdlib and is not packaged.
+      # workspace (./workspace.nix) on the stdlib and is not packaged.
       services.broker = {
         enable = true;
         # The SQLite driver behind StoreConfig's local default, which is also what

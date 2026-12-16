@@ -1,7 +1,7 @@
 /**
  * The conversation subpage, `/chat/<id>` (chatRoute.ts): one conversation's thread, composer and
  * pending approvals under a thin header, with no sidebar and no right panel. Embedded beside a
- * sandbox's own service (the marimo wrapper) and opened by the main header's "Pop out chat".
+ * workspace's own service (the marimo wrapper) and opened by the main header's "Pop out chat".
  * A framing page can ask for compact density with `?density=compact` (density.ts).
  *
  * The page renders the thread only once the server has listed the pinned conversation and it is
@@ -112,7 +112,7 @@ function readLastChat(rootId: string): string | undefined {
   }
 }
 
-/** Which of the sandbox's chats this page shows, and switching it in place. */
+/** Which of the workspace's chats this page shows, and switching it in place. */
 function useChatSelection(pathId: string) {
   const { sessions } = useSessions();
   const loaded = useSyncExternalStore(chatListStatus.subscribe, chatListStatus.get, chatListStatus.get);
@@ -126,14 +126,14 @@ function useChatSelection(pathId: string) {
 
   const isMember = (id: string | undefined) => !!id && members.some((m) => m.session.id === id);
 
-  // Only this sandbox's own chats, so a framing page cannot open any other.
+  // Only this workspace's own chats, so a framing page cannot open any other.
   const select = useCallback(
     (id: string) => {
       if (id !== pathId && !isMember(id)) return;
       setError(undefined);
       sessionStore.repin(id);
       setActiveId(id);
-      // The path stays the root's: only its sandbox origin may frame it (nginx.nix).
+      // The path stays the root's: only its workspace origin may frame it (nginx.nix).
       const url = new URL(location.href);
       if (id === pathId) url.searchParams.delete(CHAT_QUERY);
       else url.searchParams.set(CHAT_QUERY, id);

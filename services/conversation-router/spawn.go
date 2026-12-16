@@ -119,7 +119,7 @@ func serveConversationSpawn(w http.ResponseWriter, r *http.Request, creator Conv
 	}
 	visibility := visibilityOf(src.Visibility)
 	id := uuid.NewString()
-	// Top-level, with its own sandbox: no parentId or sandboxRef.
+	// Top-level, with its own workspace: no parentId or sandboxRef.
 	spec := map[string]interface{}{}
 	if owner != "" {
 		spec["owner"] = owner

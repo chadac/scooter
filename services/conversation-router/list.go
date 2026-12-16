@@ -50,7 +50,7 @@ type listRow struct {
 	Kind *string `json:"kind,omitempty"`
 	// Where a session was started from, e.g. "vscode" or "web".
 	Origin *string `json:"origin,omitempty"`
-	// Deleted, with its sandbox and volumes, once its last run ends.
+	// Deleted, with its workspace and volumes, once its last run ends.
 	Oneshot bool `json:"oneshot,omitempty"`
 }
 

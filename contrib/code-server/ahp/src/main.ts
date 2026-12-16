@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scooter-vscode-ahp: an Agent Host Protocol server exposing this sandbox's conversation (and
+ * scooter-vscode-ahp: an Agent Host Protocol server exposing this workspace's conversation (and
  * its VS Code sessions) to code-server, which connects via `--agent-host-bridge-port` on loopback.
  *
  * Env: CONVERSATION_ID (pod env), SCOOTER_SELF_URL + SCOOTER_SELF_TOKEN_PATH (router

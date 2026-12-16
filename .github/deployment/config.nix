@@ -1,7 +1,7 @@
 # The contribs this repo's own builds and renders ship. It lives outside contrib/
-# because that directory is vendored wholesale into every sandbox image, and this
+# because that directory is vendored wholesale into every workspace image, and this
 # is a property of this repo rather than the vended template. `contribs.<name>.enable`
-# defaults false, so the build-time consumers (the python packages, the sandbox
+# defaults false, so the build-time consumers (the python packages, the workspace
 # image, the UI manifest) read this.
 {
   contribs = {

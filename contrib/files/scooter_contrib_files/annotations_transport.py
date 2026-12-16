@@ -7,7 +7,7 @@
     DELETE /files/annotations/{id}                 delete one
 
 Every route resolves the conversation from the authenticated identity rather than
-the body, so a sandbox can only read and write its own conversation's annotations;
+the body, so a workspace can only read and write its own conversation's annotations;
 a conversation in the payload that disagrees is a 403, not a silent re-scope. That
 `authed` dependency is the only thing the broker core contributes here.
 
@@ -48,10 +48,10 @@ def _parse(body: dict, *, annotation_id: str, conversation_id: str) -> Annotatio
     """Validate a payload into an Annotation, or raise a 4xx."""
     claimed = body.get("conversation")
     if claimed and claimed != conversation_id:
-        # The sandbox SA names exactly one conversation, so this is a caller bug or
+        # The workspace SA names exactly one conversation, so this is a caller bug or
         # an attempt to write into someone else's thread. Neither should look like success.
         raise HTTPException(
-            status_code=403, detail="conversation does not match the authenticated sandbox"
+            status_code=403, detail="conversation does not match the authenticated workspace"
         )
 
     kind = body.get("kind") or "comment"

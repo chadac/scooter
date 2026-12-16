@@ -1,4 +1,4 @@
-# atlassian's deployment half: the products and cloud id or site URLs the sandbox
+# atlassian's deployment half: the products and cloud id or site URLs the workspace
 # calls, and under auth = "token" each product's token mounted into the broker.
 { config, lib, ... }:
 

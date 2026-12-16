@@ -113,7 +113,7 @@ const ASSET_BASE_URL = (import.meta.env.VITE_AGENT_HOST_URL ?? "").replace(/\/$/
 
 /**
  * A markdown image. Only the conversation's own assets and inline raster data load by
- * default; a remote image waits for the reader to load it, and a sandbox path says where
+ * default; a remote image waits for the reader to load it, and a workspace path says where
  * the file is (see markdownImagePolicy).
  */
 const MarkdownImage: FC<{ src?: string | Blob; alt?: string }> = ({ src, alt }) => {

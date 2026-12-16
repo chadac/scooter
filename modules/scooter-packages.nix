@@ -107,7 +107,7 @@ in
           default = [ ../.github/deployment/config.nix ];
           defaultText = literalExpression "[ ./.github/deployment/config.nix ]";
           description = ''
-            The contrib config the broker, webhooks and sandbox images are built with.
+            The contrib config the broker, webhooks and workspace images are built with.
             Setting it replaces the published set, so a deployment adding a contrib of its
             own lists `"''${scooter}/.github/deployment/config.nix"`, the contrib's
             `contrib.nix`, and `{ contribs.<name>.enable = true; }`
@@ -131,7 +131,7 @@ in
         workspacePkgs = mkOption {
           type = types.raw;
           defaultText = literalExpression "buildPkgs's nixpkgs with the nix-stubs overlay";
-          description = "The package set the sandbox image builds from.";
+          description = "The package set the workspace image builds from.";
         };
 
         stubOverlay = mkOption {

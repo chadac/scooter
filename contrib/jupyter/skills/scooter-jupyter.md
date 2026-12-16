@@ -1,7 +1,7 @@
 ---
 name: scooter-jupyter
 description: >-
-  Jupyter notebooks in this sandbox: the `jupyter` web service (JupyterLab with
+  Jupyter notebooks in this workspace: the `jupyter` web service (JupyterLab with
   this chat in its sidebar) and how to edit and run the user's open notebooks
   live through the jupyter MCP server. Use when the user wants a Jupyter
   notebook, asks you to work in their open .ipynb, or a notebook needs a package.

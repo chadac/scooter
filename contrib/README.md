@@ -102,7 +102,7 @@ and which eval reads which is the thing most easily got backwards:
 |---|---|---|
 | `contrib.nix` | every eval that reads the registry | `contribs.<name>`: `src`, `services.*` (including each service's `env`), `ui`, `skills`, `approvals`, `workspace.module`, `db`. What the contrib **is**. |
 | `deployment.nix` | kubenix, with `modules/platform.nix` | the manifests this deployment's `contribs.<name>.*` config renders, beyond service env |
-| `workspace.nix` | NixOS, via `pkgs/workspace-os` (and the baked re-converge list) | packages, systemd units, activation — anything in the agent's sandbox image |
+| `workspace.nix` | NixOS, via `pkgs/workspace-os` (and the baked re-converge list) | packages, systemd units, activation — anything in the agent's workspace image |
 | `module.nix` | the platform eval, found beside the contrib.nix listed in `all-modules.nix` | `scooter.packages.*` the contrib builds itself, as every service's `module.nix` does |
 
 `deployment.nix` is a module in the **same eval** as `modules/platform.nix`, so it
@@ -114,7 +114,7 @@ under `contribs.<name>`, so one tree holds both halves of an integration. See
 
 `contrib.nix` is the one file that cannot do that, and that is why it is a separate
 file rather than the top of `deployment.nix`: it is read by evals that have no
-`scooter.*` tree at all — the package build, and the sandbox image *plus its in-pod
+`scooter.*` tree at all — the package build, and the workspace image *plus its in-pod
 re-converge*, which runs with `lib` and no flake. A `scooter.broker.extraEnv`
 definition there is "option does not exist" in two of the three (#615, #607). So
 `contrib.nix` writes service env into its own `services.<svc>.env`, which
@@ -122,11 +122,11 @@ definition there is "option does not exist" in two of the three (#615, #607). So
 reads `scooter.*` goes in `deployment.nix`.
 
 `contrib/aws` and `contrib/files` are the two contribs with all three — aws because
-a grant needs a human and the sandbox needs the CLIs, files because the review
-surface is split across both sides (a viewer in the sandbox, the annotation store
+a grant needs a human and the workspace needs the CLIs, files because the review
+surface is split across both sides (a viewer in the workspace, the annotation store
 in the broker). `contrib/echo` has `contrib.nix` +
 `workspace.nix`, which was the whole shape of a contrib before the deployment half
-existed (#607 added the sandbox half, #636 the deployment half three days later). Most
+existed (#607 added the workspace half, #636 the deployment half three days later). Most
 broker integrations need only `contrib.nix`, since their settings are env.
 
 **Rule: the top-level module stays import-light.** The service-coupled modules
@@ -156,7 +156,7 @@ with the same layout. It goes in two places, the same two this repo's contribs d
 }
 ```
 
-The broker, webhooks and sandbox images then carry it, built by the deployment. The
+The broker, webhooks and workspace images then carry it, built by the deployment. The
 worked example is `examples/custom-contrib`, and the `example-custom-contrib` check
 builds it here, so a change that breaks this route fails this repo's CI. Out of the
 repo, a contrib can't reach `../lib.nix`, and its `ui/*.tsx` aren't in the compiled UI
@@ -209,9 +209,9 @@ re-converge replays its module list by path.
 variant that silently never gets built. A contrib that needs no extra deps says
 nothing about them.
 
-### Contributing to the sandbox image
+### Contributing to the workspace image
 
-A contrib can also layer a NixOS module into the agent's sandbox — packages,
+A contrib can also layer a NixOS module into the agent's workspace — packages,
 systemd units, activation:
 
 ```nix
@@ -221,12 +221,12 @@ contribs.aws = {
 };
 ```
 
-A contrib may ship **only** a sandbox half: it needs no `services.*.enable`, and
+A contrib may ship **only** a workspace half: it needs no `services.*.enable`, and
 no Python package is built for it. `contrib/aws/` was that example until #633 gave
-it a broker half too; its sandbox module is still the worked one — the
+it a broker half too; its workspace module is still the worked one — the
 `scooter-aws` CLIs, the `awscli2` stub and the `~/.aws/config` render, which
 `modules/workspace-os/carry-over.nix` carried until the surface existed. The
-fixture `contrib/echo/` is sandbox-only.
+fixture `contrib/echo/` is workspace-only.
 
 There is no separate schema for packages or services: a package is
 `environment.systemPackages` inside that module, a daemon is a
@@ -236,8 +236,8 @@ image, exactly as it already means absent from the services.
 
 **The list is derived from this source tree, at image build, and baked.**
 `contrib/workspace-modules.nix` evaluates the contrib set and returns the enabled
-contribs' sandbox modules two ways: the paths `pkgs/workspace-os` imports, and the
-same files repo-relative. The second list is baked into the sandbox as the
+contribs' workspace modules two ways: the paths `pkgs/workspace-os` imports, and the
+same files repo-relative. The second list is baked into the workspace as the
 re-converge's module list (`programs.scooterModule.extraReconvergeModuleFiles`),
 so a self-modify replays those files from the *vendored copy of the repo* instead
 of re-evaluating the registry in a pod that has neither a flake nor a network.
@@ -245,7 +245,7 @@ That is why the module must live in the vendored tree, and why anything it refer
 to relatively (`../../pkgs/…`) resolves identically on both sides. Why: #717.
 
 That eval gets **`lib` and nothing else** — free now that the schema itself is
-lib-only (#711). A sandbox half is still built in the pod on every self-modify,
+lib-only (#711). A workspace half is still built in the pod on every self-modify,
 where there is no network, so keep it to `pkgs` and plain NixOS config: anything
 that fetches at eval time fails there and nowhere else.
 
@@ -254,11 +254,11 @@ for the fixture (echo is `enable = false`, so it covers the disabled-contrib pat
 an enabled contrib cannot), and the `dev-env-contrib-sandbox` check for what is
 asserted.
 
-#### A sandbox half outside this repo
+#### A workspace half outside this repo
 
 A deployment can declare a contrib of its own, from its own flake, through
 `deploymentModules` ([A contrib outside this repo](#a-contrib-outside-this-repo)),
-and give it a sandbox half like any other:
+and give it a workspace half like any other:
 
 ```nix
 # my-deployment/contribs/acme/contrib.nix
@@ -305,12 +305,12 @@ contrib/aws/
 Every enabled contrib's set is composed into one overlay on the image's `pkgs`, so
 `pkgs.awscli2` *is* the shim wherever it's used. A disabled contrib's set is left
 out, along with its recipes. The base set (`modules/workspace-os/stubs.nix`) holds
-the tools the sandbox itself or several contribs use (`uv`, `kubectl`); an
+the tools the workspace itself or several contribs use (`uv`, `kubectl`); an
 attribute stubbed by two sets fails the build.
 
 - **Relock with `just stubs`** (or `just stubs <set>`), after editing a stubs.nix
   or bumping nixpkgs. CI runs `just check-stubs`, which fails on a stale lock.
-- **No `workspace.nix`, no stubs**: a set ships with its contrib's sandbox half and
+- **No `workspace.nix`, no stubs**: a set ships with its contrib's workspace half and
   throws without one.
 - **Out of this repo**, a contrib's `stubs.nix` and `stubs.lock` sit in its `src`
   the same way, and are vendored with it. Its lock is synced to its own flake's
@@ -321,7 +321,7 @@ attribute stubbed by two sets fails the build.
 
 #### Embedding the conversation (`/chat/<id>`)
 
-A web service the sandbox half serves can show the conversation beside itself by
+A web service the workspace half serves can show the conversation beside itself by
 embedding the UI's conversation subpage in an iframe:
 
 ```html
@@ -336,11 +336,11 @@ another conversation. The main UI's header has the same page as **Pop out chat**
 
 Inside the pod, build the URL from `CONVERSATION_URL`'s origin and
 `CONVERSATION_ID`. The browser loads it from the ingress like any other link, so
-the sandbox proxies nothing.
+the workspace proxies nothing.
 
 ##### "<app> + chat" in a few lines (`chatPage`)
 
-To show the conversation beside an app the sandbox serves, as marimo's **Notebook** does,
+To show the conversation beside an app the workspace serves, as marimo's **Notebook** does,
 serve the app as an unlisted service and add a second service with `chatPage`:
 
 ```nix
@@ -367,14 +367,14 @@ empty `chatUrl` shows the fallback, an empty `convUrl` hides the 🛴 link, and 
 the narrowest the app pane gets (px, default 320). It returns `{ layout, chat, rail, full }`;
 set `full.href` as the app navigates.
 
-**Only the conversation's own sandbox may frame it.** The UI sends
+**Only the conversation's own workspace may frame it.** The UI sends
 `Content-Security-Policy: frame-ancestors <scheme>://<label>.<workspaceDomain>` on
 `/chat/<id>`, where `<label>` is the id's first 8 hex characters, and
 `frame-ancestors 'none'` on every other UI route. A page on conversation A's origin
 can't frame B's chat or the main app, and, being cross-origin, can't read the chat
 it does frame. Without `ingress.workspaceDomain`, services share the UI's origin and
 the subpage allows `'self'`. That is no weaker than before, since a same-origin
-sandbox page can already act as the user. `services/ui/image/check.nix` pins these
+workspace page can already act as the user. `services/ui/image/check.nix` pins these
 headers against the rendered nginx config.
 
 ### Contributing deployment config (`contrib/<name>/deployment.nix`)
@@ -549,7 +549,7 @@ contribs.marimo = {
 
 Like a contrib's `skills` files, the agent gets them only with
 `scooter.agent.builtinSkills` on. How a directory is split between the agent and
-the sandbox, and why a `source` is pinned in a lock rather than in the
+the workspace, and why a `source` is pinned in a lock rather than in the
 declaration, is documented in `modules/skills/default.nix`.
 
 - `just lock-skills` pins any source that has no entry yet. `--update` re-pins
@@ -563,13 +563,13 @@ declaration, is documented in `modules/skills/default.nix`.
 
 `contrib/echo/skills/echo-skill` is the fixture. `examples/check.nix` asserts the
 agent half (gated, frontmatter first, note present, unpinned source fails, a
-deployment-level entry ships), and `dev-env-contrib-sandbox` asserts the sandbox
+deployment-level entry ships), and `dev-env-contrib-sandbox` asserts the workspace
 half (installed whole, baked copy identical, re-declaring module present).
 
 ### Contributing skills at runtime (`agent.skillProviders`)
 
 `skills` and `skillDirs` are fixed when the image is built. A skill provider decides
-a conversation's skills while it runs: a bash script, run in the sandbox before each
+a conversation's skills while it runs: a bash script, run in the workspace before each
 agent run, that prints the skills to offer.
 
 ```nix
@@ -581,7 +581,7 @@ contribs.my-skills.agent.skillProviders.dump = {
 ```
 
 The script prints `{"skills": [{"name", "content", "dir"?}]}`, where `content` is a
-whole SKILL.md and `dir` is the sandbox directory its relative paths resolve
+whole SKILL.md and `dir` is the workspace directory its relative paths resolve
 against. A deployment declares its own under `scooter.agent.skillProviders`.
 
 - **Never shadows.** A deployment or personal skill with the same name wins, then the
@@ -589,7 +589,7 @@ against. A deployment declares its own under `scooter.agent.skillProviders`.
 - **Budgets.** Every provider counts toward one budget: 50 skills and 128 KiB in
   total, at most 32 KiB per skill. Goose inlines every body into its prompt.
 - **Failures.** A failing or slow provider keeps its last answer, so a pod blip never
-  drops skills mid-conversation. A sandbox where the command is missing (exit 127)
+  drops skills mid-conversation. A workspace where the command is missing (exit 127)
   isn't asked again.
 - **Changes.** The agent-host re-runs a provider at most every 10 seconds. A changed
   answer rebuilds the session like any other skills change.
@@ -677,7 +677,7 @@ into its config tree, and `config` is its own:
 
 **This is where every deployment option lives** — not an edge case. The preset in
 `contrib/submodule.nix` covers what a contrib *is* (`src`, `services`, `ui`,
-`skills`, `approvals`, `sandbox`); anything an operator configures is declared here,
+`skills`, `approvals`, `workspace`); anything an operator configures is declared here,
 by the contrib that reads it. That split is also what `shipGate` keys on: the preset's
 fields are the contrib declaring itself, so only the options a contrib added of its
 own count as deployment config, and setting one on a contrib this build does not ship
@@ -1169,7 +1169,7 @@ async def has_key(grant: UserGrant) -> bool: ...
 
 Every hook's input carries the owner's folder for the conversation as `scooter.folder`
 (`{ id, name }`, or null when unfiled or Starred). A hook with `when = "filed"` runs only
-when there is one, so a contrib that works with folders pays no sandbox exec elsewhere.
+when there is one, so a contrib that works with folders pays no workspace exec elsewhere.
 
 #### Tools that wait on the user (`agent.blockingTools`)
 

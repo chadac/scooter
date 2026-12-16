@@ -901,7 +901,7 @@ def test_reap_overlays_one_failure_does_not_abort_the_pass():
     assert reap_overlays(k, 7 * day) == ["scooter-rw-conv-ok"]
 
 
-# --- reap_workspaces (whole-sandbox retention) ----------------------------------
+# --- reap_workspaces (whole-workspace retention) ----------------------------------
 
 
 class ReapableRows:

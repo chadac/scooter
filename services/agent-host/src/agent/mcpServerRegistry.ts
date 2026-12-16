@@ -20,7 +20,7 @@ export const MCP_MANIFEST_PATH = "/run/scooter/mcp-servers.json";
 /** Servers registered at runtime, e.g. by contrib/mcpservers. */
 export const MCP_RUNTIME_MANIFEST_PATH = "/run/scooter/mcp-servers.runtime.json";
 
-/** Prefix for sandbox-declared servers, so none can shadow the platform's own. */
+/** Prefix for workspace-declared servers, so none can shadow the platform's own. */
 export const WORKSPACE_PREFIX = "workspace-";
 
 /** Server names model APIs accept inside a tool name (`mcp__<server>__<tool>`). */
@@ -156,7 +156,7 @@ export function createMcpServerRegistry(
 
   async function execFor(conversationId: string): Promise<ExecLike> {
     const ref = deps.workspaceFor(conversationId);
-    if (!ref) throw new Error(`no sandbox for conversation ${conversationId}`);
+    if (!ref) throw new Error(`no workspace for conversation ${conversationId}`);
     return deps.connect(ref);
   }
 

@@ -1,4 +1,4 @@
-# scooter-skills: lists, dumps and syncs the sandbox's ~/.scooter/skills.
+# scooter-skills: lists, dumps and syncs the workspace's ~/.scooter/skills.
 { config, lib, pkgs, ... }:
 
 let

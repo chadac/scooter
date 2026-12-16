@@ -1,4 +1,4 @@
-/** Explains, from the sandbox pod's status, why a running command was cut off. */
+/** Explains, from the workspace pod's status, why a running command was cut off. */
 
 import type { V1Pod } from "@kubernetes/client-node";
 
@@ -14,7 +14,7 @@ const DISRUPTION_REASONS: Record<string, string> = {
   TerminationByKubelet: "its node shut down or ran short of resources",
 };
 
-/** The sandbox disruption since `since`, as a note for the agent; undefined when there was none. */
+/** The workspace disruption since `since`, as a note for the agent; undefined when there was none. */
 export function describeWorkspaceDisruption(pod: V1Pod | undefined, container: string, since: Date): string | undefined {
   if (!pod) {
     return `The workspace pod was deleted while this ran (its node was lost, or Scooter stopped the workspace). ${KEPT}`;
@@ -47,7 +47,7 @@ export function workspaceOomKilledSince(pod: V1Pod | undefined, container: strin
   return { limit: memoryLimit(pod, container) };
 }
 
-/** Why the sandbox container is down right now, when an OOM kill took it; else undefined. */
+/** Why the workspace container is down right now, when an OOM kill took it; else undefined. */
 export function describeWorkspaceDown(pod: V1Pod | undefined, container: string): string | undefined {
   const status = pod?.status?.containerStatuses?.find((c) => c.name === container);
   const term = status?.lastState?.terminated;

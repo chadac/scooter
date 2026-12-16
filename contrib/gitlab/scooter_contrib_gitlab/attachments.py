@@ -2,7 +2,7 @@
 
 A ref is `gl:<project>:<secret>/<filename>`, where `<project>` is the numeric id or the
 URL-encoded path. It maps to `GET /api/v4/projects/:id/uploads/:secret/:filename`, so
-the forge credential decides what a ref can read, the same as it does in the sandbox.
+the forge credential decides what a ref can read, the same as it does in the workspace.
 """
 
 from __future__ import annotations

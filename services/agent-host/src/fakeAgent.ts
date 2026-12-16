@@ -301,7 +301,7 @@ class FakeAgent implements Agent {
     }
 
     // A "~video" message is a test directive: a show_video result pointing at an asset
-    // the e2e spec serves itself, since the fake stack has no sandbox to read from.
+    // the e2e spec serves itself, since the fake stack has no workspace to read from.
     if (userText.startsWith("~video")) {
       const toolCallId = this.nextToolCallId();
       const path = "/workspace/demo.webm";
@@ -366,7 +366,7 @@ class FakeAgent implements Agent {
       return { stopReason: "end_turn" };
     }
 
-    // A "!<command>" message is a test directive: run <command> verbatim in the sandbox
+    // A "!<command>" message is a test directive: run <command> verbatim in the workspace
     // and report its output; anything else gets an echo.
     const isCommand = userText.startsWith("!");
     // Quote the echoed prose so shell metacharacters reach echo as one literal argument;

@@ -1,7 +1,7 @@
 /**
  * The welcome at the top of the user's "Getting started" conversation. It shows the
  * deployment's intro the moment the conversation opens, so there is something to read
- * while the agent's sandbox starts and it prepares the tour.
+ * while the agent's workspace starts and it prepares the tour.
  */
 
 import { useEffect, useState } from "react";

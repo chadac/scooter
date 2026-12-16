@@ -1,7 +1,7 @@
 # webServices.<name>: declarative in-pod web services the platform
-# reverse-proxies at https://<label>.<sandbox domain>/<name>/ (the conversation's own
+# reverse-proxies at https://<label>.<workspace domain>/<name>/ (the conversation's own
 # origin, SCOOTER_SERVICES_ORIGIN), or at https://<host>/c/<id>/<name>/ when the
-# deployment has no sandbox domain. SCOOTER_SERVICE_PREFIX ("" or "/c/<id>") is the
+# deployment has no workspace domain. SCOOTER_SERVICE_PREFIX ("" or "/c/<id>") is the
 # path prefix a service serves under; each unit gets it in its conv.env.
 #
 # Each entry produces both the systemd unit `webservice-<name>` and an entry in
@@ -309,8 +309,8 @@ let
         description = ''
           What this service NEEDS to run comfortably. Advisory only — it never sizes
           the pod and never blocks a start. The agent-host compares it against the
-          sandbox's actual allotment and, when the service wants more, hands the agent
-          (and the UI) a concrete "marimo wants 8Gi, this sandbox is 4Gi" note instead
+          workspace's actual allotment and, when the service wants more, hands the agent
+          (and the UI) a concrete "marimo wants 8Gi, this workspace is 4Gi" note instead
           of letting it discover the gap as an OOM kill with no explanation.
 
           It is an ESTIMATE written by whoever declared the service, so it must stay

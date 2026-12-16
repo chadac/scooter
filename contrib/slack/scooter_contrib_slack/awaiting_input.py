@@ -38,7 +38,7 @@ class AwaitingInputNotice(Transport):
 
         @router.post("/awaiting-input")
         async def awaiting_input(notice: dict = Body(...), identity: Identity = Depends(authed)) -> dict:
-            # The agent-host is the approver account; a sandbox must not post as the bot.
+            # The agent-host is the approver account; a workspace must not post as the bot.
             if not identity.is_approver:
                 raise HTTPException(status_code=403, detail="only the agent-host sends awaiting-input notices")
             target = first_target(notice.get("links") or [], SOURCE, target_from_link)

@@ -9,7 +9,7 @@ const log = logger("routerSubagents");
 export interface CreatedSubagent {
   id: string;
   title?: string;
-  /** The parent's sandbox the child shares, if it has one. */
+  /** The parent's workspace the child shares, if it has one. */
   sandboxRef?: string;
 }
 

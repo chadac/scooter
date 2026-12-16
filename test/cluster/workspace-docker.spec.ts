@@ -16,7 +16,7 @@ const RUNTIME_CLASS = process.env.WORKSPACE_RUNTIME_CLASS ?? "crun";
 const POD = `sandbox-docker-${RUNTIME_CLASS || "default"}`;
 const SELECTOR = `app=${POD}`;
 
-maybe("docker in a user-namespaced sandbox", () => {
+maybe("docker in a user-namespaced workspace", () => {
   let cluster: Cluster;
 
   const sh = (script: string) => cluster.exec(SELECTOR, ["bash", "-lc", script], NS);

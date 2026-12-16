@@ -1,6 +1,6 @@
 /**
  * Tier 3 E2E for subagent conversations. A subagent is a full conversation that shares its
- * parent's sandbox, and three rules define how it appears: nested under its parent as a
+ * parent's workspace, and three rules define how it appears: nested under its parent as a
  * depth-1 row, shown by the parent in its Chats panel, and never
  * rendered as a top-level chat of its own. The fake agent's `~subagent` directive calls the
  * `spawn_subagent` MCP tool exactly as goose does, so the parent/child pair is real.

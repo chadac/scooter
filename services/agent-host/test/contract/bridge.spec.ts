@@ -442,13 +442,13 @@ describe("ACP -> AG-UI bridge", () => {
     ]);
     await bridge.prompt({ threadId: "t1", text: "reduce the defaults" });
     agent.setScript([
-      { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<title>Shrink sandbox defaults</title>" } } },
+      { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<title>Shrink workspace defaults</title>" } } },
       { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } } },
       { finish: { stopReason: "end_turn" } },
     ]);
     await bridge.prompt({ threadId: "t1", text: "it's server-config specific" });
 
-    expect(titles).toEqual([["Reduce CPU requests", false], ["Shrink sandbox defaults", true]]);
+    expect(titles).toEqual([["Reduce CPU requests", false], ["Shrink workspace defaults", true]]);
     const shown = broadcast
       .filter((e): e is { type: "TEXT_MESSAGE_CONTENT"; messageId: string; delta: string } => e.type === "TEXT_MESSAGE_CONTENT")
       .map((e) => e.delta)

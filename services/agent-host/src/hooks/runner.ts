@@ -1,4 +1,4 @@
-/** Runs a conversation's hooks in its sandbox, per Claude Code's protocol. */
+/** Runs a conversation's hooks in its workspace, per Claude Code's protocol. */
 
 import type { ExecBackend } from "../types.js";
 import { HOOK_CONDITIONS, HOOK_EVENTS, type HookCondition, type HookDef, type HookEvent, type HookOutcome, type HookRunRecord, type HookRunner } from "./types.js";
@@ -156,7 +156,7 @@ export interface HookRunnerDeps {
   userHooks?: () => Promise<readonly HookDef[]>;
   onRun?: (rec: HookRunRecord) => void;
   cwd?: string;
-  /** Whether the sandbox pod is Ready now, without waiting for it. */
+  /** Whether the workspace pod is Ready now, without waiting for it. */
   workspaceReady?: () => Promise<boolean>;
 }
 

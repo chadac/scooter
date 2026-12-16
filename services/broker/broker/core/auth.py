@@ -82,10 +82,10 @@ async def _review(token: str) -> str:
 
 
 def _workspace_conversation(username: str) -> str:
-    """The conversation a sandbox SA is bound to; 403 for anything else."""
+    """The conversation a workspace SA is bound to; 403 for anything else."""
     conversation_id = workspace_id(username, settings.workspace_namespace)
     if not conversation_id:
-        raise HTTPException(status_code=403, detail=f"not a sandbox SA in this namespace: {username}")
+        raise HTTPException(status_code=403, detail=f"not a workspace SA in this namespace: {username}")
     return conversation_id
 
 
@@ -153,7 +153,7 @@ async def authenticate(request: Request) -> Identity:
 
     relayed_user = _relayed_user(request, username)
 
-    # Approver SAs are not sandboxes: they have no conversation_id but may approve.
+    # Approver SAs are not workspaces: they have no conversation_id but may approve.
     approvers = _csv(settings.approver_service_accounts)
     if username in approvers:
         await _check_user_assertion(request, username)
@@ -167,7 +167,7 @@ async def authenticate(request: Request) -> Identity:
                         service_account=username, is_system_task=True)
 
     if username in _csv(settings.user_relay_service_accounts):
-        # A relay account that is not also an approver is still not a sandbox; without
+        # A relay account that is not also an approver is still not a workspace; without
         # the header it names nobody, and user routes refuse it.
         return Identity(conversation_id="", namespace=settings.workspace_namespace,
                         service_account=username, relayed_user=relayed_user,
@@ -189,7 +189,7 @@ async def authenticate(request: Request) -> Identity:
 # serving every conversation, so the MCP endpoint derives the conversation from the
 # credential cryptographically bound to it: a control-plane caller presents its SA token
 # (TokenReview, allowlisted in mcp_caller_service_accounts) plus a signed conversation
-# token in X-Scooter-Conversation, while a sandbox's own SA name already binds it to
+# token in X-Scooter-Conversation, while a workspace's own SA name already binds it to
 # exactly one conversation. A control-plane caller without a conversation token is
 # rejected rather than defaulted.
 
@@ -239,7 +239,7 @@ async def authenticate_mcp(request: Request) -> Identity:
             )
         return acting
 
-    # The sandbox itself: the SA name is the binding.
+    # The workspace itself: the SA name is the binding.
     conversation_id = workspace_id(username, settings.workspace_namespace)
     if not conversation_id:
         raise HTTPException(status_code=403, detail=f"not permitted on the MCP endpoint: {username}")
@@ -254,7 +254,7 @@ async def authenticate_mcp(request: Request) -> Identity:
         if verified.conversation_id != conversation_id:
             raise HTTPException(
                 status_code=403,
-                detail="conversation token does not match the calling sandbox",
+                detail="conversation token does not match the calling workspace",
             )
 
     return Identity(
@@ -265,14 +265,14 @@ async def authenticate_mcp(request: Request) -> Identity:
 
 
 # ---------------------------------------------------------------------------
-# The forge proxy: a sandbox SA token presented as Proxy-Authorization on CONNECT
+# The forge proxy: a workspace SA token presented as Proxy-Authorization on CONNECT
 # ---------------------------------------------------------------------------
 
 
 async def workspace_identity(token: str) -> Identity:
-    """Validate a sandbox's SA token outside a FastAPI request; only sandboxes (not approvers) are admitted."""
+    """Validate a workspace's SA token outside a FastAPI request; only workspaces (not approvers) are admitted."""
     username = await _review(token)
     conversation_id = workspace_id(username, settings.workspace_namespace)
     if not conversation_id:
-        raise HTTPException(status_code=403, detail="the forge proxy serves sandboxes only")
+        raise HTTPException(status_code=403, detail="the forge proxy serves workspaces only")
     return Identity(conversation_id=conversation_id, namespace=settings.workspace_namespace, service_account=username)

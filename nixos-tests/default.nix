@@ -34,18 +34,18 @@ in
   dev-env-git-identity = runTest ./git-identity.nix;
   # The webServices option: a proxyable unit, a discovery manifest, explicit start and sub-path serving.
   dev-env-web-services = runTest ./web-services.nix;
-  # contrib/files' sandbox half: the unit, the manifest entry and the base path the
+  # contrib/files' workspace half: the unit, the manifest entry and the base path the
   # proxy forwards, with the viewer's own behaviour left to its pytest suite.
   dev-env-contrib-files = runTest ./contrib-files.nix;
-  # contrib/web-review's sandbox half: the dev server unit, the base path and the overlay.
+  # contrib/web-review's workspace half: the dev server unit, the base path and the overlay.
   dev-env-contrib-web-review = runTest ./contrib-web-review.nix;
-  # contrib/jupyter's sandbox half: lab under the base path, kernelspecs, the sidebar extension.
+  # contrib/jupyter's workspace half: lab under the base path, kernelspecs, the sidebar extension.
   dev-env-contrib-jupyter = runTest ./contrib-jupyter.nix;
   # Web-service persistence across a pod recreate: the enabled set is recorded on the PVC and restored at boot.
   dev-env-service-persist = runTest ./service-persist.nix;
   # The mcpServers option: unit, discovery manifest, auto-assigned ports, open ports and the stdio wrapper.
   dev-env-mcp-servers = runTest ./mcp-servers.nix;
-  # contrib/mcpservers' sandbox half: sync, manifest merge, changes.
+  # contrib/mcpservers' workspace half: sync, manifest merge, changes.
   dev-env-contrib-mcpservers = runTest ./contrib-mcpservers.nix;
   # The mcpServers port assertions actually fire (pure eval, no VM).
   dev-env-mcp-server-ports = runTest ./mcp-server-ports.nix;
@@ -85,7 +85,7 @@ in
   dev-env-forge-proxy = import ./forge-proxy.nix { inherit pkgs lib sandboxModule broker; };
 }
 // lib.optionalAttrs (agentHost != null && confinementPlatform != null) {
-  # Default-config sandboxes are user-namespaced and unprivileged (no VM).
+  # Default-config workspaces are user-namespaced and unprivileged (no VM).
   sandbox-confinement = import ./sandbox-confinement.nix { inherit pkgs lib agentHost; platform = confinementPlatform; };
 }
 // lib.optionalAttrs (byocController != null && agentHost != null) {

@@ -8,7 +8,7 @@ stories read and disturb the overlay pool: GET /overlay/<thread>, GET /pool, POS
 /canary/<thread>, POST /warm-store/scale/<n>. POST /pooler/restart rolls the PgBouncer pooler and GET /db/connections lists
 the server's client sessions. POST /locked-folder and DELETE /locked-folder/<id>
 manage a user's locked folder as the broker, the only way to make one. POST /k8s/<thread>
-calls a broker k8s tool from that conversation's sandbox; GET /pod-ready/<thread> reports whether its sandbox pod is Ready. GET /k8s/pod/<thread>,
+calls a broker k8s tool from that conversation's workspace; GET /pod-ready/<thread> reports whether its workspace pod is Ready. GET /k8s/pod/<thread>,
 /k8s/mark/<thread>, /k8s/configmap/<name> and /k8s/broker-can/<verb>/<resource> read back
 what it did. Stdlib only, shells out to
 kubectl on PATH.
@@ -33,7 +33,7 @@ def sh(*args: str) -> subprocess.CompletedProcess:
 # A file in the overlay volume's root, outside the overlay itself.
 CANARY = "/nix/.scooter-rw/e2e-canary"
 POOL_LABEL = "scooter.io/pool"
-# What the k8s spec's approved exec writes in the sandbox.
+# What the k8s spec's approved exec writes in the workspace.
 K8S_MARK = "/tmp/k8s-e2e-mark"
 WSC_SELECTOR = "app=warm-store-controller"
 
@@ -82,7 +82,7 @@ def as_folder_service(method: str, path: str, user: str, body: dict | None = Non
         pf.wait()
 
 def mcp_call(thread: str, tool: str, arguments: dict) -> tuple[int, str]:
-    """Call a broker MCP tool as the sandbox does, with its own ServiceAccount token."""
+    """Call a broker MCP tool as the workspace does, with its own ServiceAccount token."""
     rpc = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                       "params": {"name": tool, "arguments": arguments}})
     r = subprocess.run(
@@ -223,7 +223,7 @@ class Hook(BaseHTTPRequestHandler):
             return self._json(200, idle)
 
         if self.path.startswith("/overlay/"):
-            # The PV the overlay PVC is bound to, else the PV that last served the sandbox.
+            # The PV the overlay PVC is bound to, else the PV that last served the workspace.
             thread = self.path.removeprefix("/overlay/")
             if not thread_ok(thread):
                 return self._reply(400, "bad conversation id")

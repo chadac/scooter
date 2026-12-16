@@ -1,5 +1,5 @@
 /**
- * SCOOTER_ENV parsing for deployment sandbox env vars: the JSON channel round-trips
+ * SCOOTER_ENV parsing for deployment workspace env vars: the JSON channel round-trips
  * every value exactly (newlines, `;`, `=`, whitespace), and the legacy `k=v;k=v`
  * channel is still accepted.
  */

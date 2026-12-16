@@ -10,7 +10,7 @@
 let
   cfg = config.scooter;
   ccfg = cfg.conversationController;
-  # The router's sandbox-host listener. Must differ from the main (8080) and
+  # The router's workspace-host listener. Must differ from the main (8080) and
   # self-access listeners, or the second bind fails and the router crash-loops.
   sandboxPort = 8082;
   # Presented to agent-host, which checks it under scooter.auth.callerAuth.
@@ -24,7 +24,7 @@ let
   routerPorts =
     if ccfg.selfAccess.enable && builtins.elem ccfg.selfAccess.port [ 8080 sandboxPort ] then
       # A `throw`, since kubenix has no `assertions` option.
-      throw "scooter.conversationController.selfAccess.port = ${toString ccfg.selfAccess.port} collides with another conversation-router listener (8080 = main, ${toString sandboxPort} = sandbox hosts); pick a different port."
+      throw "scooter.conversationController.selfAccess.port = ${toString ccfg.selfAccess.port} collides with another conversation-router listener (8080 = main, ${toString sandboxPort} = workspace hosts); pick a different port."
     else null;
   # Without a way to prove sessions, enforcing would refuse every browser.
   enforceAuth =
@@ -93,10 +93,10 @@ in
       type = types.int;
       default = 28 * 86400;
       description = ''
-        Delete a root conversation's whole sandbox (the Sandbox, its overlay store and its
+        Delete a root conversation's whole workspace (the Sandbox, its overlay store and its
         `/workspace` PVC) once it has been suspended, unhosted and idle this long. The
         conversation and its history stay; the next message provisions a fresh, empty
-        sandbox and tells the user and the agent that `/workspace` was reset. Starred
+        workspace and tells the user and the agent that `/workspace` was reset. Starred
         conversations are never reaped. 0 disables.
       '';
     };
@@ -324,8 +324,8 @@ in
       };
     };
 
-    # --- sandbox self-access ---------------------------------------------------
-    # A sandbox pod calling its own conversation's API (VS Code continuing the
+    # --- workspace self-access ---------------------------------------------------
+    # A workspace pod calling its own conversation's API (VS Code continuing the
     # conversation) with its projected SA token, on a router port that never trusts
     # identity headers. See services/conversation-router/selfaccess.go.
     selfAccess = {
@@ -333,7 +333,7 @@ in
         type = types.bool;
         default = false;
         description = ''
-          Serve the sandbox self-access listener on the router and give each sandbox a
+          Serve the workspace self-access listener on the router and give each workspace a
           token for it (/var/run/secrets/<audience>/token) plus SCOOTER_SELF_URL. A pod
           may only read events/history and post messages/cancel on conversations it
           runs; it can never answer tool-permission prompts.
@@ -342,7 +342,7 @@ in
       audience = mkOption {
         type = types.str;
         default = "scooter-self";
-        description = "Audience of the projected token sandboxes present to the self-access listener.";
+        description = "Audience of the projected token workspaces present to the self-access listener.";
       };
       port = mkOption {
         type = types.port;
@@ -352,12 +352,12 @@ in
       messagesPerMinute = mkOption {
         type = types.int;
         default = 10;
-        description = "Per-conversation cap on messages a sandbox may post (0 = unlimited), so the agent cannot drive itself in a loop.";
+        description = "Per-conversation cap on messages a workspace may post (0 = unlimited), so the agent cannot drive itself in a loop.";
       };
       sessionsPerMinute = mkOption {
         type = types.int;
         default = 10;
-        description = "Per-conversation cap on sessions (child conversations, e.g. VS Code chats) a sandbox may create (0 = unlimited).";
+        description = "Per-conversation cap on sessions (child conversations, e.g. VS Code chats) a workspace may create (0 = unlimited).";
       };
     };
 
@@ -374,14 +374,14 @@ in
         metadata = { name = "conversation-controller"; namespace = cfg.namespace; };
         rules = [
           # patch for the pod-deletion-cost annotation; delete for reclaiming a
-          # leaked sandbox pod, never the Sandbox CR.
+          # leaked workspace pod, never the Sandbox CR.
           { apiGroups = [ "" ]; resources = [ "pods" ]; verbs = [ "get" "list" "watch" "patch" "delete" ]; }
           { apiGroups = [ "coordination.k8s.io" ]; resources = [ "leases" ]; verbs = [ "get" "list" "watch" "create" "update" ]; }
           # The orphan reaper deletes the Sandbox CR and the provisioner-created SA
           # and ConfigMap.
           { apiGroups = [ "agents.x-k8s.io" ]; resources = [ "sandboxes" ]; verbs = [ "get" "list" "watch" "delete" "patch" ]; }
           { apiGroups = [ "" ]; resources = [ "serviceaccounts" "configmaps" ]; verbs = [ "get" "list" "delete" ]; }
-          # Overlay-store and sandbox retention.
+          # Overlay-store and workspace retention.
           { apiGroups = [ "" ]; resources = [ "persistentvolumeclaims" ]; verbs = [ "list" "delete" ]; }
           # The autoscaler patches the agent-host Deployment's scale subresource.
           { apiGroups = [ "apps" ]; resources = [ "deployments" ]; verbs = [ "get" "list" "watch" ]; }
@@ -510,7 +510,7 @@ in
                 volumeMounts = [ callerTokenMount ];
                 ports = builtins.seq routerPorts [{ containerPort = 8080; name = "agui"; }]
                   ++ lib.optional ccfg.selfAccess.enable { containerPort = ccfg.selfAccess.port; name = "self"; }
-                  # The sandbox-host listener: the only port the public wildcard Ingress reaches.
+                  # The workspace-host listener: the only port the public wildcard Ingress reaches.
                   ++ lib.optional (cfg.ingress.workspaceDomain != "") { containerPort = sandboxPort; name = "sandbox"; };
                 env = [
                   { name = "NAMESPACE"; value = cfg.namespace; }
@@ -611,7 +611,7 @@ in
     };
   })
   (lib.mkIf ccfg.selfAccess.enable {
-    # Separate from the `agent-host` front door so a NetworkPolicy can admit sandboxes here only.
+    # Separate from the `agent-host` front door so a NetworkPolicy can admit workspaces here only.
     kubernetes.resources.services.conversation-router-self = {
       metadata = { name = "conversation-router-self"; namespace = cfg.namespace; };
       spec = {

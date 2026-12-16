@@ -34,7 +34,7 @@ class Config:
     """Runtime configuration for the warm-store controller.
 
     :param namespace: where Sandboxes, PVCs and Jobs live.
-    :param current_image_tag: the sandbox image tag new conversations get.
+    :param current_image_tag: the workspace image tag new conversations get.
     :param pool_storage_class: the Retain StorageClass pool PVs live on.
     :param min_warm: floor on the idle-PV target for the current tag.
     :param max_warm: hard cap on the idle-PV target.

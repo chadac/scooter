@@ -190,7 +190,7 @@ describe("metrics sink", () => {
     await sink.shutdown();
   });
 
-  it("reports sandbox population as a gauge", async () => {
+  it("reports workspace population as a gauge", async () => {
     const { sink, reader, exporter } = setup({ prices: {}, usageReader: undefined });
     sink.setWorkspaceCounts({ running: 3, suspended: 5 });
 

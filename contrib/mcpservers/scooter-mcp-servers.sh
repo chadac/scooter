@@ -16,7 +16,7 @@ scooter-mcp-servers — the MCP servers listed in Settings → MCP servers.
   scooter-mcp-servers run <n>  run one in the foreground (what mcp-user@<n> does)
 
 Each runs as the unit mcp-user@<name>; see `journalctl -u mcp-user@<name>` when one
-fails. The sandbox re-syncs every few minutes, so a server stopped by hand comes back
+fails. The workspace re-syncs every few minutes, so a server stopped by hand comes back
 until it is disabled in Settings.
 EOF
 }

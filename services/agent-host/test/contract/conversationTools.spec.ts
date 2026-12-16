@@ -111,7 +111,7 @@ describe("make_conversation_private", () => {
 });
 
 describe("conversation_status", () => {
-  it("reports a shared conversation and its sandbox", async () => {
+  it("reports a shared conversation and its workspace", async () => {
     const { sessions, wiring } = setup();
     await sessions.start("t", undefined, "alice");
     const out = textOf(await handleConversationStatus(wiring, "t"));

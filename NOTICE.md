@@ -40,7 +40,7 @@ Two components are **proprietary**: Anthropic's Claude Agent SDK and the
 | [hydra-ahp](https://github.com/smagnuso/hydra-ahp) protocol core | **Vendored** into `contrib/code-server/ahp/src/vendor/hydra-ahp` (Agent Host Protocol server core; see its LICENSE and README there) | MIT |
 | [denful/dag](https://github.com/denful/dag) | **Vendored** into `contrib/aws/lib/dag` (the DAG that orders AWS approval rules; see its LICENSE there) | MIT |
 | [`@microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) | Agent Host Protocol types and reducers (vscode-ahp) | MIT |
-| [code-server](https://github.com/coder/code-server) (prebuilt release, bundling VS Code OSS) | Browser VS Code, fetched into the sandbox on first use | MIT |
+| [code-server](https://github.com/coder/code-server) (prebuilt release, bundling VS Code OSS) | Browser VS Code, fetched into the workspace on first use | MIT |
 | [assistant-ui](https://github.com/assistant-ui/assistant-ui) (`@assistant-ui/*`) | Conversation UI framework | MIT |
 | [React](https://github.com/facebook/react), Radix UI, lucide-react, zustand, rxjs, remark-gfm, clsx, tailwind-merge | UI runtime deps | MIT |
 | [FastAPI](https://github.com/fastapi/fastapi), Starlette, Pydantic, Uvicorn, httpx, SQLAlchemy, asyncpg, PyJWT, boto3, kubernetes, openfga-sdk, croniter | Broker / webhooks / scheduler (Python) | MIT / BSD-3-Clause / Apache-2.0 |

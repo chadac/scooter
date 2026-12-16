@@ -356,7 +356,7 @@ func TestDirectWebSocket(t *testing.T) {
 	}
 	// code-server's WebSocket origin check compares Origin with the forwarded host.
 	if got := r.Header.Get("X-Forwarded-Host"); got != "5a515e73.scooter.example.com" {
-		t.Errorf("pod saw X-Forwarded-Host %q, want the sandbox host", got)
+		t.Errorf("pod saw X-Forwarded-Host %q, want the workspace host", got)
 	}
 }
 
@@ -371,7 +371,7 @@ func TestDirectForwardsTheWorkspaceHost(t *testing.T) {
 	r := (*seen)[0]
 	mu.Unlock()
 	if got := r.Header.Values("X-Forwarded-Host"); len(got) != 1 || got[0] != "5a515e73.scooter.example.com" {
-		t.Errorf("pod saw X-Forwarded-Host %q, want only the sandbox host", got)
+		t.Errorf("pod saw X-Forwarded-Host %q, want only the workspace host", got)
 	}
 }
 

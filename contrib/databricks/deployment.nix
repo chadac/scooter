@@ -1,5 +1,6 @@
 # databricks's deployment half: mount the tokens Secret into the broker, and
-# tell the sandbox the workspaces (with a placeholder token the forge proxy replaces).
+# tell the workspace pod the Databricks workspaces (with a placeholder token
+# the forge proxy replaces).
 { config, lib, ... }:
 
 let

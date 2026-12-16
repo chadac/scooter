@@ -1,9 +1,9 @@
 package main
 
-// Self-access: a sandbox pod calling its OWN conversation's API (e.g. VS Code in the sandbox
+// Self-access: a workspace pod calling its OWN conversation's API (e.g. VS Code in the workspace
 // continuing the conversation), authenticated by the pod's projected ServiceAccount token.
 // Served on a separate listener so the main one keeps trusting ingress identity headers while
-// this one never does: a NetworkPolicy can admit sandbox pods to this port alone.
+// this one never does: a NetworkPolicy can admit workspace pods to this port alone.
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/chadac-me/scooter/conversation-router/svcauth"
 )
 
-// selfRoutes is the whole surface a sandbox may reach; anything else is 404. Tool-permission
+// selfRoutes is the whole surface a workspace may reach; anything else is 404. Tool-permission
 // answers are deliberately absent: anything in the pod holds the token, so it must not be able
 // to approve its own requests.
 var selfRoutes = []selfRouteDef{
@@ -78,7 +78,7 @@ type selfAccess struct {
 	// Identity headers stripped from every request: the agent-host must never see a pod-chosen user.
 	stripHeaders []string
 	// The headers the router sets to the conversation's owner once the pod is proven to be that
-	// conversation's sandbox: it acts for its owner, so a private conversation admits it.
+	// conversation's workspace: it acts for its owner, so a private conversation admits it.
 	ownerHeaders []string
 	// Per-conversation cap on POST /messages, so the agent cannot drive itself in a tight loop.
 	messagesPerMinute int
@@ -105,7 +105,7 @@ func newSelfAccess(review reviewTokenFunc, namespace string, lookup conversation
 	return s
 }
 
-// wrap admits a request to `next` only if it is an allowed route on a conversation owned by the calling sandbox.
+// wrap admits a request to `next` only if it is an allowed route on a conversation owned by the calling workspace.
 func (s *selfAccess) wrap(next http.Handler) http.Handler {
 	log := logger("self-access")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +118,7 @@ func (s *selfAccess) wrap(next http.Handler) http.Handler {
 		}
 		convID, route, ok := selfRoute(r.Method, r.URL.Path)
 		if !ok {
-			http.Error(w, "not available to sandboxes", http.StatusNotFound)
+			http.Error(w, "not available to workspaces", http.StatusNotFound)
 			return
 		}
 		token := bearerToken(r)
@@ -146,18 +146,18 @@ func (s *selfAccess) wrap(next http.Handler) http.Handler {
 		}
 		// The row's sandbox_ref names the pod that serves it (subagents share their parent's), so a pod reaches exactly the conversations it runs.
 		if row == nil || row.SandboxRef == nil || *row.SandboxRef != "conv-"+workspaceID {
-			log.Warn("sandbox does not own conversation", convAttr(convID), slog.String("sandbox", workspaceID))
+			log.Warn("workspace does not own conversation", convAttr(convID), slog.String("sandbox", workspaceID))
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		if route.sessionOnly && (row.ParentID == nil || row.Kind == nil || *row.Kind != KindSession) {
-			log.Warn("sandbox may only end a session", convAttr(convID), slog.String("sandbox", workspaceID))
+			log.Warn("workspace may only end a session", convAttr(convID), slog.String("sandbox", workspaceID))
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		if !s.allow(route.limit, convID) {
 			w.Header().Set("Retry-After", "60")
-			http.Error(w, "too many requests from the sandbox", http.StatusTooManyRequests)
+			http.Error(w, "too many requests from the workspace", http.StatusTooManyRequests)
 			return
 		}
 		r.Header.Del("authorization") // the pod's token is for this router only

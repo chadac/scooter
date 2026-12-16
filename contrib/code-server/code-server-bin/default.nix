@@ -65,7 +65,7 @@ stdenv.mkDerivation {
     runHook postInstall
   '';
 
-  # Fails the build, not the sandbox, if node is broken.
+  # Fails the build, not the workspace, if node is broken.
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck

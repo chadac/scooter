@@ -9,7 +9,7 @@
  *      |-- WorkspaceProvisioner (kube: cold Sandbox per conversation)
  *      |-- ConversationStore  (conversation-state PVC)
  *      `-- per conversation: SessionBridge( AcpClient(goose) <-> AG-UI, ExecBackend )
- *                               ExecBackend = K8s exec API into the sandbox pod
+ *                               ExecBackend = K8s exec API into the workspace pod
  */
 
 // TODO(remove next release): must stay first, before modules read the env.
@@ -263,8 +263,8 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
   // GOOSE_BIN=fake runs the bundled dummy ACP agent (no model, no AWS).
   const useFakeAgent = process.env.GOOSE_BIN === "fake";
   const fakeAgentPath = new URL("./fakeAgent.js", import.meta.url).pathname;
-    // The agent and the sandbox are separate choices: GOOSE_BIN=fake picks a deterministic
-    // agent, while the sandbox is faked only out of a cluster (or with FAKE_WORKSPACE=1).
+    // The agent and the workspace are separate choices: GOOSE_BIN=fake picks a deterministic
+    // agent, while the workspace is faked only out of a cluster (or with FAKE_WORKSPACE=1).
     const inCluster = process.env.KUBERNETES_SERVICE_HOST !== undefined;
     const fakeWorkspace =
       process.env.FAKE_WORKSPACE === "1" || (useFakeAgent && !inCluster);
@@ -418,11 +418,11 @@ export function floorTagOf(
   return "goose";
 }
 
-/** Owners whose fake sandbox starts slowly when FAKE_WORKSPACE_COLD_MS is set (e2e). */
+/** Owners whose fake workspace starts slowly when FAKE_WORKSPACE_COLD_MS is set (e2e). */
 export const COLD_POD_OWNER_PREFIX = "cold-pod-";
 
 /** No-op provisioner for local UI testing (no cluster); `coldMs` says how long a
- *  conversation's sandbox takes to come up, 0 for at once. */
+ *  conversation's workspace takes to come up, 0 for at once. */
 export function createNoopProvisioner(coldMs: (threadId: string) => number = () => 0): WorkspaceProvisioner {
   const startUp = async (threadId: string) => {
     const ms = coldMs(threadId);
@@ -636,7 +636,7 @@ export async function main(
   // Per-conversation service origins (<label>.<WORKSPACE_DOMAIN>); undefined keeps /c/<id>/.
   const workspaceOrigins = workspaceOriginsFromEnv();
   const workspaceUserNamespace = process.env.WORKSPACE_USER_NAMESPACE === "1";
-  // Fail fast: an unconfined sandbox's SYS_ADMIN is node root.
+  // Fail fast: an unconfined workspace's SYS_ADMIN is node root.
   if (!config.fakeWorkspace) {
     await checkWorkspaceConfinement({
       userNamespace: workspaceUserNamespace,
@@ -644,26 +644,26 @@ export async function main(
       serverVersion: () => defaultKubeConfig().makeApiClient(VersionApi).getCode(),
     });
   }
-  // The provisioner: noop for a fake sandbox (which has no CR to size), else the k8s
+  // The provisioner: noop for a fake workspace (which has no CR to size), else the k8s
   // provisioner, kept typed because it also exposes the size ops.
   const k8sProvisioner: K8sProvisioner | null = config.fakeWorkspace
     ? null
     : createK8sProvisioner({
         namespace: config.namespace,
         workspaceImage: config.workspaceImage,
-        // imagePullPolicy for the sandbox pod; WORKSPACE_PULL_POLICY=IfNotPresent on a
+        // imagePullPolicy for the workspace pod; WORKSPACE_PULL_POLICY=IfNotPresent on a
         // side-loaded local cluster.
         workspacePullPolicy:
           (process.env.WORKSPACE_PULL_POLICY as "Always" | "IfNotPresent" | "Never") || undefined,
-        // The sandbox is the NixOS systemd-PID-1 image, so provision SYS_ADMIN + tmpfs
+        // The workspace is the NixOS systemd-PID-1 image, so provision SYS_ADMIN + tmpfs
         // /run,/tmp.
         systemdImage: true,
-        // RuntimeClass for the sandbox pod (WORKSPACE_RUNTIME_CLASS, e.g. "crun"); a
+        // RuntimeClass for the workspace pod (WORKSPACE_RUNTIME_CLASS, e.g. "crun"); a
         // cgroup-delegating runtime lets systemd PID 1 run non-privileged in a private
         // cgroup namespace.
         workspaceRuntimeClass: process.env.WORKSPACE_RUNTIME_CLASS || undefined,
         volumeClaims: parseVolumeClaims(process.env.WORKSPACE_VOLUME_CLAIMS),
-        // WORKSPACE_USER_NAMESPACE=1 runs the sandbox in its own user namespace with an unmasked /proc.
+        // WORKSPACE_USER_NAMESPACE=1 runs the workspace in its own user namespace with an unmasked /proc.
         workspaceUserNamespace,
         // WORKSPACE_UPDATE_POLICY=immediate replaces a running pod on a template change.
         updatePolicy: process.env.WORKSPACE_UPDATE_POLICY === "immediate" ? "immediate" : "deferred",
@@ -702,7 +702,7 @@ export async function main(
         extraTokenAudiences: (process.env.SCOOTER_TOKEN_AUDIENCES || "")
           .split(",").map((s) => s.trim()).filter(Boolean),
         extraEnv: parseScooterEnv(process.env.SCOOTER_ENV),
-        // Public chat UI base URL, from which each sandbox gets its own CONVERSATION_URL.
+        // Public chat UI base URL, from which each workspace gets its own CONVERSATION_URL.
         publicUrl: process.env.PUBLIC_URL || undefined,
         workspaceOrigins,
         // The deployment's named size catalog and default preset, for the resize tools and
@@ -718,9 +718,9 @@ export async function main(
     createNoopProvisioner((threadId) =>
       coldPodMs > 0 && ownerOf(threadId)?.startsWith(COLD_POD_OWNER_PREFIX) ? coldPodMs : 0,
     );
-  // A noop provisioner creates no sandbox and every turn hangs, so say which one was
+  // A noop provisioner creates no workspace and every turn hangs, so say which one was
   // selected at boot.
-  hostLog.info("sandbox provisioner selected", {
+  hostLog.info("workspace provisioner selected", {
     provisioner: config.fakeWorkspace ? "noop" : "k8s",
     fake_sandbox: config.fakeWorkspace,
     in_cluster: process.env.KUBERNETES_SERVICE_HOST !== undefined,
@@ -897,7 +897,7 @@ export async function main(
     path: assetsPath,
   });
   // Per-file cap for materialized (non-image) uploads, separate from ASSET_MAX_BYTES since
-  // files go straight into the sandbox.
+  // files go straight into the workspace.
   const uploadLimits = uploadLimitsFromEnv();
   const fileMaxBytes = uploadLimits.maxFileBytes;
   const server = createAguiServer();
@@ -1116,7 +1116,7 @@ export async function main(
     const headers = await brokerAuthHeaders();
     for (const [contrib, cfg] of Object.entries(approvalContribs)) {
       if (!cfg.pendingPath) continue;
-      // aws keys by sandbox key; handoff and commits by conversation id.
+      // aws keys by workspace key; handoff and commits by conversation id.
       const pending = await fetchPendingApprovalsByKeys(
         brokerUrl, cfg.pendingPath, [keyOf(id), id], headers,
         (status) => hostLog.warn("broker pending-approvals returned a non-2xx", { conversation_id: id, contrib, status }),
@@ -1353,7 +1353,7 @@ export async function main(
     return body;
   };
 
-  // The fake sandbox runs no providers.
+  // The fake workspace runs no providers.
   const skillProviders = config.fakeWorkspace ? [] : (config.skillProviders ?? []);
   hostLog.info("skill providers", { providers: skillProviders.map((p) => p.id) });
   const skillProviderRegistry = createSkillProviderRegistry({
@@ -1392,7 +1392,7 @@ export async function main(
     };
   };
 
-  // A conversation's pod-exec client, resuming a suspended sandbox on first use.
+  // A conversation's pod-exec client, resuming a suspended workspace on first use.
   const workspaceClientFor = (id: string) => {
     const sb = sessions.get(id as SessionId)!.sandbox;
     return deferredSandboxApi(sb, podWaitMs, healingResume(id as SessionId, sb));
@@ -1516,14 +1516,14 @@ export async function main(
         }
       : undefined;
 
-  // Sandbox right-sizing tools; absent for a fake sandbox.
+  // Workspace right-sizing tools; absent for a fake workspace.
   const resourceToolsWiring = k8sProvisioner
     ? {
         currentResources: async (id: string): Promise<WorkspaceResources> =>
           (await k8sProvisioner.getSize(keyOf(id))) ?? {},
         setResources: async (id: string, r: WorkspaceResources | { size: string }): Promise<boolean> => {
           await k8sProvisioner.setSize(keyOf(id), r, id);
-          return true; // recorded — it applies on the next sandbox restart
+          return true; // recorded — it applies on the next workspace restart
         },
         availableSizes: async () => k8sProvisioner.getSizes(),
         restartWorkspace: (id: string) => sessions.restartWorkspace!(id as SessionId),
@@ -1784,7 +1784,7 @@ export async function main(
     : undefined;
 
   // Subagent tools delegate work to a child conversation that shares this conversation's
-  // sandbox, with the router creating the child conversation.
+  // workspace, with the router creating the child conversation.
   const subagentCreator = process.env.CONVERSATION_ROUTER_URL
     ? createRouterSubagentCreator({
         url: process.env.CONVERSATION_ROUTER_URL,
@@ -1944,7 +1944,7 @@ export async function main(
       }
     }
     // Binary file attachments ride through to the bridge, which materializes them into the
-    // sandbox; oversize files are dropped here.
+    // workspace; oversize files are dropped here.
     const promptFiles: Array<{ name: string; data: string; mimeType: string }> = [];
     for (const f of input.files ?? []) {
       if (base64ByteLength(f.data) > fileMaxBytes) {
@@ -2148,7 +2148,7 @@ export async function main(
   };
 
   // In-pod web-service registry shared by the management API and the reverse proxy;
-  // undefined for a fake sandbox, which has no pod.
+  // undefined for a fake workspace, which has no pod.
   const webServices = config.fakeWorkspace
     ? undefined
     : createWebServiceRegistry({
@@ -2183,7 +2183,7 @@ export async function main(
       brokerCaller: brokerVerifier,
       identityRegistry,
       webServices,
-      // The noop provisioner has no pod, so a running sandbox is ready.
+      // The noop provisioner has no pod, so a running workspace is ready.
       workspaceReady: config.fakeWorkspace ? async () => true : undefined,
       workspaceOrigins,
       identityStore,
@@ -2209,12 +2209,12 @@ export async function main(
       // Read fresh rather than cached: the ConfigMap is editable without a restart, so a
       // cached list would warn about a shadow that no longer exists.
       builtinSkillNames: () => loadSkills(config.skillsDir).map((s) => s.name),
-      // The current sandbox size for the Sandbox tab, read off the CR.
+      // The current workspace size for the Sandbox tab, read off the CR.
       workspaceResources: k8sProvisioner
         ? (id: string) => k8sProvisioner.getSize(keyOf(id))
         : undefined,
       workspaceVolume: workspaceVolume?.getWorkspace,
-      // The named sandbox size presets and the default, for the UI dropdown and the agent's
+      // The named workspace size presets and the default, for the UI dropdown and the agent's
       // size discovery.
       workspaceSizes: k8sProvisioner ? () => Promise.resolve(k8sProvisioner.getSizes()) : undefined,
       // The Sandbox tab's size dropdown.
@@ -2353,7 +2353,7 @@ export async function main(
   }
 
   // Web-service reverse proxy (/c/<id>/<service>/... -> the conversation's pod), unmounted
-  // for a fake sandbox.
+  // for a fake workspace.
   if (webServices) {
     server.useProxy(
       createWebServiceProxy({
@@ -2363,7 +2363,7 @@ export async function main(
         registry: webServices,
         wake: createWake({ sessions, provisioner, registry: webServices }),
         resolveUser,
-        // Viewers of a shared conversation reach its sandbox here.
+        // Viewers of a shared conversation reach its workspace here.
         recordVisitor: async (id, user) => {
           const author = steeringAuthor(user, sessions.get(id as SessionId)?.owner);
           if (author) await authorStore.record(id, author);
@@ -2397,7 +2397,7 @@ export async function main(
       .catch((err) => hostLog.errorWith("resumeInterrupted failed", err));
   }
 
-  // Report sandbox population to metrics, also on each sweep tick.
+  // Report workspace population to metrics, also on each sweep tick.
   const reportWorkspaceCounts = () => {
     let running = 0;
     let suspended = 0;
@@ -2416,7 +2416,7 @@ export async function main(
     if (!conv || conv.starred || conv.parentId || cleaningUp.has(id)) return;
     cleaningUp.add(id);
     try {
-      // Before end(), which forgets the grants' sandbox key.
+      // Before end(), which forgets the grants' workspace key.
       await grants.revokeConversation(id);
       await sessions.end(id, { volumes: true });
       hostLog.info("one-shot conversation cleaned up", { conversation_id: id });
@@ -2469,7 +2469,7 @@ export async function main(
     jobCleanupTimer = setInterval(() => {
       for (const c of sessions.list()) {
         if (c.status !== "running") continue;
-        // Positive owner only, like sweepIdle: the exec probe would resume (recreate) the sandbox of
+        // Positive owner only, like sweepIdle: the exec probe would resume (recreate) the workspace of
         // a conversation that moved away or was deleted through another pod. The cached check
         // filters cheaply; the row confirms just before the probe.
         if (ownership && !ownership.guard.owns(c.id)) continue;
@@ -2598,7 +2598,7 @@ export async function main(
     pickedProvider?: string,
     workspaceReady?: () => Promise<void>,
   ) {
-    // Tool calls run as local subprocesses in fake mode and exec into the sandbox pod via
+    // Tool calls run as local subprocesses in fake mode and exec into the workspace pod via
     // the K8s exec API otherwise.
     const exec = createWorkspaceExecBackend(
       config.fakeWorkspace
@@ -2639,7 +2639,7 @@ export async function main(
     };
     // goose runs in this pod, so its cwd must be a real writable dir here: ephemeral
     // per-conversation scratch under scratchPath, while its tool calls exec into the
-    // sandbox.
+    // workspace.
     const cwd = join(config.scratchPath, conversationId, "agent-cwd");
     mkdirSync(cwd, { recursive: true });
     // Rewritten per client build so a rebuilt session sees current skills.
@@ -2707,7 +2707,7 @@ export async function main(
       await prepareSkills();
       return (
         // claude-code drives the agent via the Claude Agent SDK so its tools run in the
-        // sandbox via ExecBackend; other providers take the goose ACP path.
+        // workspace via ExecBackend; other providers take the goose ACP path.
         usingClaude
           ? createSdkAcpClient({
               oauthToken: process.env.CLAUDE_CODE_OAUTH_TOKEN ?? "",
@@ -2818,7 +2818,7 @@ export async function main(
 
     // Per-run ACP provider registry: with BYO, the resolver prefers the owner's remote agent
     // for human triggers and falls to the floor otherwise, with the remote provider's tools
-    // still exec'ing into this conversation's cloud sandbox.
+    // still exec'ing into this conversation's cloud workspace.
     const floorProvider: AcpProvider = {
       id: usingClaude ? "sdk-claude" : "bedrock-goose",
       kind: usingClaude ? "claude" : "goose",
@@ -2958,12 +2958,12 @@ export async function main(
 /** A SandboxApiClient that resolves the real pod-exec client on first use, since
  *  connectWorkspace is async and the ExecBackend is sync-constructed. */
 function deferredSandboxApi(sandbox: SandboxRef, readyDeadlineMs: number, ensureRunning?: () => Promise<void>) {
-  // Concurrent first tool calls share one connect, and ensureRunning resumes a sandbox
+  // Concurrent first tool calls share one connect, and ensureRunning resumes a workspace
   // idle-suspended out from under a live bridge when connect finds no pod.
   const ensure = createEpochConnector(() => connectWorkspace(sandbox, { ensureRunning, readyDeadlineMs }), () => workspaceEpoch(sandbox));
   return {
     mode: "k8s-exec" as const,
-    // Set only while a readiness poll is waiting on this sandbox's pod.
+    // Set only while a readiness poll is waiting on this workspace's pod.
     waitingFor() {
       const w = podWaitStatus(sandbox);
       return w && formatPodWait(w);

@@ -1,4 +1,4 @@
-# aws's sandbox half: the agent-facing CLIs, the aws-cli stub, and the boot-time
+# aws's workspace half: the agent-facing CLIs, the aws-cli stub, and the boot-time
 # ~/.aws/config render.
 { config, lib, pkgs, ... }:
 
@@ -6,7 +6,7 @@ let
   # The agent's home, shared with carry-over so the two cannot drift apart.
   home = config.programs.scooterCarryOver.home;
 
-  # cli.py embedded verbatim, so the in-sandbox helper cannot drift from the
+  # cli.py embedded verbatim, so the in-workspace helper cannot drift from the
   # service that answers it.
   cliPy = pkgs.writeTextFile {
     name = "scooter_aws_cli.py";
@@ -14,7 +14,7 @@ let
     text = builtins.readFile ./scooter_contrib_aws/cli.py;
   };
 
-  # Two console entries over one module via run_path, so the sandbox needs only python3.
+  # Two console entries over one module via run_path, so the workspace needs only python3.
   awsTool = { name, entry }: pkgs.writeShellApplication {
     inherit name;
     runtimeInputs = [ pkgs.python3 ];
@@ -41,7 +41,7 @@ in
   ];
 
   # Render ~/.aws/config from the mounted accounts ConfigMap (AWS_ACCOUNTS_FILE is
-  # read from PID 1's environ); a sandbox with no accounts mounted has no profiles.
+  # read from PID 1's environ); a workspace with no accounts mounted has no profiles.
   systemd.services.scooter-aws-config = {
     description = "Render ~/.aws/config from the accounts ConfigMap";
     wantedBy = [ "multi-user.target" ];

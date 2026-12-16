@@ -51,8 +51,8 @@ async def echo_whoami(ctx: ToolContext = ToolContextDep) -> str:
     return "\n".join(
         [
             f"conversation: {identity.conversation_id}",
-            # `owner` rides in the conversation token, so a sandbox's own SA carries none.
-            f"owner: {identity.owner or '(unknown — a sandbox SA carries none)'}",
+            # `owner` rides in the conversation token, so a workspace's own SA carries none.
+            f"owner: {identity.owner or '(unknown — a workspace SA carries none)'}",
             f"service account: {identity.service_account}",
             f"namespace: {identity.namespace}",
         ]

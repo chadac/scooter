@@ -71,7 +71,7 @@ definitions, so every image reference resolves to a content-addressed tag on
   scooter = {
     namespace = "scooter";
 
-    # The RuntimeClass sandboxes run under (`kubectl get runtimeclass`).
+    # The RuntimeClass workspaces run under (`kubectl get runtimeclass`).
     workspace.runtimeClass = "crun";
 
     # The chat UI, plus the broker that holds credentials on the agent's behalf.

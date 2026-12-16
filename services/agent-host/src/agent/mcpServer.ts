@@ -1,6 +1,6 @@
 /**
  * The agent-facing MCP server: exposes the agent-host's in-process tools to the agent
- * (background jobs, subagents, model self-selection, sandbox sizing, scheduling,
+ * (background jobs, subagents, model self-selection, workspace sizing, scheduling,
  * renaming itself) over a stateless Streamable-HTTP endpoint. The conversation a request acts
  * for comes only from the signed conversation token in its Authorization header.
  */
@@ -444,7 +444,7 @@ export async function buildServer(
       async (args) => handleSwitchModel(models, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
     );
   }
-  // Sandbox right-sizing records a new size on the broker, applied on the next sandbox restart.
+  // Workspace right-sizing records a new size on the broker, applied on the next workspace restart.
   if (resources) {
     server.registerTool(
       "show_workspace_resources",
@@ -625,7 +625,7 @@ export function createMcpEndpoint(deps: {
   jobs?: JobManager;
   /** When provided and more than one model is offered, exposes list_models / switch_model. */
   models?: ModelToolsWiring;
-  /** Exposes the sandbox resource, restart and stop tools. */
+  /** Exposes the workspace resource, restart and stop tools. */
   resources?: WorkspaceResourceToolsWiring;
   /** When provided, exposes the scheduled-task tools. */
   scheduler?: SchedulerToolsWiring;

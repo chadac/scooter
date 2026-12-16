@@ -106,7 +106,7 @@ describe("SessionManager.stopWorkspace", () => {
     expect(bridges.get(conv.id)!.stop).toHaveBeenCalledOnce();
   });
 
-  it("a sandbox call after a mid-run stop (the exec self-heal) cancels the deferred suspend", async () => {
+  it("a workspace call after a mid-run stop (the exec self-heal) cancels the deferred suspend", async () => {
     const { sessions, bridges, finishRun } = setup();
     const conv = await sessions.start("t1", undefined, "alice");
     bridges.get(conv.id)!.running = true;
@@ -119,7 +119,7 @@ describe("SessionManager.stopWorkspace", () => {
     expect(bridges.get(conv.id)!.stop).not.toHaveBeenCalled();
   });
 
-  it("from a subagent, stops its root's shared sandbox", async () => {
+  it("from a subagent, stops its root's shared workspace", async () => {
     const { provisioner, sessions } = setup();
     const parent = await sessions.start("p", undefined, "alice");
     const child = await sessions.spawnChild(parent.id, "c", { prompt: "x" });
@@ -128,7 +128,7 @@ describe("SessionManager.stopWorkspace", () => {
     expect(sessions.get(parent.id)?.status).toBe("suspended");
   });
 
-  it("refuses (409) while another conversation's run is using the sandbox", async () => {
+  it("refuses (409) while another conversation's run is using the workspace", async () => {
     const { provisioner, sessions, bridges } = setup();
     const parent = await sessions.start("p", undefined, "alice");
     const child = await sessions.spawnChild(parent.id, "c", { prompt: "x" });
@@ -150,7 +150,7 @@ describe("SessionManager.restartWorkspace", () => {
     expect(cycled).toEqual([conv.sandbox]);
   });
 
-  it("refuses (409) while another conversation's run is using the sandbox", async () => {
+  it("refuses (409) while another conversation's run is using the workspace", async () => {
     const { provisioner, sessions, bridges } = setup();
     const parent = await sessions.start("p", undefined, "alice");
     const child = await sessions.spawnChild(parent.id, "c", { prompt: "x" });
@@ -159,7 +159,7 @@ describe("SessionManager.restartWorkspace", () => {
     expect(provisioner.restart).not.toHaveBeenCalled();
   });
 
-  it("restarting a suspended conversation's sandbox marks it running", async () => {
+  it("restarting a suspended conversation's workspace marks it running", async () => {
     const { sessions } = setup();
     const conv = await sessions.start("t1", undefined, "alice");
     await sessions.suspend(conv.id);
@@ -180,7 +180,7 @@ describe("SessionManager.restartWorkspace — the controller's view of the row",
     return { registry, writes };
   };
 
-  it("claims a suspended conversation's row as soon as its sandbox is Running, before the pod is ready", async () => {
+  it("claims a suspended conversation's row as soon as its workspace is Running, before the pod is ready", async () => {
     const { registry, writes } = recordingRegistry();
     const { provisioner, sessions } = setup(registry);
     const conv = await sessions.start("t1", undefined, "alice");
@@ -189,7 +189,7 @@ describe("SessionManager.restartWorkspace — the controller's view of the row",
     provisioner.restart.mockImplementationOnce(async (_ref: SandboxRef, hooks?: { onRunning?: () => void }) => {
       hooks?.onRunning?.();
       await settle();
-      // The row is claimed before the sandbox reports Running.
+      // The row is claimed before the workspace reports Running.
       atRunning = [...writes];
       return { fromImage: "os:old", toImage: "os:new", imageCurrent: true, sizeApplied: false, ready: true };
     });

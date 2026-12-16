@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * The e2e-full stand-in for the wildcard sandbox Ingress: terminates TLS for
- * `*.<sandbox domain>` and forwards HTTP and WebSocket upgrades, Host intact, to the
- * conversation-router's sandbox listener (a port-forward of svc/agent-host:8082).
+ * The e2e-full stand-in for the wildcard workspace Ingress: terminates TLS for
+ * `*.<workspace domain>` and forwards HTTP and WebSocket upgrades, Host intact, to the
+ * conversation-router's workspace listener (a port-forward of svc/agent-host:8082).
  * The browser reaches it through Chromium's --host-resolver-rules (playwright.config.ts),
  * so the specs open the same https://<label>.<domain>/<service>/ URLs as production.
  *
@@ -20,7 +20,7 @@ if (!port || !upstream || !certFile || !keyFile) {
 }
 const [upHost, upPort] = [upstream.slice(0, upstream.lastIndexOf(":")), Number(upstream.slice(upstream.lastIndexOf(":") + 1))];
 
-// What an ingress adds; the router's sandbox listener must not care either way.
+// What an ingress adds; the router's workspace listener must not care either way.
 const forwarded = (req) => ({ ...req.headers, "x-forwarded-proto": "https", "x-forwarded-host": req.headers.host ?? "" });
 
 const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile) }, (req, res) => {
@@ -33,7 +33,7 @@ const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.rea
   );
   up.on("error", (e) => {
     if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
-    res.end(`sandbox edge: ${e.message}\n`);
+    res.end(`workspace edge: ${e.message}\n`);
   });
   req.pipe(up);
 });
@@ -57,4 +57,4 @@ server.on("upgrade", (req, socket, head) => {
   socket.on("error", close);
 });
 
-server.listen(Number(port), "127.0.0.1", () => console.log(`sandbox edge on https://127.0.0.1:${port} -> ${upstream}`));
+server.listen(Number(port), "127.0.0.1", () => console.log(`workspace edge on https://127.0.0.1:${port} -> ${upstream}`));

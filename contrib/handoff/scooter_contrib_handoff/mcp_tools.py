@@ -59,12 +59,12 @@ async def handoff_spawn(
     brief: str, title: str = "", model: str = "", folder: str = "",
     ctx: ToolContext = ToolContextDep,
 ) -> ToolResult:
-    """Hand a task to a NEW top-level conversation, with its own sandbox and its own
+    """Hand a task to a NEW top-level conversation, with its own workspace and its own
     place in the user's sidebar, and start it with `brief` as its first message.
 
     Only when the user asks for one, or agrees to your offer: otherwise use
     spawn_subagent. Prefer this when the work outlives this turn, needs its own
-    sandbox, or the user should drive it separately. It is not a subagent: nothing
+    workspace, or the user should drive it separately. It is not a subagent: nothing
     reports back here. The new conversation has the same owner and visibility as this
     one, and none of this conversation's history or files, so `brief` must stand
     alone: the goal, what is done, what is left, repos, branches and decisions.

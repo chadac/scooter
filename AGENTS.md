@@ -11,8 +11,8 @@ A Nix-powered agent platform layered over the Kubernetes
 [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) controller.
 agent-sandbox provides the execution **body** (pods, warm pools,
 suspend/resume); Scooter adds the **brain** (an off-the-shelf ACP agent — Goose
-— run *outside* the sandbox) and a **conversation UI** (AG-UI + assistant-ui).
-The agent drives the sandbox via the agent-sandbox API; nothing is an in-pod
+— run *outside* the workspace) and a **conversation UI** (AG-UI + assistant-ui).
+The agent drives the workspace via the agent-sandbox API; nothing is an in-pod
 agent. See `docs/DESIGN.md` for the full architecture and the reasoning behind
 the agent-outside inversion, the two-PVC persistence model, and broker auth.
 
@@ -130,7 +130,7 @@ the queue tested that exact commit; `main-ci.yml` just reports its verdict.
 
 Add the **`full-ci`** label to run the full tier on the PR itself. Do it before
 queueing any change the fast tier cannot judge: UI or agent-host behaviour
-(e2e), images, migrations, the sandbox image, the cluster modules. A failure
+(e2e), images, migrations, the workspace image, the cluster modules. A failure
 found in the queue costs a whole queue slot, and you have to re-queue. The
 opt-in labels below work on either tier.
 
@@ -186,7 +186,7 @@ flake needs no CI change, and so the PR records what was actually run:
 
 - **`flake-repeat:` / `flake-full-repeat:`** override the repetitions per test.
   Defaults are 20 (fast targeted), 5 (fast contention), 5 (full targeted) and 3
-  (full contention) — the full target pays a real sandbox pod and a cold boot per
+  (full contention) — the full target pays a real workspace pod and a cold boot per
   repetition, which is why its defaults are lower. The keys are deliberately
   per-target: one number must not silently apply to both. The control run uses the
   same budget, or the two rates would not be comparable, so a raise costs double.
@@ -372,7 +372,7 @@ did not fire; that is the whole reason the control exists.
 Two more rules that catch most mistakes:
 
 - **Never claim a nightly-`e2e-full` flake is fixed off a green `flake-check`.**
-  The fast stack has no sandbox pods, so it cannot produce the cold boots, CPU
+  The fast stack has no workspace pods, so it cannot produce the cold boots, CPU
   saturation or provisioning contention those flakes live in. Green there shows
   no *regression*. Use `e2e-full-flake-check` for the evidence.
 - **A heading is not the last word — read the `On main recently` row under it.**
@@ -495,7 +495,7 @@ are the output, not the colour.
 
 **Which one you need depends on where the flake was seen.** A flake reported by
 the nightly `e2e-full` usually cannot reproduce on the fast target at all: the
-fast stack has no sandbox pods, so it has no cold boots, no node CPU saturation,
+fast stack has no workspace pods, so it has no cold boots, no node CPU saturation,
 and no contention for provisioning — which is where those flakes live. A green
 `flake-check` on such a PR shows no *regression*; it is not evidence the flake is
 fixed. Use `e2e-full-flake-check` for those.
@@ -527,7 +527,7 @@ min total. Add it when the flake needs contention to fire, not by default.
 - **Cluster-agnostic:** never hardcode minikube. Go through
   `test/support/cluster.ts` / the `CLUSTER_PROVIDER` env var.
 - **The agent runs outside the pod.** If you find yourself baking Goose or the
-  agent-host into the sandbox image, stop — that's the inverted (wrong) model.
+  agent-host into the workspace image, stop — that's the inverted (wrong) model.
 - **One cold `Sandbox` per conversation** (not a warm-pool claim): required for
   the per-conversation ServiceAccount + persistent PVCs. Warm pools are only for
   generic capacity.
@@ -549,17 +549,17 @@ min total. Add it when the flake needs contention to fire, not by default.
 
 | Path | What |
 |------|------|
-| `flake.nix` | Nix entry: sandbox image, agent-host, ui, broker, webhooks, scheduler, agent (goose), platform manifests |
+| `flake.nix` | Nix entry: workspace image, agent-host, ui, broker, webhooks, scheduler, agent (goose), platform manifests |
 | `services/agent-host/` | TS: ACP⇄AG-UI bridge, session manager, K8s-exec backend, web-service proxy, MCP agent tools, auth |
 | `services/broker/` | Python/FastAPI credential broker + provider modules (GitHub, GitLab, Jira, Slack, AWS, Datadog) |
 | `services/webhooks/`, `services/scheduler/` | Python/FastAPI: spawn conversations from provider threads / fire cron-scheduled tasks |
 | `services/ui/` | assistant-ui frontend + AG-UI client library |
 | `services/claude-sdk-provider/` | Claude Agent SDK provider (an alternative brain to goose) |
-| `pkgs/workspace-os/` | the NixOS systemd-PID-1 dev sandbox image (exec via K8s API) |
-| `pkgs/broker-tools/` | broker CLIs (`agent-broker` / `scooter-aws*`), prebuilt into the sandbox |
+| `pkgs/workspace-os/` | the NixOS systemd-PID-1 dev workspace image (exec via K8s API) |
+| `pkgs/broker-tools/` | broker CLIs (`agent-broker` / `scooter-aws*`), prebuilt into the workspace |
 | `modules/` | kubenix: per-conversation cold `Sandbox` (SA + 2 PVCs), agent-host, broker, webhooks, scheduler, warm pool |
 | `skills/` | Markdown agent skills that document the PLATFORM (`scooter-intro`, `scooter-env`, `agent-tools`, …) — a skill documenting a contrib lives in that contrib, gated on it |
-| `test/`, `nixos-tests/` | cluster-integration + e2e fixtures/fakes; NixOS VM tests for the sandbox image |
+| `test/`, `nixos-tests/` | cluster-integration + e2e fixtures/fakes; NixOS VM tests for the workspace image |
 | `services/agent-host/test/` | unit (contract) tests |
 | `docs/` | user-facing mkdocs site; the full `DESIGN.md`/`TESTING.md` are kept locally, outside the repo |
 
