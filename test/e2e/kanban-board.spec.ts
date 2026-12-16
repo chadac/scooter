@@ -9,7 +9,7 @@
  */
 
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { test, expect } from "./fixtures.js";
+import { test, expect, fillStable } from "./fixtures.js";
 import { fastOnly } from "./target.js";
 
 const STAGES = ["Design", "In progress", "Review", "Done"];
@@ -318,6 +318,46 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await expect(lane(page, board.stages[0].id).locator(card)).toHaveCount(1, { timeout: 20_000 });
     await request.put(`${base}/conversations/${id}/folder`, { data: { folderId: board.stages[2].id } });
     await expect(lane(page, board.stages[2].id).locator(card)).toHaveCount(1, { timeout: 20_000 });
+  });
+
+  test("the sidebar search narrows the board's cards, and clearing it shows them all", async ({ chat, page, request, baseURL }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const kanban = await serveKanban(page, request, base);
+    const board = await kanban.board(`e2e-board-search-${Date.now()}`);
+    const nonce = `n${Date.now().toString(36)}`;
+    const ids: string[] = [];
+    for (const text of [`apples ${nonce}`, `pears ${nonce}`]) {
+      await chat.open();
+      await chat.send(text);
+      await chat.waitForReply(/dummy agent/i);
+      await expect.poll(() => threadId(page)).not.toBeNull();
+      ids.push(threadId(page)!);
+      await request.put(`${base}/conversations/${threadId(page)}/folder`, { data: { folderId: board.stages[0].id } });
+    }
+    const [apples, pears] = ids.map((id) => page.locator(`[data-testid="kanban-card"][data-conversation-id="${id}"]`));
+
+    await page.goto(`/boards/${board.folder}`);
+    await expect(apples).toHaveCount(1, { timeout: 20_000 });
+    await expect(pears).toHaveCount(1);
+
+    const search = page.getByTestId("session-search");
+    await fillStable(search, `apples ${nonce}`);
+    await expect(pears).toHaveCount(0);
+    await expect(apples).toHaveCount(1);
+
+    await fillStable(search, `no-such-card-${nonce}`);
+    await expect(page.getByTestId("kanban-card")).toHaveCount(0);
+    await expect(page.getByTestId("kanban-search-empty")).toBeVisible();
+
+    // Edit board shows every card, whatever the search.
+    await page.getByTestId("kanban-edit-stages").click();
+    await expect(apples).toHaveCount(1);
+    await page.getByTestId("kanban-edit-stages").click();
+
+    await fillStable(search, "");
+    await expect(apples).toHaveCount(1);
+    await expect(pears).toHaveCount(1);
+    await expect(page.getByTestId("kanban-search-empty")).toHaveCount(0);
   });
 
   test("a drop lands where it was dropped, and the lane keeps that order", async ({ chat, page, request, baseURL }) => {
