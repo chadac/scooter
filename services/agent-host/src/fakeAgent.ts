@@ -30,6 +30,7 @@ import {
 } from "@zed-industries/agent-client-protocol";
 
 import { ACP_INTERRUPT_META, ACP_INTERRUPT_RESULT_META } from "./acp/client.js";
+import { isHistoryPreamble } from "./agent/transcript.js";
 import { fakeMediaImages } from "./fakeMedia.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -148,6 +149,8 @@ class FakeAgent implements Agent {
     // history preamble as an earlier block.
     const textBlocks = params.prompt.filter((b) => b.type === "text").map((b) => b.text);
     const userText = (textBlocks.at(-1) ?? "").trim() || "(no text)";
+    // A revived session's conversation was already titled before the revive.
+    if (textBlocks.slice(0, -1).some(isHistoryPreamble)) this.titled.add(sessionId);
 
     const u = (update: SessionUpdate) =>
       this.conn.sessionUpdate({ sessionId, update });

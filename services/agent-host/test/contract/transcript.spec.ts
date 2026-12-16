@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from "vitest";
 
-import { foldTurns, buildHistoryPreamble } from "../../src/agent/transcript.js";
+import { foldTurns, buildHistoryPreamble, isHistoryPreamble } from "../../src/agent/transcript.js";
 import type { AguiEvent } from "../../src/bridge.js";
 
 const userTurn = (id: string, text: string): AguiEvent[] => [
@@ -135,5 +135,19 @@ describe("transcript: buildHistoryPreamble", () => {
     ]);
     expect(out).toContain('Tool: read_file({"path":"cfg.ts"}) → export const x = 1');
     expect(out).toMatch(/Tool:` record work already done/);
+  });
+});
+
+describe("transcript: isHistoryPreamble", () => {
+  const events = [...userTurn("u1", "hello"), ...asstTurn("a1", "hi")];
+
+  it("recognises both preamble framings", () => {
+    expect(isHistoryPreamble(buildHistoryPreamble(events))).toBe(true);
+    expect(isHistoryPreamble(buildHistoryPreamble(events, undefined, "catch-up"))).toBe(true);
+  });
+
+  it("rejects ordinary prompt text", () => {
+    expect(isHistoryPreamble("[System message from hook — not a preamble]")).toBe(false);
+    expect(isHistoryPreamble("turn alpha-111")).toBe(false);
   });
 });

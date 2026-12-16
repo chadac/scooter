@@ -97,6 +97,14 @@ const ROLE_LABEL: Record<TranscriptTurn["role"], string> = {
   system: "System",
 };
 
+const RESUMED_HEADER = "[Previous conversation — this session was resumed and you have no memory of it. ";
+const CATCH_UP_HEADER = "[Turns you missed — since your last reply, another session (a different model or ";
+
+/** Whether a prompt block is a history preamble from buildHistoryPreamble. */
+export function isHistoryPreamble(text: string): boolean {
+  return text.startsWith(RESUMED_HEADER) || text.startsWith(CATCH_UP_HEADER);
+}
+
 /** Build the history preamble to prepend to the first prompt after a revive, or "" when there are no prior turns; `maxChars` trims from the oldest end and is generous because this history is the only continuity a revived session has. */
 export function buildHistoryPreamble(
   events: Iterable<AguiEvent>,
@@ -114,7 +122,7 @@ export function buildHistoryPreamble(
   }
   if (framing === "catch-up") {
     return (
-      "[Turns you missed — since your last reply, another session (a different model or " +
+      CATCH_UP_HEADER +
       "provider) handled these turns of this same conversation. Treat their work as done by " +
       "you; do NOT redo it. Lines prefixed `Tool:` record a tool call and its result.]\n\n" +
       body +
@@ -122,7 +130,7 @@ export function buildHistoryPreamble(
     );
   }
   return (
-    "[Previous conversation — this session was resumed and you have no memory of it. " +
+    RESUMED_HEADER +
     "Continue from here; do NOT re-introduce yourself or repeat prior work. Lines prefixed " +
     "`Tool:` record work already done (a tool call and its result).]\n\n" +
     body +
