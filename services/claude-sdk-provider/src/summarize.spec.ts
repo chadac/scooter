@@ -26,6 +26,21 @@ describe("summarizeConversation", () => {
     expect(calls[0].prompt).toContain("set up the deploy");
   });
 
+  it("writes to the caller's brief instead of a recap", async () => {
+    const calls: Array<{ prompt: string; options: Record<string, unknown> }> = [];
+    const queryImpl = (params: { prompt: string; options: Record<string, unknown> }) => {
+      calls.push(params);
+      async function* gen() {
+        yield { type: "assistant", message: { content: [{ type: "text", text: "Deploying." }] } };
+      }
+      return gen();
+    };
+    const brief = { system: "Say what the task is.", instruction: "The task so far:" };
+    expect(await summarizeConversation(turns, { model: "m", oauthToken: "t", brief, queryImpl })).toBe("Deploying.");
+    expect(calls[0].options.systemPrompt).toBe("Say what the task is.");
+    expect(calls[0].prompt.startsWith("The task so far:\n\nUser: set up the deploy")).toBe(true);
+  });
+
   it("empty turns → empty string (no query)", async () => {
     const queryImpl = vi.fn();
     expect(await summarizeConversation([], { model: "m", oauthToken: "t", queryImpl })).toBe("");

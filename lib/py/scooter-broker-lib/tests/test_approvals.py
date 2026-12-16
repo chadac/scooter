@@ -327,3 +327,38 @@ async def test_inbox_drops_requests_whose_conditions_no_longer_hold(gate):
     await a.request(CONV, Thing("x"), owner="alice")
     gate(_sealed_gate(False))
     assert await a.inbox(Approver("alice")) == []
+
+
+async def test_a_card_carries_its_summary_once_set():
+    a, cards = await _approvals()
+    await a.request(CONV, Thing("x"), owner="alice", summary="Fixing the build.")
+    assert cards.raised[0]["summary"] == "Fixing the build."
+
+
+async def test_the_summary_route_fills_a_missing_summary_only():
+    a, _ = await _approvals()
+    bare = await a.request(CONV, Thing("x"), owner="alice")
+    written = await a.request(CONV, Thing("y"), owner="alice", summary="The agent's own.")
+    async with _client(a) as c:
+        r = await c.post(f"/echo/approvals/{bare.id}/summary", json={"summary": " Deploying\nthe  docs. "})
+        assert r.json() == {"updated": True}
+        assert (await c.post(f"/echo/approvals/{written.id}/summary", json={"summary": "other"})).json() == {"updated": False}
+        assert (await c.post(f"/echo/approvals/{bare.id}/summary", json={"summary": "again"})).json() == {"updated": False}
+        assert (await c.post(f"/echo/approvals/{bare.id}/summary", json={})).status_code == 400
+    assert (await a.get(bare.id)).summary == "Deploying the docs."
+    assert (await a.get(written.id)).summary == "The agent's own."
+
+
+async def test_a_decided_request_keeps_no_late_summary():
+    a, _ = await _approvals()
+    req = await a.request(CONV, Thing("x"), owner="alice")
+    await a.answer(req.id, "deny", Approver("alice"))
+    assert not await a.describe(req.id, "late")
+    assert (await a.get(req.id)).summary is None
+
+
+async def test_the_summary_route_takes_approver_callers_only():
+    a, _ = await _approvals()
+    req = await a.request(CONV, Thing("x"), owner="alice")
+    async with _client(a, approver=False) as c:
+        assert (await c.post(f"/echo/approvals/{req.id}/summary", json={"summary": "x"})).status_code == 403

@@ -196,6 +196,8 @@ export interface ManagementDeps {
     /** The card's answer data, relayed to the verb. */
     result?: Record<string, unknown>,
   ) => Promise<void>;
+  /** Write a summary for a request raised without one; fire and forget. */
+  describeApproval?: (conversationId: string, contrib: string, requestId: string) => Promise<unknown>;
   /** Whether `approver` (the viewing user) may act on this request, and whether it is still pending; fails closed broker-side and defaults to allowed when unwired. */
   canApproveRequest?: (
     sessionId: string,
@@ -348,6 +350,8 @@ export interface ApprovalRequest {
   kind?: string;
   /** The full request for that card; opaque here. */
   data?: unknown;
+  /** What the agent was doing, for approvers who cannot open the conversation. */
+  summary?: string;
 }
 
 /** Where a contrib's approval verbs live on the broker, from APPROVAL_CONTRIBS_JSON. */
@@ -1768,6 +1772,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
       request_id?: string;
       message?: string;
       options?: Array<{ optionId: string; name: string; kind: string }>;
+      summary?: string;
     }>();
     if (!body.request_id) return { status: 400, json: { error: "request_id required" } };
     // The broker sends the sandbox key, not always the id.
@@ -1794,6 +1799,8 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (!bridge) return { status: 503, json: { error: "could not activate conversation to raise the approval" } };
 
     raiseApprovalInterrupt(bridge, conv.id, ctx.params.contrib, body as ApprovalRequest, deps.resolveApproval);
+    // The Approvals page shows approvers who can't open this conversation only the summary.
+    if (!body.summary) void deps.describeApproval?.(conv.id, ctx.params.contrib, body.request_id);
     return { status: 202, json: { ok: true } };
   });
 

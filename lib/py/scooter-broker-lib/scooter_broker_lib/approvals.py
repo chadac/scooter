@@ -15,6 +15,7 @@ the agent-host at:
     GET  /approvals/pending?conversation_id=   pending, unexpired requests' cards
     POST /approvals/inbox                      {approver}: every pending request they own or may decide
     POST /approvals/{id}/can-approve           {approver}: may this person press `gated`
+    POST /approvals/{id}/summary               {summary}: describe a request raised without one
     POST /approvals/{id}/{verb}                {approver, result?}: decide once, run the handler
 
 Rows live in the broker database's shared `approval_requests` table
@@ -297,6 +298,8 @@ class Approvals(Transport, Generic[P]):
     def card(self, req: ApprovalRequest[P]) -> dict[str, Any]:
         c = self.render(req)
         out = {"request_id": req.id, "message": c.message, "kind": self.kind, "data": c.data}
+        if req.summary:
+            out["summary"] = req.summary
         return out if c.options is None else {**out, "options": c.options}
 
     async def request(
@@ -409,6 +412,20 @@ class Approvals(Transport, Generic[P]):
         if await self._claim(req.id, "withdrawn", None):
             await self.cards.withdraw(req.conversation_id, self.contrib, req.id)
 
+    async def describe(self, request_id: str, summary: str | None) -> bool:
+        """Set a pending request's summary unless the agent already wrote one."""
+        text = task_summary(summary)
+        if not text:
+            return False
+        async with self._ready()() as s, s.begin():
+            done = await s.execute(
+                update(_Row)
+                .where(*self._mine(request_id), _Row.status == PENDING, _Row.summary.is_(None))
+                .values(summary=text)
+                .execution_options(synchronize_session=False)
+            )
+        return done.rowcount == 1
+
     async def _set_status(self, request_id: str, status: str) -> None:
         async with self._ready()() as s, s.begin():
             await s.execute(update(_Row).where(*self._mine(request_id)).values(status=status))
@@ -478,6 +495,14 @@ class Approvals(Transport, Generic[P]):
             allowed = ok and await self.allowed(req, _approver(body))
             reason = None if allowed else "not_eligible" if ok else "not_pending"
             return {"can_approve": allowed, "pending": ok, "reason": reason}
+
+        # Before the verb route, which would take "summary" as a verb.
+        @router.post("/{request_id}/summary")
+        async def summary(request_id: str, body: dict = Body(default={})) -> dict:
+            text = body.get("summary")
+            if not isinstance(text, str):
+                raise HTTPException(status_code=400, detail="summary must be a string")
+            return {"updated": await self.describe(request_id, text)}
 
         @router.post("/{request_id}/{verb}")
         async def verb(request_id: str, verb: str, body: dict = Body(default={})) -> dict:

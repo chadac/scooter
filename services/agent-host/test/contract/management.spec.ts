@@ -1429,6 +1429,15 @@ describe("management API", () => {
       const { status } = await call(api, "POST", `/conversations/${SHORT}/approvals/aws`, { message: "no id" });
       expect(status).toBe(400);
     });
+
+    it("asks for a summary only for a card raised without one", async () => {
+      const { sessions } = sessionsWithBridge();
+      const describeApproval = vi.fn(async () => undefined);
+      const api = createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), describeApproval });
+      await call(api, "POST", `/conversations/${SHORT}/approvals/permissions`, awsBody);
+      await call(api, "POST", `/conversations/${SHORT}/approvals/permissions`, { ...awsBody, request_id: "req-2", summary: "Mine." });
+      expect(describeApproval.mock.calls).toEqual([[UUID, "permissions", "req-1"]]);
+    });
   });
 
   describe("DELETE /conversations/:id/approvals/:contrib/:requestId (withdraw)", () => {
