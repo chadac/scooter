@@ -7,7 +7,7 @@
  * is held until the next delta settles it.
  */
 
-import type { SessionUpdate } from "./types.js";
+import type { SessionUpdate } from "../acp/client.js";
 
 const OPEN = "<message>";
 const CLOSE = "</message>";

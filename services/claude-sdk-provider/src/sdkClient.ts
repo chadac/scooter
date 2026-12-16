@@ -21,7 +21,6 @@ import type {
 } from "./types.js";
 import type { BlockingTool, ExecBackend, ToolHooks } from "./types.js";
 import { sdkMessageToUpdates, type SdkMessage } from "./sdkAdapter.js";
-import { MessageTagRouter } from "./messageTags.js";
 import { createSandboxMcpServer, TOOL_ALIASES } from "./sandboxMcp.js";
 import { decideTool } from "./toolPolicy.js";
 import { BLOCKING_TOOL_TIMEOUT_S, blockingToolHook } from "./blockingToolHook.js";
@@ -399,7 +398,6 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
       interrupted = false;
       let stopReason = "end_turn";
       let lastPrompt: PromptUsage | null = null;
-      const tags = new MessageTagRouter();
       try {
         for await (const msg of q) {
           // Surface the SDK's init message (the skills it discovered) via onInit so the host can log it.
@@ -423,7 +421,7 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
             continue;
           }
           lastPrompt = promptUsageOf(msg) ?? lastPrompt;
-          const updates = sdkMessageToUpdates(msg as SdkMessage, INCLUDE_PARTIALS).flatMap((u) => tags.push(u));
+          const updates = sdkMessageToUpdates(msg as SdkMessage, INCLUDE_PARTIALS);
           for (const u of updates) {
             for (const cb of updateCbs) cb(sessionId, u);
           }
@@ -434,7 +432,6 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
             break;
           }
         }
-        for (const u of tags.flush()) for (const cb of updateCbs) cb(sessionId, u);
       } catch (e) {
         // Our own interrupt mid-tool ends in an ede_diagnostic error.
         if (interrupted) {

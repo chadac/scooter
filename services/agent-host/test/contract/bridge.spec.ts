@@ -394,6 +394,35 @@ describe("ACP -> AG-UI bridge", () => {
     expect(shown).not.toContain("<title>");
   });
 
+  it("shows <message> spans as text and drops the tags, even from thinking", async () => {
+    const agent = createFakeAcpAgent();
+    agent.setScript([
+      { emit: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "plan <mess" } } },
+      { emit: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "age>Checking.</message>" } } },
+      { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<message>Done.</message>" } } },
+      { finish: { stopReason: "end_turn" } },
+    ]);
+
+    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const bridge = createSessionBridge({
+      config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
+      exec,
+      acpClient: acpClientFromTransport(agent.transport, exec),
+    });
+    const broadcast = collect(bridge);
+
+    await bridge.start();
+    await bridge.prompt({ threadId: "t1", text: "go" });
+
+    const deltas = (type: string) =>
+      broadcast
+        .filter((e) => e.type === type)
+        .map((e) => (e as { delta: string }).delta)
+        .join("");
+    expect(deltas("TEXT_MESSAGE_CONTENT")).toBe("Checking.Done.");
+    expect(deltas("REASONING_MESSAGE_CONTENT")).toBe("plan ");
+  });
+
   it("strips a later turn's <title> marker and reports it as a rename", async () => {
     const agent = createFakeAcpAgent();
     const exec = createSandboxExecBackend(createFakeSandboxApi());

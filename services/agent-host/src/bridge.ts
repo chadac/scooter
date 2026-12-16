@@ -25,6 +25,7 @@ import {
 import type { Recorder } from "./transcript/recorder.js";
 import { debug } from "./debug.js";
 import { createTitleExtractor } from "./agent/titleMarker.js";
+import { MessageTagRouter } from "./agent/messageTags.js";
 import { buildHistoryPreamble } from "./agent/transcript.js";
 import { modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
 import { fingerprintOffered, type OfferedMcpServer } from "./agent/mcpServerRegistry.js";
@@ -827,6 +828,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     promptSent?: boolean;
     /** The thread this run belongs to, required on RUN_STARTED/FINISHED. */
     threadId: ThreadId;
+    /** Lifts <message> spans out of thinking, whichever provider streamed them. */
+    tags: MessageTagRouter;
     // The currently-open assistant text message, if any.
     openText?: string;
     // The currently-open reasoning message, if any.
@@ -920,6 +923,10 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     if (abandoned) log.warn("unclosed <title> in agent text; shown as text", { run_id: st.runId });
     if (text.length > 0) emitAssistantText(st, text);
   };
+  // Release text the tag router holds, before a block ends from outside the stream.
+  const releaseTags = (st: RunState) => {
+    for (const u of st.tags.flush()) applyUpdate(st, u);
+  };
   const closeOpenText = (st: RunState) => {
     flushTitleText(st);
     if (st.openText) {
@@ -959,6 +966,10 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   const handleUpdate = (st: RunState, u: SessionUpdate) => {
     if (st.ended) return; // never reopen a message after the run is finishing
     noteActivity(st);
+    for (const r of st.tags.push(u)) applyUpdate(st, r);
+  };
+
+  const applyUpdate = (st: RunState, u: SessionUpdate) => {
     switch (u.sessionUpdate) {
       case "agent_message_chunk": {
         // Reasoning and text are distinct streams; close reasoning first.
@@ -1206,6 +1217,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     const st: RunState = {
       runId,
       threadId: input.threadId,
+      tags: new MessageTagRouter(),
       toolMessage: new Map(),
       argsEmitted: new Set(),
       inFlightTools: 0,
@@ -1239,6 +1251,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         if (st.sawActivity || st.ended) return;
         st.ended = true;
         st.terminated = true; // the watchdog owns this run's terminal event now
+        releaseTags(st);
         closeOpenText(st);
         closeOpenReasoning(st);
         outcome = "error";
@@ -1313,6 +1326,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           // The agent died without a terminal event.
           st.ended = true;
           st.terminated = true; // this watchdog owns the terminal event now
+          releaseTags(st);
           closeOpenText(st);
           closeOpenReasoning(st);
           outcome = "error";
@@ -1594,14 +1608,17 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         await Promise.allSettled(st.pendingHooks.splice(0));
         if (st.cancelled || st.terminated || stopReason === "cancelled" || stopReason === "error") break;
         // Stop hooks read lastText; release holdback first.
+        releaseTags(st);
         flushTitleText(st);
         const next = await stopContinuation(st, stopBlocks);
         if (next === undefined || st.cancelled || st.terminated) break;
+        releaseTags(st);
         closeOpenText(st);
         closeOpenReasoning(st);
         turnBlocks = [{ type: "text", text: next }];
       }
       st.ended = true; // stop routing further late updates into this run
+      releaseTags(st);
       closeOpenText(st);
       closeOpenReasoning(st);
       // A watchdog may already have terminated this run; never emit a second terminal event.
@@ -1619,6 +1636,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       }
     } catch (err) {
       st.ended = true;
+      releaseTags(st);
       closeOpenText(st);
       closeOpenReasoning(st);
       // Record it even when the watchdog already terminated the run, since this rejection is
@@ -1961,6 +1979,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           // Often a run's FIRST traffic (goose gates a first-turn tool), so it must disarm
           // the DOA watchdog or a slow human answer kills the run.
           noteActivity(run);
+          releaseTags(run);
           closeOpenText(run);
           closeOpenReasoning(run);
         }

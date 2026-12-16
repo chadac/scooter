@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { MessageTagRouter } from "./messageTags.js";
-import type { SessionUpdate } from "./types.js";
+import { MessageTagRouter } from "../../src/agent/messageTags.js";
+import type { SessionUpdate } from "../../src/acp/client.js";
 
 const text = (t: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } });
 const thought = (t: string): SessionUpdate => ({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: t } });
