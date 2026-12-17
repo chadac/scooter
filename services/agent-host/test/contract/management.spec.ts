@@ -17,6 +17,7 @@ import { createMemoryUserHookSettingsStore, type UserHookSettingsStore } from ".
 import { createMemoryUserHookStore, type UserHookStore } from "../../src/hooks/userHookStore.js";
 import type { HookDef } from "../../src/hooks/types.js";
 import { createMemoryUserThemeStore, type UserThemeStore } from "../../src/theme/userThemeStore.js";
+import { createMemoryKeepAwakeChoiceStore, keepAwakeFromEnv, type KeepAwakeChoiceStore } from "../../src/keepAwake/keepAwake.js";
 import { parseContribUserApi } from "../../src/api/contribApi.js";
 import { shortId } from "../../src/session/manager.js";
 import { createMemoryIdentityRegistry } from "../../src/session/identityRegistry.js";
@@ -2587,6 +2588,102 @@ describe("theme routes (settings page and header toggle)", () => {
     const api = mk();
     expect((await call(api, "GET", "/user-theme", undefined, alice)).json).toEqual({ configurable: false });
     expect((await call(api, "PATCH", "/user-theme", { mode: "dark" }, alice)).status).toBe(501);
+  });
+});
+
+describe("keep-awake routes", () => {
+  const alice = { "x-auth-user": "alice" };
+  const limits = { choices: [6, 12, 24, 48], maxHours: 48, idleSuspendMs: 30 * 60_000 };
+  const mk = (opts: { keepAwake?: typeof limits; keepAwakeChoices?: KeepAwakeChoiceStore } = { keepAwake: limits }) => {
+    const sessions = fakeSessions();
+    sessions.keepAwake = vi.fn(async (id) => id);
+    const api = createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), ...opts });
+    return { api, sessions };
+  };
+
+  it("holds a conversation for whole hours up to the cap", async () => {
+    const { api, sessions } = mk();
+    const before = Date.now();
+    const res = await call(api, "PUT", "/conversations/c1/keep-awake", { hours: 12 });
+    expect(res.status).toBe(200);
+    const until = (res.json as { keepAwakeUntil: number }).keepAwakeUntil;
+    expect(until).toBeGreaterThanOrEqual(before + 12 * 3_600_000);
+    expect(sessions.keepAwake).toHaveBeenCalledWith("c1", until);
+    for (const hours of [0, 49, 1.5, "6"]) {
+      expect((await call(api, "PUT", "/conversations/c1/keep-awake", { hours })).status).toBe(400);
+    }
+  });
+
+  it("releases a hold", async () => {
+    const { api, sessions } = mk();
+    expect((await call(api, "DELETE", "/conversations/c1/keep-awake")).json).toEqual({ keepAwakeUntil: null });
+    expect(sessions.keepAwake).toHaveBeenCalledWith("c1", null);
+  });
+
+  it("refuses another user's conversation and an unknown one", async () => {
+    const { api } = mk();
+    const sessions = fakeSessions();
+    sessions.keepAwake = vi.fn(async (id) => id);
+    const owned = createManagementApi({
+      sessions: { ...sessions, get: (id) => (id === "c1" ? conv({ owner: "bob" }) : undefined) },
+      store: fakeStore([]),
+      server: stubServer,
+      answerInterrupt: async () => ({ ok: true }),
+      keepAwake: limits,
+      authEnforced: true,
+    });
+    expect((await call(owned, "PUT", "/conversations/c1/keep-awake", { hours: 6 }, alice)).status).toBe(403);
+    expect((await call(api, "PUT", "/conversations/nope/keep-awake", { hours: 6 })).status).toBe(404);
+  });
+
+  it("is off when the cap is 0 or unset", async () => {
+    expect((await call(mk({ keepAwake: { ...limits, maxHours: 0 } }).api, "PUT", "/conversations/c1/keep-awake", { hours: 6 })).status).toBe(501);
+    expect((await call(mk({}).api, "PUT", "/conversations/c1/keep-awake", { hours: 6 })).status).toBe(501);
+  });
+
+  it("Stop ends the hold", async () => {
+    const sessions = fakeSessions();
+    sessions.keepAwake = vi.fn(async (id) => id);
+    const held = { ...sessions, get: (id: string) => (id === "c1" ? conv({ keepAwakeUntil: Date.now() + 1_000 }) : undefined) };
+    const api = createManagementApi({ sessions: held, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), keepAwake: limits });
+    await call(api, "POST", "/conversations/c1/suspend");
+    expect(sessions.keepAwake).toHaveBeenCalledWith("c1", null);
+  });
+
+  it("saves each user's durations and falls back to the deployment's", async () => {
+    const { api } = mk({ keepAwake: limits, keepAwakeChoices: createMemoryKeepAwakeChoiceStore() });
+    expect((await call(api, "GET", "/keep-awake", undefined, alice)).json).toEqual({
+      maxHours: 48, idleSuspendMs: 30 * 60_000, defaults: [6, 12, 24, 48], choices: [6, 12, 24, 48], custom: false, configurable: true,
+    });
+    const saved = await call(api, "PATCH", "/keep-awake", { hours: [8, 2, 8] }, alice);
+    expect(saved.json).toMatchObject({ choices: [2, 8], custom: true });
+    expect((await call(api, "GET", "/keep-awake", undefined, { "x-auth-user": "bob" })).json).toMatchObject({ choices: [6, 12, 24, 48] });
+    expect((await call(api, "PATCH", "/keep-awake", { hours: null }, alice)).json).toMatchObject({ choices: [6, 12, 24, 48], custom: false });
+  });
+
+  it("rejects durations outside the cap, and too many", async () => {
+    const { api } = mk({ keepAwake: limits, keepAwakeChoices: createMemoryKeepAwakeChoiceStore() });
+    for (const hours of [[], [0], [72], [1, 2, 3, 4, 5, 6, 7], "6"]) {
+      expect((await call(api, "PATCH", "/keep-awake", { hours }, alice)).status).toBe(400);
+    }
+  });
+
+  it("hides saved durations above a lowered cap", async () => {
+    const store = createMemoryKeepAwakeChoiceStore();
+    await store.set("alice", [6, 72]);
+    const { api } = mk({ keepAwake: limits, keepAwakeChoices: store });
+    expect((await call(api, "GET", "/keep-awake", undefined, alice)).json).toMatchObject({ choices: [6], custom: true });
+  });
+});
+
+describe("keepAwakeFromEnv", () => {
+  it("defaults to 6/12/24/48 with a 48h cap", () => {
+    expect(keepAwakeFromEnv({})).toEqual({ choices: [6, 12, 24, 48], maxHours: 48 });
+  });
+
+  it("drops choices over the cap, and a cap of 0 offers none", () => {
+    expect(keepAwakeFromEnv({ KEEP_AWAKE_CHOICES: "24,2,72", KEEP_AWAKE_MAX_HOURS: "24" })).toEqual({ choices: [2, 24], maxHours: 24 });
+    expect(keepAwakeFromEnv({ KEEP_AWAKE_CHOICES: "6", KEEP_AWAKE_MAX_HOURS: "0" })).toEqual({ choices: [], maxHours: 0 });
   });
 });
 

@@ -110,6 +110,17 @@ describe("sandbox watcher", () => {
     expect(w.published).toHaveLength(2);
   });
 
+  it("publishes a keep-awake hold, and its release", async () => {
+    let until: number | undefined = 5_000;
+    const w = watch({ keepAwakeUntil: () => until });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.published.at(-1)).toMatchObject({ keepAwakeUntil: 5_000 });
+    until = undefined;
+    await vi.advanceTimersByTimeAsync(10);
+    w.handle.stop();
+    expect(w.published.at(-1)).not.toHaveProperty("keepAwakeUntil");
+  });
+
   it("does not probe the pod while it is down, nor list services before it is ready", async () => {
     const down = watch({}, { status: "suspended" });
     await vi.advanceTimersByTimeAsync(0);

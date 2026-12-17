@@ -48,6 +48,7 @@ export const SETTINGS_TABS = [
   { id: "skills", label: "Skills", section: "sandbox", order: 10 },
   { id: "hooks", label: "Hooks", section: "sandbox", order: 30 },
   { id: "tasks", label: "Scheduled Tasks", section: "sandbox", order: 50 },
+  { id: "keep-awake", label: "Keep Awake", section: "sandbox", order: 60 },
   { id: "claude", label: "Bring Your Own Claude", section: "integrations", order: 30 },
   { id: "users", label: "Users", section: "admin", order: 10 },
   { id: "roles", label: "Roles", section: "admin", order: 20 },

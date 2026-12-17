@@ -194,6 +194,8 @@ export interface ConversationMeta {
   /** Messages still queued in the bridge when the conversation was suspended; revive() re-enqueues
    *  them and clears the field. */
   pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
+  /** Hold end (ms epoch); written only by setKeepAwake. */
+  keepAwakeUntil?: number;
   /** The Sandbox a top-level conversation runs in; absent on older records. */
   sandboxRef?: string;
 }
@@ -289,6 +291,10 @@ export interface ConversationStore {
   touchActivity?(id: SessionId, at: number, web?: { service?: string }): Promise<void>;
   /** The persisted lastActivityAt, which another replica's touch may have raised; optional. */
   readLastActivity?(id: SessionId): Promise<number | undefined>;
+  /** Persist a keep-awake hold, null releasing it; optional. */
+  setKeepAwake?(id: SessionId, until: number | null): Promise<void>;
+  /** Persisted holds by id, which another replica may have set; optional. */
+  readKeepAwake?(ids: SessionId[]): Promise<Map<SessionId, number>>;
   /** Persisted last web-service traffic, from any replica; optional. */
   readWebActivity?(id: SessionId): Promise<WebActivity | undefined>;
   /** Reconstruct all persisted conversations; optional. */
@@ -368,6 +374,8 @@ export interface Conversation {
   readonly starred?: boolean;
   /** shared (default) or private; a subagent always has its root's. */
   readonly visibility?: Visibility;
+  /** ms epoch until which idle suspend and retention spare the sandbox. */
+  readonly keepAwakeUntil?: number;
 }
 
 export interface SessionManager {
@@ -441,6 +449,8 @@ export interface SessionManager {
   /** A sandbox call resumed the pod; cancel deferred stops. */
   noteSandboxResumed?(id: SessionId): void;
   suspend(id: SessionId): Promise<void>;
+  /** Hold the root's sandbox until `until`, null releasing; returns the root. */
+  keepAwake?(id: SessionId, until: number | null): Promise<SessionId>;
   /** Delete a conversation and its subtree; `volumes` also deletes its PVCs now. */
   end(id: SessionId, opts?: { volumes?: boolean }): Promise<void>;
 
@@ -555,6 +565,7 @@ interface Entry {
   pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
   /** Last web-service traffic seen by this replica (in memory). */
   lastWeb?: WebActivity;
+  keepAwakeUntil?: number;
   /** Suspend the sandbox when this run ends (in memory). */
   stopAfterRun?: boolean;
   /** The live bridge runs an older model (in memory). */
@@ -655,6 +666,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     userTitled: e.userTitled,
     starred: e.starred,
     visibility: e.visibility,
+    keepAwakeUntil: e.keepAwakeUntil,
   });
 
   // Mark the conversation active now; fire-and-forget because it runs on the prompt path and proxy
@@ -710,6 +722,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       starred: m.starred,
       pendingQueue: m.pendingQueue,
       visibility: m.visibility,
+      keepAwakeUntil: m.keepAwakeUntil,
       ...(m.parentId || m.sandboxRef || onCluster ? {} : { neverProvisioned: true }),
     };
     entries.set(m.id, entry);
@@ -1253,6 +1266,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       }
     }
   };
+
+  /** Last activity, counting a keep-awake hold as activity until it ends. */
+  const activeUntil = (e: Entry): number => Math.max(e.lastActivityAt, e.keepAwakeUntil ?? 0);
 
   /** The entry owning `e`'s sandbox: itself or its root. */
   const rootEntry = (e: Entry): Entry => {
@@ -1927,6 +1943,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       }
     },
 
+    async keepAwake(id, until) {
+      const entry = entries.get(id);
+      if (!entry) throw new Error(`unknown conversation: ${id}`);
+      const root = rootEntry(entry);
+      // Persist first: a failed write must leave no local hold.
+      await store.setKeepAwake?.(root.id, until);
+      root.keepAwakeUntil = until ?? undefined;
+      // Idle window restarts at release, not the last prompt.
+      if (until === null) touch(root);
+      return root.id;
+    },
+
     async suspend(id) {
       const entry = entries.get(id);
       if (!entry) throw new Error(`unknown conversation: ${id}`);
@@ -2335,6 +2363,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const persisted = await store.readLastActivity?.(entry.id).catch(() => undefined);
         if (persisted !== undefined && persisted > entry.lastActivityAt) entry.lastActivityAt = persisted;
         if (now - entry.lastActivityAt < idleMs) continue;
+        // Another replica may have changed the hold; failure keeps ours.
+        const holds = await store.readKeepAwake?.([entry.id]).catch(() => undefined);
+        if (holds) entry.keepAwakeUntil = holds.get(entry.id);
+        if (now - activeUntil(entry) < idleMs) continue;
         if (hasLiveDescendant(entry.id)) continue; // keep the shared pod up
         const seenActivity = entry.lastActivityAt;
         // A running or queued run is not idle, however long ago lastActivityAt was bumped at the
@@ -2358,6 +2390,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         }
         // Activity during the awaits above means it is not idle.
         if (entry.status !== "running" || entry.lastActivityAt !== seenActivity || busy(entry)) continue;
+        if (now - activeUntil(entry) < idleMs) continue; // held during the awaits
         try {
           await this.suspend(entry.id);
           suspended.push(entry.id);
@@ -2396,10 +2429,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       // Throws on a failed read, so "forever" is never ignored.
       const lifetimes =
         idle.length && store.readLifetimes ? await store.readLifetimes(idle.map((e) => e.id)) : new Map<SessionId, number>();
+      // Throws too: reaping a held conversation is unrecoverable.
+      const holds =
+        idle.length && store.readKeepAwake ? await store.readKeepAwake(idle.map((e) => e.id)) : undefined;
       const candidates = idle.filter((entry) => {
+        if (holds) entry.keepAwakeUntil = holds.get(entry.id);
         const hours = lifetimes.get(entry.id);
         const limit = hours === undefined ? maxAgeMs : hours * HOUR_MS;
-        return limit > 0 && now - entry.lastActivityAt >= limit;
+        return limit > 0 && now - activeUntil(entry) >= limit;
       });
       for (const entry of candidates) {
         try {

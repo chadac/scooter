@@ -56,6 +56,7 @@ import type { UserHookSettingsStore } from "../hooks/userHookSettingsStore.js";
 import { UserHookError, validateUserHookInput, type UserHook, type UserHookInput, type UserHookStore } from "../hooks/userHookStore.js";
 import { BUILTIN_THEME_ID, isThemeId, loadDefaultThemeId, loadThemes } from "../theme/themes.js";
 import { isThemeMode, type UserTheme, type UserThemeStore } from "../theme/userThemeStore.js";
+import { isHoldHours, normalizeChoices, type KeepAwakeChoiceStore, type KeepAwakeConfig } from "../keepAwake/keepAwake.js";
 import { ADMIN_ROLE, isAddableMember, normalizeMember, type RoleDirectory, type RoleMemberStore } from "../auth/roles.js";
 
 const log = logger("agent-host");
@@ -306,6 +307,10 @@ export interface ManagementDeps {
   themesDir?: string;
   /** Per-user theme choices; absent leaves it to each browser. */
   userThemes?: UserThemeStore;
+  /** Keep-awake limits; absent turns holds off. */
+  keepAwake?: KeepAwakeConfig & { idleSuspendMs: number };
+  /** Per-user keep-awake durations; absent offers only the deployment's. */
+  keepAwakeChoices?: KeepAwakeChoiceStore;
   /** The /contrib-api relay for contrib settings tabs; absent means the routes are not mounted. */
   contribApi?: ContribApiDeps;
   /** Absent builds one with the built-in `sandbox` watcher. */
@@ -517,6 +522,13 @@ export function createManagementApi(deps: ManagementDeps): Router {
     deps.sandboxReady ?? (deps.webServices ? (id: string) => deps.webServices!.ready(id) : async () => false);
 
   // Probes start only once a tab subscribes.
+  /** The conversation owning `id`'s sandbox, if loaded here. */
+  const rootConversation = (id: string): Conversation | undefined => {
+    let conv = sessions.get(id);
+    for (let depth = 0; conv?.parentId && depth < 32; depth++) conv = sessions.get(conv.parentId);
+    return conv;
+  };
+
   const stateHub =
     deps.stateHub ??
     createStateHub([
@@ -528,6 +540,10 @@ export function createManagementApi(deps: ManagementDeps): Router {
           return sandboxReady(id);
         },
         services: (id) => listWebServices(id),
+        keepAwakeUntil: (id) => {
+          const until = rootConversation(id)?.keepAwakeUntil;
+          return until !== undefined && until > Date.now() ? until : undefined;
+        },
       }),
     ]);
 
@@ -950,6 +966,8 @@ export function createManagementApi(deps: ManagementDeps): Router {
       /* hydrated into memory */
     }
     if (!sessions.get(ctx.params.id)) return { status: 404, json: { error: "not found" } };
+    // Stopping by hand ends any hold.
+    if (rootConversation(ctx.params.id)?.keepAwakeUntil !== undefined) await sessions.keepAwake?.(ctx.params.id as SessionId, null);
     await sessions.suspend(ctx.params.id);
     stateHub.nudge(ctx.params.id);
     return { json: view(sessions.get(ctx.params.id)!) };
@@ -1776,6 +1794,36 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return { json: { size: size.trim() } };
   });
 
+  // Holds the root sandbox for `hours`, replacing any hold.
+  r.on("PUT", "/conversations/:id/keep-awake", async (ctx) => {
+    const maxHours = deps.keepAwake?.maxHours ?? 0;
+    if (!sessions.keepAwake || maxHours <= 0) return { status: 501, json: { error: "keep-awake is turned off on this deployment" } };
+    if (!sessions.get(ctx.params.id)) await sessions.ensureReadable(ctx.params.id);
+    const { conv, error } = mutableFor(ctx.params.id, ctx.user);
+    if (error === 404) return { status: 404, json: { error: "not found" } };
+    if (error === 403) return { status: 403, json: { error: "not your conversation" } };
+    const hours = (await ctx.body<{ hours?: unknown }>().catch(() => undefined))?.hours;
+    if (!isHoldHours(hours, maxHours)) {
+      return { status: 400, json: { error: `hours must be a whole number from 1 to ${maxHours}` } };
+    }
+    const until = Date.now() + hours * 3_600_000;
+    const root = await sessions.keepAwake(conv!.id as SessionId, until);
+    log.info("sandbox held awake", { conversation_id: root, hours, user: ctx.user.id });
+    stateHub.nudge(conv!.id);
+    return { json: { keepAwakeUntil: until } };
+  });
+
+  r.del("/conversations/:id/keep-awake", async (ctx) => {
+    if (!sessions.keepAwake) return { status: 501, json: { error: "keep-awake unavailable" } };
+    if (!sessions.get(ctx.params.id)) await sessions.ensureReadable(ctx.params.id);
+    const { conv, error } = mutableFor(ctx.params.id, ctx.user);
+    if (error === 404) return { status: 404, json: { error: "not found" } };
+    if (error === 403) return { status: 403, json: { error: "not your conversation" } };
+    await sessions.keepAwake(conv!.id as SessionId, null);
+    stateHub.nudge(conv!.id);
+    return { json: { keepAwakeUntil: null } };
+  });
+
   // The model picker's switch; mid-run it lands at run end.
   r.patch("/conversations/:id/model", async (ctx) => {
     if (!sessions.get(ctx.params.id)) await sessions.ensureReadable(ctx.params.id);
@@ -2213,6 +2261,34 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (picked !== undefined) next.themeId = picked;
     await deps.userThemes.set(owner, next);
     return { json: next };
+  });
+
+  // --- Keep-awake durations (Settings → Keep Awake and the Session tab) ---------
+  const keepAwakeView = async (owner: string) => {
+    const cfg = deps.keepAwake ?? { choices: [], maxHours: 0, idleSuspendMs: 0 };
+    const mine = deps.keepAwakeChoices ? await deps.keepAwakeChoices.get(owner) : undefined;
+    // A lowered cap hides saved durations above it.
+    const custom = mine?.filter((h) => h <= cfg.maxHours);
+    return {
+      maxHours: cfg.maxHours,
+      idleSuspendMs: cfg.idleSuspendMs,
+      defaults: cfg.choices,
+      choices: custom?.length ? custom : cfg.choices,
+      custom: custom !== undefined && custom.length > 0,
+      configurable: deps.keepAwakeChoices !== undefined && cfg.maxHours > 0,
+    };
+  };
+
+  r.get("/keep-awake", async (ctx) => ({ json: await keepAwakeView(skillOwner(ctx)) }));
+
+  // `hours: null` goes back to the deployment's durations.
+  r.patch("/keep-awake", async (ctx) => {
+    if (!deps.keepAwakeChoices || !deps.keepAwake?.maxHours) return { status: 501, json: { error: "keep-awake settings not configured" } };
+    const { hours } = await ctx.body<{ hours?: unknown }>();
+    const next = hours === null ? null : normalizeChoices(hours, deps.keepAwake.maxHours);
+    if (typeof next === "string") return { status: 400, json: { error: next } };
+    await deps.keepAwakeChoices.set(skillOwner(ctx), next);
+    return { json: await keepAwakeView(skillOwner(ctx)) };
   });
 
   // --- Contrib settings-tab API -------------------------------------------------

@@ -1156,6 +1156,72 @@ export async function saveUserTheme(config: AgentHostConfig, choice: Partial<The
   if (!res.ok) throw new Error(`saving the theme failed: HTTP ${res.status}`);
 }
 
+/** GET/PATCH /keep-awake: the durations the caller is offered, and the deployment's limits. */
+export interface KeepAwakeSettings {
+  /** Longest hold in hours; 0 means holds are off. */
+  maxHours: number;
+  /** The idle window before a sandbox suspends; 0 means it never does. */
+  idleSuspendMs: number;
+  /** The deployment's durations. */
+  defaults: number[];
+  /** What the Session tab offers: the caller's own, else the defaults. */
+  choices: number[];
+  /** The caller saved their own durations. */
+  custom: boolean;
+  /** The caller can save their own durations. */
+  configurable: boolean;
+}
+
+/** Null when the agent-host predates keep-awake or the request fails. */
+export async function loadKeepAwake(config: AgentHostConfig): Promise<KeepAwakeSettings | null> {
+  try {
+    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/keep-awake`, { headers: authHeaders(config) });
+    return res.ok ? ((await res.json()) as KeepAwakeSettings) : null;
+  } catch (e) {
+    console.warn("[client] loadKeepAwake failed:", e);
+    return null;
+  }
+}
+
+/** Save the caller's durations; null restores the deployment's. */
+export async function saveKeepAwakeChoices(
+  config: AgentHostConfig,
+  hours: number[] | null,
+): Promise<{ settings: KeepAwakeSettings } | { error: string }> {
+  try {
+    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/keep-awake`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", ...authHeaders(config) },
+      body: JSON.stringify({ hours }),
+    });
+    const body = (await res.json().catch(() => ({}))) as KeepAwakeSettings & { error?: string };
+    return res.ok ? { settings: body } : { error: body.error ?? `request failed (${res.status})` };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Hold the sandbox for `hours`, null releasing; returns any error. */
+export async function setKeepAwake(config: AgentHostConfig, conversationId: string, hours: number | null): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `${config.baseUrl.replace(/\/$/, "")}/conversations/${encodeURIComponent(conversationId)}/keep-awake`,
+      hours === null
+        ? { method: "DELETE", headers: authHeaders(config) }
+        : {
+            method: "PUT",
+            headers: { "content-type": "application/json", ...authHeaders(config) },
+            body: JSON.stringify({ hours }),
+          },
+    );
+    if (res.ok) return null;
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    return body.error ?? `request failed (${res.status})`;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
 /** A role as Users and Roles lists it: `locked` members come from Nix, `added` from admins. */
 export interface RoleView {
   name: string;

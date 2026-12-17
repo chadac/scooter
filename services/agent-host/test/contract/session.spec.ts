@@ -1030,6 +1030,88 @@ describe("SessionManager", () => {
     expect(await sessions.sweepIdle(1, Date.now() + 60_000)).toEqual([conv.id]);
   });
 
+  describe("keepAwake", () => {
+    const MIN = 60_000;
+    const HOUR = 60 * MIN;
+
+    it("sweepIdle() spares a held conversation, then gives it a full idle window after the hold", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(0);
+        const provisioner = fakeProvisioner();
+        const sessions = createSessionManager({ provisioner, store: inMemoryStore() });
+        const conv = await sessions.start("held");
+        await sessions.keepAwake!(conv.id, 6 * HOUR);
+
+        expect(await sessions.sweepIdle(30 * MIN, 5 * HOUR)).toEqual([]);
+        expect(sessions.get(conv.id)?.keepAwakeUntil).toBe(6 * HOUR);
+        // The hold counts as activity at its end.
+        expect(await sessions.sweepIdle(30 * MIN, 6 * HOUR + 10 * MIN)).toEqual([]);
+        expect(await sessions.sweepIdle(30 * MIN, 6 * HOUR + 30 * MIN)).toEqual([conv.id]);
+        expect(provisioner.suspend).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("sets the hold on the root and persists it there", async () => {
+      const store = inMemoryStore();
+      const setKeepAwake = vi.fn(async () => {});
+      store.setKeepAwake = setKeepAwake;
+      const sessions = createSessionManager({ provisioner: fakeProvisioner(), store });
+      const root = await sessions.start("root");
+      const child = await sessions.spawnChild(root.id, "child-thread" as never, { prompt: "x" });
+      expect(await sessions.keepAwake!(child.id, 1_000)).toBe(root.id);
+      expect(setKeepAwake).toHaveBeenCalledWith(root.id, 1_000);
+      expect(sessions.get(root.id)?.keepAwakeUntil).toBe(1_000);
+    });
+
+    it("leaves no hold when persisting it fails", async () => {
+      const store = inMemoryStore();
+      store.setKeepAwake = vi.fn(async () => {
+        throw new Error("pg down");
+      });
+      const sessions = createSessionManager({ provisioner: fakeProvisioner(), store });
+      const conv = await sessions.start("t");
+      await expect(sessions.keepAwake!(conv.id, Date.now() + HOUR)).rejects.toThrow("pg down");
+      expect(sessions.get(conv.id)?.keepAwakeUntil).toBeUndefined();
+    });
+
+    it("release restarts the idle window from now", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(0);
+        const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore() });
+        const conv = await sessions.start("t");
+        await sessions.keepAwake!(conv.id, 6 * HOUR);
+        vi.setSystemTime(2 * HOUR);
+        await sessions.keepAwake!(conv.id, null);
+        expect(sessions.get(conv.id)?.keepAwakeUntil).toBeUndefined();
+        expect(await sessions.sweepIdle(30 * MIN, 2 * HOUR + 10 * MIN)).toEqual([]);
+        expect(await sessions.sweepIdle(30 * MIN, 2 * HOUR + 30 * MIN)).toEqual([conv.id]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("sweepIdle() honours a hold another replica set, and a release it made", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(0);
+        const store = inMemoryStore();
+        let held: number | undefined = 6 * HOUR;
+        store.readKeepAwake = vi.fn(async (ids: string[]) => new Map(held === undefined ? [] : ids.map((id) => [id, held!])));
+        const sessions = createSessionManager({ provisioner: fakeProvisioner(), store });
+        const conv = await sessions.start("t");
+        expect(await sessions.sweepIdle(30 * MIN, HOUR)).toEqual([]);
+        held = undefined;
+        expect(await sessions.sweepIdle(30 * MIN, 2 * HOUR)).toEqual([conv.id]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("touchById() is a no-op for an unknown conversation", () => {
     const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore() });
     expect(() => sessions.touchById("nope" as never)).not.toThrow();
@@ -1130,6 +1212,30 @@ describe("SessionManager", () => {
       expect(reaped).toEqual([conv.id]);
       expect(sessions.get(conv.id)).toBeUndefined(); // ended → dropped
       expect(provisioner.destroy).toHaveBeenCalledOnce();
+    });
+
+    it("spares a conversation held awake, counting from the hold's end", async () => {
+      const provisioner = fakeProvisioner();
+      const store = inMemoryStore();
+      const sessions = createSessionManager({ provisioner, store });
+      const conv = await sessions.start("held");
+      const until = conv.lastActivityAt + 2 * DAY;
+      store.readKeepAwake = vi.fn(async () => new Map([[conv.id, until]]));
+
+      expect(await sessions.sweepRetention(DAY, conv.lastActivityAt + 2 * DAY + DAY / 2)).toEqual([]);
+      expect(await sessions.sweepRetention(DAY, until + DAY)).toEqual([conv.id]);
+    });
+
+    it("reaps nothing when the holds cannot be read", async () => {
+      const provisioner = fakeProvisioner();
+      const store = inMemoryStore();
+      store.readKeepAwake = vi.fn(async () => {
+        throw new Error("pg down");
+      });
+      const sessions = createSessionManager({ provisioner, store });
+      const conv = await sessions.start("old");
+      await expect(sessions.sweepRetention(DAY, conv.lastActivityAt + 31 * DAY)).rejects.toThrow("pg down");
+      expect(provisioner.destroy).not.toHaveBeenCalled();
     });
 
     it("EXEMPTS a starred conversation (the whole point of the star)", async () => {

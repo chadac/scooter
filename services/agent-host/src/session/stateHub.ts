@@ -87,6 +87,8 @@ interface SandboxTopic {
   status: string;
   ready: boolean;
   services: unknown[];
+  /** Hold end (ms epoch) while the sandbox runs; absent when not held. */
+  keepAwakeUntil?: number;
 }
 
 export interface SandboxWatcherDeps {
@@ -96,6 +98,8 @@ export interface SandboxWatcherDeps {
   ready(conversationId: string): Promise<boolean>;
   /** Asked only while running and ready. */
   services(conversationId: string): Promise<unknown[]>;
+  /** The root's keep-awake hold, read from memory each tick. */
+  keepAwakeUntil?(conversationId: string): number | undefined;
   /** Tick period until the pod is running and ready. */
   startingMs?: number;
   runningMs?: number;
@@ -118,7 +122,8 @@ export function sandboxWatcher(deps: SandboxWatcherDeps): StateProducer {
       if (status !== "running") return { status, ready: false, services: [] };
       const ready = await deps.ready(conversationId).catch(() => false);
       const services = ready ? await deps.services(conversationId).catch(() => last?.services ?? []) : [];
-      return { status, ready, services };
+      const until = deps.keepAwakeUntil?.(conversationId);
+      return until === undefined ? { status, ready, services } : { status, ready, services, keepAwakeUntil: until };
     };
 
     const periodFor = (v: SandboxTopic) => (v.ready ? runningMs : startingMs);

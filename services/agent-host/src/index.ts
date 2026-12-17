@@ -114,6 +114,7 @@ import { createPgUserHookSettingsStore } from "./hooks/userHookSettingsStore.js"
 import { createPgUserHookStore, userHookDef } from "./hooks/userHookStore.js";
 import { loadServiceTheme } from "./theme/serviceTheme.js";
 import { createPgUserThemeStore } from "./theme/userThemeStore.js";
+import { createPgKeepAwakeChoiceStore, keepAwakeFromEnv } from "./keepAwake/keepAwake.js";
 import { ADMIN_ROLE, RoleDirectory, createPgRoleMemberStore, parseRoles } from "./auth/roles.js";
 import { createMemoryIdentityRegistry, createPgIdentityRegistry } from "./session/identityRegistry.js";
 import { conversationTree, createMemoryAuthorStore, createPgAuthorStore, isOwnText, steeringAuthor, type Author } from "./session/authorStore.js";
@@ -808,6 +809,8 @@ export async function main(
           touchActivity: (id: SessionId, at: number, web?: { service?: string }) => metaStore.touchActivity(id, at, web),
           readWebActivity: (id: SessionId) => metaStore.readWebActivity(id),
           readLastActivity: (id: SessionId) => metaStore.readLastActivity(id),
+          setKeepAwake: (id: SessionId, until: number | null) => metaStore.setKeepAwake(id, until),
+          readKeepAwake: (ids: SessionId[]) => metaStore.readKeepAwake(ids),
           readRouterMeta: (id: SessionId) => metaStore.readRouterMeta(id),
           readLifetimes: (ids: SessionId[]) => metaStore.readLifetimes(ids),
           setVisibility: (id: SessionId, v: Visibility) => metaStore.setVisibility(id, v),
@@ -1247,6 +1250,7 @@ export async function main(
   const userHookStore = agentHostDsn ? createPgUserHookStore({ db: agentHostDb }) : undefined;
   // Without a database the theme choice stays in each browser.
   const userThemes = agentHostDsn ? createPgUserThemeStore({ db: agentHostDb }) : undefined;
+  const keepAwakeChoices = agentHostDb ? createPgKeepAwakeChoiceStore(agentHostDb) : undefined;
   // Without a database only Nix lists role members.
   const declaredRoles = parseRoles(process.env.SCOOTER_ROLES);
   const roleMembers = agentHostDsn ? createPgRoleMemberStore({ db: agentHostDb }) : undefined;
@@ -2275,6 +2279,8 @@ export async function main(
       userHookStore,
       themesDir: config.themesDir,
       userThemes,
+      keepAwake: { ...keepAwakeFromEnv(), idleSuspendMs: config.idleSuspendMs },
+      keepAwakeChoices,
       // Settings tabs reach their contrib's broker half as the signed-in user.
       contribApi: {
         contribs: parseContribUserApi(process.env.CONTRIB_USER_API_JSON),
