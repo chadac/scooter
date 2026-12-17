@@ -78,7 +78,7 @@ describe("settings path building", () => {
 
 describe("tab declaration", () => {
   it("declares the expected tabs in sidebar order", () => {
-    expect(SETTINGS_TABS.map((t) => t.id)).toEqual(["appearance", "skills", "hooks", "tasks", "claude", "users", "roles"]);
+    expect(SETTINGS_TABS.map((t) => t.id)).toEqual(["appearance", "skills", "hooks", "tasks", "keep-awake", "claude", "users", "roles"]);
   });
 
   it("gives every tab a human label", () => {
@@ -99,7 +99,7 @@ describe("tab list and resolution", () => {
       "echo-b": { ...ECHO, section: "sandbox", order: 15 },
       "echo-a": { ...ECHO, section: "sandbox", order: 15 },
     }, true).map((t) => t.id);
-    expect(ids).toEqual(["appearance", "skills", "echo-a", "echo-b", "hooks", "tasks", "claude", "echo", "users", "roles"]);
+    expect(ids).toEqual(["appearance", "skills", "echo-a", "echo-b", "hooks", "tasks", "keep-awake", "claude", "echo", "users", "roles"]);
   });
 
   it("drops a contrib tab in Admin or an unknown section", () => {
@@ -112,7 +112,7 @@ describe("tab list and resolution", () => {
     const sections = settingsSections(settingsTabList({}));
     expect(sections.map((s) => [s.label, s.tabs.map((t) => t.id)])).toEqual([
       ["Appearance", ["appearance"]],
-      ["Sandbox Customization", ["skills", "hooks", "tasks"]],
+      ["Sandbox Customization", ["skills", "hooks", "tasks", "keep-awake"]],
       ["Integrations", ["claude"]],
     ]);
   });

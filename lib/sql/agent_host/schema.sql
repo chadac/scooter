@@ -75,6 +75,8 @@ CREATE TABLE "conversations" (
   "sealed_at"        bigint NULL,
   -- What asked for the seal, e.g. "gmail:read-medical".
   "sealed_reason"    text NULL,
+  -- Idle suspend and retention spare the sandbox until then (ms epoch).
+  "keep_awake_until" bigint NULL,
   -- ASSIGNMENT / FENCING. host_*, not owner_*: "owner" above is the end user.
   --
   -- host_pod is a pod NAME, never an IP: a name is stable identity, an IP is a mutable
@@ -283,6 +285,8 @@ CREATE TABLE "user_ui_settings" (
   "owner"      text NOT NULL PRIMARY KEY,
   "theme_id"   text, -- null follows scooter.ui.defaultTheme
   "theme_mode" text NOT NULL CHECK ("theme_mode" IN ('light', 'dark', 'system')),
+  -- Keep-awake durations offered in the Session tab; null follows the deployment's.
+  "keep_awake_hours" integer[] NULL,
   "updated_at" bigint NOT NULL
 );
 

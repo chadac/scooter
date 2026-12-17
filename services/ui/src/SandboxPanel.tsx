@@ -14,6 +14,7 @@ import {
   suspendConversation,
   loadSandboxSizes,
   setSandboxSize,
+  setKeepAwake,
   loadWebServices,
   startWebService,
   stopWebService,
@@ -30,6 +31,7 @@ import { useConversationTopic } from "./conversationState.js";
 import { ServiceRows } from "./ServicesPanel.js";
 import { AddServiceDialog } from "./AddServiceDialog.js";
 import { PanelSection } from "./PanelSection.js";
+import { KeepAwakeRow, useKeepAwakeSettings, type KeepAwakeRowProps } from "./KeepAwake.js";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -43,6 +45,8 @@ export interface SandboxTopic {
   status: string;
   ready: boolean;
   services: WebService[];
+  /** Hold end (ms epoch), absent when not held. */
+  keepAwakeUntil?: number;
 }
 
 const NO_SERVICES: WebService[] = [];
@@ -122,6 +126,7 @@ export function useSandboxStatus() {
     startService: (name: string) => void act(name, startWebService),
     stopService: (name: string) => void act(name, stopWebService),
     hasConversation: !!currentId,
+    keepAwakeUntil: sandbox?.keepAwakeUntil,
   };
 }
 
@@ -384,6 +389,8 @@ export interface SandboxPanelViewProps {
   rescanning?: boolean;
   /** Sends an "add this service" request to the conversation; absent hides the Add row. */
   onRequestService?: (prompt: string) => void;
+  /** The keep-awake row while running; absent hides it. */
+  keepAwake?: KeepAwakeRowProps;
   /** Further Session-tab sections, rendered after Services. */
   children?: ReactNode;
 }
@@ -413,6 +420,7 @@ export function SandboxPanelView({
   onRescanServices,
   rescanning,
   onRequestService,
+  keepAwake,
   children,
 }: SandboxPanelViewProps) {
   const [adding, setAdding] = useState(false);
@@ -476,6 +484,7 @@ export function SandboxPanelView({
           onRestart={onRestartSandbox}
         />
       ) : null}
+      {state === "running" && keepAwake ? <KeepAwakeRow {...keepAwake} /> : null}
       {lifecycleError ? (
         <p className="text-xs text-destructive" data-testid="sandbox-lifecycle-error">
           {lifecycleError}
@@ -629,6 +638,23 @@ export function SandboxPanel({ status: s, children }: SandboxPanelProps) {
       });
   };
 
+  const keepAwakeSettings = useKeepAwakeSettings();
+  const [holdSaving, setHoldSaving] = useState(false);
+  const [holdError, setHoldError] = useState<string | null>(null);
+  useEffect(() => setHoldError(null), [currentId]);
+  const onKeepAwake = (hours: number | null) => {
+    const conv = currentConversation();
+    if (!conv) return;
+    setHoldSaving(true);
+    setHoldError(null);
+    void conv
+      .ifCreated((id) => setKeepAwake({ baseUrl: BASE_URL }, id, hours), "no conversation" as string | null)
+      .then((err) => {
+        setHoldSaving(false);
+        if (err) setHoldError(err);
+      });
+  };
+
   // The preset table is deployment-wide, so it is fetched once.
   const [sizes, setSizes] = useState<Record<string, SandboxSizePreset>>({});
   useEffect(() => {
@@ -694,6 +720,19 @@ export function SandboxPanel({ status: s, children }: SandboxPanelProps) {
       onStartService={s.startService}
       onStopService={s.stopService}
       onRequestService={(prompt) => aui.thread().append(prompt)}
+      keepAwake={
+        keepAwakeSettings && keepAwakeSettings.maxHours > 0
+          ? {
+              choices: keepAwakeSettings.choices,
+              idleSuspendMs: keepAwakeSettings.idleSuspendMs,
+              until: s.keepAwakeUntil,
+              saving: holdSaving,
+              error: holdError,
+              onHold: onKeepAwake,
+              onRelease: () => onKeepAwake(null),
+            }
+          : undefined
+      }
     >
       {children}
     </SandboxPanelView>

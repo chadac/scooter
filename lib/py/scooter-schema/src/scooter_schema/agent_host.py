@@ -5,7 +5,7 @@ from typing import Optional
 import datetime
 
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Double, ForeignKeyConstraint, Identity, Index, Integer, PrimaryKeyConstraint, Text, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 class Base(DeclarativeBase):
@@ -160,6 +160,7 @@ class Conversations(Base):
     last_reply_at: Mapped[Optional[int]] = mapped_column(BigInteger)
     sealed_at: Mapped[Optional[int]] = mapped_column(BigInteger)
     sealed_reason: Mapped[Optional[str]] = mapped_column(Text)
+    keep_awake_until: Mapped[Optional[int]] = mapped_column(BigInteger)
     host_pod: Mapped[Optional[str]] = mapped_column(Text)
     phase: Mapped[Optional[str]] = mapped_column(Text)
     sandbox_ref: Mapped[Optional[str]] = mapped_column(Text)
@@ -257,6 +258,7 @@ class UserUiSettings(Base):
     theme_mode: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
     theme_id: Mapped[Optional[str]] = mapped_column(Text)
+    keep_awake_hours: Mapped[Optional[list[int]]] = mapped_column(ARRAY(Integer()))
 
 
 class UserConversationMetadata(Base):

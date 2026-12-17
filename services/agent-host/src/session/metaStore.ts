@@ -7,7 +7,7 @@
  * intact.
  */
 
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { agent_host } from "@scooter/schema";
 
@@ -31,6 +31,10 @@ export interface MetaStore {
   setRunState(id: SessionId, running: boolean, at: number): Promise<void>;
   /** The persisted lastActivityAt, or undefined when there is no row. */
   readLastActivity(id: SessionId): Promise<number | undefined>;
+  /** Hold until `until` (ms epoch), null releasing; throws. */
+  setKeepAwake(id: SessionId, until: number | null): Promise<void>;
+  /** Set holds by id, expired ones included; throws. */
+  readKeepAwake(ids: SessionId[]): Promise<Map<SessionId, number>>;
   /** Last web-service traffic, undefined when none; throws. */
   readWebActivity(id: SessionId): Promise<WebActivity | undefined>;
   /** The router-owned star and title; undefined without a row, throws on failure. */
@@ -82,6 +86,7 @@ type MetaRow = {
   starred: boolean | null;
   visibility?: string | null;
   sandboxRef?: string | null;
+  keepAwakeUntil?: string | number | null;
   pendingQueue: unknown;
 };
 
@@ -108,6 +113,7 @@ export function createPgMetaStore(config: PgMetaStoreConfig): MetaStore {
     ...(row.starred == null ? {} : { starred: row.starred }),
     ...(row.visibility === "private" ? { visibility: "private" as const } : {}),
     ...(row.sandboxRef == null ? {} : { sandboxRef: row.sandboxRef }),
+    ...(row.keepAwakeUntil == null ? {} : { keepAwakeUntil: Number(row.keepAwakeUntil) }),
     ...(row.pendingQueue == null
       ? {}
       : {
@@ -305,6 +311,19 @@ export function createPgMetaStore(config: PgMetaStoreConfig): MetaStore {
         .where(eq(conversations.id, id))
         .limit(1);
       return rows.length ? Number(rows[0].lastActivityAt) : undefined;
+    },
+
+    async setKeepAwake(id, until) {
+      await db.update(conversations).set({ keepAwakeUntil: until }).where(eq(conversations.id, id));
+    },
+
+    async readKeepAwake(ids) {
+      if (!ids.length) return new Map();
+      const rows = await db
+        .select({ id: conversations.id, until: conversations.keepAwakeUntil })
+        .from(conversations)
+        .where(and(inArray(conversations.id, ids), isNotNull(conversations.keepAwakeUntil)));
+      return new Map(rows.map((r) => [r.id as SessionId, Number(r.until)]));
     },
 
     async readWebActivity(id) {

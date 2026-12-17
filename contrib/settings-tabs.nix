@@ -6,7 +6,7 @@
 
 let
   # view.ts SETTINGS_TABS plus aliases; contrib tabs cannot take these.
-  builtinIds = [ "appearance" "skills" "hooks" "tasks" "claude" "users" "roles" "admin" ];
+  builtinIds = [ "appearance" "skills" "hooks" "tasks" "keep-awake" "claude" "users" "roles" "admin" ];
 
   resolveOne = name: c: tab:
     let

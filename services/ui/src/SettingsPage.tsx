@@ -60,6 +60,7 @@ import { useSessions } from "./sessions.js";
 import { ContribTabBody } from "./contribTabs.js";
 import type { ContribSettingsTab } from "./contribTypes.js";
 import { AppearanceSection } from "./AppearanceSection.js";
+import { KeepAwakeSection } from "./KeepAwake.js";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { cn } from "@/lib/utils";
@@ -1514,6 +1515,7 @@ function RolesSection() {
 
 const TAB_BODIES: Record<BuiltinTab, FC> = {
   tasks: ScheduledTasksSection,
+  "keep-awake": KeepAwakeSection,
   skills: SkillsSection,
   hooks: HooksSection,
   claude: ClaudeAgentSection,
