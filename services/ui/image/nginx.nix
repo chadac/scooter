@@ -120,7 +120,7 @@ let
         location /user-hooks    { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # The deployment's sandbox size presets, for the size picker.
         location /sandbox-sizes { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
-        # Pending approvals across conversations, for the Approvals page.
+        # Pending approvals across conversations, for the Needs attention page.
         location /approval-inbox { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # The theme list and the caller's theme choice.
         location /themes        { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }

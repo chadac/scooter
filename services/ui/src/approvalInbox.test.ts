@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { badgeCount, groupInbox, type InboxRequest } from "./approvalInbox.js";
-import { matches, shortSpan } from "./ApprovalsPage.js";
+import type { InboxRequest } from "./approvalInbox.js";
+import { matches, shortSpan } from "./ApprovalRow.js";
 
 const req = (over: Partial<InboxRequest>): InboxRequest => ({
   contrib: "permissions", requestId: "r", message: "Read prod logs?", owner: "priya", createdAt: 0,
@@ -9,16 +9,6 @@ const req = (over: Partial<InboxRequest>): InboxRequest => ({
 });
 
 describe("approvals inbox", () => {
-  it("splits others' requests from the user's own", () => {
-    const theirs = req({ requestId: "a" });
-    const mine = req({ requestId: "b", mine: true });
-    expect(groupInbox([theirs, mine])).toEqual({ needsYou: [theirs], yours: [mine] });
-  });
-
-  it("counts only requests the user can answer", () => {
-    expect(badgeCount([req({}), req({ mine: true, canDecide: false }), req({ mine: true })])).toBe(2);
-  });
-
   it("filters by owner, summary and conversation title", () => {
     const r = req({ ownerName: "Priya Patel", summary: "Checkout 502s", conversation: { id: "c", title: "Q4 spend", visibility: "private" } });
     expect(["priya", "502", "q4 SPEND", ""].map((q) => matches(r, q))).toEqual([true, true, true, true]);

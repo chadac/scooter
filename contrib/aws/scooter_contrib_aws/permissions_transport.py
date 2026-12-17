@@ -217,7 +217,7 @@ class AwsPermissions(Transport):
             return {"requests": [{**_request_view(r), "kind": APPROVAL_KIND, "data": approval_data(r)} for r in pend]}
 
         # --- agent-host: one approver's requests across conversations ------
-        # The Approvals page lists these, private conversations' included.
+        # The Needs attention page lists these, private conversations' included.
         @router.post("/aws/inbox")
         async def inbox(identity: Identity = Depends(authed), body: dict = Body(default={})):
             _admin_or_403(identity)

@@ -176,10 +176,9 @@ describe("contrib view routing", () => {
   });
 });
 
-describe("the Approvals and Needs attention pages", () => {
-  it("have their own paths, ahead of a contrib view of the same name", () => {
-    expect(parsePath("/approvals", ["approvals"])).toEqual({ view: "approvals", tab: DEFAULT_TAB });
-    expect(pathFor("approvals")).toBe("/approvals");
+describe("the Needs attention page", () => {
+  it("has its own path, ahead of a contrib view of the same name", () => {
+    expect(parsePath("/approvals", ["approvals"])).toEqual({ view: "attention", tab: DEFAULT_TAB });
     expect(parsePath("/attention", ["attention"])).toEqual({ view: "attention", tab: DEFAULT_TAB });
     expect(pathFor("attention")).toBe("/attention");
   });

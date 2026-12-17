@@ -58,7 +58,7 @@ scooter-aws request \
 
 `--summary` says what task you are on, in a sentence or two (300 characters at
 most). People who may approve but can't open this conversation see it on their
-Approvals page with the justification and the policy, so make it stand alone.
+Needs attention page with the justification and the policy, so make it stand alone.
 
 Request the **least privilege** that does the job — narrow actions + resources.
 If an account guards resources by tag, a `Condition` requiring a different tag

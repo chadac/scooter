@@ -1,14 +1,13 @@
 /**
- * The sidebar's nav: a link per listed contrib view, Needs attention, Approvals, then
+ * The sidebar's nav: a link per listed contrib view, Needs attention, then
  * Settings. A view may register a badge, a hook returning a count, drawn as a red pill
  * on its link.
  */
 
 import { Component, Suspense, lazy, type ComponentType, type ReactNode } from "react";
-import { BellRing, Inbox, LayoutGrid, Settings } from "lucide-react";
+import { BellRing, LayoutGrid, Settings } from "lucide-react";
 
 import type { ContribView } from "./contribTypes.js";
-import { badgeCount, useApprovalInbox } from "./approvalInbox.js";
 import { contribViews } from "./contribManifest.js";
 import { contribModuleLoader } from "./contribTabs.js";
 import { mobileNav } from "./mobileNav.js";
@@ -134,22 +133,6 @@ function AttentionLink({ active }: { active: boolean }) {
   );
 }
 
-/** Approvals, badged with the requests the user can answer. */
-function ApprovalsLink({ active }: { active: boolean }) {
-  const waiting = badgeCount(useApprovalInbox().requests);
-  return (
-    <NavLink
-      testId="nav-approvals"
-      anchor="nav.approvals"
-      icon={<Inbox />}
-      label="Approvals"
-      active={active}
-      onClick={() => viewStore.set("approvals")}
-      badge={<NavBadge count={waiting} />}
-    />
-  );
-}
-
 /** The nav for `views`; `current` is a built-in page or a view id. */
 export function SidebarNavView({ views, current }: { views: Record<string, ContribView>; current?: string }) {
   const listed = navViews(views);
@@ -172,7 +155,6 @@ export function SidebarNavView({ views, current }: { views: Record<string, Contr
         </div>
       )}
       <AttentionLink active={current === "attention"} />
-      <ApprovalsLink active={current === "approvals"} />
       <NavLink
         testId="nav-settings"
         anchor="nav.settings"

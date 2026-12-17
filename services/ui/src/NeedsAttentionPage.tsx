@@ -9,7 +9,7 @@ import { BellRing, Lock } from "lucide-react";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { useApprovalInbox, type InboxRequest } from "./approvalInbox.js";
-import { ApprovalRow, GroupHeading, matches as matchesRequest, shortSpan } from "./ApprovalsPage.js";
+import { ApprovalRow, GroupHeading, matches as matchesRequest, shortSpan } from "./ApprovalRow.js";
 import { useAttention, type AttentionEntry } from "./attention.js";
 import { StatusDot } from "./Sidebar.js";
 import { linkName, serverKeyOf, sessionLabel, sessionStore, type Session } from "./sessions.js";
@@ -48,6 +48,11 @@ export function NeedsAttentionPage() {
           className="mt-4 h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
         />
         {inbox.error && <p className="mt-3 text-sm text-destructive">{inbox.error}</p>}
+        {inbox.unavailable.length > 0 && (
+          <p className="mt-3 text-sm text-muted-foreground" data-testid="attention-unavailable">
+            Couldn't reach {inbox.unavailable.join(", ")}; their requests may be missing.
+          </p>
+        )}
         {needsYou.length + yours.length === 0 ? (
           <EmptyState
             className="mt-10"

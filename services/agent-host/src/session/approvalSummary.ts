@@ -1,6 +1,6 @@
 /**
  * A task summary for an approval request the broker raised without one (a blocked
- * `ask` capability), so the Approvals page can say what the agent was doing to people
+ * `ask` capability), so the Needs attention page can say what the agent was doing to people
  * who cannot open the conversation. It summarizes the recent user and assistant turns
  * with the compaction summarizer, falls back to the conversation's title, and writes
  * the result back to the contrib's broker half. Tool turns never reach the summarizer,

@@ -286,7 +286,7 @@ export interface ManagementDeps {
   scheduler?: SchedulerClient;
   /** Owner lookup for task targets; absent refuses any target. */
   conversationOwner?: ConversationOwnerLookup;
-  /** The Approvals page's broker lists; absent means the page is empty. */
+  /** The Needs attention page's broker lists; absent means the page is empty. */
   approvalInbox?: InboxDeps;
   /** Personal-skills store for the settings page's CRUD, always scoped to the caller; absent (no agent_host DSN) means the routes report it unconfigured. */
   userSkills?: UserSkillStore;
@@ -362,7 +362,7 @@ export interface ApprovalContrib {
   pendingPath?: string | null;
   /** Where the contrib's standing grants live; null means its approvals leave none. */
   grantsPrefix?: string | null;
-  /** Where to list one person's pending requests across conversations; null leaves them off the Approvals page. */
+  /** Where to list one person's pending requests across conversations; null leaves them off the Needs attention page. */
   inboxPath?: string | null;
 }
 
@@ -1394,7 +1394,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return { json: { answered: true } };
   });
 
-  // The Approvals page: requests across conversations, so no per-conversation access check;
+  // The Needs attention page: requests across conversations, so no per-conversation access check;
   // the broker lists only what this user owns or may decide.
   r.get("/approval-inbox", async (ctx) => {
     if (ctx.user.anonymous) return { status: 403, json: { error: "sign in to see your approvals" } };
@@ -1799,7 +1799,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (!bridge) return { status: 503, json: { error: "could not activate conversation to raise the approval" } };
 
     raiseApprovalInterrupt(bridge, conv.id, ctx.params.contrib, body as ApprovalRequest, deps.resolveApproval);
-    // The Approvals page shows approvers who can't open this conversation only the summary.
+    // The Needs attention page shows approvers who can't open this conversation only the summary.
     if (!body.summary) void deps.describeApproval?.(conv.id, ctx.params.contrib, body.request_id);
     return { status: 202, json: { ok: true } };
   });

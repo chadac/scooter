@@ -53,14 +53,7 @@
   },
   "nav.attention": {
     "label": "Needs attention link",
-    "description": "Your conversations where the agent asked a question or is waiting on an approval, with a count of them.",
-    "reveal": {
-      "drawer": "sessions"
-    }
-  },
-  "nav.approvals": {
-    "label": "Approvals link",
-    "description": "Every pending request you can approve or deny, across conversations, with a count of those waiting on you.",
+    "description": "Approvals you can decide, and your conversations where the agent asked a question or is waiting on an approval, with a count of them.",
     "reveal": {
       "drawer": "sessions"
     }

@@ -1,115 +1,22 @@
 /**
- * The Approvals page: every pending request the user owns or may decide, across
- * conversations. "Needs you" holds other people's requests; "Your conversations" holds
- * the user's own. A private conversation shows only its title and the agent's task
- * summary, and only its owner can open it.
+ * A pending request on the Needs attention page, with its answers. A private
+ * conversation shows only its title and the agent's task summary, and only its owner can
+ * open it.
  */
 
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Lock, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, ChevronRight, Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_OPTIONS,
   answerInboxRequest,
   approvalInbox,
-  groupInbox,
-  useApprovalInbox,
   type InboxOption,
   type InboxRequest,
 } from "./approvalInbox.js";
 import { openInChat } from "./contrib/views.js";
-
-/** "3m", "2h", "4d": how long ago, or how long until, `ms` from now. */
-export function shortSpan(ms: number): string {
-  const m = Math.max(0, Math.round(Math.abs(ms) / 60_000));
-  if (m < 60) return `${m}m`;
-  const h = Math.round(m / 60);
-  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
-}
-
-/** Expiry within this is shown in red. */
-const SOON_MS = 15 * 60_000;
-
-export function matches(r: InboxRequest, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return [r.message, r.summary, r.owner, r.ownerName, r.ownerEmail, r.contrib, r.conversation?.title]
-    .some((s) => s?.toLowerCase().includes(q));
-}
-
-export function ApprovalsPage() {
-  const inbox = useApprovalInbox();
-  const [query, setQuery] = useState("");
-  const { needsYou, yours } = useMemo(
-    () => groupInbox(inbox.requests.filter((r) => matches(r, query))),
-    [inbox.requests, query],
-  );
-  return (
-    <div className="h-full overflow-y-auto" data-testid="approvals-page">
-      <div className="mx-auto max-w-4xl px-4 py-6 desk:px-8">
-        <h1 className="text-xl font-semibold">Approvals</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Requests waiting on a decision. Requests from private conversations show only their task summary; the
-          conversations themselves stay private.
-        </p>
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter by owner, conversation or request"
-          aria-label="Filter approvals"
-          className="mt-4 h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-        />
-        {inbox.error && <p className="mt-3 text-sm text-destructive">{inbox.error}</p>}
-        {inbox.unavailable.length > 0 && (
-          <p className="mt-3 text-sm text-muted-foreground" data-testid="approvals-unavailable">
-            Couldn't reach {inbox.unavailable.join(", ")}; their requests may be missing.
-          </p>
-        )}
-        {!inbox.loaded ? null : needsYou.length + yours.length === 0 ? (
-          <EmptyState
-            className="mt-10"
-            icon={<ShieldCheck className="size-8" />}
-            title={query ? "No matching requests" : "Nothing waiting on you"}
-            description={query ? undefined : "Requests you can approve, and those raised in your conversations, show up here."}
-          />
-        ) : (
-          <>
-            <Group title="Needs you" hint="You are a named approver" rows={needsYou} testId="approvals-needs-you" />
-            <Group title="Your conversations" hint="Raised by your agents" rows={yours} testId="approvals-yours" />
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function GroupHeading({ title, hint, count }: { title: string; hint: string; count: number }) {
-  return (
-    <h2 className="mb-2 flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-      {title}
-      <span className="rounded-full bg-muted px-1.5 text-foreground">{count}</span>
-      <span className="font-normal normal-case tracking-normal">{hint}</span>
-    </h2>
-  );
-}
-
-function Group({ title, hint, rows, testId }: { title: string; hint: string; rows: InboxRequest[]; testId: string }) {
-  if (rows.length === 0) return null;
-  return (
-    <section className="mt-6" data-testid={testId}>
-      <GroupHeading title={title} hint={hint} count={rows.length} />
-      <ul className="flex flex-col gap-2">
-        {rows.map((r) => (
-          <ApprovalRow key={`${r.contrib}/${r.requestId}`} req={r} />
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /** One request and its answers; `nested` leaves out its conversation. */
 export function ApprovalRow({ req, nested = false }: { req: InboxRequest; nested?: boolean }) {
@@ -215,5 +122,33 @@ export function ApprovalRow({ req, nested = false }: { req: InboxRequest; nested
         </dl>
       )}
     </li>
+  );
+}
+
+/** "3m", "2h", "4d": how long ago, or how long until, `ms` from now. */
+export function shortSpan(ms: number): string {
+  const m = Math.max(0, Math.round(Math.abs(ms) / 60_000));
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+}
+
+/** Expiry within this is shown in red. */
+const SOON_MS = 15 * 60_000;
+
+export function matches(r: InboxRequest, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [r.message, r.summary, r.owner, r.ownerName, r.ownerEmail, r.contrib, r.conversation?.title]
+    .some((s) => s?.toLowerCase().includes(q));
+}
+
+export function GroupHeading({ title, hint, count }: { title: string; hint: string; count: number }) {
+  return (
+    <h2 className="mb-2 flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      {title}
+      <span className="rounded-full bg-muted px-1.5 text-foreground">{count}</span>
+      <span className="font-normal normal-case tracking-normal">{hint}</span>
+    </h2>
   );
 }

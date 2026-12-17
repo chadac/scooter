@@ -1,5 +1,5 @@
 /**
- * The Approvals page's data: every pending request the signed-in user owns or may
+ * Needs attention's approvals: every pending request the signed-in user owns or may
  * decide, across conversations (GET /approval-inbox). One store feeds both the page
  * and the count badge, polling while the tab is visible.
  */
@@ -76,16 +76,6 @@ export async function answerInboxRequest(
   } catch (e) {
     return (e as Error).message;
   }
-}
-
-/** The two groups the page shows: others' requests you decide, and your own conversations'. */
-export function groupInbox(requests: readonly InboxRequest[]): { needsYou: InboxRequest[]; yours: InboxRequest[] } {
-  return { needsYou: requests.filter((r) => !r.mine), yours: requests.filter((r) => r.mine) };
-}
-
-/** What the badge counts: requests waiting on the user's answer. */
-export function badgeCount(requests: readonly InboxRequest[]): number {
-  return requests.filter((r) => r.canDecide).length;
 }
 
 let state: InboxState = { requests: [], unavailable: [], loaded: false, error: null };

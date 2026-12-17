@@ -18,7 +18,6 @@ import { ToolGroupOpen } from "./ToolGroupOpen.js";
 import { ToolGroupCompact } from "./ToolGroupCompact.js";
 import { CompactContext } from "./density.js";
 import { SettingsPage } from "./SettingsPage.js";
-import { ApprovalsPage } from "./ApprovalsPage.js";
 import { NeedsAttentionPage } from "./NeedsAttentionPage.js";
 import { ContribViewHost } from "./ContribView.js";
 import { contribViews } from "./contribManifest.js";
@@ -38,7 +37,7 @@ const OPEN_COMPONENTS = { ToolFallback: ToolCallView, ToolGroup: ToolGroupOpen }
 const COMPACT_COMPONENTS = { ToolFallback: ToolCallView, ToolGroup: ToolGroupCompact };
 
 /** Titles of the built-in pages; a contrib view brings its own label. */
-const PAGE_TITLES: Partial<Record<View, string>> = { settings: "Settings", approvals: "Approvals", attention: "Needs attention" };
+const PAGE_TITLES: Partial<Record<View, string>> = { settings: "Settings", attention: "Needs attention" };
 
 /** The Thread in an error boundary keyed to the render tick, so a transient runtime crash recovers on the next frame. */
 export function GuardedThread() {
@@ -168,10 +167,6 @@ export function App() {
           {view === "settings" ? (
             <div className="min-h-0 flex-1">
               <SettingsPage />
-            </div>
-          ) : view === "approvals" ? (
-            <div className="min-h-0 flex-1">
-              <ApprovalsPage />
             </div>
           ) : view === "attention" ? (
             <div className="min-h-0 flex-1">

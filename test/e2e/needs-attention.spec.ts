@@ -84,3 +84,56 @@ test("Needs attention shows approvals inline and answers them", async ({ chat, p
   await expect(needs).toHaveCount(0);
   await expect(row.getByTestId("approval-row")).toHaveCount(1);
 });
+
+test("Needs attention answers others' requests and keeps private ones closed", async ({ chat, page }) => {
+  const now = Date.now();
+  const answered: Array<{ url: string; body: unknown }> = [];
+  let rows: Array<Record<string, unknown>> = [
+    {
+      contrib: "permissions", requestId: "r-aws", message: "Read s3://billing-exports/* in prod-billing for 4h",
+      owner: "priya", ownerName: "Priya Patel", createdAt: now - 12 * 60_000, expiresAt: now + 8 * 60_000,
+      summary: "Investigating why EC2 spend in prod-billing rose ~30% in November.", mine: false, canDecide: true,
+      options: [
+        { optionId: "approve", name: "Allow for 4h", kind: "allow_always" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ],
+      conversation: { id: "c-priya", title: "Q4 cost spike investigation", visibility: "private" },
+    },
+    {
+      contrib: "k8s", requestId: "r-k8s", message: "rollout restart on prod/checkout",
+      owner: "marcus", ownerName: "Marcus Lee", createdAt: now - 3 * 60_000, expiresAt: now + 3600_000,
+      summary: "Pods are stuck on the old ConfigMap.", mine: false, canDecide: true,
+      conversation: { id: "c-marcus", title: "Checkout 502s after cert rotation", visibility: "shared" },
+    },
+  ];
+  await page.route("**/approval-inbox", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ requests: rows, unavailable: ["databricks"] }) }),
+  );
+  await page.route("**/approval-inbox/*/*", async (route) => {
+    answered.push({ url: route.request().url(), body: route.request().postDataJSON() });
+    rows = rows.filter((r) => !route.request().url().endsWith(`/${String(r.requestId)}`));
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"answered":true}' });
+  });
+
+  await chat.open();
+  await expect(page.getByTestId("nav-approvals")).toHaveCount(0);
+  await expect(page.getByTestId("nav-attention").getByTestId("nav-badge")).toHaveText("2");
+  // Old /approvals links still land here.
+  await page.goto("/approvals");
+  await expect(page.getByTestId("attention-page")).toBeVisible();
+  await expect(page.getByTestId("attention-unavailable")).toContainText("databricks");
+
+  const needs = page.getByTestId("attention-needs-you");
+  await expect(needs.getByTestId("approval-row")).toHaveCount(2);
+  const aws = needs.locator('[data-request-id="r-aws"]');
+  await expect(aws).toContainText("Priya Patel");
+  await expect(aws).toContainText("Private");
+  await aws.getByRole("button", { name: "Details" }).click();
+  await expect(aws).toContainText("Investigating why EC2 spend");
+  await expect(aws).toContainText("only Priya Patel can open this conversation");
+
+  await aws.getByRole("button", { name: "Deny" }).click();
+  await expect(needs.getByTestId("approval-row")).toHaveCount(1);
+  expect(answered).toEqual([{ url: expect.stringMatching(/\/approval-inbox\/permissions\/r-aws$/), body: { optionId: "deny" } }]);
+  await expect(page.getByTestId("nav-attention").getByTestId("nav-badge")).toHaveText("1");
+});

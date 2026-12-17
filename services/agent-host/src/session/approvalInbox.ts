@@ -1,5 +1,5 @@
 /**
- * The Approvals page: every pending request one person owns or may decide, across
+ * The Needs attention page: every pending request one person owns or may decide, across
  * conversations, private ones included. Each approval contrib's broker half lists its
  * own (`inboxPath`); this merges them and adds the conversation's title and origin.
  * A private conversation contributes only its title and the agent's task summary, never
