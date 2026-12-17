@@ -36,6 +36,7 @@ function fakeDb(): {
   const ORDER = [
     "id", "thread_id", "title", "created_at", "last_activity_at", "last_web_activity_at", "last_web_service",
     "model", "model_set_by", "owner", "parent_id", "kind", "origin", "oneshot", "user_titled", "starred", "pending_queue",
+    "run_started_at", "last_reply_at", "visibility", "sealed_at", "sealed_reason", "keep_awake_until",
   ] as const;
 
   const client = {
@@ -85,6 +86,15 @@ function fakeDb(): {
         return { rows: [], rowCount: 1 };
       }
 
+      if (head.startsWith("SELECT") && /"id" in \(/i.test(text)) {
+        // readKeepAwake: the listed ids with a hold set.
+        const out = (values as string[])
+          .map((id) => rows.get(id))
+          .filter((r) => r?.keep_awake_until != null)
+          .map((r) => [r!.id, r!.keep_awake_until]);
+        return { rows: out, rowCount: out.length };
+      }
+
       if (head.startsWith("SELECT") && /WHERE/i.test(text)) {
         // A narrow read by id: the selected columns, in order.
         const row = rows.get(values[0] as string);
@@ -95,7 +105,7 @@ function fakeDb(): {
       if (head.startsWith("SELECT")) {
         const out = [...rows.values()]
           .sort((a, b) => Number(b.last_activity_at) - Number(a.last_activity_at))
-          .map((r) => ORDER.map((c) => r[c]));
+          .map((r) => ORDER.map((c) => r[c] ?? null));
         return { rows: out, rowCount: out.length };
       }
 
@@ -455,6 +465,21 @@ describe("failure behaviour", () => {
     const [row] = await store.listConversations();
     expect(row.title).toBe("renamed");
     expect(await store.readLastActivity("missing" as SessionId)).toBeUndefined();
+  });
+
+  it("sets, reads and releases a keep-awake hold, which saveMeta leaves alone", async () => {
+    const { db, created } = fakeDb();
+    const store = createPgMetaStore({ db });
+    created("conv-1");
+    created("conv-2");
+    const id = "conv-1" as SessionId;
+
+    await store.setKeepAwake(id, 50_000);
+    await store.saveMeta(meta({ lastActivityAt: 6_000 }));
+    expect(await store.readKeepAwake([id, "conv-2" as SessionId])).toEqual(new Map([[id, 50_000]]));
+    await store.setKeepAwake(id, null);
+    expect(await store.readKeepAwake([id])).toEqual(new Map());
+    expect(await store.readKeepAwake([])).toEqual(new Map());
   });
 
   it("records web-service activity apart from agent activity", async () => {

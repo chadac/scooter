@@ -1486,6 +1486,28 @@ in
       '';
     };
 
+    keepAwake = {
+      choices = mkOption {
+        type = types.listOf types.ints.positive;
+        default = [ 6 12 24 48 ];
+        description = ''
+          Hours offered by the Session tab's "Keep awake" buttons to users
+          who have not picked their own in Settings → Sandbox. A hold
+          spares the sandbox from idle suspend and retention until it ends.
+          Entries above `maxHours` are dropped.
+        '';
+      };
+      maxHours = mkOption {
+        type = types.ints.unsigned;
+        default = 48;
+        description = ''
+          Longest keep-awake hold, in hours. A held sandbox keeps its full
+          CPU and memory reserved, so this bounds what a forgotten hold
+          costs. 0 turns holds off and hides the control.
+        '';
+      };
+    };
+
     workspace.updatePolicy = mkOption {
       type = types.enum [ "deferred" "immediate" ];
       default = "deferred";
@@ -2244,6 +2266,8 @@ in
                   { name = "HOME"; value = "/var/lib/agent-scratch/home"; }
                   { name = "IDLE_SUSPEND_MS"; value = toString cfg.idleSuspendMs; }
                   { name = "WORKSPACE_UPDATE_POLICY"; value = cfg.workspace.updatePolicy; }
+                  { name = "KEEP_AWAKE_CHOICES"; value = lib.concatMapStringsSep "," toString cfg.keepAwake.choices; }
+                  { name = "KEEP_AWAKE_MAX_HOURS"; value = toString cfg.keepAwake.maxHours; }
                 ]
                 ++ lib.optional cfg.conversationController.assets.enable
                   { name = "ASSETS_PATH"; value = "/var/lib/agent-assets"; }

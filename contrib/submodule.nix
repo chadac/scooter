@@ -161,7 +161,7 @@ let
       };
       parent = mkOption {
         # SETTINGS_TABS in services/ui/src/view.ts, minus admin.
-        type = types.nullOr (types.enum [ "appearance" "skills" "hooks" "tasks" "claude" ]);
+        type = types.nullOr (types.enum [ "appearance" "skills" "hooks" "tasks" "keep-awake" "claude" ]);
         default = null;
         example = "skills";
         description = ''

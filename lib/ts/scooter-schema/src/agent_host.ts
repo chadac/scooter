@@ -62,6 +62,8 @@ export const conversations = pgTable("conversations", {
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	sealedAt: bigint("sealed_at", { mode: "number" }),
 	sealedReason: text("sealed_reason"),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	keepAwakeUntil: bigint("keep_awake_until", { mode: "number" }),
 	hostPod: text("host_pod"),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	hostGeneration: bigint("host_generation", { mode: "number" }).default(0).notNull(),
@@ -101,6 +103,7 @@ export const userUiSettings = pgTable("user_ui_settings", {
 	owner: text().primaryKey().notNull(),
 	themeId: text("theme_id"),
 	themeMode: text("theme_mode").notNull(),
+	keepAwakeHours: integer("keep_awake_hours").array(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
 }, (table) => [

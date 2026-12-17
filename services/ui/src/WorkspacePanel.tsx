@@ -14,6 +14,7 @@ import {
   suspendConversation,
   loadWorkspaceSizes,
   setWorkspaceSize,
+  setKeepAwake,
   loadWebServices,
   startWebService,
   stopWebService,
@@ -30,6 +31,7 @@ import { useConversationTopic } from "./conversationState.js";
 import { ServiceRows } from "./ServicesPanel.js";
 import { AddServiceDialog } from "./AddServiceDialog.js";
 import { PanelSection } from "./PanelSection.js";
+import { KeepAwakeRow, useKeepAwakeSettings, type KeepAwakeRowProps } from "./KeepAwake.js";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -43,6 +45,8 @@ export interface WorkspaceTopic {
   status: string;
   ready: boolean;
   services: WebService[];
+  /** Hold end (ms epoch), absent when not held. */
+  keepAwakeUntil?: number;
 }
 
 const NO_SERVICES: WebService[] = [];
@@ -50,11 +54,11 @@ const NO_SERVICES: WebService[] = [];
 /** Live pod status for the current conversation, a resume action with progress, and the service list with controls. */
 export function useWorkspaceStatus() {
   const { currentId } = useSessions();
-  const sandbox = useConversationTopic<WorkspaceTopic>("sandbox");
-  const serverStatus = sandbox && sandbox.status !== "unknown" ? sandbox.status : undefined;
+  const topic = useConversationTopic<WorkspaceTopic>("sandbox");
+  const serverStatus = topic && topic.status !== "unknown" ? topic.status : undefined;
   // False while ContainerCreating, though status says "running".
-  const ready = sandbox?.ready ?? false;
-  const services = sandbox?.services ?? NO_SERVICES;
+  const ready = topic?.ready ?? false;
+  const services = topic?.services ?? NO_SERVICES;
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
 
@@ -122,6 +126,7 @@ export function useWorkspaceStatus() {
     startService: (name: string) => void act(name, startWebService),
     stopService: (name: string) => void act(name, stopWebService),
     hasConversation: !!currentId,
+    keepAwakeUntil: topic?.keepAwakeUntil,
   };
 }
 
@@ -388,6 +393,8 @@ export interface WorkspacePanelViewProps {
   rescanning?: boolean;
   /** Sends an "add this service" request to the conversation; absent hides the Add row. */
   onRequestService?: (prompt: string) => void;
+  /** The keep-awake row while running; absent hides it. */
+  keepAwake?: KeepAwakeRowProps;
   /** Further Session-tab sections, rendered after Services. */
   children?: ReactNode;
 }
@@ -417,6 +424,7 @@ export function WorkspacePanelView({
   onRescanServices,
   rescanning,
   onRequestService,
+  keepAwake,
   children,
 }: WorkspacePanelViewProps) {
   const [adding, setAdding] = useState(false);
@@ -480,6 +488,7 @@ export function WorkspacePanelView({
           onRestart={onRestartWorkspace}
         />
       ) : null}
+      {state === "running" && keepAwake ? <KeepAwakeRow {...keepAwake} /> : null}
       {lifecycleError ? (
         <p className="text-xs text-destructive" data-testid="sandbox-lifecycle-error">
           {lifecycleError}
@@ -633,6 +642,23 @@ export function WorkspacePanel({ status: s, children }: WorkspacePanelProps) {
       });
   };
 
+  const keepAwakeSettings = useKeepAwakeSettings();
+  const [holdSaving, setHoldSaving] = useState(false);
+  const [holdError, setHoldError] = useState<string | null>(null);
+  useEffect(() => setHoldError(null), [currentId]);
+  const onKeepAwake = (hours: number | null) => {
+    const conv = currentConversation();
+    if (!conv) return;
+    setHoldSaving(true);
+    setHoldError(null);
+    void conv
+      .ifCreated((id) => setKeepAwake({ baseUrl: BASE_URL }, id, hours), "no conversation" as string | null)
+      .then((err) => {
+        setHoldSaving(false);
+        if (err) setHoldError(err);
+      });
+  };
+
   // The preset table is deployment-wide, so it is fetched once.
   const [sizes, setSizes] = useState<Record<string, WorkspaceSizePreset>>({});
   useEffect(() => {
@@ -698,6 +724,19 @@ export function WorkspacePanel({ status: s, children }: WorkspacePanelProps) {
       onStartService={s.startService}
       onStopService={s.stopService}
       onRequestService={(prompt) => aui.thread().append(prompt)}
+      keepAwake={
+        keepAwakeSettings && keepAwakeSettings.maxHours > 0
+          ? {
+              choices: keepAwakeSettings.choices,
+              idleSuspendMs: keepAwakeSettings.idleSuspendMs,
+              until: s.keepAwakeUntil,
+              saving: holdSaving,
+              error: holdError,
+              onHold: onKeepAwake,
+              onRelease: () => onKeepAwake(null),
+            }
+          : undefined
+      }
     >
       {children}
     </WorkspacePanelView>

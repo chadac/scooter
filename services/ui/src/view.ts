@@ -47,13 +47,17 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 export const isSettingsSection = (v: string): v is SettingsSection => SETTINGS_SECTIONS.some((s) => s.id === v);
 
+/** The Workspace Customization section's id, kept so contrib configs still match. */
+const CUSTOMIZATION = "sandbox";
+
 /** The built-in settings tabs; `id` is the URL segment and `order` places them among
  *  contrib tabs (contrib/README.md tells contribs to pick around these). */
 export const SETTINGS_TABS = [
   { id: "appearance", label: "Theme", section: "appearance", order: 10 },
-  { id: "skills", label: "Skills", section: "sandbox", order: 10 },
-  { id: "hooks", label: "Hooks", section: "sandbox", order: 30 },
-  { id: "tasks", label: "Scheduled Tasks", section: "sandbox", order: 50 },
+  { id: "skills", label: "Skills", section: CUSTOMIZATION, order: 10 },
+  { id: "hooks", label: "Hooks", section: CUSTOMIZATION, order: 30 },
+  { id: "tasks", label: "Scheduled Tasks", section: CUSTOMIZATION, order: 50 },
+  { id: "keep-awake", label: "Keep Awake", section: CUSTOMIZATION, order: 60 },
   { id: "claude", label: "Bring Your Own Claude", section: "integrations", order: 30 },
   { id: "users", label: "Users", section: "admin", order: 10 },
   { id: "roles", label: "Roles", section: "admin", order: 20 },
