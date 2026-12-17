@@ -19,7 +19,7 @@ import WebSocket from "ws";
 
 import type { ExecRequest, ExecResult, SandboxRef } from "../types.js";
 import type { SandboxApiClient } from "./sandboxExec.js";
-import { describeSandboxDisruption, describeSandboxDown, sandboxOomKilledSince } from "./podDisruption.js";
+import { describeContainerDown, describeSandboxDisruption, describeSandboxDown, sandboxOomKilledSince } from "./podDisruption.js";
 import { CGROUP_ROOT, OOM_NOTE_HEAD, OOM_NOTE_SH, oomKillsFn, oomLimitFn } from "./oomKills.js";
 import { podWaitStatus, setPodWaitStatus } from "./podReadiness.js";
 import { diagnosePodWait } from "./podDiagnosis.js";
@@ -92,11 +92,25 @@ function isConnectFailure(err: K8sExecError): boolean {
   return (err.cause as NodeJS.ErrnoException | undefined)?.syscall === "connect";
 }
 
+/** An exec refused because the sandbox container is down and stayed down. */
+export class SandboxDownError extends K8sExecError {
+  constructor(err: K8sExecError, why: string) {
+    super(`${err.message}. ${why} Call wait_for_sandbox, then retry.`, err.status, err.wsClose, { cause: err.cause });
+    this.name = "SandboxDownError";
+  }
+}
+
+/** What a 5xx-refused open learned about the sandbox container. */
+export type ContainerCheck = { down: false } | { down: true; back: boolean; why: string };
+
 /** Open an exec stream, retrying failed connects and 5xx upgrades. */
 export async function openExecWithRetry<T>(
   open: () => Promise<T>,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  /** Waits out a restarting container once the quick retries run out. */
+  awaitContainer?: () => Promise<ContainerCheck>,
 ): Promise<T> {
+  let waited = false;
   for (let attempt = 0; ; attempt++) {
     try {
       return await open();
@@ -104,7 +118,17 @@ export async function openExecWithRetry<T>(
       const err = toExecError(e);
       const status = err.httpStatus;
       const retryable = isConnectFailure(err) || (status !== undefined && status >= 500);
-      if (!retryable || attempt >= OPEN_RETRY_DELAYS_MS.length) throw err;
+      if (!retryable) throw err;
+      if (attempt >= OPEN_RETRY_DELAYS_MS.length) {
+        // Kubelet answers 500 while the container restarts.
+        if (waited || !awaitContainer || status === undefined) throw err;
+        waited = true;
+        const check = await awaitContainer();
+        if (!check.down) throw err;
+        if (!check.back) throw new SandboxDownError(err, check.why);
+        attempt = -1;
+        continue;
+      }
       log.info("exec open failed; retrying", {
         http_status: status ?? null,
         code: (err.cause as NodeJS.ErrnoException | undefined)?.code ?? null,
@@ -113,6 +137,38 @@ export async function openExecWithRetry<T>(
       await sleep(OPEN_RETRY_DELAYS_MS[attempt]!);
     }
   }
+}
+
+/** Outlasts the first CrashLoopBackOff delays (10s, 20s). */
+const CONTAINER_RESTART_WAIT_MS = 45_000;
+
+/** Poll the sandbox pod until `container` is up again, or the wait runs out. */
+export async function waitForContainer(deps: {
+  readPod: () => Promise<V1Pod | undefined>;
+  container: string;
+  signal?: AbortSignal;
+  onDown?: (why: string) => void;
+  sleep?: (ms: number) => Promise<void>;
+  waitMs?: number;
+}): Promise<ContainerCheck> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const check = async () => describeContainerDown(await deps.readPod(), deps.container);
+  let why: string | undefined;
+  try {
+    why = await check();
+  } catch {
+    return { down: false }; // can't tell, so keep the original error
+  }
+  if (!why) return { down: false };
+  deps.onDown?.(why);
+  const until = Date.now() + (deps.waitMs ?? CONTAINER_RESTART_WAIT_MS);
+  while (Date.now() < until && !deps.signal?.aborted) {
+    await sleep(2_000);
+    const now = await check().catch(() => why);
+    if (!now) return { down: true, back: true, why };
+    why = now;
+  }
+  return { down: true, back: false, why };
 }
 
 /** Fail a plain http(s).Agent connect slower than `timeoutMs`. */
@@ -544,20 +600,23 @@ export function createK8sSandboxApiClient(
         resolve({ stdout: out.text(), stderr: "aborted", exitCode: 130 });
         return;
       }
-      openExecWithRetry(() =>
-        freshExec().exec(
-          ref.namespace,
-          podName,
-          container,
-          command,
-          out.stream,
-          err.stream,
-          stdin ?? null,
-          false,
-          (s: V1Status) => {
-            status = s;
-          },
-        ),
+      openExecWithRetry(
+        () =>
+          freshExec().exec(
+            ref.namespace,
+            podName,
+            container,
+            command,
+            out.stream,
+            err.stream,
+            stdin ?? null,
+            false,
+            (s: V1Status) => {
+              status = s;
+            },
+          ),
+        undefined,
+        () => awaitContainer(signal),
       )
         .then((ws) => {
           stage = "ws-open";
@@ -642,10 +701,31 @@ export function createK8sSandboxApiClient(
           const fields = { status: err.status ?? null, http_status: err.httpStatus ?? null, ws_close: lastClose ?? null };
           // 404: pod deleted; the disruption note tells the caller.
           if (err.httpStatus === 404) log.info("exec() rejected: pod gone", { ...fields, pod_name: podName });
+          // The agent sees the reason; nothing for us to fix.
+          else if (err instanceof SandboxDownError) log.warn("exec() rejected: sandbox container down", { ...fields, pod_name: podName, error: err.message });
           else log.errorWith("exec() rejected", err, fields);
-          void withDisruptionNote(err, new Date(startedAt), false).then(reject);
+          if (err instanceof SandboxDownError) reject(err);
+          else void withDisruptionNote(err, new Date(startedAt), false).then(reject);
         });
     });
+
+  /** After a 5xx exec refusal: if the container is down, wait for it to come back. */
+  const awaitContainer = (signal?: AbortSignal): Promise<ContainerCheck> => {
+    const core = (opts.kubeConfig ?? defaultKubeConfig()).makeApiClient(CoreV1Api);
+    return waitForContainer({
+      readPod: async () => {
+        try {
+          return await core.readNamespacedPod({ namespace: ref.namespace, name: podName });
+        } catch (e) {
+          if ((e as { code?: number }).code === 404) return undefined;
+          throw e;
+        }
+      },
+      container,
+      signal,
+      onDown: (why) => log.info("sandbox container down; waiting for it", { namespace: ref.namespace, pod_name: podName, why }),
+    });
+  };
 
   /** Why the sandbox died under a command started at `since`, or is down, if it did. */
   const explainDisruption = async (since: Date, opened: boolean): Promise<string | undefined> => {

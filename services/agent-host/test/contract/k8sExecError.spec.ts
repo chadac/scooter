@@ -6,7 +6,7 @@ import https from "node:https";
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
-import { K8sExecError, boundAgentConnect, openExecWithRetry, toExecError } from "../../src/exec/k8sExec.js";
+import { K8sExecError, SandboxDownError, boundAgentConnect, openExecWithRetry, toExecError, waitForContainer } from "../../src/exec/k8sExec.js";
 
 /** How client-node rejects a refused ws upgrade. */
 const refused = (code: number) => ({ error: new Error(`Unexpected server response: ${code}`) });
@@ -114,6 +114,103 @@ describe("openExecWithRetry", () => {
     }, noSleep);
     await expect(p).rejects.toThrow("read ECONNRESET");
     expect(calls).toBe(1);
+  });
+
+  it("waits out a restarting container, then opens", async () => {
+    let calls = 0;
+    let up = false;
+    const ws = await openExecWithRetry(
+      async () => {
+        calls++;
+        if (!up) throw refused(500);
+        return "ws";
+      },
+      noSleep,
+      async () => {
+        up = true;
+        return { down: true, back: true, why: "restarting" };
+      },
+    );
+    expect(ws).toBe("ws");
+    expect(calls).toBe(4);
+  });
+
+  it("says why when the container stays down", async () => {
+    const p = openExecWithRetry(
+      async () => {
+        throw refused(500);
+      },
+      noSleep,
+      async () => ({ down: true, back: false, why: "The sandbox container is restarting (CrashLoopBackOff)." }),
+    );
+    await expect(p).rejects.toBeInstanceOf(SandboxDownError);
+    await expect(p).rejects.toThrow("Unexpected server response: 500. The sandbox container is restarting (CrashLoopBackOff). Call wait_for_sandbox");
+  });
+
+  it("keeps the 500 when the container is up", async () => {
+    let checks = 0;
+    const p = openExecWithRetry(
+      async () => {
+        throw refused(500);
+      },
+      noSleep,
+      async () => {
+        checks++;
+        return { down: false };
+      },
+    );
+    await expect(p).rejects.not.toBeInstanceOf(SandboxDownError);
+    await expect(p).rejects.toMatchObject({ httpStatus: 500 });
+    expect(checks).toBe(1);
+  });
+
+  it("does not wait on a failed connect", async () => {
+    let checks = 0;
+    const p = openExecWithRetry(
+      async () => {
+        throw connectFailed("ECONNREFUSED");
+      },
+      noSleep,
+      async () => {
+        checks++;
+        return { down: false };
+      },
+    );
+    await expect(p).rejects.toThrow("ECONNREFUSED");
+    expect(checks).toBe(0);
+  });
+});
+
+describe("waitForContainer", () => {
+  const noSleep = async () => {};
+  const looping = { status: { containerStatuses: [{ name: "sandbox", ready: false, state: { waiting: { reason: "CrashLoopBackOff" } } }] } };
+  const running = { status: { containerStatuses: [{ name: "sandbox", ready: true, state: { running: {} } }] } };
+
+  it("reports an up container as not down", async () => {
+    const check = await waitForContainer({ readPod: async () => running as never, container: "sandbox", sleep: noSleep });
+    expect(check).toEqual({ down: false });
+  });
+
+  it("returns once the container is back", async () => {
+    const pods = [looping, looping, running];
+    const check = await waitForContainer({ readPod: async () => pods.shift() as never, container: "sandbox", sleep: noSleep });
+    expect(check).toMatchObject({ down: true, back: true });
+  });
+
+  it("gives up after its wait with the reason", async () => {
+    const check = await waitForContainer({ readPod: async () => looping as never, container: "sandbox", sleep: noSleep, waitMs: 0 });
+    expect(check).toMatchObject({ down: true, back: false, why: expect.stringContaining("CrashLoopBackOff") });
+  });
+
+  it("treats an unreadable pod as not down", async () => {
+    const check = await waitForContainer({
+      readPod: async () => {
+        throw new Error("forbidden");
+      },
+      container: "sandbox",
+      sleep: noSleep,
+    });
+    expect(check).toEqual({ down: false });
   });
 });
 

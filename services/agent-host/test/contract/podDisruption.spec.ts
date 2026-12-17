@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import type { V1Pod } from "@kubernetes/client-node";
 
-import { describeSandboxDisruption, describeSandboxDown, sandboxOomKilledSince } from "../../src/exec/podDisruption.js";
+import { describeContainerDown, describeSandboxDisruption, describeSandboxDown, sandboxOomKilledSince } from "../../src/exec/podDisruption.js";
 
 const since = new Date("2026-11-02T05:00:00Z");
 
@@ -115,5 +115,33 @@ describe("sandboxOomKilledSince", () => {
     const p = pod({ terminated: { reason: "Error", exitCode: 1, finishedAt: new Date("2026-11-02T05:00:30Z") } });
     expect(sandboxOomKilledSince(p, "sandbox", since)).toBeNull();
     expect(sandboxOomKilledSince(pod(), "sandbox", since)).toBeNull();
+  });
+});
+
+describe("describeContainerDown", () => {
+  const crashLooping = (reason: string): V1Pod => {
+    const p = pod({ terminated: { reason, exitCode: 137, finishedAt: since } });
+    const s = p.status!.containerStatuses![0]!;
+    s.ready = false;
+    s.state = { waiting: { reason: "CrashLoopBackOff" } };
+    return p;
+  };
+
+  it("is undefined for a running, ready container", () => {
+    const p = pod();
+    p.status!.containerStatuses![0]!.state = { running: {} };
+    expect(describeContainerDown(p, "sandbox")).toBeUndefined();
+  });
+
+  it("names an OOM crash loop and the memory limit", () => {
+    const why = describeContainerDown(crashLooping("OOMKilled"), "sandbox");
+    expect(why).toContain("OOM-killed it (limit 4Gi)");
+    expect(why).toContain("set_sandbox_resources");
+  });
+
+  it("names another exit without the memory advice", () => {
+    const why = describeContainerDown(crashLooping("Error"), "sandbox");
+    expect(why).toContain("reason Error, exit code 137");
+    expect(why).not.toContain("set_sandbox_resources");
   });
 });
