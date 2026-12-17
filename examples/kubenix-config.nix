@@ -170,6 +170,8 @@
     idleSuspendMs = 30 * 60 * 1000;
     sandboxUpdatePolicy = "deferred";
     retentionMaxAgeMs = 0;
+    # Session-tab durations (hours) a user can hold the sandbox awake for.
+    keepAwake = { choices = [ 6 12 24 48 ]; maxHours = 48; };
 
     # Cron tasks that prompt a conversation; SA tokens authenticate both ways.
     scheduler = {
