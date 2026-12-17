@@ -2017,6 +2017,15 @@ export async function main(
     // 1) Fast path — the run is still live and holding this interrupt.
     if (answer()) return { ok: true };
 
+    // Misrouted: leave it pending for the owner pod.
+    if (await sessions.hostedElsewhere(sessionId as SessionId)) {
+      hostLog.warn("resume: another pod hosts this conversation; leaving the answer pending", {
+        conversation_id: sessionId,
+        interrupt_id: entry.interruptId,
+      });
+      return { ok: false, reason: "the conversation just moved to another server; answer it again" };
+    }
+
     // 2) Approvals block no run: answer from the log, to the broker.
     const approval = loggedApproval(
       await collectEventsSafe(store.readEvents(sessionId as SessionId)),

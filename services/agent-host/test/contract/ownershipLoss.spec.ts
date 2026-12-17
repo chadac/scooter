@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 
-import { createSessionManager } from "../../src/session/manager.js";
+import { createSessionManager, HostedElsewhereError } from "../../src/session/manager.js";
 import type { ConversationStore, SessionId } from "../../src/session/manager.js";
 import { OwnershipTracker } from "../../src/session/ownershipGuard.js";
 import type { AguiEvent } from "../../src/bridge.js";
@@ -281,5 +281,43 @@ describe("hand-off with stale orphans below the live run", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a prompt misrouted to a pod that does not host the conversation", () => {
+  const setup = async (confirmOwns: boolean) => {
+    const guard = new OwnershipTracker("stray-pod") as OwnershipTracker & { confirmOwns: () => Promise<boolean> };
+    guard.confirmOwns = vi.fn(async () => confirmOwns);
+    const factory = vi.fn(() => fakeBridge() as never);
+    const { store } = memStore();
+    const sessions = createSessionManager({
+      provisioner: fakeProvisioner(),
+      store,
+      selfPod: "stray-pod",
+      ownershipGuard: guard,
+      bridgeFactory: factory,
+    } as never);
+    const conv = await sessions.start("t1" as never);
+    const id = conv.id as SessionId;
+    // The conversation moved to another pod.
+    guard.observe("t1", { hostPod: "owner-pod", generation: 16 });
+    await sessions.relinquish(id);
+    factory.mockClear();
+    return { sessions, factory, id };
+  };
+
+  it("refuses rather than revive a run the fence would kill with the message queued @proves", async () => {
+    const { sessions, factory, id } = await setup(false);
+    expect(await sessions.hostedElsewhere(id)).toBe(true);
+    await expect(sessions.prompt(id, "Your permissions request was approved.")).rejects.toBeInstanceOf(HostedElsewhereError);
+    expect(factory, "no local bridge may start for another pod's conversation").not.toHaveBeenCalled();
+    expect(sessions.get(id)?.bridge).toBeUndefined();
+  });
+
+  it("runs it when a fresh row read shows the cache was stale", async () => {
+    const { sessions, factory, id } = await setup(true);
+    expect(await sessions.hostedElsewhere(id)).toBe(false);
+    await sessions.prompt(id, "hello");
+    expect(factory).toHaveBeenCalled();
   });
 });

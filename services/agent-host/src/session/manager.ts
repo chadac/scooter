@@ -327,6 +327,14 @@ export class UnknownConversationError extends Error {
   }
 }
 
+/** Another pod hosts the conversation, so this pod must not run it. */
+export class HostedElsewhereError extends Error {
+  constructor(readonly conversationId: string) {
+    super(`conversation ${conversationId} is hosted by another agent-host; send it again`);
+    this.name = "HostedElsewhereError";
+  }
+}
+
 export type ConversationStatus = "running" | "suspended" | "ended";
 
 export interface Conversation {
@@ -389,6 +397,8 @@ export interface SessionManager {
    *  intent) or resume-nudging it; owner-fenced by callers, one reconciliation in flight per
    *  conversation. */
   reconcileDanglingRun(id: SessionId, expectedGen?: number): Promise<void>;
+  /** Whether the row confirms another pod hosts `id`. */
+  hostedElsewhere(id: SessionId): Promise<boolean>;
   /** Cancel and drop this pod's bridge for a conversation it lost. */
   relinquish(id: SessionId): Promise<void>;
   /** A write was fenced: cancel and drop this pod's bridge, whatever the cache says. */
@@ -1144,9 +1154,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const sameRef = (a: SandboxRef, b: SandboxRef): boolean => a.name === b.name && a.namespace === b.namespace;
 
+  // Fails open when unobserved; re-reads the row before refusing.
+  const hostedElsewhere = async (id: SessionId): Promise<boolean> => {
+    if (ownershipGuard.observedGeneration?.(id) === undefined) return false;
+    if (ownershipGuard.owns?.(id) ?? ownershipGuard.canWrite(id)) return false;
+    return !(await (ownershipGuard.confirmOwns?.(id) ?? Promise.resolve(false)));
+  };
+
   /** Revives only until a bridge accepts prompts, then returns it. */
   const bridgeFor = async (entry: Entry): Promise<SessionBridge | undefined> => {
     if (entry.bridge) return entry.bridge;
+    // The fence would kill a local run and its queue.
+    if (await hostedElsewhere(entry.id)) {
+      log.warn("prompt for a conversation another pod hosts — not reviving it here", { conversation_id: entry.id });
+      throw new HostedElsewhereError(entry.id);
+    }
     const done = api.revive(entry.id);
     const ready = queueable.get(entry.id);
     if (!ready) {
@@ -1725,6 +1747,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         danglingReconciles.delete(id);
       }
     },
+
+    hostedElsewhere,
 
     async relinquish(id) {
       await reviving.get(id)?.catch(() => {});
