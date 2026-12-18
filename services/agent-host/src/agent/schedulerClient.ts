@@ -1,15 +1,33 @@
 /**
  * HTTP SchedulerClient to the scheduler service's REST API. Every call carries the
- * owner as `x-auth-user` so the scheduler scopes the task to that user, plus an
- * optional relay key as Bearer.
+ * owner as `x-auth-user` so the scheduler scopes the task to that user, plus the
+ * caller's proof as Bearer: the relay key, else the projected ServiceAccount token
+ * the scheduler verifies with a TokenReview.
  */
 
+import { readFileSync } from "node:fs";
 import type { SchedulerClient, ScheduledTask, TaskRun, Owner } from "./schedulerTools.js";
 
 export interface HttpSchedulerClientDeps {
   baseUrl: string;
   relayKey?: string;
+  /** Projected SA token (audience agent-scheduler); sent when no relay key is set. */
+  tokenPath?: string;
   fetchImpl?: typeof fetch;
+}
+
+/** The Bearer value for one call, or undefined for an unauthenticated (local) scheduler. */
+function bearer(deps: HttpSchedulerClientDeps): string | undefined {
+  if (deps.relayKey) return deps.relayKey;
+  if (!deps.tokenPath) return undefined;
+  try {
+    // Re-read each call: the kubelet rotates the projected token.
+    return readFileSync(deps.tokenPath, "utf8").trim() || undefined;
+  } catch (e) {
+    // Missing token is dev; unreadable must not downgrade.
+    if ((e as { code?: string })?.code === "ENOENT") return undefined;
+    throw new Error(`failed to read the scheduler token at ${deps.tokenPath}: ${(e as Error)?.message ?? e}`, { cause: e });
+  }
 }
 
 export function createHttpSchedulerClient(deps: HttpSchedulerClientDeps): SchedulerClient {
@@ -19,7 +37,8 @@ export function createHttpSchedulerClient(deps: HttpSchedulerClientDeps): Schedu
   // A null owner sends an empty x-auth-user so the scheduler scopes to unowned tasks.
   const headers = (owner: Owner): Record<string, string> => {
     const h: Record<string, string> = { "content-type": "application/json", "x-auth-user": owner ?? "" };
-    if (deps.relayKey) h.authorization = `Bearer ${deps.relayKey}`;
+    const token = bearer(deps);
+    if (token) h.authorization = `Bearer ${token}`;
     return h;
   };
 

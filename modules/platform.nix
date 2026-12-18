@@ -2069,6 +2069,7 @@ in
                   # Scheduled-task MCP tools, proxied to the scheduler service and scoped
                   # to the conversation owner.
                   { name = "SCHEDULER_URL"; value = "http://agent-scheduler.${cfg.namespace}.svc.cluster.local:8080"; }
+                  { name = "SCHEDULER_TOKEN_PATH"; value = "/var/run/secrets/scheduler/token"; }
                 ] ++ lib.optional (cfg.scheduler.relayKey != "")
                     { name = "SCHEDULER_RELAY_KEY"; value = cfg.scheduler.relayKey; })
                 ++ lib.optional (!cfg.fakeAgent)
@@ -2305,6 +2306,8 @@ in
                 ++ [
                   { name = "conversation-router-token"; mountPath = "/var/run/secrets/conversation-router"; readOnly = true; }
                 ]
+                ++ lib.optional cfg.scheduler.enable
+                  { name = "scheduler-token"; mountPath = "/var/run/secrets/scheduler"; readOnly = true; }
                 ++ lib.optional cfg.warmStore.enable
                   { name = "warm-store-token"; mountPath = "/var/run/secrets/warm-store"; readOnly = true; };
                 readinessProbe.httpGet = { path = "/healthz"; port = "agui"; };
@@ -2336,6 +2339,10 @@ in
                 { name = "conversation-router-token";
                   projected.sources = [{ serviceAccountToken = { audience = "scooter-router"; path = "token"; }; }]; }
               ]
+              ++ lib.optional cfg.scheduler.enable
+                # The scheduler's /tasks API checks this audience with a TokenReview.
+                { name = "scheduler-token";
+                  projected.sources = [{ serviceAccountToken = { audience = "agent-scheduler"; path = "token"; }; }]; }
               ++ lib.optional cfg.warmStore.enable
                 # Audience `warm-store`, which the controller's /reserve checks.
                 { name = "warm-store-token";

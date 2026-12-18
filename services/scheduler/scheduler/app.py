@@ -16,7 +16,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, ProgrammingError
 
-from .config import require_relay_key, settings
+from .callerauth import require_caller
+from .config import settings
 from .cron import InvalidSchedule
 from .logging_config import configure_logging, get_logger
 from .metrics import MetricsSink, create_metrics
@@ -231,7 +232,7 @@ async def healthz() -> dict:
     return {"ok": True}
 
 
-@app.post("/tasks", response_model=Task, dependencies=[Depends(require_relay_key)])
+@app.post("/tasks", response_model=Task, dependencies=[Depends(require_caller)])
 async def create_task(body: TaskCreate, owner: str = Depends(_owner)) -> Task:
     try:
         row = await app.state.store.create_task(
@@ -245,12 +246,12 @@ async def create_task(body: TaskCreate, owner: str = Depends(_owner)) -> Task:
 
 
 # Every route below scopes to `owner`, reporting another owner's task as 404 rather than 403.
-@app.get("/tasks", response_model=list[Task], dependencies=[Depends(require_relay_key)])
+@app.get("/tasks", response_model=list[Task], dependencies=[Depends(require_caller)])
 async def list_tasks(owner: str = Depends(_owner)) -> list[Task]:
     return [Task.of(r) for r in await app.state.store.list_tasks(owner)]
 
 
-@app.get("/tasks/{task_id}", response_model=Task, dependencies=[Depends(require_relay_key)])
+@app.get("/tasks/{task_id}", response_model=Task, dependencies=[Depends(require_caller)])
 async def get_task(task_id: str, owner: str = Depends(_owner)) -> Task:
     row = await app.state.store.get_task(task_id, owner)
     if row is None:
@@ -258,7 +259,7 @@ async def get_task(task_id: str, owner: str = Depends(_owner)) -> Task:
     return Task.of(row)
 
 
-@app.patch("/tasks/{task_id}", response_model=Task, dependencies=[Depends(require_relay_key)])
+@app.patch("/tasks/{task_id}", response_model=Task, dependencies=[Depends(require_caller)])
 async def patch_task(task_id: str, body: TaskPatch, owner: str = Depends(_owner)) -> Task:
     # Target is fixed so ownership is checked only at creation.
     if "conversation_id" in body.model_fields_set:
@@ -276,13 +277,13 @@ async def patch_task(task_id: str, body: TaskPatch, owner: str = Depends(_owner)
     return Task.of(row)
 
 
-@app.delete("/tasks/{task_id}", status_code=204, dependencies=[Depends(require_relay_key)])
+@app.delete("/tasks/{task_id}", status_code=204, dependencies=[Depends(require_caller)])
 async def delete_task(task_id: str, owner: str = Depends(_owner)) -> None:
     if not await app.state.store.delete_task(task_id, owner):
         raise HTTPException(status_code=404, detail="task not found")
 
 
-@app.get("/tasks/{task_id}/runs", response_model=list[Run], dependencies=[Depends(require_relay_key)])
+@app.get("/tasks/{task_id}/runs", response_model=list[Run], dependencies=[Depends(require_caller)])
 async def list_runs(task_id: str, owner: str = Depends(_owner)) -> list[Run]:
     # Checked first so an unowned id 404s like every other route.
     if await app.state.store.get_task(task_id, owner) is None:
@@ -290,7 +291,7 @@ async def list_runs(task_id: str, owner: str = Depends(_owner)) -> list[Run]:
     return [Run.of(r) for r in await app.state.store.list_runs(task_id, owner)]
 
 
-@app.post("/tasks/{task_id}/run", response_model=Run, dependencies=[Depends(require_relay_key)])
+@app.post("/tasks/{task_id}/run", response_model=Run, dependencies=[Depends(require_caller)])
 async def run_now(task_id: str, owner: str = Depends(_owner)) -> Run:
     """Fire a task immediately, owner-scoped since firing spawns a conversation as the task's owner."""
     row = await app.state.store.get_task(task_id, owner)
@@ -305,7 +306,7 @@ _run_token = HTTPBearer(auto_error=False)
 
 
 # The task contract's spawn report. It is authorised by the run's own secret
-# (SCOOTER_TASK_RUN_TOKEN, stored hashed), not the relay key: only the process the
+# (SCOOTER_TASK_RUN_TOKEN, stored hashed), not the caller check: only the process the
 # scheduler started for this run holds it, and only while the run is going.
 @app.post("/runs/{run_id}/conversations", status_code=204)
 async def record_run_conversation(

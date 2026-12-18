@@ -1,13 +1,7 @@
 """Scheduler service configuration: a SQLite dev default, or a Postgres DSN assembled from DB_PASSWORD and the DB_* components so the password can come from a secretKeyRef."""
 
-import hmac
-
-from fastapi import HTTPException, Security
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import model_validator
 from pydantic_settings import BaseSettings
-
-_bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class Settings(BaseSettings):
@@ -46,9 +40,13 @@ class Settings(BaseSettings):
     broker_token_path: str = ""  # SCOOTER_BROKER_TOKEN_PATH: audience agent-broker
     scheduler_url: str = "http://agent-scheduler:8080"
 
-    # --- API auth -----------------------------------------------------------
-    # The key gating the /tasks API; empty disables auth.
+    # --- API auth (see callerauth.py) ---------------------------------------
+    # A shared key the /tasks caller may present as Bearer.
     relay_key: str = ""
+    # Comma-separated system:serviceaccount:<ns>:<name> the /tasks API admits.
+    caller_service_accounts: str = ""
+    # The audience those tokens must carry.
+    caller_token_audience: str = "agent-scheduler"
 
     # --- scheduler loop -----------------------------------------------------
     tick_seconds: int = 30  # how often the loop checks for due tasks
@@ -82,13 +80,3 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-
-
-def require_relay_key(
-    creds: HTTPAuthorizationCredentials | None = Security(_bearer_scheme),
-) -> None:
-    """Gate the /tasks API on the relay key with a constant-time compare, or pass when no key is set."""
-    if not settings.relay_key:
-        return
-    if creds is None or not hmac.compare_digest(creds.credentials, settings.relay_key):
-        raise HTTPException(status_code=401, detail="invalid or missing API key")

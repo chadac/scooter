@@ -171,12 +171,10 @@
     sandboxUpdatePolicy = "deferred";
     retentionMaxAgeMs = 0;
 
-    # Cron-style tasks that prompt a conversation; the relay key authenticates
-    # the scheduler's calls into the agent-host.
+    # Cron tasks that prompt a conversation; SA tokens authenticate both ways.
     scheduler = {
       enable = true;
       tickSeconds = 30;
-      relayKey = "change-me-or-provide-via-secret";
     };
 
     # Recurring commands the scheduler runs. An operator task is any derivation's

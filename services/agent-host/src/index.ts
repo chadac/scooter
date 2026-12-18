@@ -1747,6 +1747,7 @@ export async function main(
     ? createHttpSchedulerClient({
         baseUrl: process.env.SCHEDULER_URL,
         relayKey: process.env.SCHEDULER_RELAY_KEY || undefined,
+        tokenPath: process.env.SCHEDULER_TOKEN_PATH || undefined,
       })
     : undefined;
   // Target owner: memory, then registry, then hydrate from storage.

@@ -165,8 +165,9 @@ in
       type = types.str;
       default = "";
       description = ''
-        API key gating the /tasks API (Bearer). Empty = auth disabled (local only).
-        For a real deploy, set via a Secret + envFrom, not inline.
+        A shared key the /tasks API also accepts as Bearer. Not needed in a cluster: the
+        agent-host proves itself with its projected ServiceAccount token, which the
+        scheduler checks with a TokenReview. Set inline, it lands in both pod specs.
       '';
     };
     logLevel = mkOption {
@@ -203,6 +204,21 @@ in
         metadata = { name = "agent-scheduler"; namespace = cfg.namespace; };
       };
 
+      # /tasks verifies the agent-host's token by TokenReview.
+      clusterRoles.agent-scheduler-tokenreview = {
+        metadata.name = "agent-scheduler-tokenreview";
+        rules = [{
+          apiGroups = [ "authentication.k8s.io" ];
+          resources = [ "tokenreviews" ];
+          verbs = [ "create" ];
+        }];
+      };
+      clusterRoleBindings.agent-scheduler-tokenreview = {
+        metadata.name = "agent-scheduler-tokenreview";
+        roleRef = { apiGroup = "rbac.authorization.k8s.io"; kind = "ClusterRole"; name = "agent-scheduler-tokenreview"; };
+        subjects = [{ kind = "ServiceAccount"; name = "agent-scheduler"; namespace = cfg.namespace; }];
+      };
+
       deployments.agent-scheduler = {
         metadata = { name = "agent-scheduler"; namespace = cfg.namespace; };
         spec = {
@@ -237,6 +253,8 @@ in
                   { name = "SYSTEM_TASKS_PATH"; value = "/etc/scheduler/system-tasks/system-tasks.json"; }
                   { name = "SYSTEM_TASK_CONCURRENCY"; value = toString scfg.systemTaskConcurrency; }
                   { name = "SCHEDULER_URL"; value = "http://agent-scheduler.${cfg.namespace}.svc.cluster.local:8080"; }
+                  # Only the agent-host's token, with this audience, is admitted.
+                  { name = "CALLER_SERVICE_ACCOUNTS"; value = "system:serviceaccount:${cfg.namespace}:agent-host"; }
                 ] ++ lib.optionals cfg.broker.enable [
                   { name = "BROKER_URL"; value = "http://agent-broker.${cfg.namespace}.svc.cluster.local:8080"; }
                   { name = "BROKER_TOKEN_PATH"; value = "/var/run/secrets/broker/token"; }

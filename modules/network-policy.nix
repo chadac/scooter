@@ -3,6 +3,7 @@
 # - Sandboxes reach only the broker, forge proxy, router self-access, DNS and the internet.
 # - Only the agent-host and router reach a sandbox; only the agent-host reaches its MCP ports.
 # - Only the router and conversation-controller reach agent-host pods.
+# - Only the agent-host (and its own task runs) reach the scheduler.
 # - Only the agent-host reaches the BYOC controller's internal port.
 #
 # Needs a CNI that enforces NetworkPolicy; elsewhere these are inert.
@@ -158,6 +159,21 @@ in
           ports = [ (tcp "self") ];
         }
         ++ npcfg.extraEgress;
+      };
+    };
+
+    # /tasks trusts the owner header: admit only its callers.
+    kubernetes.resources.networkPolicies.agent-scheduler-ingress = lib.mkIf cfg.scheduler.enable {
+      metadata = { name = "agent-scheduler-ingress"; namespace = cfg.namespace; };
+      spec = {
+        podSelector.matchLabels.app = "agent-scheduler";
+        policyTypes = [ "Ingress" ];
+        ingress = [{
+          from = [
+            { podSelector.matchLabels.app = "agent-host"; }
+            { podSelector.matchLabels.app = "agent-scheduler"; }
+          ];
+        }];
       };
     };
 
