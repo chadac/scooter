@@ -202,6 +202,8 @@ export interface K8sExecOptions {
   ensureRunning?: () => Promise<void>;
   /** How long to wait for a Ready pod (ms); defaults to 90s. */
   readyDeadlineMs?: number;
+  /** The sandbox's own cgroup; differs only without a private cgroup namespace. */
+  cgroupRoot?: string;
 }
 
 /** Resolves a SandboxRef to a connected pod-exec client. */
@@ -682,7 +684,7 @@ export function createK8sSandboxApiClient(
     execute(req: ExecRequest, signal?: AbortSignal): Promise<ExecResult> {
       const tag = `scooter-exec-${randomUUID()}`;
       const stdin = req.stdin === undefined ? undefined : Readable.from([req.stdin]);
-      return execRaw(wrapCommand(req, tag), stdin, signal, tag, `sh -c ${commandLine(req)}`);
+      return execRaw(wrapCommand(req, tag, opts.cgroupRoot), stdin, signal, tag, `sh -c ${commandLine(req)}`);
     },
 
     async download(path: string): Promise<string> {
