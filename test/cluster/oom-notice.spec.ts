@@ -24,6 +24,12 @@ const LIMIT = "512Mi";
 // `tail` buffers the newline-free stream, so it grows past any limit.
 const HOG = "head -c 4G /dev/zero | tail";
 
+// CI's privileged pod shares the node's cgroup namespace, unlike production's crun pods.
+const OWN_CGROUP =
+  `p=$(sed -n 's/^0:://p' /proc/self/cgroup); while [ -n "$p" ]; do ` +
+  `case $(cat /sys/fs/cgroup$p/memory.max 2>/dev/null) in ''|*[!0-9]*) p=\${p%/*};; *) break;; esac; done; ` +
+  `echo /sys/fs/cgroup$p`;
+
 const sh = (script: string) => ({ command: "sh", args: ["-c", script] });
 
 /** The text an agent sees, whether the exec resolved or rejected. */
@@ -36,6 +42,7 @@ const seen = (p: Promise<ExecResult>) =>
 maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
   let cluster: Cluster;
   let client: SandboxApiClient;
+  let cgroupRoot: string;
 
   const running = () =>
     cluster.waitFor<{ status: { containerStatuses?: Array<{ ready: boolean }> } }>(
@@ -74,7 +81,9 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
       },
     });
     await running();
-    client = createK8sSandboxApiClient({ name: POD, namespace: NS }, { podName: POD });
+    const ref = { name: POD, namespace: NS };
+    cgroupRoot = (await createK8sSandboxApiClient(ref, { podName: POD }).execute(sh(OWN_CGROUP))).stdout.trim();
+    client = createK8sSandboxApiClient(ref, { podName: POD, cgroupRoot });
   }, 240_000);
 
   afterAll(async () => {
@@ -82,7 +91,7 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
   });
 
   const oomGroup = async (on: 0 | 1) => {
-    const r = await client.execute(sh(`echo ${on} > /sys/fs/cgroup/memory.oom.group && cat /sys/fs/cgroup/memory.oom.group`));
+    const r = await client.execute(sh(`echo ${on} > ${cgroupRoot}/memory.oom.group && cat ${cgroupRoot}/memory.oom.group`));
     expect(r.stdout.trim()).toBe(String(on));
   };
 
@@ -103,6 +112,7 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
       client: () => client,
       registry: { saveJob: async (_id, j) => void jobs.push(j), listJobs: async () => jobs },
       jobsDir: "/var/lib/oom-jobs",
+      cgroupRoot,
     });
     const { jobId } = await m.start("conv-oom", HOG);
     let st = await m.check("conv-oom", jobId);
