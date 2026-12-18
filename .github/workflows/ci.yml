@@ -694,6 +694,12 @@ jobs:
               - 'services/agent-host/src/session/k8sProvisioner.ts'
               - 'test/support/cluster.ts'
               - 'test/support/k3d-crun.sh'
+              # The OOM note: exec wrapper, job probe and pod-status read.
+              - 'test/cluster/oom-notice.spec.ts'
+              - 'services/agent-host/src/exec/oomKills.ts'
+              - 'services/agent-host/src/exec/podDisruption.ts'
+              - 'services/agent-host/src/exec/k8sExec.ts'
+              - 'services/agent-host/src/session/jobManager.ts'
             # `example` and `platform` are separate outputs so the platform smoke and
             # the sandbox-image specs can run independently.
             example:
@@ -832,7 +838,7 @@ jobs:
           CI: "1"
         # --no-file-parallelism: each spec boots a privileged systemd-PID-1 pod, and
         # two at once on single-node k3d contend for resources and share the namespace.
-        run: nix develop --command bash -c 'npm install && npm run test:cluster -- sandbox-os overlay-store scooter-converge scooterRebuildTwice warm-store --no-file-parallelism'
+        run: nix develop --command bash -c 'npm install && npm run test:cluster -- sandbox-os overlay-store scooter-converge scooterRebuildTwice warm-store oom-notice --no-file-parallelism'
 
       - name: tear down k3d
         if: always()

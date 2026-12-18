@@ -1,0 +1,125 @@
+/**
+ * Tier 2: an OOM kill in a real sandbox pod reaches the agent as an "OUT OF MEMORY" note.
+ *
+ * Drives the production exec client and jobManager against a memory-limited pod. With
+ * memory.oom.group=0 the kernel kills only the hog, so the wrapper's cgroup counter must name
+ * it; with oom.group=1 the whole container dies, so the kubelet's OOMKilled status must.
+ * Gated on RUN_CLUSTER_TESTS=1.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+
+import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
+import { createK8sSandboxApiClient } from "../../services/agent-host/src/exec/k8sExec.js";
+import { OOM_NOTE_HEAD } from "../../services/agent-host/src/exec/oomKills.js";
+import { createJobManager, type JobRecord } from "../../services/agent-host/src/session/jobManager.js";
+import type { SandboxApiClient } from "../../services/agent-host/src/exec/sandboxExec.js";
+import type { ExecResult } from "../../services/agent-host/src/types.js";
+
+const maybe = clusterTestsEnabled() ? describe : describe.skip;
+const NS = "agent-sandbox-oom-test";
+const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-sandbox-os:latest";
+const POD = "oom-boot";
+const LIMIT = "512Mi";
+// `tail` buffers the newline-free stream, so it grows past any limit.
+const HOG = "head -c 4G /dev/zero | tail";
+
+const sh = (script: string) => ({ command: "sh", args: ["-c", script] });
+
+/** The text an agent sees, whether the exec resolved or rejected. */
+const seen = (p: Promise<ExecResult>) =>
+  p.then(
+    (r) => ({ text: `${r.stdout}\n${r.stderr}`, exitCode: r.exitCode as number | undefined }),
+    (e: unknown) => ({ text: e instanceof Error ? e.message : String(e), exitCode: undefined }),
+  );
+
+maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
+  let cluster: Cluster;
+  let client: SandboxApiClient;
+
+  const running = () =>
+    cluster.waitFor<{ status: { containerStatuses?: Array<{ ready: boolean }> } }>(
+      "Pod",
+      POD,
+      (p) => !!p.status?.containerStatuses?.[0]?.ready,
+      180_000,
+      NS,
+    );
+
+  beforeAll(async () => {
+    cluster = await withCluster({ installController: false, namespace: NS });
+    await cluster.apply({ apiVersion: "v1", kind: "Namespace", metadata: { name: NS } }).catch(() => {});
+    await cluster.deletePod(POD, NS).catch(() => {});
+    for (let i = 0; i < 60; i++) {
+      if (await cluster.get("Pod", POD, NS).then(() => false).catch(() => true)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    await cluster.apply({
+      apiVersion: "v1",
+      kind: "Pod",
+      metadata: { name: POD, namespace: NS },
+      spec: {
+        containers: [
+          {
+            name: "sandbox",
+            image: IMAGE,
+            imagePullPolicy: "Never",
+            securityContext: { privileged: true },
+            resources: { requests: { cpu: "500m", memory: LIMIT }, limits: { cpu: "500m", memory: LIMIT } },
+            volumeMounts: [{ name: "run", mountPath: "/run" }, { name: "jobs", mountPath: "/var/lib/oom-jobs" }],
+          },
+        ],
+        // Disk-backed: a tmpfs would count against the memory limit.
+        volumes: [{ name: "run", emptyDir: { medium: "Memory" } }, { name: "jobs", emptyDir: {} }],
+      },
+    });
+    await running();
+    client = createK8sSandboxApiClient({ name: POD, namespace: NS }, { podName: POD });
+  }, 240_000);
+
+  afterAll(async () => {
+    await cluster?.deletePod(POD, NS).catch(() => {});
+  });
+
+  const oomGroup = async (on: 0 | 1) => {
+    const r = await client.execute(sh(`echo ${on} > /sys/fs/cgroup/memory.oom.group && cat /sys/fs/cgroup/memory.oom.group`));
+    expect(r.stdout.trim()).toBe(String(on));
+  };
+
+  it("names an OOM kill of one process, keeping exit 137 and the container up", async () => {
+    await oomGroup(0);
+    const r = await seen(client.execute({ ...sh(HOG), timeoutMs: 120_000 }));
+    expect(r.text).toContain(OOM_NOTE_HEAD);
+    expect(r.text).toContain(`(${LIMIT})`);
+    expect(r.exitCode).toBe(137);
+    const after = await client.execute(sh("echo alive"));
+    expect(after.stdout.trim()).toBe("alive");
+  }, 180_000);
+
+  it("flags a background job the kernel OOM-killed", async () => {
+    await oomGroup(0);
+    const jobs: JobRecord[] = [];
+    const m = createJobManager({
+      client: () => client,
+      registry: { saveJob: async (_id, j) => void jobs.push(j), listJobs: async () => jobs },
+      jobsDir: "/var/lib/oom-jobs",
+    });
+    const { jobId } = await m.start("conv-oom", HOG);
+    let st = await m.check("conv-oom", jobId);
+    for (let i = 0; i < 120 && st.state !== "exited"; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      st = await m.check("conv-oom", jobId);
+    }
+    expect(st.state).toBe("exited");
+    expect(st.oomKilled).toBe(true);
+    expect(st.memoryLimit).toBeTruthy();
+  }, 180_000);
+
+  it("names an OOM kill of the whole container", async () => {
+    await oomGroup(1);
+    const r = await seen(client.execute({ ...sh(HOG), timeoutMs: 120_000 }));
+    expect(r.text).toContain("OUT OF MEMORY");
+    expect(r.text).toContain("set_sandbox_resources");
+    await running();
+  }, 240_000);
+});
