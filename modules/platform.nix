@@ -196,6 +196,36 @@ let
     if builtins.elem id uiBuiltinThemes || cfg.ui.themes ? ${id} then id
     else throw "scooter.ui.defaultTheme is \"${id}\", which is neither a built-in (${lib.concatStringsSep ", " uiBuiltinThemes}) nor a key of scooter.ui.themes (${lib.concatStringsSep ", " (lib.attrNames cfg.ui.themes)}).";
 
+  # scooter.agent.acpAgents as ACP_AGENTS_JSON, Secret files under acpSecretDir.
+  acpSecretDir = name: "/var/run/secrets/acp-agents/${name}";
+  acpFileKey = role: rel: "${role}-${lib.replaceStrings [ "/" ] [ "__" ] rel}";
+  acpFileJson = name: role: rel: f:
+    if (f.text == null) == (f.secret == null) then
+      throw "scooter.agent.acpAgents.${name}.home.${role}.\"${rel}\" must set exactly one of `text` and `secret`."
+    else if f.text != null then { content = f.text; }
+    else { path = "${acpSecretDir name}/${acpFileKey role rel}"; };
+  acpAgentJson = name: a: {
+    inherit (a) command args env;
+    modelTag = name;
+  } // lib.optionalAttrs (a.home != null) {
+    home = {
+      inherit (a.home) env userFiles;
+      files = lib.mapAttrs (acpFileJson name "files") a.home.files;
+      sharedFiles = lib.mapAttrs (acpFileJson name "sharedFiles") a.home.sharedFiles;
+    } // lib.filterAttrs (_: v: v != null) { inherit (a.home) entryDelimiter promptFile skillsDir; };
+  } // lib.optionalAttrs (a.preflight != null) { preflight = { inherit (a.preflight) command args; }; };
+  acpAgentsJson = builtins.toJSON (lib.mapAttrs (name: a:
+    lib.warnIf (!(cfg.agent.availableModels ? ${name}))
+      "scooter.agent.acpAgents.${name} has no models under scooter.agent.availableModels.${name}, so no conversation can run on it."
+      (acpAgentJson name a)) cfg.agent.acpAgents);
+  # One projected volume per agent for its Secret files.
+  acpSecretSources = name: a:
+    lib.optionals (a.home != null) (lib.concatLists (lib.mapAttrsToList (role: files:
+      lib.mapAttrsToList (rel: f: { secret = { name = f.secret.secret; items = [{ inherit (f.secret) key; path = acpFileKey role rel; }]; }; })
+        (lib.filterAttrs (_: f: f.secret != null) files))
+      { inherit (a.home) files sharedFiles; }));
+  acpSecretVolumes = lib.filterAttrs (_: s: s != [ ]) (lib.mapAttrs acpSecretSources cfg.agent.acpAgents);
+
   # agent.env is set on the agent-host and, with agent.envPassthrough, forwarded to goose;
   # a name the platform already sets would be silently shadowed by k8s, so it throws.
   agentEnvNames = lib.attrNames cfg.agent.env ++ lib.attrNames cfg.agent.secretEnv;
@@ -1078,6 +1108,119 @@ in
           agent without its credential.
         '';
       };
+
+      acpAgents = mkOption {
+        type = types.attrsOf (types.submodule {
+          options = {
+            command = mkOption {
+              type = types.str;
+              example = "hermes";
+              description = "The agent's binary, on the agent-host image's PATH (see `scooter.images.agent-host.extraPackages`).";
+            };
+            args = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "acp" ];
+              description = "Arguments that start its ACP server on stdio.";
+            };
+            env = mkOption {
+              type = types.attrsOf types.str;
+              default = { };
+              description = "Extra environment for the agent process only.";
+            };
+            home = mkOption {
+              default = null;
+              description = ''
+                The agent's state directory, made fresh for each conversation under agent-host's
+                scratch space. null runs the agent without one.
+              '';
+              type = types.nullOr (types.submodule {
+                options = let
+                  fileType = types.submodule {
+                    options = {
+                      text = mkOption { type = types.nullOr types.str; default = null; description = "The file's content."; };
+                      secret = mkOption {
+                        type = types.nullOr (types.submodule {
+                          options = {
+                            secret = mkOption { type = types.str; description = "Name of the Secret, in the platform namespace."; };
+                            key = mkOption { type = types.str; description = "The key holding the file."; };
+                          };
+                        });
+                        default = null;
+                        description = "A Secret key whose value is the file, for credentials.";
+                      };
+                    };
+                  };
+                in {
+                  env = mkOption {
+                    type = types.str;
+                    example = "HERMES_HOME";
+                    description = "The variable pointing the agent at its home.";
+                  };
+                  files = mkOption {
+                    type = types.attrsOf fileType;
+                    default = { };
+                    description = "Files written into the home before each start, by home-relative path. Each sets exactly one of `text` and `secret`.";
+                  };
+                  sharedFiles = mkOption {
+                    type = types.attrsOf fileType;
+                    default = { };
+                    description = ''
+                      Overrides of `files` for conversations that are not the owner's private ones
+                      (shared and Slack conversations), e.g. a config with the agent's memory tool off.
+                    '';
+                  };
+                  userFiles = mkOption {
+                    type = types.listOf types.str;
+                    default = [ ];
+                    example = [ "memories/MEMORY.md" ];
+                    description = ''
+                      Home-relative files kept per conversation owner in the database: loaded before
+                      the agent starts and saved after each turn of the owner's private conversations.
+                    '';
+                  };
+                  entryDelimiter = mkOption {
+                    type = types.nullOr types.str;
+                    default = null;
+                    description = "Separates a user file's entries, so two conversations' edits merge instead of the later one winning.";
+                  };
+                  promptFile = mkOption {
+                    type = types.nullOr types.str;
+                    default = null;
+                    description = "Home-relative file Scooter's system prompt is written to (the agent's identity file).";
+                  };
+                  skillsDir = mkOption {
+                    type = types.nullOr types.str;
+                    default = null;
+                    description = "Home-relative directory the conversation's skills are written into as `<name>/SKILL.md`.";
+                  };
+                };
+              });
+            };
+            preflight = mkOption {
+              default = null;
+              description = ''
+                A check run with the agent's environment before each start; a non-zero exit refuses
+                the session. Use it to prove the agent's own shell and file tools are off.
+              '';
+              type = types.nullOr (types.submodule {
+                options = {
+                  command = mkOption { type = types.str; description = "The check's binary."; };
+                  args = mkOption { type = types.listOf types.str; default = [ ]; description = "Its arguments."; };
+                };
+              });
+            };
+          };
+        });
+        default = { };
+        description = ''
+          Extra ACP agents, keyed by name: any CLI that serves ACP on stdio, run in agent-host next
+          to the default agent. A conversation runs on one when its model (picked, or the catalog
+          default) is listed under `availableModels.<name>`, so making such a model the default
+          makes the agent the deployment's default. The agent's own shell, file and code tools
+          would run in agent-host, so they must be off: it gets the sandbox's tools over MCP.
+        '';
+      };
       command = mkOption {
         type = types.nullOr (types.submodule {
           options = {
@@ -1749,6 +1892,13 @@ in
           writers = [ "agent-host" ];
           note = "Asset metadata (bytes on dedicated PVC). Replaces in-memory blob URLs.";
         };
+        agent_memory_files = {
+          writers = [ "agent-host" ];
+          note = ''
+            What an extra ACP agent (`scooter.agent.acpAgents`, e.g. Hermes) remembers about a
+            conversation owner, one row per file in its home. agent-host loads it before the agent
+            starts and saves it after each turn; nothing else reads it.'';
+        };
         user_skills = {
           writers = [ "agent-host" ];
           note = ''
@@ -2072,6 +2222,9 @@ in
                   { name = "SCHEDULER_TOKEN_PATH"; value = "/var/run/secrets/scheduler/token"; }
                 ] ++ lib.optional (cfg.scheduler.relayKey != "")
                     { name = "SCHEDULER_RELAY_KEY"; value = cfg.scheduler.relayKey; })
+                ++ lib.optional (cfg.agent.acpAgents != { })
+                  # Extra ACP agents beside the default one.
+                  { name = "ACP_AGENTS_JSON"; value = acpAgentsJson; }
                 ++ lib.optional (!cfg.fakeAgent)
                   # Real `goose acp`; the provider selects the model backend.
                   { name = "GOOSE_PROVIDER"; value = cfg.agent.provider; }
@@ -2309,7 +2462,8 @@ in
                 ++ lib.optional cfg.scheduler.enable
                   { name = "scheduler-token"; mountPath = "/var/run/secrets/scheduler"; readOnly = true; }
                 ++ lib.optional cfg.warmStore.enable
-                  { name = "warm-store-token"; mountPath = "/var/run/secrets/warm-store"; readOnly = true; };
+                  { name = "warm-store-token"; mountPath = "/var/run/secrets/warm-store"; readOnly = true; }
+                ++ lib.mapAttrsToList (name: _: { name = "acp-${name}-files"; mountPath = acpSecretDir name; readOnly = true; }) acpSecretVolumes;
                 readinessProbe.httpGet = { path = "/healthz"; port = "agui"; };
                 # preStop sleeps so endpoint removal propagates before SIGTERM, and the
                 # grace period stays above preStop + SHUTDOWN_TIMEOUT_MS so the drain can
@@ -2346,7 +2500,8 @@ in
               ++ lib.optional cfg.warmStore.enable
                 # Audience `warm-store`, which the controller's /reserve checks.
                 { name = "warm-store-token";
-                  projected.sources = [{ serviceAccountToken = { audience = "warm-store"; path = "token"; }; }]; };
+                  projected.sources = [{ serviceAccountToken = { audience = "warm-store"; path = "token"; }; }]; }
+              ++ lib.mapAttrsToList (name: sources: { name = "acp-${name}-files"; projected = { inherit sources; }; }) acpSecretVolumes;
             };
           };
         };

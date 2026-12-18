@@ -345,3 +345,14 @@ CREATE TABLE "role_members" (
   "added_at" bigint NOT NULL, -- epoch ms
   PRIMARY KEY ("role", "member")
 );
+
+-- Extra ACP agents' per-owner home files; `version` is for compare-and-set.
+CREATE TABLE "agent_memory_files" (
+  "owner"      text NOT NULL,
+  "agent"      text NOT NULL,
+  "path"       text NOT NULL,
+  "content"    text NOT NULL,
+  "version"    bigint NOT NULL,
+  "updated_at" bigint NOT NULL,
+  PRIMARY KEY ("owner", "agent", "path")
+);

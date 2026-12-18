@@ -233,6 +233,19 @@ export const conversationAssets = pgTable("conversation_assets", {
 	primaryKey({ columns: [table.conversationId, table.assetId], name: "conversation_assets_pkey"}),
 ]);
 
+export const agentMemoryFiles = pgTable("agent_memory_files", {
+	owner: text().notNull(),
+	agent: text().notNull(),
+	path: text().notNull(),
+	content: text().notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	version: bigint({ mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.path, table.owner, table.agent], name: "agent_memory_files_pkey"}),
+]);
+
 export const userHooks = pgTable("user_hooks", {
 	owner: text().notNull(),
 	name: text().notNull(),
