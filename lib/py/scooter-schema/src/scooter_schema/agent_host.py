@@ -12,6 +12,20 @@ class Base(DeclarativeBase):
     pass
 
 
+class AgentMemoryFiles(Base):
+    __tablename__ = 'agent_memory_files'
+    __table_args__ = (
+        PrimaryKeyConstraint('owner', 'agent', 'path', name='agent_memory_files_pkey'),
+    )
+
+    owner: Mapped[str] = mapped_column(Text, primary_key=True)
+    agent: Mapped[str] = mapped_column(Text, primary_key=True)
+    path: Mapped[str] = mapped_column(Text, primary_key=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class ConversationAssets(Base):
     __tablename__ = 'conversation_assets'
     __table_args__ = (

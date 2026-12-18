@@ -27,6 +27,7 @@
     ./gitlab/contrib.nix
     ./grafana/contrib.nix
     ./handoff/contrib.nix
+    ./hermes/contrib.nix
     ./imagegen/contrib.nix
     ./jenkins/contrib.nix
     ./jira/contrib.nix

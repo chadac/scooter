@@ -417,3 +417,14 @@ CREATE TABLE "conversation_notifications" (
 CREATE UNIQUE INDEX "conversation_notifications_dedupe" ON "conversation_notifications" ("conversation_id", "dedupe_key");
 CREATE INDEX "conversation_notifications_undelivered" ON "conversation_notifications" ("conversation_id", "id") WHERE "delivered_at" IS NULL;
 CREATE INDEX "conversation_notifications_by_conv" ON "conversation_notifications" ("conversation_id", "id" DESC);
+
+-- Extra ACP agents' per-owner home files; `version` is for compare-and-set.
+CREATE TABLE "agent_memory_files" (
+  "owner"      text NOT NULL,
+  "agent"      text NOT NULL,
+  "path"       text NOT NULL,
+  "content"    text NOT NULL,
+  "version"    bigint NOT NULL,
+  "updated_at" bigint NOT NULL,
+  PRIMARY KEY ("owner", "agent", "path")
+);

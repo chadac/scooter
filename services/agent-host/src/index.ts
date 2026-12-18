@@ -71,7 +71,7 @@ import {
   approverForBroker,
   type MessageSender,
 } from "./bridge.js";
-import { createAcpClient, type BlockingTool } from "./acp/client.js";
+import { createAcpClient, type AcpClient, type BlockingTool } from "./acp/client.js";
 import { createRecorder } from "./transcript/recorder.js";
 import { createSandboxExecBackend, connectSandbox } from "./exec/sandboxExec.js";
 import { bumpSandboxEpoch, createEpochConnector, sandboxEpoch } from "./exec/deferredConnect.js";
@@ -105,6 +105,15 @@ import { createPgNotificationStore } from "./notify/pgStore.js";
 import { createTopicRegistry, parseTopics } from "./notify/topics.js";
 import { SUBSCRIPTION_TTL_MS, type NotifyToolsWiring } from "./notify/tools.js";
 import { createPgUserSkillStore } from "./session/userSkillStore.js";
+import { createPgAgentMemoryStore } from "./session/agentMemoryStore.js";
+import {
+  acpAgentProvider,
+  acpAgentsFromEnv,
+  prepareAgentHome,
+  runPreflight,
+  syncUserFiles,
+  type AcpAgentSpec,
+} from "./acp/acpAgents.js";
 import { createHookRunner, parseHooks } from "./hooks/runner.js";
 import { createSkillProviderRegistry, parseSkillProviders, type SkillProviderDef } from "./agent/skillProviders.js";
 import type { HookDef, HookRunner } from "./hooks/types.js";
@@ -1232,6 +1241,9 @@ export async function main(
   // No database means the settings tab reports itself unconfigured and only the deployment's
   // ConfigMap skills are injected.
   const userSkillStore = agentHostDsn ? createPgUserSkillStore({ db: agentHostDb }) : undefined;
+  // Per-owner memory of the extra ACP agents, durable across pods.
+  const agentMemoryStore = agentHostDb ? createPgAgentMemoryStore({ db: agentHostDb }) : undefined;
+  const acpAgents = acpAgentsFromEnv();
   hostLog.info("personal skills", {
     backend: userSkillStore ? "postgres" : "none",
     ...(userSkillStore ? {} : { reason: "no agent_host DSN — personal skills are disabled" }),
@@ -2790,6 +2802,20 @@ export async function main(
           ),
         ]
       : undefined;
+    // The sandbox's shell and file tools over MCP.
+    const sandboxToolsServer = () =>
+      sandboxTools && mcpEndpoint
+        ? {
+            server: {
+              type: "http" as const,
+              name: SANDBOX_TOOLS_SERVER,
+              url: sandboxTools.url(),
+              headers: mcpEndpoint.headersFor(conversationId, owner),
+            },
+            // Outlasts the longest bash timeout the tool accepts.
+            timeoutS: BASH_TIMEOUT_MAX_S + 60,
+          }
+        : undefined;
     // The floor ACP client factory is the cloud brain (SDK-claude on Bedrock, or goose) a run
     // uses when no personalized remote agent applies.
     const floorAcpClientFactory = async () => {
@@ -2876,18 +2902,7 @@ export async function main(
               args: cfg.agent.args,
               env: { ...agentEnv, ...(await ownerIdentityEnv()) },
               exec,
-              sandboxTools: sandboxTools && mcpEndpoint
-                ? {
-                    server: {
-                      type: "http" as const,
-                      name: SANDBOX_TOOLS_SERVER,
-                      url: sandboxTools.url(),
-                      headers: mcpEndpoint.headersFor(conversationId, owner),
-                    },
-                    // Outlasts the longest bash timeout the tool accepts.
-                    timeoutS: BASH_TIMEOUT_MAX_S + 60,
-                  }
-                : undefined,
+              sandboxTools: sandboxToolsServer(),
               // Back-pressure: auto-answer goose's approve-mode permission gate, rejecting the
               // next tool when a priority item waits; late-bound since `bridge` is assigned
               // below.
@@ -2906,6 +2921,57 @@ export async function main(
             })
       );
     };
+
+    // Extra ACP agents, each serving its own models.
+    const acpAgentClient = async (spec: AcpAgentSpec): Promise<AcpClient> => {
+      const home = spec.home;
+      const homeDir = join(config.scratchPath, conversationId, `${spec.name}-home`);
+      // Only private conversations may change the owner's memory.
+      const shared = (await rootAccess(conversationId))?.visibility !== "private";
+      const memory = owner && agentMemoryStore ? { store: agentMemoryStore, owner, agent: spec.name } : undefined;
+      const loaded = home
+        ? await prepareAgentHome(home, homeDir, {
+            shared,
+            prompt: sdkPrompt({ name: config.agentName }),
+            skillsDir: config.skillsDir,
+            personal: await userSkillsFor(conversationId, owner),
+            memory,
+          })
+        : undefined;
+      const env = { ...spec.env, ...(await ownerIdentityEnv()), ...(home ? { [home.env]: homeDir } : {}) };
+      await runPreflight(spec, { ...process.env, ...env });
+      const client = await createAcpClient({
+        command: spec.command,
+        args: spec.args,
+        env,
+        exec,
+        sandboxTools: sandboxToolsServer(),
+        flavor: "plain",
+        shouldYield: backpressureOn ? () => bridge.shouldYieldToQueue() : undefined,
+        gateTool: hasPreToolHooks
+          ? async (call) =>
+              (await bridge.runToolHook("PreToolUse", call.title, call.rawInput ?? {}, { tool_use_id: call.toolCallId }, true)).block
+          : undefined,
+        recordRaw: (u) => bridge.recordRawInput(u),
+      });
+      if (!home || !loaded || !memory || shared) return client;
+      // Saved each turn; a pod loss costs one turn.
+      return {
+        ...client,
+        async prompt(params) {
+          try {
+            return await client.prompt(params);
+          } finally {
+            await syncUserFiles(home, homeDir, loaded, memory).catch((err) =>
+              hostLog.error("saving agent memory failed", { conversation_id: conversationId, agent: spec.name, error: formatError(err) }),
+            );
+          }
+        },
+      };
+    };
+    const agentProviders = acpAgents.map((spec) =>
+      acpAgentProvider(spec, { catalog: config.modelCatalog, createClient: () => acpAgentClient(spec) }),
+    );
 
     // Per-run ACP provider registry: with BYO, the resolver prefers the owner's remote agent
     // for human triggers and falls to the floor otherwise, with the remote provider's tools
@@ -2944,9 +3010,10 @@ export async function main(
             // being silently overridden by BYOC's priority.
             catalog: config.modelCatalog,
           }),
+          ...agentProviders,
           floorProvider,
         ]
-      : [floorProvider];
+      : [...agentProviders, floorProvider];
     // Log the candidates once per bridge, with the owner, so "why did my container not serve
     // this?" is answerable from the log.
         logger("acp-providers").info("resolved provider candidates", {

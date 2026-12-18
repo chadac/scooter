@@ -30,6 +30,7 @@ import {
 } from "./sessionUpdateFilter.js";
 import { debug, debugError } from "../debug.js";
 import { filterCancelRequests } from "./cancelRequestFilter.js";
+import { fixSetModelMethod } from "./setModelMethod.js";
 import { installAcpSdkErrorLog } from "./sdkErrorLog.js";
 import { assertOnlyOffered, enabledExtensions, tapAgentInfo, type AgentInfo } from "./gooseExtensions.js";
 import type { OfferedMcpServer } from "../agent/mcpServerRegistry.js";
@@ -166,6 +167,8 @@ export interface AcpClientDeps {
   gateTool?: (call: { toolCallId: string; title: string; rawInput: unknown }) => Promise<string | undefined>;
   /** Transcript recorder for the test harness, called with each normalized ACP session/update goose sends. */
   recordRaw?: (update: SessionUpdate) => void;
+  /** goose's session handling, or plain ACP for other agents. */
+  flavor?: "goose" | "plain";
   /** The session id goose runs under, and goose's session DB. */
   sessionAs?: { id: string; dbPath: string };
 }
@@ -265,7 +268,9 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
   const toAgent = Writable.toWeb(child.stdin) as WritableStream<Uint8Array>;
   const fromAgent = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
   let agentInfo: AgentInfo | undefined;
-  const rawStream: Stream = tapAgentInfo(ndJsonStream(toAgent, fromAgent), (info) => (agentInfo = info));
+  const rawStream: Stream = fixSetModelMethod(
+    tapAgentInfo(ndJsonStream(toAgent, fromAgent), (info) => (agentInfo = info)),
+  );
 
   const updateCbs = new Set<(sessionId: string, u: SessionUpdate) => void>();
   const terminalCreatedCbs = new Set<(terminalId: string, command: string, args: string[]) => void>();
@@ -358,11 +363,27 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
     },
   });
 
+  // Any agent: servers in `mcpServers`, model via set_model.
+  const newPlainSession = async (params: NewSessionParams): Promise<{ sessionId: string }> => {
+    const offered = (params.mcpServers ?? []) as OfferedMcpServer[];
+    const servers = [...offered, ...(deps.sandboxTools ? [deps.sandboxTools.server] : [])];
+    try {
+      const res = await conn.newSession({ cwd: params.cwd, mcpServers: servers as never });
+      if (params.model) await conn.setSessionModel({ sessionId: res.sessionId, modelId: params.model });
+      return { sessionId: res.sessionId };
+    } catch (e) {
+      stopping = true;
+      await closeChild(child);
+      throw e;
+    }
+  };
+
   return {
     async initialize(_params) {
       return { protocolVersion: 1 };
     },
     async newSession(params) {
+      if (deps.flavor === "plain") return newPlainSession(params);
       const offered = (params.mcpServers ?? []) as OfferedMcpServer[];
       const allowed = [...offered, ...(deps.sandboxTools ? [deps.sandboxTools.server] : [])];
       const res = await conn.newSession({
