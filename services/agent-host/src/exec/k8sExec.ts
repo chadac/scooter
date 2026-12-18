@@ -19,7 +19,8 @@ import WebSocket from "ws";
 
 import type { ExecRequest, ExecResult, SandboxRef } from "../types.js";
 import type { SandboxApiClient } from "./sandboxExec.js";
-import { describeSandboxDisruption } from "./podDisruption.js";
+import { describeSandboxDisruption, describeSandboxDown } from "./podDisruption.js";
+import { CGROUP_ROOT, OOM_NOTE_HEAD, OOM_NOTE_SH, oomKillsFn, oomLimitFn } from "./oomKills.js";
 import { podWaitStatus, setPodWaitStatus } from "./podReadiness.js";
 import { diagnosePodWait } from "./podDiagnosis.js";
 
@@ -79,6 +80,9 @@ export class K8sExecError extends Error {
 
 /** Backoff between opens; a failed open never ran its command. */
 const OPEN_RETRY_DELAYS_MS = [250, 1_000];
+
+/** One-second pod reads while waiting for kubelet to record a kill. */
+const DISRUPTION_POLLS = 10;
 
 /** TCP+TLS connect deadline; the kernel default is ~130s. */
 const CONNECT_TIMEOUT_MS = 5_000;
@@ -597,11 +601,13 @@ export function createK8sSandboxApiClient(
             });
             const result = { stdout: out.text(), stderr: err.text(), exitCode: exit_code };
             // Only a kill, or a close with no status, can mean the sandbox died.
-            if (signal?.aborted || (status && exit_code !== 137 && exit_code !== 143)) {
+            // The wrapper already named an in-sandbox OOM kill.
+            const named = result.stderr.includes(OOM_NOTE_HEAD);
+            if (signal?.aborted || named || (status && exit_code !== 137 && exit_code !== 143)) {
               resolve(result);
               return;
             }
-            void explainDisruption(new Date(startedAt)).then((note) => {
+            void explainDisruption(new Date(startedAt), true).then((note) => {
               if (!note) return resolve(result);
               const sep = result.stderr && !result.stderr.endsWith("\n") ? "\n" : "";
               resolve({
@@ -615,7 +621,7 @@ export function createK8sSandboxApiClient(
             settle();
             const err = toExecError(e, lastClose);
             log.errorWith("ws error", err, { status: err.status ?? null, ws_close: lastClose ?? null });
-            void withDisruptionNote(err, new Date(startedAt)).then(reject);
+            void withDisruptionNote(err, new Date(startedAt), true).then(reject);
           });
         })
         .catch((e: unknown) => {
@@ -625,15 +631,15 @@ export function createK8sSandboxApiClient(
           // 404: pod deleted; the disruption note tells the caller.
           if (err.httpStatus === 404) log.info("exec() rejected: pod gone", { ...fields, pod_name: podName });
           else log.errorWith("exec() rejected", err, fields);
-          void withDisruptionNote(err, new Date(startedAt)).then(reject);
+          void withDisruptionNote(err, new Date(startedAt), false).then(reject);
         });
     });
 
-  /** Why the sandbox died under a command started at `since`, if it did. */
-  const explainDisruption = async (since: Date): Promise<string | undefined> => {
+  /** Why the sandbox died under a command started at `since`, or is down, if it did. */
+  const explainDisruption = async (since: Date, opened: boolean): Promise<string | undefined> => {
     const core = (opts.kubeConfig ?? defaultKubeConfig()).makeApiClient(CoreV1Api);
-    // Kubelet records the termination a moment after the stream drops.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    // Kubelet can take seconds to record a kill; a failed open finds it settled.
+    for (let attempt = 0; attempt < (opened ? DISRUPTION_POLLS : 3); attempt++) {
       if (attempt > 0) await new Promise((r) => setTimeout(r, 1_000));
       let pod: V1Pod | undefined;
       try {
@@ -644,7 +650,7 @@ export function createK8sSandboxApiClient(
           return undefined;
         }
       }
-      const note = describeSandboxDisruption(pod, container, since);
+      const note = describeSandboxDisruption(pod, container, since) ?? (opened ? undefined : describeSandboxDown(pod, container));
       if (note) {
         log.info("sandbox disrupted under a command", { namespace: ref.namespace, pod_name: podName, note });
         return note;
@@ -653,8 +659,8 @@ export function createK8sSandboxApiClient(
     return undefined;
   };
 
-  const withDisruptionNote = async (err: K8sExecError, since: Date): Promise<K8sExecError> => {
-    const note = await explainDisruption(since);
+  const withDisruptionNote = async (err: K8sExecError, since: Date, opened: boolean): Promise<K8sExecError> => {
+    const note = await explainDisruption(since, opened);
     return note ? new K8sExecError(`${err.message}. ${note}`, err.status, err.wsClose, { cause: err.cause }) : err;
   };
 
@@ -710,8 +716,8 @@ function commandLine(req: ExecRequest): string {
   return `${cd}${inner}`;
 }
 
-/** argv running `req` under coreutils `timeout`, its processes tagged with `tag`. */
-export function wrapCommand(req: ExecRequest, tag: string): string[] {
+/** argv running `req` under `timeout`, tagged with `tag`, flagging OOM kills. */
+export function wrapCommand(req: ExecRequest, tag: string, cgroupRoot = CGROUP_ROOT): string[] {
   const env = Object.entries(req.env ?? {}).map(([k, v]) => `${k}=${shellQuote(v)}`);
   const envPrefix = env.length ? `env ${env.join(" ")} ` : "";
   const secs = req.timeoutMs && req.timeoutMs > 0 ? Math.ceil(req.timeoutMs / 1000) + POD_DEADLINE_GRACE_S : 0;
@@ -720,9 +726,12 @@ export function wrapCommand(req: ExecRequest, tag: string): string[] {
   return [
     "sh",
     "-c",
-    // timeout leads its own process group and forwards TERM to it.
-    `command -v timeout >/dev/null 2>&1 && exec ${envPrefix}timeout -k ${KILL_AFTER_S} ${secs} ${run}; ` +
-      `exec ${envPrefix}${run}`,
+    `${oomKillsFn(cgroupRoot)}; ${oomLimitFn(cgroupRoot)}; o=$(oomk); ` +
+      // timeout leads its own process group and forwards TERM to it.
+      `if command -v timeout >/dev/null 2>&1; then ${envPrefix}timeout -k ${KILL_AFTER_S} ${secs} ${run}; ` +
+      `else ${envPrefix}${run}; fi; rc=$?; ` +
+      // A kernel OOM kill otherwise reads as a bare "Killed".
+      `[ "$(oomk)" -gt "\${o:-0}" ] 2>/dev/null && { ${OOM_NOTE_SH}; }; exit $rc`,
   ];
 }
 

@@ -77,6 +77,7 @@ import { createSandboxExecBackend, connectSandbox } from "./exec/sandboxExec.js"
 import { bumpSandboxEpoch, createEpochConnector, sandboxEpoch } from "./exec/deferredConnect.js";
 import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
+import { oomKillNote } from "./exec/oomKills.js";
 import { resolvePodTarget, sandboxPodReady, waitForSandboxPod } from "./exec/k8sExec.js";
 import { createWake, createWebServiceProxy } from "./proxy/webServiceProxy.js";
 import { createAcpSocket } from "./acp/conversationSocket.js";
@@ -2506,6 +2507,7 @@ export async function main(
               : `Background job \`${st.jobId}\` (${st.command}) finished with exit code ${st.exitCode}.`;
             const text =
               `${headline}\n` +
+              (st.oomKilled ? `${oomKillNote(st.memoryLimit)}\n` : "") +
               (tail ? `Recent output:\n${tail}${more}\n\n` : "") +
               `React to this result if it's relevant to your task; otherwise acknowledge briefly.`;
             await sessions

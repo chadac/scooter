@@ -3,6 +3,8 @@
 import type { V1Pod } from "@kubernetes/client-node";
 
 const KEPT = "Every running process was killed; files under /workspace were kept.";
+const SCALE_UP =
+  "This is not a flaky failure: raise memory with set_sandbox_resources, then restart_sandbox, or use less.";
 
 // DisruptionTarget condition reasons, in words an agent can act on.
 const DISRUPTION_REASONS: Record<string, string> = {
@@ -30,14 +32,29 @@ export function describeSandboxDisruption(pod: V1Pod | undefined, container: str
   // finishedAt has second precision, so allow a little clock skew.
   if (!term?.finishedAt || new Date(term.finishedAt).getTime() < since.getTime() - 2_000) return undefined;
   if (term.reason === "OOMKilled") {
-    const limit = pod.spec?.containers?.find((c) => c.name === container)?.resources?.limits?.memory;
     return (
-      `The sandbox ran out of memory${limit ? ` (limit ${limit})` : ""}: the kernel OOM-killed the whole sandbox ` +
-      `container and it restarted. ${KEPT} Use less memory, or raise the limit with set_sandbox_resources.`
+      `OUT OF MEMORY: the sandbox ran out of memory${limitOf(pod, container)}: the kernel OOM-killed the whole ` +
+      `sandbox container and it restarted. ${KEPT} ${SCALE_UP}`
     );
   }
   return (
     `The sandbox container restarted (reason ${term.reason ?? "unknown"}, exit code ${term.exitCode}), ` +
     `most likely a node or container-runtime restart rather than your command. ${KEPT}`
   );
+}
+
+/** Why the sandbox container is down right now, when an OOM kill took it; else undefined. */
+export function describeSandboxDown(pod: V1Pod | undefined, container: string): string | undefined {
+  const status = pod?.status?.containerStatuses?.find((c) => c.name === container);
+  const term = status?.lastState?.terminated;
+  if (!status || status.state?.running || term?.reason !== "OOMKilled") return undefined;
+  return (
+    `OUT OF MEMORY: the sandbox is restarting because the kernel OOM-killed it${limitOf(pod, container)}` +
+    `${term.finishedAt ? ` at ${new Date(term.finishedAt).toISOString()}` : ""}. ${KEPT} ${SCALE_UP}`
+  );
+}
+
+function limitOf(pod: V1Pod | undefined, container: string): string {
+  const limit = pod?.spec?.containers?.find((c) => c.name === container)?.resources?.limits?.memory;
+  return limit ? ` (limit ${limit})` : "";
 }

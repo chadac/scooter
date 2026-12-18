@@ -47,6 +47,7 @@ import { handleViewImage, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./image
 import { handleShowVideo, type VideoToolsWiring } from "./videoTools.js";
 import { bearerFrom, mintConvToken, verifyConvToken } from "../auth/convToken.js";
 import { logger } from "../log.js";
+import { oomKillNote } from "../exec/oomKills.js";
 
 const log = logger("mcp-endpoint");
 
@@ -103,7 +104,8 @@ export async function handleCheckBackground(
       : `Job \`${jobId}\` EXITED with code ${st.exitCode}: ${st.command}`;
   // Agent saw the result; skip its completion notice.
   if (st.state === "exited") await jobs.markNotified(conversationId, jobId).catch(() => {});
-  return { content: [{ type: "text", text: `${header}\n\n${st.output}${pagingHint(st)}` }] };
+  const oom = st.oomKilled ? `\n${oomKillNote(st.memoryLimit)}` : "";
+  return { content: [{ type: "text", text: `${header}${oom}\n\n${st.output}${pagingHint(st)}` }] };
 }
 
 /** Window position in the log, plus how to page. */

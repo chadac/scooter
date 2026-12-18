@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import type { V1Pod } from "@kubernetes/client-node";
 
-import { describeSandboxDisruption } from "../../src/exec/podDisruption.js";
+import { describeSandboxDisruption, describeSandboxDown } from "../../src/exec/podDisruption.js";
 
 const since = new Date("2026-11-02T05:00:00Z");
 
@@ -35,7 +35,7 @@ describe("describeSandboxDisruption", () => {
       since,
     );
     expect(note).toContain("ran out of memory (limit 4Gi)");
-    expect(note).toContain("set_sandbox_resources");
+    expect(note).toContain("set_sandbox_resources, then restart_sandbox");
   });
 
   it("reports a non-OOM container restart with its reason", () => {
@@ -71,5 +71,31 @@ describe("describeSandboxDisruption", () => {
 
   it("explains a deleted pod", () => {
     expect(describeSandboxDisruption(undefined, "sandbox", since)).toContain("sandbox pod was deleted");
+  });
+});
+
+describe("describeSandboxDown", () => {
+  const oom = { reason: "OOMKilled", exitCode: 137, finishedAt: new Date("2026-11-02T04:59:00Z") };
+  const withState = (p: V1Pod, state: NonNullable<V1Pod["status"]>["containerStatuses"] extends (infer S)[] | undefined ? S["state"] : never) => {
+    p.status!.containerStatuses![0]!.state = state;
+    return p;
+  };
+
+  it("names an earlier OOM kill while the container is still restarting", () => {
+    const p = withState(pod({ terminated: oom }), { waiting: { reason: "CrashLoopBackOff" } });
+    const note = describeSandboxDown(p, "sandbox");
+    expect(note).toContain("OUT OF MEMORY");
+    expect(note).toContain("OOM-killed it (limit 4Gi) at 2026-11-02T04:59:00.000Z");
+    expect(note).toContain("restart_sandbox");
+  });
+
+  it("is silent once the container runs again", () => {
+    const p = withState(pod({ terminated: oom }), { running: { startedAt: new Date("2026-11-02T04:59:05Z") } });
+    expect(describeSandboxDown(p, "sandbox")).toBeUndefined();
+  });
+
+  it("is silent when the last restart was not an OOM kill", () => {
+    const p = withState(pod({ terminated: { ...oom, reason: "Error" } }), { waiting: { reason: "CrashLoopBackOff" } });
+    expect(describeSandboxDown(p, "sandbox")).toBeUndefined();
   });
 });

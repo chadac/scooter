@@ -9,6 +9,7 @@
 
 import type { SandboxApiClient } from "../exec/sandboxExec.js";
 import type { SessionId } from "../types.js";
+import { CGROUP_ROOT, oomKillsFn, oomLimitFn } from "../exec/oomKills.js";
 
 /** A background job's persisted registry entry. */
 export interface JobRecord {
@@ -33,6 +34,10 @@ export interface JobStatus {
   /** The job's process is gone with no status file (killed before it could record an exit), so the
    *  exit code is a guess and the log stops wherever the process was. */
   died?: boolean;
+  /** The kernel OOM-killed a sandbox process while the job ran. */
+  oomKilled?: boolean;
+  /** The sandbox memory limit, e.g. "4096Mi"; set only with oomKilled. */
+  memoryLimit?: string;
   /** Cleaned log window, at most maxOutputBytes. */
   output: string;
   /** True when `output` is not the whole log. */
@@ -99,6 +104,8 @@ export interface JobManagerDeps {
   registry: JobRegistry;
   /** The in-pod jobs dir (on the workspace PVC). Default JOBS_DIR. */
   jobsDir?: string;
+  /** The sandbox cgroup mount read for OOM kills; default CGROUP_ROOT. */
+  cgroupRoot?: string;
   /** Default bytes check() returns. */
   maxOutputBytes?: number;
   /** How long after a job exits its on-disk files are kept; default 10 min. */
@@ -124,6 +131,7 @@ function shSingleQuote(s: string): string {
 
 export function createJobManager(deps: JobManagerDeps): JobManager {
   const jobsDir = deps.jobsDir ?? JOBS_DIR;
+  const cgroupRoot = deps.cgroupRoot ?? CGROUP_ROOT;
   const maxOutput = deps.maxOutputBytes ?? DEFAULT_MAX_OUTPUT;
   const cleanupTtlMs = deps.cleanupTtlMs ?? DEFAULT_CLEANUP_TTL;
   const now = deps.now ?? Date.now;
@@ -145,7 +153,9 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
       const script =
         `mkdir -p ${d} && ` +
         `printf %s ${shSingleQuote(command)} > ${d}/cmd; ` +
-        `setsid sh -c ${shSingleQuote(`${command}; printf %s "$?" > ${d}/status`)} ` +
+        `setsid sh -c ${shSingleQuote(
+          `${oomKillsFn(cgroupRoot)}; oomk > ${d}/oom0; ${command}\nrc=$?; oomk > ${d}/oom1; printf %s "$rc" > ${d}/status`,
+        )} ` +
         `> ${d}/log 2>&1 < /dev/null & ` +
         `printf %s "$!" > ${d}/pid`;
       const res = await client.execute({ command: "sh", args: ["-c", script] });
@@ -167,11 +177,16 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
       // "unknown".
       const probe =
         `if [ ! -d ${d} ]; then echo __MISSING__; exit 0; fi; ` +
-        `echo __STATUS__; [ -f ${d}/status ] && cat ${d}/status; echo; ` +
         // `status` is written by the job's own shell on exit, so a process killed before that
         // leaves no status file and needs a liveness probe.
-        `echo __ALIVE__; if [ -f ${d}/pid ] && [ -d /proc/$(cat ${d}/pid) ]; then echo y; else echo n; fi; ` +
+        // Probed before status, so a job exiting mid-probe reads exited.
+        `if [ -f ${d}/pid ] && [ -d /proc/$(cat ${d}/pid) ]; then a=y; else a=n; fi; ` +
+        `echo __STATUS__; [ -f ${d}/status ] && cat ${d}/status; echo; ` +
+        `echo __ALIVE__; echo $a; ` +
         `echo __SIZE__; wc -c < ${d}/log 2>/dev/null || echo 0; ` +
+        // A died job wrote no oom1, so compare against the live count.
+        `echo __OOM__; ${oomKillsFn(cgroupRoot)}; ${oomLimitFn(cgroupRoot)}; echo "$(cat ${d}/oom0 2>/dev/null)"; ` +
+        `echo "$(cat ${d}/oom1 2>/dev/null || oomk)"; echo "$(oommax)"; ` +
         `echo __LOG__; ${read} 2>/dev/null || true`;
       const res = await client.execute({ command: "sh", args: ["-c", probe] });
       const out = res.stdout ?? "";
@@ -180,7 +195,7 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
       }
       const statusRaw = section(out, "__STATUS__", "__ALIVE__").trim();
       const aliveRaw = section(out, "__ALIVE__", "__SIZE__").trim();
-      const sizeRaw = section(out, "__SIZE__", "__LOG__").trim();
+      const sizeRaw = section(out, "__SIZE__", "__OOM__").trim();
       let log = section(out, "__LOG__", null);
       const size = Number.parseInt(sizeRaw, 10) || 0;
       const readFrom = offset ?? Math.max(0, size - n);
@@ -198,6 +213,8 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
       // No status file and no process means the job died; only a negative liveness answer (`n`)
       // counts, since an unreadable /proc must not be read as death.
       const died = !exited && aliveRaw === "n";
+      const [oom0 = "", oom1 = "", memLimit = ""] = section(out, "__OOM__", "__LOG__").split("\n").map((s) => s.trim());
+      const oomKilled = (exited || died) && oom0 !== "" && oom1 !== "" && Number(oom1) > Number(oom0);
       return {
         jobId,
         command,
@@ -205,6 +222,8 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
         // 137 (128+SIGKILL) is the closest honest code for a killed job.
         exitCode: exited ? Number.parseInt(statusRaw, 10) : died ? 137 : undefined,
         died: died || undefined,
+        oomKilled: oomKilled || undefined,
+        memoryLimit: oomKilled ? memLimit || undefined : undefined,
         output: cleanOutput(log),
         truncated: start > 0 || end < size,
         size,

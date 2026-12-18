@@ -78,7 +78,8 @@ Estimate the peak, then size for it:
 - **GPU work** — request whole GPUs via `limitGpu` / `requestGpu` (they render on
   both sides automatically; k8s requires request == limit for GPUs).
 
-If you already got **`Killed` / an OOM** on a task, that's the signal your memory
+If you already got **`Killed` / an OOM** on a task (tool results flag it with an
+`OUT OF MEMORY:` note), that's the signal your memory
 cap was too low: raise `memory`, `restart_sandbox`, retry — don't just re-run at the same size.
 
 ## When to scale DOWN
