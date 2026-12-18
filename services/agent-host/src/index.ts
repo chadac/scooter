@@ -78,7 +78,7 @@ import { bumpSandboxEpoch, createEpochConnector, sandboxEpoch } from "./exec/def
 import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
 import { oomKillNote } from "./exec/oomKills.js";
-import { resolvePodTarget, sandboxPodReady, waitForSandboxPod } from "./exec/k8sExec.js";
+import { resolvePodTarget, sandboxContainerOomSince, sandboxPodReady, waitForSandboxPod } from "./exec/k8sExec.js";
 import { createWake, createWebServiceProxy } from "./proxy/webServiceProxy.js";
 import { createAcpSocket } from "./acp/conversationSocket.js";
 import { sandboxOriginsFromEnv } from "./proxy/sandboxOrigin.js";
@@ -1400,6 +1400,7 @@ export async function main(
     ? createJobManager({
         client: sandboxClientFor,
         registry: jobRegistry!,
+        containerOom: async (id, since) => sandboxContainerOomSince(sessions.get(id)!.sandbox, since),
         cleanupTtlMs: Number(process.env.BACKGROUND_JOB_TTL_MS ?? 10 * 60 * 1000),
       })
     : undefined;

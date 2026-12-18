@@ -27,10 +27,8 @@ export function describeSandboxDisruption(pod: V1Pod | undefined, container: str
       "it is being deleted (Scooter stopped the sandbox, or a node drain)";
     return `The sandbox pod was shut down because ${why}. ${KEPT}`;
   }
-  const status = pod.status?.containerStatuses?.find((c) => c.name === container);
-  const term = status?.lastState?.terminated;
-  // finishedAt has second precision, so allow a little clock skew.
-  if (!term?.finishedAt || new Date(term.finishedAt).getTime() < since.getTime() - 2_000) return undefined;
+  const term = terminatedSince(pod, container, since);
+  if (!term) return undefined;
   if (term.reason === "OOMKilled") {
     return (
       `OUT OF MEMORY: the sandbox ran out of memory${limitOf(pod, container)}: the kernel OOM-killed the whole ` +
@@ -41,6 +39,12 @@ export function describeSandboxDisruption(pod: V1Pod | undefined, container: str
     `The sandbox container restarted (reason ${term.reason ?? "unknown"}, exit code ${term.exitCode}), ` +
     `most likely a node or container-runtime restart rather than your command. ${KEPT}`
   );
+}
+
+/** Container's memory limit if OOM-killed since `since`, else null. */
+export function sandboxOomKilledSince(pod: V1Pod | undefined, container: string, since: Date): { limit?: string } | null {
+  if (terminatedSince(pod, container, since)?.reason !== "OOMKilled") return null;
+  return { limit: memoryLimit(pod, container) };
 }
 
 /** Why the sandbox container is down right now, when an OOM kill took it; else undefined. */
@@ -54,7 +58,19 @@ export function describeSandboxDown(pod: V1Pod | undefined, container: string): 
   );
 }
 
+/** The container's last termination, if it ended at or after `since`. */
+function terminatedSince(pod: V1Pod | undefined, container: string, since: Date) {
+  const term = pod?.status?.containerStatuses?.find((c) => c.name === container)?.lastState?.terminated;
+  // finishedAt has second precision, so allow a little clock skew.
+  if (!term?.finishedAt || new Date(term.finishedAt).getTime() < since.getTime() - 2_000) return undefined;
+  return term;
+}
+
+function memoryLimit(pod: V1Pod | undefined, container: string): string | undefined {
+  return pod?.spec?.containers?.find((c) => c.name === container)?.resources?.limits?.memory;
+}
+
 function limitOf(pod: V1Pod | undefined, container: string): string {
-  const limit = pod?.spec?.containers?.find((c) => c.name === container)?.resources?.limits?.memory;
+  const limit = memoryLimit(pod, container);
   return limit ? ` (limit ${limit})` : "";
 }

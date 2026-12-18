@@ -106,6 +106,8 @@ export interface JobManagerDeps {
   jobsDir?: string;
   /** The sandbox cgroup mount read for OOM kills; default CGROUP_ROOT. */
   cgroupRoot?: string;
+  /** Container OOM-killed since `since`? Its memory limit, else null. */
+  containerOom?: (id: SessionId, since: Date) => Promise<{ limit?: string } | null>;
   /** Default bytes check() returns. */
   maxOutputBytes?: number;
   /** How long after a job exits its on-disk files are kept; default 10 min. */
@@ -172,7 +174,8 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
       const offset = opts?.offset == null ? undefined : Math.max(0, Math.floor(opts.offset));
       const read = offset == null ? `tail -c ${n} ${d}/log` : `tail -c +${offset + 1} ${d}/log | head -c ${n}`;
       const client = await clientFor(id);
-      const command = (await deps.registry.listJobs(id)).find((j) => j.jobId === jobId)?.command ?? "";
+      const rec = (await deps.registry.listJobs(id)).find((j) => j.jobId === jobId);
+      const command = rec?.command ?? "";
       // One exec reads the status file, liveness, log size and log tail; an absent job dir reads as
       // "unknown".
       const probe =
@@ -214,7 +217,16 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
       // counts, since an unreadable /proc must not be read as death.
       const died = !exited && aliveRaw === "n";
       const [oom0 = "", oom1 = "", memLimit = ""] = section(out, "__OOM__", "__LOG__").split("\n").map((s) => s.trim());
-      const oomKilled = (exited || died) && oom0 !== "" && oom1 !== "" && Number(oom1) > Number(oom0);
+      let oomKilled = (exited || died) && oom0 !== "" && oom1 !== "" && Number(oom1) > Number(oom0);
+      let limit = memLimit;
+      // A container OOM kill resets the counter, so ask the pod.
+      if (died && !oomKilled && rec && deps.containerOom) {
+        const oom = await deps.containerOom(id, new Date(rec.startedAt)).catch(() => null);
+        if (oom) {
+          oomKilled = true;
+          limit = oom.limit ?? memLimit;
+        }
+      }
       return {
         jobId,
         command,
@@ -223,7 +235,7 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
         exitCode: exited ? Number.parseInt(statusRaw, 10) : died ? 137 : undefined,
         died: died || undefined,
         oomKilled: oomKilled || undefined,
-        memoryLimit: oomKilled ? memLimit || undefined : undefined,
+        memoryLimit: oomKilled ? limit || undefined : undefined,
         output: cleanOutput(log),
         truncated: start > 0 || end < size,
         size,
