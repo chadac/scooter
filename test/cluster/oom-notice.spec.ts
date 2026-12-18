@@ -84,6 +84,9 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
     const ref = { name: POD, namespace: NS };
     cgroupRoot = (await createK8sSandboxApiClient(ref, { podName: POD }).execute(sh(OWN_CGROUP))).stdout.trim();
     client = createK8sSandboxApiClient(ref, { podName: POD, cgroupRoot });
+    // Production sandboxes cannot swap; a swapping hog grows slowly under node pressure.
+    const swap = await client.execute(sh(`echo 0 > ${cgroupRoot}/memory.swap.max; cat ${cgroupRoot}/memory.swap.max`));
+    expect(swap.stdout.trim()).toBe("0");
   }, 240_000);
 
   afterAll(async () => {
@@ -108,6 +111,13 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
   it("names an OOM kill of one process, keeping exit 137 and the container up", async () => {
     await oomGroup(0);
     const r = await seen(client.execute({ ...sh(HOG), timeoutMs: 120_000 }));
+    if (!r.text.includes(OOM_NOTE_HEAD)) {
+      // Names whatever killed the hog when the note is missing.
+      const d = await client.execute(
+        sh(`cat ${cgroupRoot}/memory.events ${cgroupRoot}/memory.swap.max; journalctl -n 40 --no-pager; dmesg | tail -20`),
+      );
+      console.log(`no OOM note (exit ${r.exitCode}); diagnostics:\n${d.stdout}${d.stderr}`);
+    }
     expect(r.text, `exit ${r.exitCode}`).toContain(OOM_NOTE_HEAD);
     expect(r.text).toContain(`(${LIMIT})`);
     expect(r.exitCode).toBe(137);
