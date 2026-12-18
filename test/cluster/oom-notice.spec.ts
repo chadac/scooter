@@ -90,15 +90,25 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
     await cluster?.deletePod(POD, NS).catch(() => {});
   });
 
+  // Sets oom.group from the exec's leaf cgroup up to the limit; any 1 widens the kill.
   const oomGroup = async (on: 0 | 1) => {
-    const r = await client.execute(sh(`echo ${on} > ${cgroupRoot}/memory.oom.group && cat ${cgroupRoot}/memory.oom.group`));
-    expect(r.stdout.trim()).toBe(String(on));
+    const r = await client.execute(
+      sh(
+        `d=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup); while :; do ` +
+          `[ -w "$d/memory.oom.group" ] && echo ${on} > "$d/memory.oom.group"; ` +
+          `echo "$d=$(cat "$d/memory.oom.group" 2>/dev/null)"; ` +
+          `[ "$d" = ${cgroupRoot} ] || [ "$d" = /sys/fs/cgroup ] && break; d=\${d%/*}; done`,
+      ),
+    );
+    const groups = r.stdout.trim().split("\n");
+    expect(groups.at(-1)).toBe(`${cgroupRoot}=${on}`);
+    if (on === 0) expect(groups.filter((g) => g.endsWith("=1"))).toEqual([]);
   };
 
   it("names an OOM kill of one process, keeping exit 137 and the container up", async () => {
     await oomGroup(0);
     const r = await seen(client.execute({ ...sh(HOG), timeoutMs: 120_000 }));
-    expect(r.text).toContain(OOM_NOTE_HEAD);
+    expect(r.text, `exit ${r.exitCode}`).toContain(OOM_NOTE_HEAD);
     expect(r.text).toContain(`(${LIMIT})`);
     expect(r.exitCode).toBe(137);
     const after = await client.execute(sh("echo alive"));
