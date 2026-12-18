@@ -84,6 +84,17 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
     const ref = { name: POD, namespace: NS };
     cgroupRoot = (await createK8sSandboxApiClient(ref, { podName: POD }).execute(sh(OWN_CGROUP))).stdout.trim();
     client = createK8sSandboxApiClient(ref, { podName: POD, cgroupRoot });
+    // Outside init.scope, systemd's OOMPolicy=stop SIGTERMs the wrapper before its note.
+    const unit = await client.execute(
+      sh(
+        `u=$(sed -n 's|^0::.*/||p' /proc/self/cgroup); case $u in ` +
+          `*.scope) s=Scope;; *.service) s=Service;; *) echo "$u"; exit 0;; esac; ` +
+          `[ "$u" = init.scope ] || { mkdir -p /run/systemd/system/$u.d && ` +
+          `printf '[%s]\\nOOMPolicy=continue\\n' $s > /run/systemd/system/$u.d/oom.conf && systemctl daemon-reload; }; ` +
+          `echo "$u $(systemctl show "$u" -p OOMPolicy --value)"`,
+      ),
+    );
+    console.log(`exec cgroup unit: ${unit.stdout.trim()} (root ${cgroupRoot})`);
   }, 240_000);
 
   afterAll(async () => {
