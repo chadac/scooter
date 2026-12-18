@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import type { V1Pod } from "@kubernetes/client-node";
 
-import { describeSandboxDisruption, describeSandboxDown } from "../../src/exec/podDisruption.js";
+import { describeSandboxDisruption, describeSandboxDown, sandboxOomKilledSince } from "../../src/exec/podDisruption.js";
 
 const since = new Date("2026-11-02T05:00:00Z");
 
@@ -97,5 +97,23 @@ describe("describeSandboxDown", () => {
   it("is silent when the last restart was not an OOM kill", () => {
     const p = withState(pod({ terminated: { ...oom, reason: "Error" } }), { waiting: { reason: "CrashLoopBackOff" } });
     expect(describeSandboxDown(p, "sandbox")).toBeUndefined();
+  });
+});
+
+describe("sandboxOomKilledSince", () => {
+  const oomAt = (finishedAt: string) => pod({ terminated: { reason: "OOMKilled", exitCode: 137, finishedAt: new Date(finishedAt) } });
+
+  it("returns the memory limit for an OOM kill after `since`", () => {
+    expect(sandboxOomKilledSince(oomAt("2026-11-02T05:00:30Z"), "sandbox", since)).toEqual({ limit: "4Gi" });
+  });
+
+  it("ignores an OOM kill before `since`", () => {
+    expect(sandboxOomKilledSince(oomAt("2026-11-02T04:00:00Z"), "sandbox", since)).toBeNull();
+  });
+
+  it("ignores a restart for another reason", () => {
+    const p = pod({ terminated: { reason: "Error", exitCode: 1, finishedAt: new Date("2026-11-02T05:00:30Z") } });
+    expect(sandboxOomKilledSince(p, "sandbox", since)).toBeNull();
+    expect(sandboxOomKilledSince(pod(), "sandbox", since)).toBeNull();
   });
 });

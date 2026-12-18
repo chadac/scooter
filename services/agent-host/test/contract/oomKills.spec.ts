@@ -1,7 +1,7 @@
 /** An OOM kill inside the sandbox is named as such, not left as a bare "Killed". */
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { wrapCommand } from "../../src/exec/k8sExec.js";
 import { createLocalSandboxApiClient } from "../../src/exec/localExec.js";
 import { oomKillNote } from "../../src/exec/oomKills.js";
-import { createJobManager, type JobRecord } from "../../src/session/jobManager.js";
+import { createJobManager, type JobManagerDeps, type JobRecord } from "../../src/session/jobManager.js";
 
 const SH = spawnSync("sh", ["-c", "command -v sh"], { encoding: "utf8" }).stdout.trim();
 
@@ -58,8 +58,9 @@ describe("OOM kill notes", () => {
 
   describe("background jobs", () => {
     const jobs = new Map<string, JobRecord>();
-    const manager = () =>
+    const manager = (containerOom?: JobManagerDeps["containerOom"]) =>
       createJobManager({
+        containerOom,
         client: () => createLocalSandboxApiClient(),
         registry: {
           async saveJob(_id, job) {
@@ -91,6 +92,36 @@ describe("OOM kill notes", () => {
       expect(st.exitCode).toBe(137);
       expect(st.oomKilled).toBe(true);
       expect(st.memoryLimit).toBe("4096Mi");
+    });
+
+    // Simulates a container OOM kill: the job dies, the counter resets.
+    const containerKill = async (m: ReturnType<typeof manager>) => {
+      cgroup(root, 5);
+      await m.start("conv-1", "sleep 10");
+      const pid = Number(readFileSync(join(root, "jobs", "job-oom", "pid"), "utf8"));
+      process.kill(pid, "SIGKILL");
+      spawnSync("pkill", ["-KILL", "-s", String(pid)]);
+      cgroup(root, 0);
+      return exited(m);
+    };
+
+    it("flags a died job when the sandbox container was OOM-killed after it started", async () => {
+      const asked: Date[] = [];
+      const m = manager(async (_id, since) => {
+        asked.push(since);
+        return { limit: "4Gi" };
+      });
+      const st = await containerKill(m);
+      expect(st.died).toBe(true);
+      expect(st.oomKilled).toBe(true);
+      expect(st.memoryLimit).toBe("4Gi");
+      expect(asked.at(-1)?.getTime()).toBe(jobs.get("job-oom")?.startedAt);
+    });
+
+    it("leaves a died job unflagged when the container was not OOM-killed", async () => {
+      const st = await containerKill(manager(async () => null));
+      expect(st.died).toBe(true);
+      expect(st.oomKilled).toBeUndefined();
     });
 
     it("leaves a clean job unflagged", async () => {

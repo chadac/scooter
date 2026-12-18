@@ -19,7 +19,7 @@ import WebSocket from "ws";
 
 import type { ExecRequest, ExecResult, SandboxRef } from "../types.js";
 import type { SandboxApiClient } from "./sandboxExec.js";
-import { describeSandboxDisruption, describeSandboxDown } from "./podDisruption.js";
+import { describeSandboxDisruption, describeSandboxDown, sandboxOomKilledSince } from "./podDisruption.js";
 import { CGROUP_ROOT, OOM_NOTE_HEAD, OOM_NOTE_SH, oomKillsFn, oomLimitFn } from "./oomKills.js";
 import { podWaitStatus, setPodWaitStatus } from "./podReadiness.js";
 import { diagnosePodWait } from "./podDiagnosis.js";
@@ -214,6 +214,18 @@ export async function connectSandbox(
   // Sandbox, so ref.name is the pod name), which needs no `get/list pods` RBAC.
   const podName = opts.podName ?? (ref.podIP ? ref.name : await resolvePodName(kc, ref, opts.ensureRunning, opts.readyDeadlineMs));
   return createK8sSandboxApiClient(ref, { ...opts, kubeConfig: kc, podName });
+}
+
+/** Container's memory limit if OOM-killed since `since`, else null. */
+export async function sandboxContainerOomSince(
+  ref: SandboxRef,
+  since: Date,
+  opts: Pick<K8sExecOptions, "kubeConfig" | "container"> = {},
+): Promise<{ limit?: string } | null> {
+  const core = (opts.kubeConfig ?? defaultKubeConfig()).makeApiClient(CoreV1Api);
+  // The controller names the pod after the Sandbox.
+  const pod = await core.readNamespacedPod({ namespace: ref.namespace, name: ref.name });
+  return sandboxOomKilledSince(pod, opts.container ?? DEFAULT_CONTAINER, since);
 }
 
 /** The conversation pod's address for direct in-cluster HTTP/WS; `podIP` changes across suspend/resume, so re-resolve rather than cache it. */
