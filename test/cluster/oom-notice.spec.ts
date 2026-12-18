@@ -21,8 +21,9 @@ const NS = "agent-sandbox-oom-test";
 const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-sandbox-os:latest";
 const POD = "oom-boot";
 const LIMIT = "512Mi";
-// `tail` buffers the newline-free stream, so it grows past any limit.
-const HOG = "head -c 4G /dev/zero | tail";
+// `tail` buffers the newline-free stream, so it grows past any limit. CI gives every
+// process oom_score_adj -997, ranking daemons (-900) above it; production execs run at 1.
+const HOG = "echo 1 > /proc/self/oom_score_adj; head -c 4G /dev/zero | tail";
 
 // CI's privileged pod shares the node's cgroup namespace, unlike production's crun pods.
 const OWN_CGROUP =
