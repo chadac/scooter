@@ -1415,7 +1415,7 @@ let
      else [ ("shares-without-aws: broker.env.APPROVER_SERVICE_ACCOUNTS missing or empty"
              + " — the agent-host is not an approver, so the UI's cross-conversation"
              + " share listing 403s") ])
-    ++ (if builtins.match ".*:agent-host" snaApprover != null then [ ]
+    ++ (if builtins.elem "system:serviceaccount:agent-sandbox:agent-host" (nixpkgsLib.splitString "," snaApprover) then [ ]
         else [ "broker.env.APPROVER_SERVICE_ACCOUNTS does not name the agent-host: '${snaApprover}'" ]);
 
   # Every container carrying a `<prefix>DB_HOST` must also carry `<prefix>DB_SSLMODE`
