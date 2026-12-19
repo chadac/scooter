@@ -29,6 +29,7 @@ from scooter_contrib_jira.issue_keys import extract_issue_keys
 from scooter_webhooks_lib import policy
 from scooter_webhooks_lib.identity import resolve_owner
 from scooter_webhooks_lib.reply_workflow import reply_workflow
+from scooter_webhooks_lib.events import Event, publish_event
 from scooter_webhooks_lib.sender import Sender
 from scooter_webhooks_lib.tasks import spawn
 from .responses import GITLAB_API, get_own_username, post_gitlab_comment
@@ -432,19 +433,30 @@ async def _linked_conversation(res_id: str, web_url: str | None) -> str | None:
     return None if not conversation or is_pending(conversation) else conversation
 
 
-async def _forward_once(conversation: str, res_id: str, message: str, key: str, value: dict) -> None:
-    """Forward `message` unless `value` was already forwarded under `key`."""
+def _scopes(repo: str, branch: str | None = None) -> list[str]:
+    """The project and branch scopes of an event."""
+    return [f"gitlab:repo:{repo}"] + ([f"gitlab:branch:{repo}@{branch}"] if branch else [])
+
+
+async def _forward_once(
+    conversation: str, res_id: str, topic: str, title: str, body: str, key: str, value: dict,
+    *, repo: str, branch: str | None = None,
+) -> None:
+    """Publish the MR's event unless `key` already sent `value`."""
     if not await ConversationVars(conversation, "gitlab").claim(key, value):
         return
-    outcome = await deliver_message(conversation, message, source="gitlab")
+    await publish_event(Event(
+        source="gitlab", topic=topic, resource=f"gitlab:merge_request:{res_id}",
+        title=title, body=body, scopes=_scopes(repo, branch), linked=[conversation],
+        data={"repo": repo, **({"branch": branch} if branch else {}), **value},
+    ))
     logger.info(
-        "forwarded event to conversation",
+        "published event for conversation",
         extra={
             **_C,
             "conversation_id": conversation,
-            "outcome": outcome.value,
             "source": "gitlab",
-            "resource_type": "merge_request",
+            "topic": topic,
             "resource_id": res_id,
             "key": key.split(":", 1)[0],
         },
@@ -503,6 +515,14 @@ _MR_STATE_ACTIONS = {
     "unapproved": "is NO LONGER APPROVED",
 }
 
+_MR_STATE_TOPICS = {
+    "merge": "merged",
+    "close": "closed",
+    "reopen": "reopened",
+    "approved": "approved",
+    "unapproved": "unapproved",
+}
+
 _MR_STATE_HINTS = {
     "merge": "The branch is done: do not push more commits to it. Follow-up work needs a new branch off the updated `{target}`.",
     "close": "Stop work on this MR unless asked otherwise. Check the thread for why it was closed.",
@@ -531,15 +551,14 @@ async def _handle_mr_state(payload: dict) -> None:
     sha = mr.get("merge_commit_sha") or ""
     into = f" into `{target}`" if action == "merge" else ""
     commit = f" ({sha[:12]})" if action == "merge" and sha else ""
-    message = (
-        f"MR !{iid} in {repo} {_MR_STATE_ACTIONS[action]} by @{user}{into}{commit}.\n\n---\n\n"
-        + _MR_STATE_HINTS[action].format(target=target)
-        + (await _merge_note(payload.get("project", {}).get("id"), iid) if action == "approved" else "")
-    )
     # updated_at tells a repeated delivery from a second reopen or approval.
     await _forward_once(
-        conversation, res_id, message,
+        conversation, res_id, f"gitlab.mr.{_MR_STATE_TOPICS[action]}",
+        f"MR !{iid} in {repo} {_MR_STATE_ACTIONS[action]} by @{user}{into}{commit}",
+        _MR_STATE_HINTS[action].format(target=target)
+        + (await _merge_note(payload.get("project", {}).get("id"), iid) if action == "approved" else ""),
         f"mr_state:{res_id}", {"action": action, "at": mr.get("updated_at")},
+        repo=repo, branch=mr.get("target_branch"),
     )
 
 
@@ -572,6 +591,7 @@ async def _handle_pipeline(payload: dict) -> None:
         return
 
     repo = _extract_repo(payload)
+    await _publish_pipeline(repo, payload)
     mr = payload.get("merge_request") or {}
     if mr.get("iid"):
         iids, web_url = [mr["iid"]], mr.get("url")
@@ -589,12 +609,34 @@ async def _handle_pipeline(payload: dict) -> None:
         res_id = _resource_id(repo, "merge_request", iid)
         await _forward_pipeline(
             res_id, web_url, payload.get("project", {}).get("id"), iid, branch, pipeline_id, status, url, failed,
+            repo=repo, target=mr.get("target_branch"),
         )
+
+
+async def _publish_pipeline(repo: str, payload: dict) -> None:
+    """Any finished pipeline, for project and branch subscribers."""
+    pipeline = payload.get("object_attributes", {})
+    pipeline_id = pipeline.get("id") or 0
+    branch = pipeline.get("ref", "")
+    status = pipeline.get("status") or "unknown"
+    url = pipeline.get("url") or f"{payload.get('project', {}).get('web_url', '')}/-/pipelines/{pipeline_id}"
+    await publish_event(Event(
+        source="gitlab", topic="gitlab.ci.completed",
+        resource=f"gitlab:pipeline:{repo}/{pipeline_id}",
+        title=f"Pipeline #{pipeline_id} {status} on `{branch}` in {repo}",
+        body=f"Commit `{(pipeline.get('sha') or '')[:12]}`, triggered by {pipeline.get('source', 'unknown')}.\n\n{url}",
+        scopes=_scopes(repo, None if pipeline.get("tag") else branch),
+        data={
+            "repo": repo, "status": status, "branch": branch, "event": pipeline.get("source", ""),
+            "sha": pipeline.get("sha", ""), "url": url, "tag": bool(pipeline.get("tag")),
+        },
+        dedupe_key=f"gitlab:pipeline:{repo}/{pipeline_id}/{status}",
+    ))
 
 
 async def _forward_pipeline(
     res_id: str, web_url: str | None, project_id: int | None, iid: int, branch: str,
-    pipeline_id: int, status: str, url: str, failed: list[str],
+    pipeline_id: int, status: str, url: str, failed: list[str], *, repo: str, target: str | None = None,
 ) -> None:
     conversation = await _linked_conversation(res_id, web_url)
     if not conversation:
@@ -607,21 +649,27 @@ async def _forward_pipeline(
     if status == "success":
         if last.get("status") != "failed":
             return
-        message = (
-            f"CI is GREEN: pipeline #{pipeline_id} passes on `{branch}` (MR !{iid}).\n\n{url}\n\n---\n\n"
+        topic = "gitlab.ci.passed"
+        title = f"CI is GREEN: pipeline #{pipeline_id} passes on `{branch}` (MR !{iid})"
+        body = (
+            f"{url}\n\n---\n\n"
             "The previous pipeline failed, so this unblocks the MR. "
             "No action needed unless you were waiting to do something after CI."
             + await _merge_note(project_id, iid)
         )
     else:
         listed = "\n".join(f"- {j}" for j in failed) if failed else "- (job names unavailable)"
-        message = (
-            f"CI FAILED: pipeline #{pipeline_id} on `{branch}` (MR !{iid}).\n\n"
+        topic = "gitlab.ci.failed"
+        title = f"CI FAILED: pipeline #{pipeline_id} on `{branch}` (MR !{iid})"
+        body = (
             f"Failing jobs:\n{listed}\n\n{url}\n\n---\n\n"
             "Investigate before pushing again: read the failing job's log rather than "
             "guessing. If it is a known flake, say so explicitly rather than silently re-running."
         )
-    await _forward_once(conversation, res_id, message, key, {"id": pipeline_id, "status": status})
+    await _forward_once(
+        conversation, res_id, topic, title, body, key, {"id": pipeline_id, "status": status},
+        repo=repo, branch=target,
+    )
 
 
 async def _first_message_images(refs: list[AttachmentRef]) -> list[dict]:

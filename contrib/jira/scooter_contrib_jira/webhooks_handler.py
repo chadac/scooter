@@ -27,6 +27,7 @@ from scooter_webhooks_lib.agent_host_client import (
 )
 from .responses import _api_base, _headers, post_jira_comment
 from .senders import sender_of
+from scooter_webhooks_lib.events import Event, publish_event
 from scooter_webhooks_lib.sender import Sender
 from scooter_webhooks_lib.tasks import spawn
 
@@ -131,7 +132,10 @@ async def _dispatch(event_type: str, payload: dict) -> None:
         await _handle_comment(payload)
     elif event_type == "comment_updated":
         await _handle_comment(payload)
+    elif event_type == "jira:issue_created":
+        await _publish_issue_created(payload)
     elif event_type == "jira:issue_updated":
+        await _publish_transition(payload)
         await _handle_issue_updated(payload)
     else:
         logger.debug("ignoring event type", extra={**_C, "source": "jira", "event_type": event_type})
@@ -218,6 +222,67 @@ async def _handle_comment(payload: dict):
             conv_title=conv_title, sender=sender, refs=refs,
         )
     )
+
+
+def _project_of(issue: dict) -> str:
+    return ((issue.get("fields") or {}).get("project") or {}).get("key") or (issue.get("key") or "").split("-")[0]
+
+
+def _project_scope(issue: dict) -> list[str]:
+    project = _project_of(issue)
+    return [f"jira:project:{project}"] if project else []
+
+
+async def _publish_issue_created(payload: dict) -> None:
+    """A new issue, with its summary quoted and attributed."""
+    issue = payload.get("issue") or {}
+    key = issue.get("key", "")
+    fields = issue.get("fields") or {}
+    actor = payload.get("user") or fields.get("reporter")
+    who = (actor or {}).get("displayName", "someone")
+    summary = (fields.get("summary") or "").replace("```", "'''")
+    await publish_event(Event(
+        source="jira", topic="jira.issue.created", resource=f"jira:issue:{key}",
+        title=f"Jira issue {key} created by {who}",
+        body=f"Summary:\n```\n{summary}\n```\n\nType: {(fields.get('issuetype') or {}).get('name', 'unknown')}",
+        scopes=_project_scope(issue),
+        data={
+            "issue": key, "project": _project_of(issue),
+            "type": (fields.get("issuetype") or {}).get("name", ""), "priority": (fields.get("priority") or {}).get("name", ""),
+        },
+        authored_by=[await sender_of(actor, issue)],
+        dedupe_key=f"jira:created:{key}",
+    ))
+
+
+async def _publish_transition(payload: dict) -> None:
+    """A status change, for the linked conversation and project subscribers."""
+    items = (payload.get("changelog") or {}).get("items") or []
+    status = next((i for i in items if i.get("field") == "status"), None)
+    if not status:
+        return
+    actor = payload.get("user") or {}
+    # The agent's own transitions don't wake it.
+    if settings.jira_bot_account_id and actor.get("accountId") == settings.jira_bot_account_id:
+        return
+    issue = payload.get("issue") or {}
+    key = issue.get("key", "")
+    who = actor.get("displayName", "someone")
+    existing = (
+        await db.lookup_conversation("jira", "issue", key)
+        or await db.get_conversation_for_resource("jira", "issue", key)
+    )
+    before, after = status.get("fromString") or "?", status.get("toString") or "?"
+    changelog_id = (payload.get("changelog") or {}).get("id")
+    await publish_event(Event(
+        source="jira", topic="jira.issue.transitioned", resource=f"jira:issue:{key}",
+        title=f"Jira {key} moved from {before} to {after} by {who}",
+        body="Check whether this changes what you should do next on the issue.",
+        scopes=_project_scope(issue),
+        linked=[existing] if existing and not is_pending(existing) else [],
+        data={"issue": key, "from": before, "to": after},
+        dedupe_key=f"jira:status:{key}:{changelog_id}" if changelog_id else None,
+    ))
 
 
 async def _handle_issue_updated(payload: dict):
