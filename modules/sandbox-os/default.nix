@@ -41,6 +41,10 @@
 
   documentation.enable = lib.mkDefault false;
 
+  # The default "stop" kills every agent exec in init.scope after one OOM.
+  systemd.settings.Manager.DefaultOOMPolicy = lib.mkDefault "continue";
+  systemd.user.settings.Manager.DefaultOOMPolicy = lib.mkDefault "continue";
+
   # The kubelet owns networking, so dhcpcd and nscd would only fail and leave the
   # system degraded.
   networking.dhcpcd.enable = lib.mkDefault false;
