@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 type fakeWaiting []Waiting
@@ -68,4 +69,29 @@ func TestPgWaitingListsWakeNotificationsAndDueDeadlines(t *testing.T) {
 			t.Errorf("unexpected %+v", w)
 		}
 	}
+}
+
+func TestPgWakeNotificationClaimsAHostWithoutWaitingForTheSweep(t *testing.T) {
+	pool := startPG(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	insertConv(t, pool, "c1", "", "")
+	if _, err := pool.Exec(ctx, `UPDATE conversations SET phase = 'Suspended' WHERE id = 'c1'`); err != nil {
+		t.Fatal(err)
+	}
+	p := pods("pod-a", "10.0.0.1")
+	go runNotifyWake(ctx, pool.Config().ConnConfig, &PgWaitingStore{pool: pool}, p, NewAssigner(&PgAssignStore{pool: pool}, p))
+	time.Sleep(500 * time.Millisecond) // connected; its first sweep found nothing
+
+	if _, err := pool.Exec(ctx, `INSERT INTO conversation_notifications (conversation_id, topic, source, resource, title, body, delivery, created_at)
+	                             VALUES ('c1', 'job.exited', 'job', 'job:j1', 't', 'b', 'wake', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	s := &PgAssignStore{pool: pool}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if a, _, _ := s.Lookup(ctx, "c1"); a.Pod == "pod-a" && !a.Suspended {
+			return
+		}
+	}
+	t.Fatal("the wake notification did not claim a host")
 }

@@ -5,11 +5,15 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// notifyWakeEvery paces the sweep; agent-host's own pump runs every 2s.
-var notifyWakeEvery = 5 * time.Second
+// notifyWakeChannel carries the id of a conversation given a wake notification.
+const notifyWakeChannel = "conversation_notification_wake"
+
+// notifyWakeEvery paces the sweep, which catches missed NOTIFYs and due deadlines.
+var notifyWakeEvery = 30 * time.Second
 
 // Waiting is a conversation with notification work and its host, "" when none.
 type Waiting struct {
@@ -77,15 +81,58 @@ func wakeWaiting(ctx context.Context, store WaitingStore, pods PodSet, a *Assign
 	}
 }
 
-func runNotifyWake(ctx context.Context, store WaitingStore, pods PodSet, a *Assigner) {
-	t := time.NewTicker(notifyWakeEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			wakeWaiting(ctx, store, pods, a)
+// wakeOne claims a host for one conversation; Resolve leaves a live host alone.
+func wakeOne(ctx context.Context, a *Assigner, id string) {
+	if _, _, _, err := a.Resolve(ctx, id); err != nil {
+		logger("notify-wake").Warn("claiming a host for a wake notification failed", convAttr(id), errAttr(err))
+	}
+}
+
+// runNotifyWake LISTENs for wake notifications and sweeps as a backstop.
+func runNotifyWake(ctx context.Context, cfg *pgx.ConnConfig, store WaitingStore, pods PodSet, a *Assigner) {
+	go func() {
+		t := time.NewTicker(notifyWakeEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				wakeWaiting(ctx, store, pods, a)
+			}
+		}
+	}()
+	log := logger("notify-wake")
+	for ctx.Err() == nil {
+		conn, err := pgx.ConnectConfig(ctx, cfg)
+		if err == nil {
+			_, err = conn.Exec(ctx, "listen "+notifyWakeChannel)
+		}
+		if err != nil {
+			if conn != nil {
+				_ = conn.Close(context.Background())
+			}
+			if ctx.Err() == nil {
+				log.Warn("wake notification LISTEN failed; retrying", errAttr(err))
+				sleep(ctx, listenBackoff)
+			}
+			continue
+		}
+		// Notifications sent while disconnected were missed.
+		wakeWaiting(ctx, store, pods, a)
+		for ctx.Err() == nil {
+			n, err := conn.WaitForNotification(ctx)
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Warn("wake notification wait failed; reconnecting", errAttr(err))
+				}
+				break
+			}
+			go wakeOne(ctx, a, n.Payload)
+		}
+		_ = conn.Close(context.Background())
+		if ctx.Err() == nil {
+			sleep(ctx, listenBackoff)
 		}
 	}
 }

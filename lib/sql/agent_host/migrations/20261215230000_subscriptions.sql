@@ -76,3 +76,15 @@ CREATE INDEX "event_queue_by_scope" ON "event_queue" USING gin ("scopes");
 CREATE UNIQUE INDEX "event_queue_dedupe" ON "event_queue" ("dedupe_key");
 -- Create index "event_queue_unmatched" to table: "event_queue"
 CREATE INDEX "event_queue_unmatched" ON "event_queue" ("id") WHERE (matched_at IS NULL);
+
+-- The router LISTENs here to claim a host for a hostless conversation; payload is the id.
+-- Hand-written: Atlas Community does not diff triggers (see schema.sql).
+CREATE FUNCTION "conversation_notification_wake_notify"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_notify('conversation_notification_wake', NEW.conversation_id);
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER "conversation_notification_wake_ins" AFTER INSERT ON "conversation_notifications"
+  FOR EACH ROW WHEN (NEW."delivery" = 'wake') EXECUTE FUNCTION "conversation_notification_wake_notify"();

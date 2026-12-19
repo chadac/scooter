@@ -118,6 +118,8 @@ CREATE INDEX "conversations_by_parent" ON "conversations" ("parent_id");
 -- Keep the two in sync by hand when the notified columns change (that migration and the
 -- router's assembleList are the only two places that must agree on which changes push).
 -- Assignment changes notify 'conversation_assignment' instead, for the router.
+-- A wake notification insert notifies 'conversation_notification_wake', so the router can
+-- claim a host for a suspended conversation (migrations/<ts>_subscriptions.sql).
 
 -- Per-user sidebar FOLDERS, nested 3 deep, plus a built-in Starred each.
 CREATE TABLE "conversation_folders" (
