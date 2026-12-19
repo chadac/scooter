@@ -222,7 +222,7 @@ export const test = base.extend<Fixtures>({
   // Runs before every test: the e2e webServer is one long-lived agent-host whose
   // conversation list persists, so each test needs a reset.
   cleanState: [
-    async ({ request, context, baseURL }, use) => {
+    async ({ request, context, baseURL, playwright, extraHTTPHeaders }, use) => {
       const base = baseURL ?? "http://localhost:5173";
       // This fixture deletes every conversation, so two gates protect live deployments:
       // RUN_LIVE_E2E=1 skips the wipe, and a non-localhost baseURL fails hard.
@@ -245,6 +245,16 @@ export const test = base.extend<Fixtures>({
       const attempts = process.env.E2E_TARGET === "full" ? 150 : 50;
       // scope=all: a named caller's "mine" list hides unowned leftovers.
       const listURL = `${base}/conversations?scope=all`;
+      // Unstar is per caller, so signed-in tests clear anonymous stars too.
+      const anon = extraHTTPHeaders?.["x-auth-user"]
+        ? await newApiRequestContext(playwright.request, { baseURL })
+        : undefined;
+      const unstar = (id: string) =>
+        Promise.all(
+          [request, anon].map((r) =>
+            r?.patch(`${base}/conversations/${id}/starred`, { data: { starred: false } }).catch(() => undefined),
+          ),
+        );
       for (let i = 0; i < attempts; i++) {
         const res = await request.get(listURL);
         if (!res.ok()) {
@@ -279,17 +289,11 @@ export const test = base.extend<Fixtures>({
           convs.map(async (c) => {
             // Unstar first, since DELETE returns 409 on a starred conversation; on full the
             // aggregated list can stale the flag, so unstar unconditionally.
-            if (c.starred || process.env.E2E_TARGET === "full") {
-              await request
-                .patch(`${base}/conversations/${c.id}/starred`, { data: { starred: false } })
-                .catch(() => undefined);
-            }
+            if (c.starred || process.env.E2E_TARGET === "full") await unstar(c.id);
             const del = await request.delete(`${base}/conversations/${c.id}`);
             // A 409 means it was still starred when the DELETE landed, so unstar again and retry once.
             if (del.status() === 409) {
-              await request
-                .patch(`${base}/conversations/${c.id}/starred`, { data: { starred: false } })
-                .catch(() => undefined);
+              await unstar(c.id);
               return request.delete(`${base}/conversations/${c.id}`);
             }
             return del;
@@ -315,6 +319,7 @@ export const test = base.extend<Fixtures>({
           }
         }
       }
+      await anon?.dispose();
       // Let the server settle after the destroys so the next test's first prompt starts clean.
       await new Promise((r) => setTimeout(r, 300));
       // 2. Client: clear persisted sessions on the origin via a throwaway page, then give

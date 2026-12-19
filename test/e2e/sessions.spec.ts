@@ -199,6 +199,12 @@ test.describe("session selector & titles", () => {
     await menu.click();
     await page.locator('[data-testid="session-menu-move"]').click();
     await expect(page.getByLabel("Filter folders")).toBeFocused();
+    await page.keyboard.press("Escape");
+
+    // A later signed-in test's cleanup can't remove this anonymous star.
+    await menu.click();
+    await page.locator('[data-testid="session-menu-star"]').click();
+    await expect(row).not.toHaveAttribute("data-starred", "true", { timeout: 10_000 });
   });
 
   test("Move to… files a conversation in a new folder, and deleting the folder returns it to Recent", async ({ chat, page }) => {
