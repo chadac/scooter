@@ -203,6 +203,7 @@ func main() {
 	if pods != nil && writeStore != nil {
 		assigner := NewAssigner(&PgAssignStore{pool: writeStore.pool}, pods)
 		go runAssignListener(ctx, writeStore.pool.Config().ConnConfig, assigner)
+		go runNotifyWake(ctx, &PgWaitingStore{pool: writeStore.pool}, pods, assigner)
 		resolver = assigner
 		log.Info("routing by the conversations row")
 	} else if pods != nil {

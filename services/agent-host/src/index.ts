@@ -1070,12 +1070,17 @@ export async function main(
     return name ? sandboxKey(name) : id;
   };
 
+  // Set once the notification bus exists.
+  let onConversationGained: ((id: string) => void) | undefined;
   // Settlement on ownership gain: the row feed always fires when a conversation moves to
   // this pod, so a stranded run gets terminated or resume-nudged there.
   if (ownership) {
     ownership.guard.onGained = (id, generation) => {
+      // Load it first: the router may hand this pod one it never hydrated.
       void sessions
-        .reconcileDanglingRun(id as SessionId, generation)
+        .ensureReadable(id as SessionId)
+        .then(() => sessions.reconcileDanglingRun(id as SessionId, generation))
+        .then(() => onConversationGained?.(id))
         .catch((err) => hostLog.errorWith("ownership-gain settlement failed", err, { conversation_id: id }));
     };
     // The fence only stops writes; this stops the run itself.
@@ -1826,6 +1831,8 @@ export async function main(
     },
   });
   sessions.onMessage((id) => bus.messageArrived(id));
+  // A conversation the router just gave this pod may have notifications waiting.
+  onConversationGained = () => void bus.pump();
   /** An approval answer or grant change, as a notification. */
   function brokerNotice(id: string, topic: string, text: string): void {
     const [title, ...rest] = text.trim().split("\n");

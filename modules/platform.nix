@@ -1724,10 +1724,12 @@ in
         };
         conversation_subscriptions = {
           writers = [ "agent-host" ];
+          readers = [ "conversation-router" ];
           note = "What each conversation listens for on the event queue.";
         };
         conversation_notifications = {
           writers = [ "agent-host" ];
+          readers = [ "conversation-router" ];
           note = "Matched events per conversation: the agent's inbox and delivery state.";
         };
         conversations = {
