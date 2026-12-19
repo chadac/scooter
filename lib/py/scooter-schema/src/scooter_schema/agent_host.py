@@ -5,7 +5,7 @@ from typing import Optional
 import datetime
 
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Double, ForeignKeyConstraint, Identity, Index, Integer, PrimaryKeyConstraint, Text, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 class Base(DeclarativeBase):
@@ -121,6 +121,60 @@ class ConversationJobs(Base):
     notified_at: Mapped[Optional[int]] = mapped_column(BigInteger)
 
 
+class ConversationNotifications(Base):
+    __tablename__ = 'conversation_notifications'
+    __table_args__ = (
+        CheckConstraint("delivery = ANY (ARRAY['wake'::text, 'inbox'::text])", name='conversation_notifications_delivery_check'),
+        PrimaryKeyConstraint('id', name='conversation_notifications_pkey'),
+        Index('conversation_notifications_by_conv', 'conversation_id', 'id'),
+        Index('conversation_notifications_dedupe', 'conversation_id', 'dedupe_key', unique=True),
+        Index('conversation_notifications_undelivered', 'conversation_id', 'id', postgresql_where='(delivered_at IS NULL)')
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True, start=1, increment=1, minvalue=1, maxvalue=9223372036854775807, cycle=False, cache=1), primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    topic: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    resource: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    delivery: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    subscription_id: Mapped[Optional[str]] = mapped_column(Text)
+    event_id: Mapped[Optional[int]] = mapped_column(BigInteger)
+    authored_by: Mapped[Optional[dict]] = mapped_column(JSONB)
+    dedupe_key: Mapped[Optional[str]] = mapped_column(Text)
+    delivered_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    seen_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+
+
+class ConversationSubscriptions(Base):
+    __tablename__ = 'conversation_subscriptions'
+    __table_args__ = (
+        CheckConstraint("created_by = ANY (ARRAY['agent'::text, 'implicit'::text])", name='conversation_subscriptions_created_by_check'),
+        CheckConstraint("delivery = ANY (ARRAY['wake'::text, 'inbox'::text, 'off'::text])", name='conversation_subscriptions_delivery_check'),
+        CheckConstraint("kind = ANY (ARRAY['linked'::text, 'scope'::text])", name='conversation_subscriptions_kind_check'),
+        PrimaryKeyConstraint('id', name='conversation_subscriptions_pkey'),
+        Index('conversation_subscriptions_by_resource', 'resource'),
+        Index('conversation_subscriptions_deadlines', 'deadline_at', postgresql_where='(deadline_at IS NOT NULL)'),
+        Index('conversation_subscriptions_key', 'conversation_id', 'topic', 'resource', 'filter', unique=True)
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    topic: Mapped[str] = mapped_column(Text, nullable=False)
+    resource: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    filter: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    delivery: Mapped[str] = mapped_column(Text, nullable=False)
+    once: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('false'))
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    deadline_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+
+
 class Conversations(Base):
     __tablename__ = 'conversations'
     __table_args__ = (
@@ -166,6 +220,32 @@ class Conversations(Base):
     creator_pod: Mapped[Optional[str]] = mapped_column(Text)
 
     user_conversation_metadata: Mapped[list['UserConversationMetadata']] = relationship('UserConversationMetadata', back_populates='conversation')
+
+
+class EventQueue(Base):
+    __tablename__ = 'event_queue'
+    __table_args__ = (
+        PrimaryKeyConstraint('id', name='event_queue_pkey'),
+        Index('event_queue_by_created', 'created_at'),
+        Index('event_queue_by_scope', 'scopes', postgresql_using='gin'),
+        Index('event_queue_dedupe', 'dedupe_key', unique=True),
+        Index('event_queue_unmatched', 'id', postgresql_where='(matched_at IS NULL)')
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True, start=1, increment=1, minvalue=1, maxvalue=9223372036854775807, cycle=False, cache=1), primary_key=True, autoincrement=True)
+    topic: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    resource: Mapped[str] = mapped_column(Text, nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(Text()), nullable=False)
+    linked: Mapped[list[str]] = mapped_column(ARRAY(Text()), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    conversation_id: Mapped[Optional[str]] = mapped_column(Text)
+    authored_by: Mapped[Optional[dict]] = mapped_column(JSONB)
+    dedupe_key: Mapped[Optional[str]] = mapped_column(Text)
+    matched_at: Mapped[Optional[int]] = mapped_column(BigInteger)
 
 
 class Identities(Base):

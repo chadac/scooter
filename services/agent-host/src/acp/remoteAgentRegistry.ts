@@ -31,7 +31,7 @@ export function isHumanTrigger(source: string | undefined): boolean {
 }
 
 /** Platform-injected follow-up sources; they inherit their cause's trigger. */
-export const DERIVED_SOURCES: ReadonlySet<string> = new Set(["resume", "subagent", "background job", "parent-clarification"]);
+export const DERIVED_SOURCES: ReadonlySet<string> = new Set(["resume", "subagent", "background job", "parent-clarification", "notification", "timer"]);
 
 /** Whether the log's latest direct trigger was human; none fails closed. */
 export function humanTriggerFromLog(events: readonly AguiEvent[]): boolean {

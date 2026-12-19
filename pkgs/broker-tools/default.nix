@@ -10,10 +10,17 @@ let
     runtimeInputs = [ pkgs.curl pkgs.jq pkgs.coreutils ];
     text = builtins.readFile ./agent-broker.sh;
   };
+
+  # Publishes a notification-bus event through router self-access.
+  scooter-notify = pkgs.writeShellApplication {
+    name = "scooter-notify";
+    runtimeInputs = [ pkgs.curl pkgs.jq pkgs.coreutils pkgs.gnused ];
+    text = builtins.readFile ./scooter-notify.sh;
+  };
 in
 {
-  inherit agent-broker;
+  inherit agent-broker scooter-notify;
 
   # As a list, for `environment.systemPackages = scooterBrokerTools.all`.
-  all = [ agent-broker ];
+  all = [ agent-broker scooter-notify ];
 }

@@ -141,6 +141,85 @@ export const conversationAuthorClears = pgTable("conversation_author_clears", {
 	check("conversation_author_clears_via_check", sql`via = ANY (ARRAY['ui'::text, 'agent'::text])`),
 ]);
 
+export const eventQueue = pgTable("event_queue", {
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity({ name: "event_queue_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: 9223372036854775807, cache: 1 }),
+	topic: text().notNull(),
+	source: text().notNull(),
+	resource: text().notNull(),
+	scopes: text().array().notNull(),
+	conversationId: text("conversation_id"),
+	linked: text().array().notNull(),
+	title: text().notNull(),
+	body: text().notNull(),
+	data: jsonb().default({}).notNull(),
+	authoredBy: jsonb("authored_by"),
+	dedupeKey: text("dedupe_key"),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	createdAt: bigint("created_at", { mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	matchedAt: bigint("matched_at", { mode: "number" }),
+}, (table) => [
+	index("event_queue_by_created").using("btree", table.createdAt.asc().nullsLast().op("int8_ops")),
+	index("event_queue_by_scope").using("gin", table.scopes.asc().nullsLast().op("array_ops")),
+	uniqueIndex("event_queue_dedupe").using("btree", table.dedupeKey.asc().nullsLast().op("text_ops")),
+	index("event_queue_unmatched").using("btree", table.id.asc().nullsLast().op("int8_ops")).where(sql`(matched_at IS NULL)`),
+]);
+
+export const conversationSubscriptions = pgTable("conversation_subscriptions", {
+	id: text().primaryKey().notNull(),
+	conversationId: text("conversation_id").notNull(),
+	topic: text().notNull(),
+	resource: text().notNull(),
+	kind: text().notNull(),
+	filter: jsonb().default({}).notNull(),
+	delivery: text().notNull(),
+	once: boolean().default(false).notNull(),
+	createdBy: text("created_by").notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	createdAt: bigint("created_at", { mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	expiresAt: bigint("expires_at", { mode: "number" }),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	deadlineAt: bigint("deadline_at", { mode: "number" }),
+}, (table) => [
+	index("conversation_subscriptions_by_resource").using("btree", table.resource.asc().nullsLast().op("text_ops")),
+	index("conversation_subscriptions_deadlines").using("btree", table.deadlineAt.asc().nullsLast().op("int8_ops")).where(sql`(deadline_at IS NOT NULL)`),
+	uniqueIndex("conversation_subscriptions_key").using("btree", table.conversationId.asc().nullsLast().op("text_ops"), table.topic.asc().nullsLast().op("text_ops"), table.resource.asc().nullsLast().op("text_ops"), table.filter.asc().nullsLast().op("jsonb_ops")),
+	check("conversation_subscriptions_kind_check", sql`kind = ANY (ARRAY['linked'::text, 'scope'::text])`),
+	check("conversation_subscriptions_delivery_check", sql`delivery = ANY (ARRAY['wake'::text, 'inbox'::text, 'off'::text])`),
+	check("conversation_subscriptions_created_by_check", sql`created_by = ANY (ARRAY['agent'::text, 'implicit'::text])`),
+]);
+
+export const conversationNotifications = pgTable("conversation_notifications", {
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity({ name: "conversation_notifications_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: 9223372036854775807, cache: 1 }),
+	conversationId: text("conversation_id").notNull(),
+	subscriptionId: text("subscription_id"),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	eventId: bigint("event_id", { mode: "number" }),
+	topic: text().notNull(),
+	source: text().notNull(),
+	resource: text().notNull(),
+	title: text().notNull(),
+	body: text().notNull(),
+	data: jsonb().default({}).notNull(),
+	authoredBy: jsonb("authored_by"),
+	delivery: text().notNull(),
+	dedupeKey: text("dedupe_key"),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	createdAt: bigint("created_at", { mode: "number" }).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	deliveredAt: bigint("delivered_at", { mode: "number" }),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	seenAt: bigint("seen_at", { mode: "number" }),
+}, (table) => [
+	index("conversation_notifications_by_conv").using("btree", table.conversationId.asc().nullsLast().op("int8_ops"), table.id.desc().nullsFirst().op("text_ops")),
+	uniqueIndex("conversation_notifications_dedupe").using("btree", table.conversationId.asc().nullsLast().op("text_ops"), table.dedupeKey.asc().nullsLast().op("text_ops")),
+	index("conversation_notifications_undelivered").using("btree", table.conversationId.asc().nullsLast().op("text_ops"), table.id.asc().nullsLast().op("text_ops")).where(sql`(delivered_at IS NULL)`),
+	check("conversation_notifications_delivery_check", sql`delivery = ANY (ARRAY['wake'::text, 'inbox'::text])`),
+]);
+
 export const userConversationMetadata = pgTable("user_conversation_metadata", {
 	owner: text().notNull(),
 	conversationId: text("conversation_id").notNull(),

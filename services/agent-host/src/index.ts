@@ -97,8 +97,13 @@ import { BASH_TIMEOUT_MAX_S, createSdkAcpClient, summarizeConversation } from "@
 import { APPROVAL_SUMMARY_BRIEF, describeApproval } from "./session/approvalSummary.js";
 import { ensureGooseConfig } from "./agent/gooseConfig.js";
 import { catalogFromEnv, availableIds, contextLimitOf, modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
-import { createJobManager, noticeTail, type JobStatus, type JobRegistry } from "./session/jobManager.js";
+import { createJobManager, noticeTail, type JobManager, type JobStatus, type JobRegistry } from "./session/jobManager.js";
 import { createPgJobStore } from "./session/jobStore.js";
+import { createNotificationBus } from "./notify/bus.js";
+import { createMemoryNotificationStore } from "./notify/memoryStore.js";
+import { createPgNotificationStore } from "./notify/pgStore.js";
+import { createTopicRegistry, parseTopics } from "./notify/topics.js";
+import { SUBSCRIPTION_TTL_MS, type NotifyToolsWiring } from "./notify/tools.js";
 import { createPgUserSkillStore } from "./session/userSkillStore.js";
 import { createHookRunner, parseHooks } from "./hooks/runner.js";
 import { createSkillProviderRegistry, parseSkillProviders, type SkillProviderDef } from "./agent/skillProviders.js";
@@ -1065,12 +1070,17 @@ export async function main(
     return name ? sandboxKey(name) : id;
   };
 
+  // Set once the notification bus exists.
+  let onConversationGained: ((id: string) => void) | undefined;
   // Settlement on ownership gain: the row feed always fires when a conversation moves to
   // this pod, so a stranded run gets terminated or resume-nudged there.
   if (ownership) {
     ownership.guard.onGained = (id, generation) => {
+      // Load it first: the router may hand this pod one it never hydrated.
       void sessions
-        .reconcileDanglingRun(id as SessionId, generation)
+        .ensureReadable(id as SessionId)
+        .then(() => sessions.reconcileDanglingRun(id as SessionId, generation))
+        .then(() => onConversationGained?.(id))
         .catch((err) => hostLog.errorWith("ownership-gain settlement failed", err, { conversation_id: id }));
     };
     // The fence only stops writes; this stops the run itself.
@@ -1196,9 +1206,7 @@ export async function main(
     // The agent is not waiting on the card, so wake it with the outcome.
     const message = approvalAgentMessage(await res.text().catch(() => ""));
     if (!message) return;
-    void sessions
-      .prompt(sessionId as SessionId, message, undefined, undefined, undefined, undefined, undefined, "broker")
-      .catch((e) => hostLog.errorWith("failed to tell the agent its approval was answered", e, { contrib, request_id: requestId }));
+    brokerNotice(sessionId, "broker.approval.answered", message);
   };
 
   // Background jobs (run_background): the job's output stays on the workspace PVC, and the
@@ -1632,10 +1640,7 @@ export async function main(
     access: rootAccess,
     events: (id) => collectEventsSafe(store.readEvents(id as SessionId)),
     store: authorStore,
-    tell: (id, text) =>
-      void sessions
-        .prompt(id as SessionId, text, undefined, undefined, undefined, undefined, undefined, "broker")
-        .catch((e) => hostLog.errorWith("failed to tell the agent the untaint answer", e, { conversation_id: id })),
+    tell: (id, text) => brokerNotice(id, "broker.approval.answered", text),
   };
   const answerUntaint = (id: string, requestId: string, optionId: string, approver: ApproverIdentity) =>
     answerUntaintCard(untaintDeps, id, requestId, optionId, approver);
@@ -1803,6 +1808,79 @@ export async function main(
     maxRunningPerHost: envLimit("SUBAGENT_MAX_RUNNING_PER_HOST", DEFAULT_SUBAGENT_LIMITS.maxRunningPerHost),
   });
 
+  // The notification bus that jobs, subagents and contribs publish to.
+  const notifyStore = agentHostDb ? createPgNotificationStore({ db: agentHostDb }) : createMemoryNotificationStore();
+  const bus = createNotificationBus({
+    store: notifyStore,
+    // Not awaited: prompt() resolves only when the run ends.
+    deliverTurn: async (id, text, source) => {
+      void sessions
+        .prompt(id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, source)
+        .catch((e) => hostLog.errorWith("notification delivery failed", e, { conversation_id: id }));
+    },
+    ownedConversations: () =>
+      sessions
+        .list()
+        .filter((c) => c.status !== "ended" && (!ownership || ownership.guard.owns(c.id)))
+        .map((c) => c.id),
+    // Quoted text taints like a message from its author would.
+    recordAuthors: async (id, authors) => {
+      for (const a of authors) {
+        const author: Author = "kind" in a ? { kind: "unknown" } : { kind: "identity", id: await identityRegistry.upsert(a) };
+        await authorStore.record(id, author);
+      }
+    },
+  });
+  sessions.onMessage((id) => bus.messageArrived(id));
+  // A conversation the router just gave this pod may have notifications waiting.
+  onConversationGained = () => void bus.pump();
+  /** An approval answer or grant change, as a notification. */
+  function brokerNotice(id: string, topic: string, text: string): void {
+    const [title, ...rest] = text.trim().split("\n");
+    void bus
+      .publish({ topic, source: "broker", resource: `broker:${id}`, conversationId: id, linked: [id], title, body: rest.join("\n").trim() })
+      .catch((e) => hostLog.errorWith("failed to publish a broker notice", e, { conversation_id: id, topic }));
+  }
+  const notifyToolsWiring: NotifyToolsWiring = {
+    bus,
+    topics: createTopicRegistry(parseTopics(process.env.TOPICS_JSON, (m) => hostLog.warn(m))),
+  };
+  /** Subscribes the agent to its job or subagent finishing. */
+  const implicitSubscription = (conversationId: string, topic: string, resource: string, once: boolean) =>
+    notifyStore
+      .upsertSubscription(
+        {
+          conversationId,
+          topic,
+          resource,
+          kind: "linked",
+          filter: {},
+          delivery: "wake",
+          once,
+          createdBy: "implicit",
+          expiresAt: Date.now() + SUBSCRIPTION_TTL_MS,
+        },
+        Date.now(),
+      )
+      .catch((e) => hostLog.errorWith("implicit subscription failed", e, { conversation_id: conversationId, topic }));
+  const notifyingJobs: JobManager | undefined = jobManager && {
+    ...jobManager,
+    async start(id, command) {
+      const started = await jobManager.start(id, command);
+      await implicitSubscription(id, "job.exited", `job:${started.jobId}`, true);
+      return started;
+    },
+  };
+  const notifyingSubagents: SubagentManager = {
+    ...subagentManager,
+    async spawn(parentId, args) {
+      const child = await subagentManager.spawn(parentId, args);
+      if (args.kind !== "session") await implicitSubscription(parentId, "subagent.finished", `subagent:${child.id}`, false);
+      return child;
+    },
+  };
+  const stopBus = bus.start(Number(process.env.NOTIFY_PUMP_MS ?? 2_000));
+
   const imageToolsWiring: ImageToolsWiring | undefined = config.fakeSandbox ? undefined : { client: sandboxClientFor };
   const videoToolsWiring: VideoToolsWiring | undefined = config.fakeSandbox
     ? undefined
@@ -1825,15 +1903,16 @@ export async function main(
             ? Number(process.env.CONV_TOKEN_TTL_SECONDS)
             : undefined,
           agentTools: agentToolsWiring,
-          jobs: jobManager,
+          jobs: notifyingJobs,
           models: modelToolsWiring,
           resources: resourceToolsWiring,
           scheduler: schedulerToolsWiring,
-          subagents: subagentManager,
+          subagents: notifyingSubagents,
           titles: titleToolsWiring,
           images: imageToolsWiring,
           conversation: conversationToolsWiring,
           videos: videoToolsWiring,
+          notify: notifyToolsWiring,
         })
       : undefined;
 
@@ -2117,10 +2196,7 @@ export async function main(
   const grantsRelay = createGrantsRelay({
     contribs: approvalContribs,
     brokerAuth,
-    notify: (sessionId, message) =>
-      void sessions
-        .prompt(sessionId as SessionId, message, undefined, undefined, undefined, undefined, undefined, "broker")
-        .catch((e) => hostLog.errorWith("failed to tell the agent its grant changed", e, { conversation_id: sessionId })),
+    notify: (sessionId, message) => brokerNotice(sessionId, "broker.grant.changed", message),
     warn: (msg, fields) => hostLog.warn(msg, fields),
   });
   /** The broker keys a conversation's grants are filed under; `own` leaves out a subagent's shared root key. */
@@ -2162,6 +2238,7 @@ export async function main(
     // Rounded up, so a sub-hour default never reads as "forever".
     defaultLifetimeHours: Math.ceil(config.retentionMaxAgeMs / 3_600_000),
     subagents: subagentManager,
+    notify: bus,
     accessCheck,
     authEnforced: process.env.AUTH_ENFORCE === "true",
     // Live appends only reach the owner's local store, so the integrity stream reports
@@ -2506,14 +2583,22 @@ export async function main(
                 `(the sandbox restarted or the process was terminated). Its output stops wherever it died, ` +
                 `and it did NOT complete — re-run it if you still need the result.`
               : `Background job \`${st.jobId}\` (${st.command}) finished with exit code ${st.exitCode}.`;
-            const text =
-              `${headline}\n` +
+            const body =
               (st.oomKilled ? `${oomKillNote(st.memoryLimit)}\n` : "") +
               (tail ? `Recent output:\n${tail}${more}\n\n` : "") +
               `React to this result if it's relevant to your task; otherwise acknowledge briefly.`;
-            await sessions
-              .prompt(c.id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, "background job")
-              .catch((e) => hostLog.errorWith("job-completion inject failed", e, { conversation_id: c.id }));
+            await bus
+              .publish({
+                topic: "job.exited",
+                source: "background job",
+                resource: `job:${st.jobId}`,
+                conversationId: c.id,
+                title: headline,
+                body,
+                data: { job_id: st.jobId, command: st.command, exit_code: st.exitCode, died: !!st.died },
+                dedupeKey: `job.exited:${c.id}:${st.jobId}`,
+              })
+              .catch((e) => hostLog.errorWith("job-completion publish failed", e, { conversation_id: c.id }));
           }
         })();
       }
@@ -2546,10 +2631,17 @@ export async function main(
       // A reply-less last run reports an earlier reply.
       if (!lastAssistantText(events)) events = await collectEventsSafe(store.readEvents(subagentId));
       if (sessions.get(parentId)) {
-        const text = subagentDoneNotice(subagentId, child?.title, lastAssistantText(events));
-        await sessions
-          .prompt(parentId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, "subagent")
-          .catch((e) => hostLog.errorWith("subagent-completion inject failed", e, { parent_id: parentId }));
+        await bus
+          .publish({
+            topic: "subagent.finished",
+            source: "subagent",
+            resource: `subagent:${subagentId}`,
+            conversationId: parentId,
+            title: child?.title ? `Subagent "${child.title}" finished` : `Subagent ${subagentId} finished`,
+            body: subagentDoneNotice(subagentId, child?.title, lastAssistantText(events)),
+            data: { subagent_id: subagentId },
+          })
+          .catch((e) => hostLog.errorWith("subagent-completion publish failed", e, { parent_id: parentId }));
       }
       // End the finished subagent (a child shares the parent's pod, so end() does not tear
       // the pod down).
@@ -2574,6 +2666,7 @@ export async function main(
   }
 
   return async () => {
+    stopBus();
     if (sweepTimer) clearInterval(sweepTimer);
     if (retentionTimer) clearInterval(retentionTimer);
     if (jobCleanupTimer) clearInterval(jobCleanupTimer);
