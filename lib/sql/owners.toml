@@ -41,9 +41,9 @@ conversation_folders       = { writers = ["conversation-router"], readers = [] }
 # The background-job registry. Was jobs.json on the emptyDir that every rollout wipes.
 conversation_jobs          = { writers = ["agent-host"], readers = [] }
 # Matched events per conversation: the agent's inbox and delivery state.
-conversation_notifications = { writers = ["agent-host"], readers = [] }
+conversation_notifications = { writers = ["agent-host"], readers = ["conversation-router"] }
 # What each conversation listens for on the event queue.
-conversation_subscriptions = { writers = ["agent-host"], readers = [] }
+conversation_subscriptions = { writers = ["agent-host"], readers = ["conversation-router"] }
 # Conversation metadata: the sidebar list + rehydration fields. THREE writers, one table:
 # agent-host owns the row; conversation-router INSERTs it at create time, writes
 # title/starred for IDLE conversations, claims host_pod on first route, and SELECTs
