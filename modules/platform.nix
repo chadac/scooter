@@ -1379,17 +1379,17 @@ in
       };
       callerAuth = mkOption {
         type = types.enum [ "off" "log" "enforce" ];
-        default = "log";
+        default = "enforce";
         description = ''
           How agent-host checks that a request came from the conversation router or
           conversation-controller, which present a projected ServiceAccount token
           (audience `scooter-agent-host-caller`), before it trusts the request's
           identity headers. Without it, anything that reaches an agent-host pod past
-          the NetworkPolicy can claim to be any user. `log` counts unauthenticated
-          requests in `scooter_agent_host_caller_auth_total` and warns, but serves
-          them. `enforce` refuses them with 401 (503 while TokenReview is down for a
-          token it has not seen). Roll out `log` first, so the router and controller
-          send tokens before agent-host requires them. Callers admitted through
+          the NetworkPolicy can claim to be any user. `enforce` refuses
+          unauthenticated requests with 401 (503 while TokenReview is down for a
+          token it has not seen). `log` counts them in
+          `scooter_agent_host_caller_auth_total` and warns, but serves them; use it
+          to find a caller that sends no token before enforcing. Callers admitted through
           `networkPolicy.agentHostExtraIngress` must be in `callerServiceAccounts`.
         '';
       };

@@ -688,7 +688,7 @@ let
           env = builtins.concatMap (c: c.env or [ ]) (builtins.attrValues (spec.containers or { }));
         in builtins.elem (hostVal "CALLER_TOKEN_AUDIENCE") auds && builtins.any (e: e.name == "CALLER_TOKEN_PATH") env;
     in
-    nixpkgsLib.optional (hostVal "CALLER_AUTH_MODE" != "log") "agent-host.env.CALLER_AUTH_MODE is not log by default"
+    nixpkgsLib.optional (hostVal "CALLER_AUTH_MODE" != "enforce") "agent-host.env.CALLER_AUTH_MODE is not enforce by default"
     ++ builtins.concatMap (dep:
         nixpkgsLib.optional (!(presents dep)) "${dep}: no caller token for agent-host CALLER_TOKEN_AUDIENCE"
         ++ nixpkgsLib.optional (!(builtins.elem "system:serviceaccount:${ns}:${dep}" allowed)) "agent-host.env.CALLER_SERVICE_ACCOUNTS omits ${dep}")
