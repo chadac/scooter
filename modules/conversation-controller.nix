@@ -21,6 +21,8 @@ let
   };
   callerTokenMount = { name = "agent-host-caller-token"; mountPath = callerTokenDir; readOnly = true; };
   callerTokenEnv = { name = "CALLER_TOKEN_PATH"; value = "${callerTokenDir}/token"; };
+  # The controller's HTTP API; distinct from its metrics port.
+  apiPort = 8080;
   routerPorts =
     if ccfg.selfAccess.enable && builtins.elem ccfg.selfAccess.port [ 8080 sandboxPort ] then
       # A `throw`, since kubenix has no `assertions` option.
@@ -404,7 +406,11 @@ in
             metadata.labels.app = "conversation-controller";
             spec = {
               serviceAccountName = "conversation-controller";
-              volumes = [ callerTokenVolume ];
+              volumes = [
+                callerTokenVolume
+                # The approvals API calls the broker as this service account.
+                { name = "broker-token"; projected.sources = [{ serviceAccountToken = { audience = "agent-broker"; path = "token"; }; }]; }
+              ];
               # Starts only once agent-db-migrate has applied this release.
               initContainers = cfg.schemaGate.initContainers.conversation-controller or [ ];
               containers.controller = {
@@ -412,10 +418,16 @@ in
                 image = ccfg.image;
                 imagePullPolicy = cfg.pullPolicy;
                 command = [ "conversation-controller" ];
-                volumeMounts = [ callerTokenMount ];
+                volumeMounts = [ callerTokenMount { name = "broker-token"; mountPath = "/var/run/secrets/broker"; readOnly = true; } ];
                 env = [
                   { name = "NAMESPACE"; value = cfg.namespace; }
                   callerTokenEnv
+                  # Every replica serves the API; only the router may call.
+                  { name = "API_PORT"; value = toString apiPort; }
+                  { name = "API_CALLER_SERVICE_ACCOUNTS"; value = "system:serviceaccount:${cfg.namespace}:conversation-router"; }
+                  { name = "CALLER_TOKEN_AUDIENCE"; value = "scooter-agent-host-caller"; }
+                  { name = "BROKER_URL"; value = "http://agent-broker.${cfg.namespace}.svc.cluster.local:8080"; }
+                  { name = "BROKER_TOKEN_PATH"; value = "/var/run/secrets/broker/token"; }
                   { name = "CONVERSATION_POD_CAP"; value = toString ccfg.podCap; }
                   # The leader-election Lease holder identity.
                   { name = "POD_NAME"; valueFrom.fieldRef.fieldPath = "metadata.name"; }
@@ -439,8 +451,22 @@ in
                   { name = "AGENT_HOST_DB_PASSWORD"; valueFrom.secretKeyRef = { name = "agent-pg-conversation-controller"; key = "password"; }; }
                 ]
                 ++ lib.optional (cfg.postgres.sslmode != null) { name = "AGENT_HOST_DB_SSLMODE"; value = cfg.postgres.sslmode; }
+                ++ lib.optional (cfg.approvals != { })
+                  { name = "APPROVAL_CONTRIBS_JSON"; value = builtins.toJSON cfg.approvals; }
+                # Owner names on Needs attention, from the webhooks identity store.
+                ++ lib.optionals cfg.webhooks.enable ([
+                  { name = "WEBHOOKS_DB_HOST"; value = cfg.postgres.host; }
+                  { name = "WEBHOOKS_DB_PORT"; value = toString cfg.postgres.port; }
+                  { name = "WEBHOOKS_DB_NAME"; value = "webhooks"; }
+                  { name = "WEBHOOKS_DB_USER"; value = "conversation_controller"; }
+                  { name = "WEBHOOKS_DB_PASSWORD"; valueFrom.secretKeyRef = { name = "agent-pg-conversation-controller"; key = "password"; }; }
+                ] ++ lib.optional (cfg.postgres.sslmode != null) { name = "WEBHOOKS_DB_SSLMODE"; value = cfg.postgres.sslmode; })
                 ++ cfg.contribDbEnv.conversation-controller;
-                ports = [{ name = "metrics"; containerPort = ccfg.metricsPort; }];
+                ports = [
+                  { name = "metrics"; containerPort = ccfg.metricsPort; }
+                  { name = "api"; containerPort = apiPort; }
+                ];
+                readinessProbe = { httpGet = { path = "/healthz"; port = apiPort; }; periodSeconds = 5; };
                 # requests == limits so the leader is never an eviction candidate.
                 resources = lib.mkDefault {
                   requests = { cpu = "100m"; memory = "256Mi"; };
@@ -490,6 +516,19 @@ in
         };
         subjects = [{ kind = "ServiceAccount"; name = "conversation-router"; namespace = cfg.namespace; }];
       };
+      # The controller verifies the router's caller token too.
+      clusterRoleBindings.conversation-controller-tokenreview = {
+        metadata.name = "conversation-controller-tokenreview";
+        roleRef = { apiGroup = "rbac.authorization.k8s.io"; kind = "ClusterRole"; name = "conversation-router-tokenreview"; };
+        subjects = [{ kind = "ServiceAccount"; name = "conversation-controller"; namespace = cfg.namespace; }];
+      };
+      services.conversation-controller = {
+        metadata = { name = "conversation-controller"; namespace = cfg.namespace; };
+        spec = {
+          selector.app = "conversation-controller";
+          ports = [{ name = "api"; port = apiPort; targetPort = "api"; }];
+        };
+      };
       deployments.conversation-router = {
         metadata = { name = "conversation-router"; namespace = cfg.namespace; };
         spec = {
@@ -515,6 +554,8 @@ in
                 env = [
                   { name = "NAMESPACE"; value = cfg.namespace; }
                   callerTokenEnv
+                  # Needs attention is served by the controller.
+                  { name = "CONTROLLER_URL"; value = "http://conversation-controller.${cfg.namespace}.svc.cluster.local:${toString apiPort}"; }
                   # The fallback Service for unassigned requests must select the
                   # agent-host pods, not the `agent-host` Service that fronts the router.
                   { name = "AGENT_HOST_SERVICE"; value = "agent-host-pods"; }

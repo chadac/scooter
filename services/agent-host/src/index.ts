@@ -155,6 +155,7 @@ import { createRouterSubagentCreator } from "./session/routerSubagents.js";
 import { lastRunCompleted, unansweredInterrupt } from "./session/danglingRun.js";
 import { orphanedAnswerPrompt, orphanedChoicePrompt } from "./session/orphanedAnswer.js";
 import { answerApprovalFromLog, loggedApproval } from "./session/approvalAnswer.js";
+import { settleAnsweredCards, type AnsweredCardsDeps } from "./session/answeredCards.js";
 import { randomUUID } from "node:crypto";
 import { createHttpSchedulerClient } from "./agent/schedulerClient.js";
 import type { ConversationOwnerLookup, SchedulerToolsWiring } from "./agent/schedulerTools.js";
@@ -1810,6 +1811,14 @@ export async function main(
 
   // The notification bus that jobs, subagents and contribs publish to.
   const notifyStore = agentHostDb ? createPgNotificationStore({ db: agentHostDb }) : createMemoryNotificationStore();
+  const answeredCardsDeps: AnsweredCardsDeps = {
+    withdraw: (id, requestId, optionId) => sessions.get(id as SessionId)?.bridge?.withdrawInterrupt(requestId, optionId) ?? false,
+    events: (id) => collectEventsSafe(store.readEvents(id as SessionId)),
+    append: async (id, event) => {
+      await store.appendEvent(id as SessionId, event);
+      server.broadcast(id as SessionId, event);
+    },
+  };
   const bus = createNotificationBus({
     store: notifyStore,
     // Not awaited: prompt() resolves only when the run ends.
@@ -1830,6 +1839,11 @@ export async function main(
         await authorStore.record(id, author);
       }
     },
+    // Best effort: a miss only leaves a stale card.
+    settleCards: (id, notes) =>
+      settleAnsweredCards(answeredCardsDeps, id, notes).catch((e) =>
+        hostLog.errorWith("failed to close approval cards answered elsewhere", e, { conversation_id: id }),
+      ),
   });
   sessions.onMessage((id) => bus.messageArrived(id));
   // A conversation the router just gave this pod may have notifications waiting.
@@ -2347,35 +2361,6 @@ export async function main(
       resolveApproval,
       describeApproval: describeApprovalForBroker,
       grants,
-      approvalInbox: {
-        contribs: approvalContribs,
-        fetch: async (path, approver) => {
-          const auth = await brokerAuth();
-          if (!auth) return null;
-          const relay = approverForBroker(approver);
-          const res = await fetch(`${auth.url}${path}`, {
-            method: "POST",
-            headers: { ...auth.headers, ...relay.headers },
-            body: relay.body,
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.json();
-        },
-        conversation: async (key) => {
-          const conv = sessions.get(key as SessionId) ?? (await sessions.getBySandboxKey(key));
-          if (!conv) return undefined;
-          // A subagent is as private as its root.
-          const access = await rootAccess(conv.id);
-          return {
-            id: conv.id,
-            title: conv.title,
-            visibility: access?.visibility ?? conv.visibility ?? "shared",
-            ...(conv.origin ? { origin: conv.origin } : {}),
-          };
-        },
-        person: identityStore ? (id) => identityStore.get(id) : undefined,
-        warn: (msg, fields) => hostLog.warn(msg, fields),
-      },
       canApproveRequest: async (sessionId, contrib, requestId, approver) => {
         if (contrib === UNTAINT_CONTRIB || contrib === MAKE_PRIVATE_CONTRIB || contrib === SEAL_CONTRIB || contrib === WORKSPACE_EXPAND_CONTRIB) {
           const owner = (await rootAccess(sessionId))?.owner;

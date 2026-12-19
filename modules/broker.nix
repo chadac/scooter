@@ -292,9 +292,9 @@ in
                   { name = "BROKER_DB_USER"; value = "broker"; }
                   { name = "BROKER_DB_PASSWORD"; valueFrom.secretKeyRef = { name = "agent-pg-broker"; key = "password"; }; }
 
-                  # The agent-host relays a user's action as itself, so core auth
-                  # admits it as a non-sandbox caller and sets is_approver.
-                  { name = "APPROVER_SERVICE_ACCOUNTS"; value = "system:serviceaccount:${cfg.namespace}:agent-host"; }
+                  # Both relay a user's answer, so auth sets is_approver.
+                  { name = "APPROVER_SERVICE_ACCOUNTS";
+                    value = "system:serviceaccount:${cfg.namespace}:agent-host,system:serviceaccount:${cfg.namespace}:conversation-controller"; }
                   # The agent-host's /contrib-api relay names the signed-in user in
                   # X-Scooter-User; the broker trusts that header from this account only.
                   { name = "USER_RELAY_SERVICE_ACCOUNTS"; value = "system:serviceaccount:${cfg.namespace}:agent-host"; }

@@ -451,8 +451,8 @@ export interface SessionBridge {
     metadata?: Record<string, unknown>;
   }): void;
 
-  /** Settle an external interrupt unanswered; false if none is pending. */
-  withdrawInterrupt(id: string): boolean;
+  /** Settle an external interrupt, with any answer given elsewhere. */
+  withdrawInterrupt(id: string, optionId?: string | null): boolean;
 
   /** Subscribe to the AG-UI event stream broadcast to the UI (live). */
   onEvent(cb: (event: AguiEvent) => void): () => void;
@@ -2338,11 +2338,11 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       }
       return true;
     },
-    withdrawInterrupt(id) {
+    withdrawInterrupt(id, optionId = null) {
       const pending = pendingPermissions.get(id);
       if (!pending?.onExternal) return false;
       pendingPermissions.delete(id);
-      persist({ type: "PERMISSION_RESOLVED", toolCallId: id, optionId: null });
+      persist({ type: "PERMISSION_RESOLVED", toolCallId: id, optionId });
       return true;
     },
     raiseInterrupt({ id, message, options, onAnswer, metadata }) {
