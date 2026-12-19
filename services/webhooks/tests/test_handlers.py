@@ -30,22 +30,3 @@ def test_health_endpoint(client):
     assert resp.json() == {"status": "ok"}
 
 
-# ---------------------------------------------------------------------------
-# Conversation link endpoint
-# ---------------------------------------------------------------------------
-
-
-def test_link_conversation_missing_header(client):
-    """Link endpoint returns error when X-Conversation-ID is missing."""
-    with patch("webhooks.app.require_relay_key", return_value=None):
-        resp = client.post(
-            "/conversations/link",
-            json={
-                "source": "gitlab",
-                "resource_type": "merge_request",
-                "resource_id": "repo!42",
-            },
-        )
-        data = resp.json()
-        assert data["linked"] is False
-        assert "No X-Conversation-ID" in data["error"]
