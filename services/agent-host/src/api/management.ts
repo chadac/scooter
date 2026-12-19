@@ -600,6 +600,13 @@ export function createManagementApi(deps: ManagementDeps): Router {
     deps.roles ? deps.roles.isIn(user, ADMIN_ROLE) : false;
   const forbidden = { status: 403, json: { error: "admins only" } };
 
+  // Service-only routes: links, approval cards, resource map, email lookup.
+  const fromService = async (req: IncomingMessage): Promise<boolean> => {
+    if (!deps.authEnforced) return true;
+    return deps.serviceCaller ? deps.serviceCaller(req).catch(() => false) : false;
+  };
+  const serviceOnly = { status: 403, json: { error: "only a platform service may call this" } };
+
   // The caller per the trusted ingress identity header (anonymous when none).
   r.get("/whoami", async (ctx) => ({
     json: {
@@ -674,9 +681,9 @@ export function createManagementApi(deps: ManagementDeps): Router {
     }
   });
 
-  // Reverse identity lookup for the webhooks service: the Scooter user id for an exact
-  // email, 404 otherwise.
+  // Exact-email reverse lookup, for a platform service or an admin.
   r.get("/users/by-email", async (ctx) => {
+    if (!(await fromService(ctx.req)) && !(await isAdmin(ctx.user))) return serviceOnly;
     const email = (ctx.query.get("email") ?? "").trim();
     if (!email) return { status: 400, json: { error: "email required" } };
     const match = deps.identityStore ? await deps.identityStore.getByEmail(email).catch(() => undefined) : undefined;
@@ -1463,13 +1470,6 @@ export function createManagementApi(deps: ManagementDeps): Router {
 
   // External resource links (the GitHub PR / Slack thread a conversation came from): the
   // webhooks service POSTs them on create and the UI GETs them.
-
-  // Links, approval cards and the resource map are service-only.
-  const fromService = async (req: IncomingMessage): Promise<boolean> => {
-    if (!deps.authEnforced) return true;
-    return deps.serviceCaller ? deps.serviceCaller(req).catch(() => false) : false;
-  };
-  const serviceOnly = { status: 403, json: { error: "only a platform service may call this" } };
 
   // Accepts a conversation id or the broker's sandbox key.
   const resolveConvId = async (id: string): Promise<string | null> => {

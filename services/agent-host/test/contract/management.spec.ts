@@ -548,6 +548,18 @@ describe("management API", () => {
     expect((await call(api, "GET", "/users/by-email?email=bob@example.com")).status).toBe(404);
   });
 
+  it("GET /users/by-email answers a platform service or an admin, not a signed-in user", async () => {
+    const api = createManagementApi({
+      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }),
+      identityStore: fakeIdentity({ "alice@example.com": "user-alice" }), roles: adminRoles(),
+      authEnforced: true, serviceCaller: async (req) => req.headers.authorization === "Bearer svc",
+    });
+    const q = "/users/by-email?email=alice@example.com";
+    expect((await call(api, "GET", q, undefined, { "x-auth-user": "bob" })).status).toBe(403);
+    expect((await call(api, "GET", q, undefined, { authorization: "Bearer svc" })).json).toEqual({ id: "user-alice" });
+    expect((await call(api, "GET", q, undefined, ADMIN)).json).toEqual({ id: "user-alice" });
+  });
+
   it("GET /users/by-email 400s a missing email, 404s when no store is wired", async () => {
     const noStore = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     expect((await call(noStore, "GET", "/users/by-email")).status).toBe(400);
