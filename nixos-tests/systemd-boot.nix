@@ -20,6 +20,9 @@ pkgs.testers.runNixOSTest {
     state = machine.succeed("systemctl is-system-running --wait || true").strip()
     assert state in ("running", "degraded"), f"unexpected system state: {state}"
 
+    # One OOM kill must not make systemd stop every exec in init.scope.
+    machine.succeed("systemctl show init.scope -p OOMPolicy | grep -qx OOMPolicy=continue")
+
     # nix is usable: the daemon is up and `nix` runs.
     machine.wait_for_unit("nix-daemon.socket")
     machine.succeed("nix --version")
