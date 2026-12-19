@@ -39,6 +39,14 @@ class Config:
     max_replicas: int = 10
     scale_down_cooldown_seconds: float = 300.0
     metrics_port: int = 9090
+    # The HTTP API every replica serves; 0 disables it.
+    api_port: int = 8080
+    # Callers the API admits, and their tokens' audience.
+    api_callers: frozenset[str] = frozenset()
+    caller_token_audience: str = ""
+    broker_url: str = ""
+    broker_token_path: str = "/var/run/secrets/broker/token"
+    approval_contribs_json: str = ""
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -60,4 +68,10 @@ class Config:
             max_replicas=int(os.environ.get("AGENT_HOST_MAX_REPLICAS", "10")),
             scale_down_cooldown_seconds=float(os.environ.get("SCALE_DOWN_COOLDOWN_SECONDS", "300")),
             metrics_port=int(os.environ.get("METRICS_PORT", "9090")),
+            api_port=int(os.environ.get("API_PORT", "8080")),
+            api_callers=frozenset(s.strip() for s in os.environ.get("API_CALLER_SERVICE_ACCOUNTS", "").split(",") if s.strip()),
+            caller_token_audience=os.environ.get("CALLER_TOKEN_AUDIENCE", ""),
+            broker_url=os.environ.get("BROKER_URL", ""),
+            broker_token_path=os.environ.get("BROKER_TOKEN_PATH", "/var/run/secrets/broker/token"),
+            approval_contribs_json=os.environ.get("APPROVAL_CONTRIBS_JSON", ""),
         )

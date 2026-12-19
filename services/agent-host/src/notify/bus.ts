@@ -18,6 +18,8 @@ export interface BusDeps {
   ownedConversations(): string[];
   /** Taint the conversation with quoted text's authors; throws on failure. */
   recordAuthors?(conversationId: string, authors: AuthorRef[]): Promise<void>;
+  /** Close the cards these notifications report answered elsewhere. */
+  settleCards?(conversationId: string, notes: Notification[]): Promise<void>;
   now?: () => number;
 }
 
@@ -34,7 +36,7 @@ interface Waiter {
 
 export interface NotificationBus {
   readonly store: NotificationStore;
-  /** Record quoted authors before the agent sees these notifications. */
+  /** Record quoted authors and close answered cards before delivery. */
   admit(conversationId: string, notes: Notification[]): Promise<void>;
   /** Append and match an event; false when deduped. */
   publish(event: BusEvent): Promise<boolean>;
@@ -60,6 +62,7 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
   const admit = async (conversationId: string, notes: Notification[]): Promise<void> => {
     const authors = notes.flatMap((n) => n.authoredBy ?? []);
     if (authors.length && deps.recordAuthors) await deps.recordAuthors(conversationId, authors);
+    await deps.settleCards?.(conversationId, notes);
   };
 
   /** False, and the text is dropped, when authors aren't recorded. */

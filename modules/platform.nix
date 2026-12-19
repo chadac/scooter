@@ -1719,7 +1719,7 @@ in
           note = "The background-job registry. Was jobs.json on the emptyDir that every rollout wipes.";
         };
         event_queue = {
-          writers = [ "agent-host" "webhooks" ];
+          writers = [ "agent-host" "webhooks" "conversation-controller" ];
           note = "Events every producer appends; agent-host matches them against subscriptions.";
         };
         conversation_subscriptions = {
