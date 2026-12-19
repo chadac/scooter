@@ -10,12 +10,12 @@
 # touched. Always exits 0, so a trim problem cannot fail the job by itself.
 #
 # Env:
-#   K3D_MIN_FREE_GB   free space to restore before bring-up (default 25)
+#   K3D_MIN_FREE_GB   free space to restore before bring-up (default 35)
 #   K3D_CACHE_DIRS    caches to trim, cheapest to lose first
 #                     (default "/var/lib/k3d-containerd /var/lib/k3d-registry")
 set -uo pipefail
 
-min_free_gb="${K3D_MIN_FREE_GB:-25}"
+min_free_gb="${K3D_MIN_FREE_GB:-35}"
 read -r -a dirs <<<"${K3D_CACHE_DIRS:-/var/lib/k3d-containerd /var/lib/k3d-registry}"
 
 case "$min_free_gb" in
