@@ -59,6 +59,8 @@ prefix:
       clusters.e2e = {
         auth.inCluster = { };
         defaultNamespace = "agent-sandbox";
+        # Sandboxes share the platform namespace; the exec spec needs them.
+        protectedNamespaces = [ "kube-system" ];
         impersonate = {
           user = "scooter-k8s";
           namespaceRoles.agent-sandbox = [ "edit" ];
