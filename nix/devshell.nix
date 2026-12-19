@@ -26,6 +26,8 @@ pkgs.mkShell {
     jq
     # pgrep/pkill for the sandbox-exec kill tests, since runners may lack procps.
     procps
+    # setsid for the background-job tests; the onprem runners lack it.
+    util-linux
     yq-go
     just
     # Atlas owns lib/sql; its dev Postgres is pulled on demand by scripts/atlas-dev.sh.
