@@ -47,6 +47,8 @@ class Config:
     broker_url: str = ""
     broker_token_path: str = "/var/run/secrets/broker/token"
     approval_contribs_json: str = ""
+    # Kube-less dev/e2e stack: the API alone, admitting every caller.
+    dev_mode: bool = False
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -74,4 +76,5 @@ class Config:
             broker_url=os.environ.get("BROKER_URL", ""),
             broker_token_path=os.environ.get("BROKER_TOKEN_PATH", "/var/run/secrets/broker/token"),
             approval_contribs_json=os.environ.get("APPROVAL_CONTRIBS_JSON", ""),
+            dev_mode=os.environ.get("CONTROLLER_DEV_MODE", "") not in ("", "0"),
         )

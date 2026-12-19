@@ -1,7 +1,7 @@
 # The developer shell shared by `.envrc` and `nix develop`, kept on the flake's
 # single pinned nixpkgs so the sandbox image, its stubs and the dev tools resolve
 # against the same package set.
-{ pkgs, conversationRouter }:
+{ pkgs, conversationRouter, conversationController }:
 
 pkgs.mkShell {
   packages = with pkgs; [
@@ -9,6 +9,8 @@ pkgs.mkShell {
     nodejs_22
     # The fast-e2e harness boots the router in front of agent-host, so it is prebuilt here.
     conversationRouter
+    # It also runs the controller API (CONTROLLER_DEV_MODE).
+    conversationController
     # The fast-e2e harness spins a throwaway local Postgres for the router's agent_host DB.
     postgresql_16
     # cluster tooling — local k8s + control

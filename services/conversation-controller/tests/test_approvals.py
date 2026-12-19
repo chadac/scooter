@@ -182,3 +182,13 @@ def test_http_is_closed_to_anonymous_users(server):
 def test_http_needs_an_option(server):
     base, _, _ = server
     assert call(base, "POST", "/approval-inbox/permissions/r1", {}, ROUTER)[0] == 400
+
+
+def test_dev_mode_admits_a_tokenless_router_and_lists_nothing_without_a_broker():
+    stop = threading.Event()
+    srv = api.serve(0, api.AdmitAll(), None, stop)
+    try:
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        assert call(base, "GET", "/approval-inbox", headers={api.USER_HEADER: "boss"}) == (200, {"requests": [], "unavailable": []})
+    finally:
+        stop.set()

@@ -90,7 +90,7 @@ export default defineConfig({
     : [
         {
           // The fake backend stack: ephemeral Postgres → atlas migrate → agent-host (fake agent)
-          // → conversation-router (ROUTER_DEV_MODE), all as one process; the UI targets the
+          // → controller API → conversation-router (ROUTER_DEV_MODE), all as one process; the UI targets the
           // router on 8080, which proxies to agent-host on 8079.
           command: "node test/e2e/support/fakeBackend.mjs",
           // SIGTERM so cleanup() stops the pg_ctl-daemonized Postgres.
@@ -99,6 +99,7 @@ export default defineConfig({
             E2E_ROUTER_PORT: "8080",
             E2E_AGENT_HOST_PORT: "8079",
             E2E_AGENT_HOST_REPLICA_PORT: "8078",
+            E2E_CONTROLLER_PORT: "8077",
             LOCAL_STATE_PATH: "/tmp/agent-host-e2e",
             // Production's two-store topology: mirroredConversationStore is only constructed
             // when MIRROR_STATE_PATH is set.

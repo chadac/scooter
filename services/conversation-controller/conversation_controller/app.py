@@ -35,6 +35,13 @@ def _approvals(cfg: Config) -> Approvals | None:
     return Approvals(parse_contribs(cfg.approval_contribs_json), broker, store, lambda: int(time.time() * 1000))
 
 
+def run_dev(cfg: Config, stop: threading.Event) -> None:
+    """Serve the API with no cluster: no lease, reconcile or caller review."""
+    logger.warning("CONTROLLER_DEV_MODE: API only, every caller admitted", extra=_C)
+    api.serve(cfg.api_port, api.AdmitAll(), _approvals(cfg), stop)
+    stop.wait()
+
+
 def run(cfg: Config, stop: threading.Event) -> None:
     k8s = ControllerK8s(cfg.namespace)
     rows = conversation_rows.from_env()
@@ -111,7 +118,7 @@ def main() -> None:
         "controller starting",
         extra={**_C, "namespace": cfg.namespace, "pod_cap": cfg.pod_cap, "identity": cfg.identity},
     )
-    run(cfg, stop)
+    (run_dev if cfg.dev_mode else run)(cfg, stop)
     logger.info("controller stopped", extra=_C)
 
 
