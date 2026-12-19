@@ -4,6 +4,7 @@
  */
 
 import { test, expect, PHONE, assertNoHorizontalScroll, phoneTab } from "./fixtures.js";
+import { fastOnly } from "./target.js";
 
 test.beforeEach(() => test.setTimeout(180_000));
 
@@ -187,4 +188,13 @@ test("Needs attention on a phone: the tab's badge, thumb-sized answers, and noth
     .poll(async () => Number((await page.getByTestId("tab-attention-count").textContent({ timeout: 1_000 }).catch(() => "0")) ?? 0))
     .toBe(before - 1);
   expect(answered).toEqual([expect.stringMatching(/\/approval-inbox\/k8s\/r-phone$/)]);
+});
+
+fastOnly("the fake stack signs in with identity headers")("the approval inbox", () => {
+  test("is served by the conversation-controller through the router", async ({ request, baseURL }) => {
+    const res = await request.get(`${baseURL!.replace(/\/$/, "")}/approval-inbox`, { headers: { "x-auth-user": "e2e-inbox" } });
+    expect(res.status()).toBe(200);
+    // No broker in the fake stack, so nothing is pending.
+    expect(await res.json()).toEqual({ requests: [], unavailable: [] });
+  });
 });

@@ -1,18 +1,20 @@
 /**
  * Fake backend orchestrator: boots the kube-less server stack the fast-e2e / dev harness
  * drives the UI against, as one Playwright webServer process (ephemeral Postgres → atlas
- * migrate → agent-host with the fake agent → conversation-router in ROUTER_DEV_MODE). The
+ * migrate → agent-host with the fake agent → conversation-controller's API in
+ * CONTROLLER_DEV_MODE → conversation-router in ROUTER_DEV_MODE). The
  * router owns the conversation list, its events stream and create, served from Postgres,
  * and proxies everything else to the single agent-host; Playwright waits on the router's
  * /healthz, so when this process reports ready the whole chain is up. Teardown stops the
  * chain in reverse, including the detached Postgres that pg_ctl daemonized.
  *
  * Plain .mjs so it runs as a bare `node` webServer command. Requires on PATH:
- * `conversation-router`, postgres tools (initdb/pg_ctl/createdb), `atlas`, and node. Env
+ * `conversation-router`, `conversation-controller`, postgres tools (initdb/pg_ctl/createdb), `atlas`, and node. Env
  * (all optional):
  *   E2E_ROUTER_PORT (8080)  E2E_AGENT_HOST_PORT (8079)  E2E_AGENT_HOST_REPLICA_PORT (8078)
- *   E2E_PG_PORT (55432)
+ *   E2E_CONTROLLER_PORT (8077)  E2E_PG_PORT (55432)
  *   ROUTER_BIN (else `conversation-router` on PATH)
+ *   CONTROLLER_BIN (else `conversation-controller` on PATH)
  *   LOCAL_STATE_PATH, MIRROR_STATE_PATH, GOOSE_MODEL, AGENT_AVAILABLE_MODELS
  *   E2E_AGENT_BIN (else the bundled fake agent)
  */
@@ -25,6 +27,7 @@ import { join } from "node:path";
 const ROUTER_PORT = process.env.E2E_ROUTER_PORT ?? "8080";
 const AGENT_HOST_PORT = process.env.E2E_AGENT_HOST_PORT ?? "8079";
 const REPLICA_PORT = process.env.E2E_AGENT_HOST_REPLICA_PORT ?? "8078";
+const CONTROLLER_PORT = process.env.E2E_CONTROLLER_PORT ?? "8077";
 const PG_PORT = process.env.E2E_PG_PORT ?? "55432";
 const REPO_ROOT = new URL("../../..", import.meta.url).pathname;
 const PG_EPHEMERAL = join(REPO_ROOT, "scripts/pg-ephemeral.sh");
@@ -186,14 +189,23 @@ spawnAgentHost("agent-host-replica", REPLICA_PORT, "/tmp/agent-host-e2e-replica"
 
 const routerBin = process.env.ROUTER_BIN ?? "conversation-router";
 
+// The router sends outside writes here; with no broker, the approval inbox is empty.
+spawnService("conversation-controller", process.env.CONTROLLER_BIN ?? "conversation-controller", [], {
+  CONTROLLER_DEV_MODE: "1",
+  API_PORT: CONTROLLER_PORT,
+  AGENT_HOST_DB_DSN: DSN,
+});
+
 // agent-host must be listening before the router verifies its /healthz proxy target; wait then boot.
 await waitForHealth(`http://127.0.0.1:${AGENT_HOST_PORT}/healthz`, "agent-host");
 await waitForHealth(`http://127.0.0.1:${REPLICA_PORT}/healthz`, "agent-host-replica");
+await waitForHealth(`http://127.0.0.1:${CONTROLLER_PORT}/healthz`, "conversation-controller");
 
 spawnService("conversation-router", routerBin, [], {
   LISTEN_ADDR: `:${ROUTER_PORT}`,
   ROUTER_DEV_MODE: "1",
   AGENT_HOST_URL: `http://127.0.0.1:${AGENT_HOST_PORT}`,
+  CONTROLLER_URL: `http://127.0.0.1:${CONTROLLER_PORT}`,
   AGENT_HOST_DB_DSN: DSN,
   // Read-only handle on the same resource_links table agent-host writes, for list enrichment.
   WEBHOOKS_DB_DSN: WEBHOOKS_DSN,

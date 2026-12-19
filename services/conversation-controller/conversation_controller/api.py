@@ -65,6 +65,13 @@ class CallerAuth:
         return username if username in self._allowed else None
 
 
+class AdmitAll:
+    """Admits every caller: the kube-less dev stack, which has no TokenReview."""
+
+    def caller(self, token: str | None) -> str | None:
+        return "dev"
+
+
 def k8s_review(audience: str) -> Review:
     """TokenReview against the apiserver, pinned to `audience`."""
     from kubernetes import client
@@ -105,7 +112,7 @@ class HttpBroker:
             return err.code, err.read().decode(errors="replace")
 
 
-def make_handler(auth: CallerAuth, approvals: Approvals | None) -> type[BaseHTTPRequestHandler]:
+def make_handler(auth: CallerAuth | AdmitAll, approvals: Approvals | None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -191,7 +198,7 @@ def make_handler(auth: CallerAuth, approvals: Approvals | None) -> type[BaseHTTP
     return Handler
 
 
-def serve(port: int, auth: CallerAuth, approvals: Approvals | None, stop: threading.Event) -> ThreadingHTTPServer:
+def serve(port: int, auth: CallerAuth | AdmitAll, approvals: Approvals | None, stop: threading.Event) -> ThreadingHTTPServer:
     """Serve on a daemon thread until `stop` is set."""
     server = ThreadingHTTPServer(("", port), make_handler(auth, approvals))
     server.daemon_threads = True
