@@ -88,6 +88,14 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
     // Production sandboxes cannot swap; a swapping hog grows slowly under node pressure.
     const swap = await client.execute(sh(`echo 0 > ${cgroupRoot}/memory.swap.max; cat ${cgroupRoot}/memory.swap.max`));
     expect(swap.stdout.trim()).toBe("0");
+    // Execs run in init.scope; its default OOMPolicy=stop later kills them all after an OOM.
+    const policy = await client.execute(
+      sh(
+        `mkdir -p /run/systemd/system/init.scope.d && printf '[Scope]\\nOOMPolicy=continue\\n' > ` +
+          `/run/systemd/system/init.scope.d/oom.conf && systemctl daemon-reload && systemctl show init.scope -p OOMPolicy --value`,
+      ),
+    );
+    expect(policy.stdout.trim()).toBe("continue");
   }, 240_000);
 
   afterAll(async () => {
@@ -111,13 +119,15 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
 
   it("names an OOM kill of one process, keeping exit 137 and the container up", async () => {
     await oomGroup(0);
+    const t0 = new Date().toISOString();
     const r = await seen(client.execute({ ...sh(HOG), timeoutMs: 120_000 }));
+    const t1 = new Date().toISOString();
     if (!r.text.includes(OOM_NOTE_HEAD)) {
       // Names whatever killed the hog when the note is missing.
       const d = await client.execute(
-        sh(`cat ${cgroupRoot}/memory.events ${cgroupRoot}/memory.swap.max; journalctl -n 40 --no-pager; dmesg | tail -20`),
+        sh(`cat ${cgroupRoot}/memory.events ${cgroupRoot}/memory.swap.max; date -Ins; journalctl -o short-precise --since -3min --no-pager | grep -v " kernel: " | tail -40; journalctl -k -o short-precise --since -3min --no-pager | grep "Killed process"; ps -eo pid,ppid,stat,lstart,args`),
       );
-      console.log(`no OOM note (exit ${r.exitCode}); diagnostics:\n${d.stdout}${d.stderr}`);
+      console.log(`no OOM note (exit ${r.exitCode}, ran ${t0}..${t1}); diagnostics:\n${d.stdout}${d.stderr}`);
     }
     expect(r.text, `exit ${r.exitCode}`).toContain(OOM_NOTE_HEAD);
     expect(r.text).toContain(`(${LIMIT})`);
