@@ -83,7 +83,7 @@ describe("bridge: no blank text blocks in the prompt", () => {
     expect(blocks.some((b) => b.type === "image")).toBe(true);
   });
 
-  it("an attachment-only message with no preamble sends the placeholder", async () => {
+  it("an image-only message sends the upload note as its text", async () => {
     const agent = recordingAcp();
     const bridge = makeBridge(agent.client);
     await bridge.start();
@@ -92,7 +92,16 @@ describe("bridge: no blank text blocks in the prompt", () => {
     const blocks = agent.prompts[0];
     expect(blankTexts(blocks)).toEqual([]);
     expect(blocks.map((b) => b.type)).toEqual(["text", "image"]);
-    expect(blocks[0]).toEqual({ type: "text", text: ATTACHMENTS_ONLY_TEXT });
+    expect(blocks[0]).toMatchObject({ type: "text", text: expect.stringContaining("/workspace/uploads/img1.png") });
+  });
+
+  it("an attachment-only message with nothing readable sends the placeholder", async () => {
+    const agent = recordingAcp();
+    const bridge = makeBridge(agent.client, { readAsset: async () => null });
+    await bridge.start();
+    await bridge.prompt({ threadId: "t1", text: "", images: [image] });
+
+    expect(agent.prompts[0]).toEqual([{ type: "text", text: ATTACHMENTS_ONLY_TEXT }]);
   });
 
   it("a whitespace-only message with no attachments still sends the placeholder", async () => {
@@ -115,7 +124,7 @@ describe("bridge: no blank text blocks in the prompt", () => {
 
   it("the user's message is persisted as typed, not as the placeholder", async () => {
     const agent = recordingAcp();
-    const bridge = makeBridge(agent.client);
+    const bridge = makeBridge(agent.client, { readAsset: async () => null });
     const events: AguiEvent[] = [];
     bridge.onEvent((e) => events.push(e));
     await bridge.start();

@@ -33,6 +33,9 @@ import { ACP_INTERRUPT_META, ACP_INTERRUPT_RESULT_META } from "./acp/client.js";
 import { isHistoryPreamble } from "./agent/transcript.js";
 import { fakeMediaImages } from "./fakeMedia.js";
 
+// Opening of the bridge's uploads note (buildFileNote).
+const FILE_NOTE_PREFIX = "The following file attachment(s) have been saved";
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Every skill the host wrote into `cwd`, for goose or the SDK. */
@@ -148,7 +151,10 @@ class FakeAgent implements Agent {
     // The user's actual message is the last text block; a revived session prepends a
     // history preamble as an earlier block.
     const textBlocks = params.prompt.filter((b) => b.type === "text").map((b) => b.text);
-    const userText = (textBlocks.at(-1) ?? "").trim() || "(no text)";
+    // Directives skip the bridge's trailing uploads note; the plain echo keeps it.
+    const lastText = (textBlocks.at(-1) ?? "").trim() || "(no text)";
+    const userText =
+      (textBlocks.filter((t) => !t.startsWith(FILE_NOTE_PREFIX)).at(-1) ?? "").trim() || "(no text)";
     // A revived session's conversation was already titled before the revive.
     if (textBlocks.slice(0, -1).some(isHistoryPreamble)) this.titled.add(sessionId);
 
@@ -371,7 +377,7 @@ class FakeAgent implements Agent {
     const isCommand = userText.startsWith("!");
     // Quote the echoed prose so shell metacharacters reach echo as one literal argument;
     // the "!<command>" directive is deliberately unquoted.
-    const command = isCommand ? userText.slice(1).trim() : `echo ${shellQuote(userText)}`;
+    const command = isCommand ? userText.slice(1).trim() : `echo ${shellQuote(lastText)}`;
 
     // 1. a thought
     await u({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Planning a response…" } });
@@ -424,7 +430,7 @@ class FakeAgent implements Agent {
     await sleep(200);
 
     // The first reply in a session emits a <title> marker derived from the user's request.
-    await this.emitTitleOnce(sessionId, isCommand ? command : userText, u);
+    await this.emitTitleOnce(sessionId, isCommand ? command : lastText, u);
 
     // 3. the reply (streamed), reporting the command output (proves exec ran)
     const reply = isCommand

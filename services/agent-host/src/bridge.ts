@@ -321,7 +321,7 @@ export interface PromptFile {
 export interface PromptInput {
   threadId: ThreadId;
   text: string;
-  /** Images the user attached, resolved to ACP image blocks when the run prompts. */
+  /** Images the user attached: ACP image blocks, also written to /workspace/uploads/<assetId>. */
   images?: PromptImage[];
   /** Binary file attachments, written to /workspace/uploads/<name> in the sandbox when the run prompts. */
   files?: PromptFile[];
@@ -1480,16 +1480,20 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       // Resolve attached images to base64 ACP image blocks after the text, skipping
       // unreadable assets.
       const imageBlocks: ContentBlock[] = [];
+      const files = batch.flatMap((b) => b.files ?? []);
       const images = batch.flatMap((b) => b.images ?? []);
       if (images.length && deps.readAsset) {
         for (const img of images) {
           const bytes = await deps.readAsset(img.assetId).catch(() => null);
-          if (bytes) imageBlocks.push({ type: "image", data: bytes.data.toString("base64"), mimeType: bytes.mimeType });
+          if (!bytes) continue;
+          const data = bytes.data.toString("base64");
+          imageBlocks.push({ type: "image", data, mimeType: bytes.mimeType });
+          // Also saved as a file so sandbox tools can open it.
+          files.push({ name: img.assetId, data, mimeType: bytes.mimeType });
         }
       }
       // Materialize binary file attachments into the sandbox, logging and skipping a failed
       // write.
-      const files = batch.flatMap((b) => b.files ?? []);
       const savedFilePaths: string[] = [];
       for (const f of files) {
         const path = `${UPLOADS_DIR}/${safeUploadName(f.name)}`;
