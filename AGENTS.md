@@ -524,6 +524,13 @@ min total. Add it when the flake needs contention to fire, not by default.
 
 ## Conventions
 
+- **The invariants hold on every PR.** `.github/docs/INVARIANTS.md` lists the
+  architectural rules (who assigns ownership, where credentials live, how services
+  trust each other, what a contrib may touch), each with examples of what violates
+  it. Every PR is judged against every rule, from the base commit's copy. Read it
+  before a change to ownership, identity, credentials, contribs, schema or
+  authorization; a PR that must break one once says so with an
+  `invariants-waive:` line and a reason.
 - **Cluster-agnostic:** never hardcode minikube. Go through
   `test/support/cluster.ts` / the `CLUSTER_PROVIDER` env var.
 - **The agent runs outside the pod.** If you find yourself baking Goose or the
