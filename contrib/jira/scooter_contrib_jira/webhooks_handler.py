@@ -281,6 +281,7 @@ async def _publish_transition(payload: dict) -> None:
         scopes=_project_scope(issue),
         linked=[existing] if existing and not is_pending(existing) else [],
         data={"issue": key, "from": before, "to": after},
+        authored_by=[await sender_of(actor, issue)],
         dedupe_key=f"jira:status:{key}:{changelog_id}" if changelog_id else None,
     ))
 

@@ -312,6 +312,7 @@ def _scopes(owner: str, repo: str, branch: str | None = None) -> list[str]:
 async def _publish_pr(
     owner: str, repo: str, number: int, topic: str, title: str, body: str,
     *, base: str | None = None, data: dict | None = None, dedupe_key: str | None = None,
+    authored_by: list[Sender | None] | None = None,
 ) -> None:
     """A PR event for its linked conversation and repo subscribers."""
     res_id = _resource_id(owner, repo, number)
@@ -321,8 +322,14 @@ async def _publish_pr(
         title=title, body=body, scopes=_scopes(owner, repo, base),
         linked=[existing] if existing and not is_pending(existing) else [],
         data={"repo": f"{owner}/{repo}", "number": number, **({"base": base} if base else {}), **(data or {})},
+        authored_by=authored_by or [],
         dedupe_key=dedupe_key,
     ))
+
+
+def _run_actor(run: dict) -> Sender | None:
+    """Who caused a workflow run; its name and branch are theirs."""
+    return sender_from(run.get("triggering_actor") or run.get("actor"))
 
 
 async def _forward_or_ignore(res_id: str, message: str, sender: Sender | None) -> None:
@@ -540,6 +547,7 @@ async def _handle_workflow_run(payload: dict):
 
     rerun = (run.get("run_attempt") or 1) > 1
     run_key = f"github:run:{owner}/{repo}/{run.get('id')}/{run.get('run_attempt') or 1}"
+    actor = [_run_actor(run)]
     if conclusion == "success":
         # A re-run keeps its run id, so the previous-run lookup can't judge it.
         if not rerun and not await _previous_run_failed(owner, repo, run.get("workflow_id"), branch, run.get("id")):
@@ -551,7 +559,7 @@ async def _handle_workflow_run(payload: dict):
             f"{run.get('html_url', '')}\n\n---\n\n{why}, so this unblocks the PR. "
             f"No action needed unless you were waiting to do something after CI."
             + await _merge_note(owner, repo, number),
-            base=base, data={"workflow": name}, dedupe_key=f"{run_key}/passed",
+            base=base, data={"workflow": name}, dedupe_key=f"{run_key}/passed", authored_by=actor,
         )
     else:
         await _publish_pr(
@@ -561,7 +569,7 @@ async def _handle_workflow_run(payload: dict):
             f"Investigate before pushing again — read the failing job's log rather than "
             f"guessing. If it is a known flake, say so explicitly rather than silently "
             f"re-running.",
-            base=base, data={"workflow": name}, dedupe_key=f"{run_key}/failed",
+            base=base, data={"workflow": name}, dedupe_key=f"{run_key}/failed", authored_by=actor,
         )
     if _notify_all():
         await _summarize_checks(owner, repo, number, run.get("head_sha", ""))
@@ -582,6 +590,7 @@ async def _publish_run(owner: str, repo: str, run: dict) -> None:
             "repo": f"{owner}/{repo}", "workflow": name, "conclusion": conclusion, "branch": branch,
             "event": run.get("event", ""), "sha": run.get("head_sha", ""), "url": run.get("html_url", ""),
         },
+        authored_by=[_run_actor(run)],
         dedupe_key=f"github:run:{owner}/{repo}/{run.get('id')}/{run.get('run_attempt') or 1}/completed",
     ))
 
@@ -601,6 +610,7 @@ async def _forward_merge_group_failure(owner: str, repo: str, base: str, number:
         f"and queue it again.",
         base=base, data={"workflow": run.get("name", "workflow"), "merge_group": True},
         dedupe_key=f"github:run:{owner}/{repo}/{run.get('id')}/{run.get('run_attempt') or 1}/merge-group-failed",
+        authored_by=[_run_actor(run)],
     )
 
 
@@ -792,14 +802,14 @@ async def _handle_pr_closed(payload: dict):
             f"The branch is done: do not push more commits to it. "
             f"Follow-up work needs a new branch off the updated `{base or 'base'}`.",
             base=base or None, data={"author": author, "merged_by": by, "sha": sha},
-            dedupe_key=f"github:merged:{owner}/{repo}#{number}",
+            dedupe_key=f"github:merged:{owner}/{repo}#{number}", authored_by=[actor_on(payload, pr)],
         )
     else:
         await _publish_pr(
             owner, repo, number, "github.pr.closed",
             f"PR #{number} in {owner}/{repo} was CLOSED WITHOUT MERGING by @{sender}",
             "Stop work on this PR unless asked otherwise. Check the thread for why it was closed.",
-            base=base or None, data={"author": author, "closed_by": sender},
+            base=base or None, data={"author": author, "closed_by": sender}, authored_by=[actor_on(payload, pr)],
         )
 
 
@@ -826,7 +836,7 @@ async def _handle_pr_dequeued(payload: dict):
         owner, repo, number, "github.pr.dequeued",
         f"PR #{number} in {owner}/{repo} was REMOVED FROM THE MERGE QUEUE (reason: {reason}, by @{sender})",
         f"{hint} It must be queued again to merge." + await _merge_note(owner, repo, number),
-        base=pr.get("base", {}).get("ref") or None, data={"reason": reason},
+        base=pr.get("base", {}).get("ref") or None, data={"reason": reason}, authored_by=[actor_on(payload, pr)],
     )
 
 
@@ -855,7 +865,7 @@ async def _handle_pr_queued(payload: dict):
         title, body = what, "No action needed." + ("" if found is None else f" {merge_readiness.note(found)}")
     await _publish_pr(
         owner, repo, number, "github.pr.queued", title, body,
-        base=pr.get("base", {}).get("ref") or None, data={"held": held},
+        base=pr.get("base", {}).get("ref") or None, data={"held": held}, authored_by=[actor_on(payload, pr)],
     )
 
 

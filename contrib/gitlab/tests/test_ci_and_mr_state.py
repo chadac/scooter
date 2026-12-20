@@ -16,6 +16,7 @@ from scooter_contrib_gitlab.config import settings
 from scooter_schema.webhooks import Base as SchemaBase, ConversationVars as ConversationVar
 from scooter_webhooks_lib import store
 from scooter_webhooks_lib.agent_host_client import SendOutcome
+from scooter_webhooks_lib.sender import Sender
 
 REPO = "acme/infra"
 MR_URL = "https://gitlab.com/acme/infra/-/merge_requests/313"
@@ -157,6 +158,23 @@ async def test_a_merge_on_a_linked_mr_forwards_once(deliver, linked):
     deliver.assert_awaited_once()
     message = deliver.await_args.args[1]
     assert "MERGED by @alice into `main` (0123456789ab)" in message
+
+
+async def test_a_merge_names_who_merged(deliver, linked, published, monkeypatch):
+    alice = Sender(provider="gitlab", external_id="7", handle="alice")
+    monkeypatch.setattr(gitlab_h, "sender_of", AsyncMock(return_value=alice))
+    await gitlab_h._handle_merge_request(_mr_event("merge"))
+    (event,) = published
+    assert event.topic == "gitlab.mr.merged"
+    assert event.authored_by == [alice]
+
+
+async def test_a_pipeline_names_who_ran_it(deliver, linked, published, monkeypatch):
+    bob = Sender(provider="gitlab", external_id="8", handle="bob")
+    monkeypatch.setattr(gitlab_h, "sender_of", AsyncMock(return_value=bob))
+    await gitlab_h._handle_pipeline(_pipeline("failed"))
+    assert {e.topic for e in published} == {"gitlab.ci.completed", "gitlab.ci.failed"}
+    assert all(e.authored_by == [bob] for e in published)
 
 
 async def test_a_second_approval_is_forwarded_again(deliver, linked):

@@ -440,7 +440,7 @@ def _scopes(repo: str, branch: str | None = None) -> list[str]:
 
 async def _forward_once(
     conversation: str, res_id: str, topic: str, title: str, body: str, key: str, value: dict,
-    *, repo: str, branch: str | None = None,
+    *, repo: str, branch: str | None = None, authored_by: list[Sender | None] | None = None,
 ) -> None:
     """Publish the MR's event unless `key` already sent `value`."""
     if not await ConversationVars(conversation, "gitlab").claim(key, value):
@@ -449,6 +449,7 @@ async def _forward_once(
         source="gitlab", topic=topic, resource=f"gitlab:merge_request:{res_id}",
         title=title, body=body, scopes=_scopes(repo, branch), linked=[conversation],
         data={"repo": repo, **({"branch": branch} if branch else {}), **value},
+        authored_by=authored_by or [],
     ))
     logger.info(
         "published event for conversation",
@@ -558,7 +559,7 @@ async def _handle_mr_state(payload: dict) -> None:
         _MR_STATE_HINTS[action].format(target=target)
         + (await _merge_note(payload.get("project", {}).get("id"), iid) if action == "approved" else ""),
         f"mr_state:{res_id}", {"action": action, "at": mr.get("updated_at")},
-        repo=repo, branch=mr.get("target_branch"),
+        repo=repo, branch=mr.get("target_branch"), authored_by=[await sender_of(payload)],
     )
 
 
@@ -605,11 +606,12 @@ async def _handle_pipeline(payload: dict) -> None:
         b.get("name", "?") for b in payload.get("builds") or []
         if b.get("status") == "failed" and not b.get("allow_failure")
     ]
+    actor = [await sender_of(payload)]
     for iid in iids:
         res_id = _resource_id(repo, "merge_request", iid)
         await _forward_pipeline(
             res_id, web_url, payload.get("project", {}).get("id"), iid, branch, pipeline_id, status, url, failed,
-            repo=repo, target=mr.get("target_branch"),
+            repo=repo, target=mr.get("target_branch"), authored_by=actor,
         )
 
 
@@ -630,6 +632,7 @@ async def _publish_pipeline(repo: str, payload: dict) -> None:
             "repo": repo, "status": status, "branch": branch, "event": pipeline.get("source", ""),
             "sha": pipeline.get("sha", ""), "url": url, "tag": bool(pipeline.get("tag")),
         },
+        authored_by=[await sender_of(payload)],
         dedupe_key=f"gitlab:pipeline:{repo}/{pipeline_id}/{status}",
     ))
 
@@ -637,6 +640,7 @@ async def _publish_pipeline(repo: str, payload: dict) -> None:
 async def _forward_pipeline(
     res_id: str, web_url: str | None, project_id: int | None, iid: int, branch: str,
     pipeline_id: int, status: str, url: str, failed: list[str], *, repo: str, target: str | None = None,
+    authored_by: list[Sender | None] | None = None,
 ) -> None:
     conversation = await _linked_conversation(res_id, web_url)
     if not conversation:
@@ -668,7 +672,7 @@ async def _forward_pipeline(
         )
     await _forward_once(
         conversation, res_id, topic, title, body, key, {"id": pipeline_id, "status": status},
-        repo=repo, branch=target,
+        repo=repo, branch=target, authored_by=authored_by,
     )
 
 

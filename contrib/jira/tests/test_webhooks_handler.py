@@ -272,3 +272,4 @@ async def test_a_status_change_reaches_the_linked_conversation(monkeypatch):
     assert event.topic == "jira.issue.transitioned"
     assert event.linked == ["conv-9"]
     assert event.data == {"issue": "OPS-7", "from": "To Do", "to": "In Progress"}
+    assert [s.external_id for s in event.authored_by] == ["a1"]
