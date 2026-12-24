@@ -44,7 +44,7 @@ class FakeRouter:
             return httpx.Response(200, json={"id": "c-new", "body": json.loads(req.content)})
         if path == "/folders":
             return httpx.Response(200, json={"folders": [{"id": "f-design", "name": "Design"}],
-                                             "placements": {"c-bob": "f-design"}})
+                                             "placements": {"c-alice": "f-design", "c-bob": "f-design"}})
         if path.endswith("/events.integrity"):
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=self._events())
         conv = path.split("/")[2] if path.startswith("/conversations/") else ""
@@ -124,10 +124,10 @@ async def test_the_list_holds_only_owned_conversations(gw):
         assert [r["id"] for r in (await c.get("/conversations?scope=all")).json()] == ["c-alice"]
 
 
-async def test_folders_are_listed_without_placements(gw):
+async def test_folders_place_only_owned_conversations(gw):
     async with client("sct_ro") as c:
         r = await c.get("/folders")
-    assert r.json() == {"folders": [{"id": "f-design", "name": "Design"}]}
+    assert r.json() == {"folders": [{"id": "f-design", "name": "Design"}], "placements": {"c-alice": "f-design"}}
 
 
 async def test_a_key_files_only_its_own_conversations(gw, router):
@@ -240,3 +240,48 @@ async def test_star_and_retitle_take_one_typed_field(gw, router):
         assert (await c.patch("/conversations/c-bob/title", json={"title": "x"})).status_code == 404
     async with client("sct_ro") as c:
         assert (await c.patch("/conversations/c-alice/title", json={"title": "x"})).status_code == 403
+
+
+async def test_a_key_lists_boards_and_reads_only_its_own_cards(gw, router):
+    async with client("sct_ro") as c:
+        assert (await c.get("/contrib-api/kanban/boards")).status_code == 200
+        assert router.calls[-1].url.path == "/contrib-api/kanban/boards"
+        r = await c.post("/contrib-api/kanban/boards/f-board/cards", json={"conversations": ["c-alice", "c-bob"]})
+        assert r.status_code == 200
+        assert router.calls[-1].url.path == "/contrib-api/kanban/boards/f-board/cards"
+        assert json.loads(router.calls[-1].content) == {"conversations": ["c-alice"]}
+        assert (await c.post("/contrib-api/kanban/boards/f-board/cards", json={"conversations": "c-alice"})).status_code == 400
+        for part in ("card", "details"):
+            assert (await c.get(f"/conversations/c-alice/contrib-api/kanban/{part}")).status_code == 200
+            assert router.calls[-1].url.path == f"/conversations/c-alice/contrib-api/kanban/{part}"
+            assert (await c.get(f"/conversations/c-bob/contrib-api/kanban/{part}")).status_code == 404
+        assert (await c.get("/conversations/c-alice/contrib-api/kanban/skills")).status_code == 404
+
+
+async def test_a_key_files_and_describes_only_its_own_cards(gw, router):
+    async with client() as c:
+        r = await c.put("/conversations/c-alice/contrib-api/kanban/card", json={"column": "s-1", "position": 2, "x": 1})
+        assert r.status_code == 200
+        assert (router.calls[-1].method, json.loads(router.calls[-1].content)) == ("PUT", {"column": "s-1", "position": 2})
+        r = await c.patch("/conversations/c-alice/contrib-api/kanban/details",
+                          json={"description": "d", "priority": "high", "owner": "bob"})
+        assert r.status_code == 200
+        assert json.loads(router.calls[-1].content) == {"description": "d", "priority": "high"}
+        assert (await c.put("/conversations/c-alice/contrib-api/kanban/card", json={"column": 3})).status_code == 400
+        assert (await c.patch("/conversations/c-alice/contrib-api/kanban/details", json={})).status_code == 400
+        assert (await c.put("/conversations/c-bob/contrib-api/kanban/card", json={"column": "s-1"})).status_code == 404
+        assert (await c.patch("/conversations/c-bob/contrib-api/kanban/details", json={"priority": "low"})).status_code == 404
+    async with client("sct_ro") as c:
+        assert (await c.put("/conversations/c-alice/contrib-api/kanban/card", json={"column": "s-1"})).status_code == 403
+        assert (await c.patch("/conversations/c-alice/contrib-api/kanban/details", json={"priority": "low"})).status_code == 403
+
+
+async def test_a_key_never_edits_a_board_or_decides_a_gate(gw):
+    async with client() as c:
+        for method, path in [("POST", "/contrib-api/kanban/boards"), ("PUT", "/contrib-api/kanban/boards/f-board"),
+                             ("DELETE", "/contrib-api/kanban/boards/f-board"),
+                             ("PUT", "/conversations/c-alice/contrib-api/kanban/gates/g-1"),
+                             ("PUT", "/conversations/c-alice/contrib-api/kanban/card/tags"),
+                             ("PUT", "/conversations/c-alice/contrib-api/kanban/card/blockers"),
+                             ("POST", "/conversations/c-alice/contrib-api/kanban/card/request")]:
+            assert (await c.request(method, path, json={})).status_code in (404, 405), path

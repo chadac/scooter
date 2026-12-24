@@ -6,7 +6,9 @@ verifies it, and the call is relayed to the conversation-router as the key's use
 Paths mirror agent-host's, so a client only swaps its base URL and auth header.
 
 Only the routes below exist, only on conversations the key's user owns, and a key
-may answer `ask_user` questions but never an approval.
+may answer `ask_user` questions but never an approval. Kanban is the same: a key reads
+boards and files, moves and describes its own cards, but never decides a gate or
+edits a board.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -34,6 +37,7 @@ from scooter_webhooks_lib.registry import WebhookHandler, register_webhook
 logger = logging.getLogger(__name__)
 
 PREFIX = "/webhooks/agent-api/v1"
+KANBAN = "/contrib-api/kanban"
 QUESTIONS_KIND = "ask-user.questions"
 USER_HEADER = "x-scooter-user"
 
@@ -109,6 +113,14 @@ class Gateway:
             self._owners.clear()
         self._owners[(caller.user, conv_id)] = self.now() + OWNER_TTL_S
         return True
+
+    async def owned(self, caller: Caller) -> set[str]:
+        """The ids of every conversation the caller owns, from one list call."""
+        resp = await self.upstream.get("/conversations", headers=self.headers(caller))
+        rows = resp.json() if resp.status_code == 200 else None
+        if not isinstance(rows, list):
+            raise HTTPException(status_code=502, detail="could not list conversations")
+        return {r["id"] for r in rows if isinstance(r, dict) and r.get("owner") == caller.user and isinstance(r.get("id"), str)}
 
 
 _bearer = HTTPBearer(auto_error=False)
@@ -254,14 +266,17 @@ async def models(caller: Caller = read, gw: Gateway = Depends(gateway)) -> Respo
 
 @router.get("/folders")
 async def folders(caller: Caller = read, gw: Gateway = Depends(gateway)) -> Response:
-    """The caller's folders, without placements: those can name others' conversations."""
+    """The caller's folders, with placements of only the conversations it owns."""
     resp = await gw.upstream.get("/folders", headers=gw.headers(caller))
     if resp.status_code != 200:
         return _relay(resp)
-    found = resp.json().get("folders")
-    if not isinstance(found, list):
+    body = resp.json()
+    found, placements = body.get("folders"), body.get("placements") or {}
+    if not isinstance(found, list) or not isinstance(placements, dict):
         raise HTTPException(status_code=502, detail="unexpected folder list")
-    return Response(content=json.dumps({"folders": found}), media_type="application/json")
+    mine = await gw.owned(caller) if placements else set()
+    placements = {c: f for c, f in placements.items() if c in mine}
+    return Response(content=json.dumps({"folders": found, "placements": placements}), media_type="application/json")
 
 
 @router.put("/conversations/{conv_id}/folder")
@@ -312,6 +327,56 @@ async def answer(request: Request, caller: Caller = write, gw: Gateway = Depends
             raise HTTPException(status_code=403, detail="an API key can answer questions only; approve in the web UI")
     return _relay(await gw.upstream.post("/agui", json={"threadId": conv_id, "resume": entries},
                                          headers=gw.headers(caller)))
+
+
+@router.get(f"{KANBAN}/boards")
+async def boards(caller: Caller = read, gw: Gateway = Depends(gateway)) -> Response:
+    return _relay(await gw.upstream.get(f"{KANBAN}/boards", headers=gw.headers(caller)))
+
+
+@router.post(KANBAN + "/boards/{board}/cards")
+async def board_cards(board: str, request: Request, caller: Caller = read, gw: Gateway = Depends(gateway)) -> Response:
+    """Cards on one of the caller's boards; others' shared conversations filed there are left out."""
+    ids = (await _json_body(request)).get("conversations")
+    if not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
+        raise HTTPException(status_code=400, detail="conversations must be a list of conversation ids")
+    mine = await gw.owned(caller)
+    return _relay(await gw.upstream.post(f"{KANBAN}/boards/{quote(board, safe='')}/cards",
+                                         json={"conversations": [i for i in ids if i in mine]},
+                                         headers=gw.headers(caller)))
+
+
+@router.get("/conversations/{conv_id}" + KANBAN + "/{part}")
+async def card(conv_id: str, part: str, caller: Caller = read, gw: Gateway = Depends(gateway)) -> Response:
+    if part not in ("card", "details"):
+        raise HTTPException(status_code=404, detail="Not Found")
+    await _owned(gw, caller, conv_id)
+    return _relay(await gw.upstream.get(f"/conversations/{conv_id}{KANBAN}/{part}", headers=gw.headers(caller)))
+
+
+@router.put("/conversations/{conv_id}" + KANBAN + "/card")
+async def place(conv_id: str, request: Request, caller: Caller = write, gw: Gateway = Depends(gateway)) -> Response:
+    """File or move an owned conversation's card to a stage of one of the caller's boards."""
+    body = await _json_body(request)
+    column, position = body.get("column"), body.get("position")
+    if not isinstance(column, str) or not column:
+        raise HTTPException(status_code=400, detail="column must be a stage id")
+    if position is not None and (isinstance(position, bool) or not isinstance(position, (int, float))):
+        raise HTTPException(status_code=400, detail="position must be a number")
+    await _owned(gw, caller, conv_id)
+    return _relay(await gw.upstream.put(f"/conversations/{conv_id}{KANBAN}/card",
+                                        json={"column": column, "position": position}, headers=gw.headers(caller)))
+
+
+@router.patch("/conversations/{conv_id}" + KANBAN + "/details")
+async def describe(conv_id: str, request: Request, caller: Caller = write, gw: Gateway = Depends(gateway)) -> Response:
+    """Set an owned card's description or priority."""
+    body = {k: v for k, v in (await _json_body(request)).items() if k in ("description", "priority")}
+    if not body or not all(isinstance(v, str) for v in body.values()):
+        raise HTTPException(status_code=400, detail="description or priority is required, as a string")
+    await _owned(gw, caller, conv_id)
+    return _relay(await gw.upstream.patch(f"/conversations/{conv_id}{KANBAN}/details", json=body,
+                                          headers=gw.headers(caller)))
 
 
 @router.get("/conversations/{conv_id}/events.integrity")
