@@ -31,7 +31,7 @@ def run(cfg: Config, stop: threading.Event) -> None:
     elector = LeaderElector(cfg.namespace, cfg.lease_name, cfg.identity, cfg.lease_seconds)
     autoscale_state = AutoscaleState()
     # /metrics on every replica so a scrape target is always up.
-    metrics.serve(cfg.metrics_port, stop)
+    metrics.serve(cfg.metrics_port, stop, rows.unreadable_seconds, cfg.db_unreadable_limit_seconds)
     was_leader = False
     last_orphan_reap = float("-inf")
     last_overlay_reap = float("-inf")
