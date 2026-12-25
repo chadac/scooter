@@ -130,11 +130,14 @@ jobs:
           skipAddingSubstituter: ${{ startsWith(runner.name, 'onprem') }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-      # CI=1 selects vitest's default reporter.
+      # CI=1 selects vitest's default reporter; the SHAs and token feed check-pr-split.
       - name: just ci-${{ matrix.shard }}
         env:
           CI: "1"
           SHARD: ${{ matrix.shard }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: nix develop --command just "ci-$SHARD"
 
       # Each Python service's nix build runs its pytest suite (keep the list in sync

@@ -531,6 +531,11 @@ check-conv-token-vector:
 check-user-grants:
     @scripts/check-user-grants.sh
 
+# INV-17: a change is a contrib change or a core change, never both. CI compares
+# BASE_SHA..HEAD_SHA; locally it is the branch against origin/main.
+check-pr-split:
+    @node scripts/ci-scope.mjs split
+
 # --- Database schema (Atlas) ------------------------------------------------
 # The shared Postgres schema is declared in lib/sql/<db>/schema.sql, with Atlas
 # owning the migrations under lib/sql/<db>/migrations and each recipe spinning its
@@ -608,7 +613,7 @@ ci-eval: check-flakehub check-manifests
 ci-node: check-lockfiles lint test-unit
 
 # Repo consistency: stubs, npm hashes, generated code, migrations.
-ci-repo: check-stubs check-image-coverage check-contrib-coverage check-skill-lock check-conv-token-vector check-user-grants check-npm-hashes check-shell-syntax db-generate-check db-migrate-check
+ci-repo: check-stubs check-image-coverage check-contrib-coverage check-skill-lock check-conv-token-vector check-user-grants check-pr-split check-npm-hashes check-shell-syntax db-generate-check db-migrate-check
 
 # Build + serve the docs site locally (mkdocs + the generated kubenix option pages).
 docs:

@@ -11,12 +11,19 @@
 // contrib's when its first line is `// contribs: <name> [<name>…]`; an unmarked spec
 // belongs to the platform and runs only in an unscoped run.
 //
+// The same ownership decides INV-17 (.github/docs/INVARIANTS.md): a change is a
+// contrib change or a core change, never both. The files that register a contrib
+// (REGISTRATION below) count as neither.
+//
 // Usage:
 //   ci-scope.mjs scope            # writes contribs=<names, space-separated> to $GITHUB_OUTPUT;
 //                                 # empty means unscoped. env: GH_TOKEN, GITHUB_REPOSITORY,
 //                                 # BASE_SHA, HEAD_SHA (unset: unscoped)
 //   ci-scope.mjs specs <name>…    # prints the e2e specs those contribs own, space-separated
+//   ci-scope.mjs split            # exit 1 when the change mixes contrib and core files;
+//                                 # env as `scope`, else the local branch against origin/main
 
+import { execFileSync } from "node:child_process";
 import { appendFileSync, readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -135,6 +142,35 @@ export function specsFor(contribs, owners) {
     .sort();
 }
 
+/** Files that register a contrib; a contrib change may touch them without becoming core. */
+export const REGISTRATION = [/^contrib\/all-modules\.nix$/, /^examples\//, /^\.github\/deployment\//, /^docs\//];
+
+/** INV-17: the contrib and core files of a change when it has both, else null. */
+export function split(files, names, owners) {
+  const contrib = [];
+  const core = [];
+  for (const f of files) {
+    if (REGISTRATION.some((re) => re.test(f))) continue;
+    (ownersOf(f, names, owners) ? contrib : core).push(f);
+  }
+  return contrib.length && core.length ? { contrib, core } : null;
+}
+
+/** The failure a mixed change prints: both halves, and what to do. */
+export function renderSplit({ contrib, core }) {
+  const list = (files) => files.map((f) => `    ${f}`).join("\n");
+  return [
+    "INV-17: a PR is a contrib PR or a core PR, never both. This change has both:",
+    "  contrib files:",
+    list(contrib),
+    "  core files:",
+    list(core),
+    "A contrib PR may also touch the files that register a contrib (contrib/all-modules.nix,",
+    "examples/, .github/deployment/, docs/). Land the core change in its own PR first,",
+    "motivated in platform terms; see .github/docs/INVARIANTS.md (INV-17).",
+  ].join("\n");
+}
+
 // ——— the impure half ———————————————————————————————————————————————
 
 /** The compare API lists at most this many files; a longer change runs everything. */
@@ -162,14 +198,45 @@ async function changedFiles(repo, token) {
   );
 }
 
+/** Files the working tree changes since the branch left origin/main, or null without a base. */
+function localChangedFiles() {
+  const git = (...args) =>
+    execFileSync("git", args, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  try {
+    const base = git("merge-base", "origin/main", "HEAD");
+    // --no-renames lists a rename's old path too, as the compare API does.
+    return git("diff", "--name-only", "--no-renames", base).split("\n").filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
 async function main([cmd, ...args]) {
   const owners = specOwners();
   if (cmd === "specs") {
     process.stdout.write(specsFor(args, owners).join(" "));
     return;
   }
-  if (cmd !== "scope") throw new Error(`usage: ci-scope.mjs scope | specs <name>…`);
+  if (cmd !== "scope" && cmd !== "split")
+    throw new Error(`usage: ci-scope.mjs scope | split | specs <name>…`);
   const names = contribNames();
+  if (cmd === "split") {
+    const files =
+      (await changedFiles(process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN)) ??
+      localChangedFiles();
+    if (!files) {
+      console.log("check-pr-split: no base to compare against (or too many files); skipped");
+      return;
+    }
+    const mixed = split(files, names, owners);
+    if (mixed) {
+      console.error(renderSplit(mixed));
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`check-pr-split: ${files.length} changed file(s), not a contrib/core mix`);
+    return;
+  }
   const files = await changedFiles(process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN);
   const scoped = files && scope(files, names, contribGraph(".", names), owners);
   console.log(

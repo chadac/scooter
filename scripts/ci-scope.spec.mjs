@@ -9,10 +9,12 @@ import {
   contribNames,
   ownersOf,
   refsIn,
+  renderSplit,
   scope,
   specContribs,
   specOwners,
   specsFor,
+  split,
 } from "./ci-scope.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -81,6 +83,51 @@ describe("scope", () => {
   it("picks the specs the contribs own", () => {
     expect(specsFor(["kanban"], owners)).toEqual(["test/e2e/kanban-board.spec.ts"]);
     expect(specsFor(["aws"], owners)).toEqual([]);
+  });
+});
+
+describe("split (INV-17)", () => {
+  const names = ["jira", "kanban"];
+  const owners = new Map([["test/e2e/kanban-board.spec.ts", ["kanban"]]]);
+
+  it("passes a core-only change, an empty one and a release", () => {
+    expect(split(["services/ui/src/App.tsx", "modules/platform.nix"], names, owners)).toBeNull();
+    expect(split([], names, owners)).toBeNull();
+    expect(split(["VERSION", "CHANGELOG.md"], names, owners)).toBeNull();
+  });
+
+  it("passes a contrib change with its registration files", () => {
+    const files = [
+      "contrib/jira/contrib.nix",
+      "contrib/kanban/mcp_tools.py",
+      "test/e2e/kanban-board.spec.ts",
+      "nixos-tests/contrib-jira.nix",
+      "contrib/all-modules.nix",
+      "examples/kubernetes/platform.nix",
+      ".github/deployment/platform.nix",
+      "docs/features/integrations.md",
+    ];
+    expect(split(files, names, owners)).toBeNull();
+  });
+
+  it("fails a contrib change that reaches into core", () => {
+    const files = ["contrib/jira/contrib.nix", "docs/x.md", "services/agent-host/src/bridge.ts"];
+    expect(split(files, names, owners)).toEqual({
+      contrib: ["contrib/jira/contrib.nix"],
+      core: ["services/agent-host/src/bridge.ts"],
+    });
+  });
+
+  it("counts the contrib framework, an unmarked spec and an unknown contrib as core", () => {
+    for (const f of ["contrib/submodule.nix", "contrib/README.md", "test/e2e/login.spec.ts", "contrib/nope/x.py"])
+      expect(split(["contrib/jira/contrib.nix", f], names, owners)?.core, f).toEqual([f]);
+  });
+
+  it("names both halves in the failure", () => {
+    const text = renderSplit({ contrib: ["contrib/jira/a.py"], core: ["flake.nix"] });
+    expect(text).toContain("INV-17");
+    expect(text).toContain("    contrib/jira/a.py");
+    expect(text).toContain("    flake.nix");
   });
 });
 

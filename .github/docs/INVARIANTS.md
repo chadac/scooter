@@ -306,15 +306,16 @@ enabled contribs generically.
 ## INV-17 · A PR is a contrib PR or a core PR, never both, and a core PR stands on its own
 
 **Context:** `scripts/ci-scope.mjs`
-**Enforced by:** both (the file split is a script, run by the CI plan; the motivation
-is judgement)
+**Enforced by:** both (the file split is a script, `just check-pr-split`; the
+motivation is judgement)
 
-A PR's changed files are all in one contrib's tree (`contrib/<name>/**`, the e2e specs
-it owns, `nixos-tests/contrib-<name>.nix`) plus the files that *register* a contrib
-(`contrib/all-modules.nix`, `examples/**`, `.github/deployment/**`, `docs/**`), or
-none of them are. A core change is motivated in platform terms: it adds nothing whose
-only user is one contrib or one deployment's use case. A contrib that needs a core
-change makes two PRs, the core one first, justified without naming the contrib.
+A PR's changed files are all in contrib trees (`contrib/<name>/**`, the e2e specs a
+contrib owns, `nixos-tests/contrib-<name>.nix`) plus the files that *register* a
+contrib (`contrib/all-modules.nix`, `examples/**`, `.github/deployment/**`,
+`docs/**`), or none of them are. A core change is motivated in platform terms: it
+adds nothing whose only user is one contrib or one deployment's use case. A contrib
+that needs a core change makes two PRs, the core one first, justified without naming
+the contrib.
 
 **Why.** A mixed PR hides a core change behind a feature, so the core change is
 reviewed as "what the contrib needs" rather than as platform behaviour, and INV-10
