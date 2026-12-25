@@ -426,6 +426,14 @@ in
                   { name = "API_PORT"; value = toString apiPort; }
                   { name = "API_CALLER_SERVICE_ACCOUNTS"; value = "system:serviceaccount:${cfg.namespace}:conversation-router"; }
                   { name = "CALLER_TOKEN_AUDIENCE"; value = "scooter-agent-host-caller"; }
+                  # Services that may raise cards, as on the agent-host.
+                  { name = "CONVERSATION_SERVICE_ACCOUNTS";
+                    value = lib.concatStringsSep "," (
+                      [ "system:serviceaccount:${cfg.namespace}:agent-webhooks" ]
+                      ++ lib.optional cfg.scheduler.enable "system:serviceaccount:${cfg.namespace}:agent-scheduler"
+                      ++ lib.optional cfg.broker.enable "system:serviceaccount:${cfg.namespace}:agent-broker"
+                    ); }
+                  { name = "SERVICE_TOKEN_AUDIENCES"; value = "agent-host,scooter-router"; }
                   { name = "BROKER_URL"; value = "http://agent-broker.${cfg.namespace}.svc.cluster.local:8080"; }
                   { name = "BROKER_TOKEN_PATH"; value = "/var/run/secrets/broker/token"; }
                   { name = "CONVERSATION_POD_CAP"; value = toString ccfg.podCap; }
@@ -451,6 +459,8 @@ in
                   { name = "AGENT_HOST_DB_PASSWORD"; valueFrom.secretKeyRef = { name = "agent-pg-conversation-controller"; key = "password"; }; }
                 ]
                 ++ lib.optional (cfg.postgres.sslmode != null) { name = "AGENT_HOST_DB_SSLMODE"; value = cfg.postgres.sslmode; }
+                # Off, any caller may raise cards, as on the agent-host.
+                ++ lib.optional cfg.auth.enforce { name = "AUTH_ENFORCE"; value = enforceAuth; }
                 ++ lib.optional (cfg.approvals != { })
                   { name = "APPROVAL_CONTRIBS_JSON"; value = builtins.toJSON cfg.approvals; }
                 # Owner names on Needs attention, from the webhooks identity store.

@@ -3,7 +3,7 @@
 import { logger, formatError } from "../log.js";
 import { selectorMatches } from "./match.js";
 import { batchSource, renderBatch } from "./render.js";
-import { CLAIM_LEASE_MS, type AuthorRef, type BusEvent, type Notification, type NotificationSelector, type NotificationStore } from "./types.js";
+import { CLAIM_LEASE_MS, type AuthorRef, type BusEvent, type Notification, type NotificationSelector, type NotificationStore, type QueuedEvent } from "./types.js";
 
 const log = logger("notify");
 
@@ -50,6 +50,8 @@ export interface NotificationBus {
   turnEnded(conversationId: string, completed: boolean): Promise<void>;
   /** Pump every `intervalMs` and reap hourly; returns a stop function. */
   start(intervalMs: number): () => void;
+  /** Applies owned conversations' conversation.* events; a throw retries. */
+  onConversationEvent(apply: (event: QueuedEvent) => Promise<void>): void;
 }
 
 export function createNotificationBus(deps: BusDeps): NotificationBus {
@@ -64,6 +66,7 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
   const held = new Map<string, number[]>();
   let pumping: Promise<void> | undefined;
   let again = false;
+  let applyEvent: ((event: QueuedEvent) => Promise<void>) | undefined;
 
   const admit = async (conversationId: string, notes: Notification[]): Promise<void> => {
     const authors = notes.flatMap((n) => n.authoredBy ?? []);
@@ -174,10 +177,33 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
     }
   };
 
+  /** In order; a failure requeues that conversation's remaining events. */
+  const applyConversationEvents = async (owned: string[]): Promise<void> => {
+    if (!applyEvent) return;
+    const failed = new Set<string>();
+    const release: number[] = [];
+    for (const ev of await store.claimConversationEvents(owned, now())) {
+      const id = ev.conversationId ?? ev.linked?.[0] ?? "";
+      if (failed.has(id)) {
+        release.push(ev.id);
+        continue;
+      }
+      try {
+        await applyEvent(ev);
+      } catch (e) {
+        log.warn("conversation event not applied; retrying", { conversation_id: id, topic: ev.topic, error: formatError(e) });
+        failed.add(id);
+        release.push(ev.id);
+      }
+    }
+    await store.releaseEvents(release);
+  };
+
   const pumpOnce = async (): Promise<void> => {
     if (inFlight.size) await store.renewClaims([...inFlight], now() + CLAIM_LEASE_MS);
     const fresh = await store.matchPending(now());
     const owned = new Set(deps.ownedConversations());
+    await applyConversationEvents([...owned]);
     await fireDeadlines(owned);
     const targets = new Set(fresh.map((n) => n.conversationId).filter((id) => owned.has(id)));
     // Waits take inbox notifications too.
@@ -275,6 +301,10 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
       if (completed) return ack(ids);
       await release(ids);
       void bus.pump();
+    },
+
+    onConversationEvent(apply) {
+      applyEvent = apply;
     },
 
     start(intervalMs) {
