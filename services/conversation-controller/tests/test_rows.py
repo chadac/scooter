@@ -190,3 +190,34 @@ def test_release_cannot_detach_a_pod_assigned_at_a_newer_epoch():
 def test_reapable_read_failure_is_none_so_the_reaper_skips():
     rows = ConversationRows("dsn", connect=lambda _dsn: FakeConn(fail=True))
     assert rows.reapable_sandboxes(0) is None
+
+
+def test_the_outage_clock_runs_from_the_first_failure_until_a_success():
+    """A refused connection on every tick is measured, so /healthz can fail a stuck controller."""
+    now = [100.0]
+    conns = [RuntimeError("connection refused"), RuntimeError("connection refused"), FakeConn()]
+
+    def connect(_dsn):
+        nxt = conns.pop(0)
+        if isinstance(nxt, Exception):
+            raise nxt
+        return nxt
+
+    rows = ConversationRows("dsn", connect=connect, clock=lambda: now[0])
+    assert rows.unreadable_seconds() == 0.0
+
+    assert rows.set_phase("conv-1", "Failed") is False
+    now[0] = 400.0
+    assert rows.set_phase("conv-1", "Failed") is False
+    assert rows.unreadable_seconds() == 300.0
+
+    assert rows.set_phase("conv-1", "Failed") is True
+    assert rows.unreadable_seconds() == 0.0
+
+
+def test_a_failed_query_on_an_open_connection_starts_the_outage_clock():
+    now = [5.0]
+    rows = ConversationRows("dsn", connect=lambda _dsn: FakeConn(fail=True), clock=lambda: now[0])
+    assert rows.reapable_sandboxes(0) is None
+    now[0] = 15.0
+    assert rows.unreadable_seconds() == 10.0

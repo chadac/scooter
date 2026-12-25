@@ -132,6 +132,15 @@ in
       default = 9090;
       description = "Port the controller serves Prometheus /metrics on (conversations-per-pod).";
     };
+    dbUnreadableLimitSeconds = mkOption {
+      type = types.int;
+      default = 600;
+      description = ''
+        The controller's liveness probe (/healthz on metricsPort) fails once every query on
+        the conversations rows has failed for this many seconds, so Kubernetes restarts a
+        controller that has stopped reconciling, reaping and autoscaling. 0 disables the check.
+      '';
+    };
     agentHostReplicas = mkOption {
       type = types.int;
       default = 2;
@@ -430,6 +439,7 @@ in
                   { name = "AGENT_HOST_MAX_REPLICAS"; value = toString ccfg.maxReplicas; }
                   { name = "SCALE_DOWN_COOLDOWN_SECONDS"; value = toString ccfg.scaleDownCooldownSeconds; }
                   { name = "METRICS_PORT"; value = toString ccfg.metricsPort; }
+                  { name = "DB_UNREADABLE_LIMIT_SECONDS"; value = toString ccfg.dbUnreadableLimitSeconds; }
                   # Write handle on agent_host.conversations for mirroring `phase` onto
                   # the row, via the controller's own role.
                   { name = "AGENT_HOST_DB_HOST"; value = cfg.postgres.host; }
@@ -441,6 +451,12 @@ in
                 ++ lib.optional (cfg.postgres.sslmode != null) { name = "AGENT_HOST_DB_SSLMODE"; value = cfg.postgres.sslmode; }
                 ++ cfg.contribDbEnv.conversation-controller;
                 ports = [{ name = "metrics"; containerPort = ccfg.metricsPort; }];
+                # Fails once the database has been unreadable past dbUnreadableLimitSeconds.
+                livenessProbe = {
+                  httpGet = { path = "/healthz"; port = "metrics"; };
+                  periodSeconds = 30;
+                  failureThreshold = 3;
+                };
                 # requests == limits so the leader is never an eviction candidate.
                 resources = lib.mkDefault {
                   requests = { cpu = "100m"; memory = "256Mi"; };

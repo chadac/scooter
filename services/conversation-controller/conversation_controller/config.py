@@ -39,6 +39,8 @@ class Config:
     max_replicas: int = 10
     scale_down_cooldown_seconds: float = 300.0
     metrics_port: int = 9090
+    # /healthz fails after this long unreadable; 0 disables.
+    db_unreadable_limit_seconds: float = 600.0
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -60,4 +62,5 @@ class Config:
             max_replicas=int(os.environ.get("AGENT_HOST_MAX_REPLICAS", "10")),
             scale_down_cooldown_seconds=float(os.environ.get("SCALE_DOWN_COOLDOWN_SECONDS", "300")),
             metrics_port=int(os.environ.get("METRICS_PORT", "9090")),
+            db_unreadable_limit_seconds=float(os.environ.get("DB_UNREADABLE_LIMIT_SECONDS", "600")),
         )
