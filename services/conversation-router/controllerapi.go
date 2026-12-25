@@ -26,6 +26,15 @@ func IsControllerRoute(method, path string) bool {
 	return (method == http.MethodGet && len(parts) == 1) || (method == http.MethodPost && len(parts) == 3)
 }
 
+// IsCardRoute matches a broker raising or withdrawing an approval card.
+func IsCardRoute(method, path string) bool {
+	parts := splitPath(path)
+	if len(parts) < 4 || parts[0] != "conversations" || parts[2] != "approvals" {
+		return false
+	}
+	return (method == http.MethodPost && len(parts) == 4) || (method == http.MethodDelete && len(parts) == 5)
+}
+
 // serveController proxies r as the caller the ingress named.
 func serveController(w http.ResponseWriter, r *http.Request, controller *url.URL, id identityConfig) {
 	if controller == nil {

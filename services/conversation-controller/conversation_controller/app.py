@@ -10,6 +10,7 @@ import time
 
 from . import api, apistore, metrics
 from .approvals import Approvals, parse_contribs
+from .cards import Cards
 from .config import Config
 from .k8s import ControllerK8s
 from .leader import LeaderElector
@@ -24,21 +25,37 @@ _C = {"component": "app"}
 _REAP_INTERVAL_S = 60.0
 
 
-def _approvals(cfg: Config) -> Approvals | None:
-    """The Needs attention API; None without a broker or database."""
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _store() -> apistore.ApiStore | None:
+    """The API's database; None without one."""
     dsn = conversation_rows.dsn_from_env()
-    if not cfg.broker_url or not dsn:
+    if not dsn:
         return None
     identities = apistore.identities_dsn_from_env()
-    store = apistore.ApiStore(apistore.Connection(dsn), apistore.Connection(identities) if identities else None)
+    return apistore.ApiStore(apistore.Connection(dsn), apistore.Connection(identities) if identities else None)
+
+
+def _approvals(cfg: Config, store: apistore.ApiStore | None) -> Approvals | None:
+    """The Needs attention API; None without a broker or database."""
+    if not cfg.broker_url or store is None:
+        return None
     broker = api.HttpBroker(cfg.broker_url, cfg.broker_token_path)
-    return Approvals(parse_contribs(cfg.approval_contribs_json), broker, store, lambda: int(time.time() * 1000))
+    return Approvals(parse_contribs(cfg.approval_contribs_json), broker, store, _now_ms)
+
+
+def _serve(cfg: Config, auth, services, stop: threading.Event) -> None:
+    store = _store()
+    cards = Cards(store, _now_ms) if store is not None else None
+    api.serve(cfg.api_port, auth, _approvals(cfg, store), stop, cards, services)
 
 
 def run_dev(cfg: Config, stop: threading.Event) -> None:
     """Serve the API with no cluster: no lease, reconcile or caller review."""
     logger.warning("CONTROLLER_DEV_MODE: API only, every caller admitted", extra=_C)
-    api.serve(cfg.api_port, api.AdmitAll(), _approvals(cfg), stop)
+    _serve(cfg, api.AdmitAll(), api.AdmitAll(), stop)
     stop.wait()
 
 
@@ -53,7 +70,12 @@ def run(cfg: Config, stop: threading.Event) -> None:
     metrics.serve(cfg.metrics_port, stop)
     if cfg.api_port:
         auth = api.CallerAuth(api.k8s_review(cfg.caller_token_audience), set(cfg.api_callers))
-        api.serve(cfg.api_port, auth, _approvals(cfg), stop)
+        services = (
+            api.CallerAuth(api.k8s_review(*cfg.service_token_audiences), set(cfg.service_callers))
+            if cfg.auth_enforce
+            else api.AdmitAll()
+        )
+        _serve(cfg, auth, services, stop)
     was_leader = False
     last_orphan_reap = float("-inf")
     last_overlay_reap = float("-inf")

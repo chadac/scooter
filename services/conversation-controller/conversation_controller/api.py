@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
 from .approvals import ApiError, Approvals, Approver
+from .cards import Cards
 
 logger = logging.getLogger(__name__)
 _C = {"component": "api"}
@@ -29,6 +30,8 @@ ASSERTION_HEADER = "X-Scooter-User-Assertion"
 
 _MAX_BODY = 64 * 1024
 _ANSWER = re.compile(r"^/approval-inbox/([^/]+)/([^/]+)$")
+_RAISE = re.compile(r"^/conversations/([^/]+)/approvals/([^/]+)$")
+_WITHDRAW = re.compile(r"^/conversations/([^/]+)/approvals/([^/]+)/([^/]+)$")
 
 # Token to service-account username; empty when unauthenticated.
 Review = Callable[[str], str]
@@ -72,14 +75,15 @@ class AdmitAll:
         return "dev"
 
 
-def k8s_review(audience: str) -> Review:
-    """TokenReview against the apiserver, pinned to `audience`."""
+def k8s_review(*audiences: str) -> Review:
+    """TokenReview against the apiserver, pinned to `audiences`."""
     from kubernetes import client
 
     api = client.AuthenticationV1Api()
+    wanted = [a for a in audiences if a] or None
 
     def review(token: str) -> str:
-        spec = client.V1TokenReviewSpec(token=token, audiences=[audience] if audience else None)
+        spec = client.V1TokenReviewSpec(token=token, audiences=wanted)
         status = api.create_token_review(client.V1TokenReview(spec=spec)).status
         return (status.user.username or "") if status and status.authenticated and status.user else ""
 
@@ -112,7 +116,17 @@ class HttpBroker:
             return err.code, err.read().decode(errors="replace")
 
 
-def make_handler(auth: CallerAuth | AdmitAll, approvals: Approvals | None) -> type[BaseHTTPRequestHandler]:
+def _bearer(value: str | None) -> str | None:
+    scheme, _, token = (value or "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else None
+
+
+def make_handler(
+    auth: CallerAuth | AdmitAll,
+    approvals: Approvals | None,
+    cards: Cards | None = None,
+    services: CallerAuth | AdmitAll | None = None,
+) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -145,6 +159,62 @@ def make_handler(auth: CallerAuth | AdmitAll, approvals: Approvals | None) -> ty
                 self._send(403, {"error": anonymous})
             return approver
 
+        def _admit_service(self) -> bool:
+            """True for a platform service via the router; else sends the error."""
+            if auth.caller(self.headers.get(CALLER_TOKEN_HEADER)) is None:
+                self._send(401, {"error": "unauthorized"})
+                return False
+            if services is None or services.caller(_bearer(self.headers.get("Authorization"))) is None:
+                self._send(403, {"error": "only a platform service may call this"})
+                return False
+            return True
+
+        def _body(self) -> dict | None:
+            """The JSON object body, or None once an error response is sent."""
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > _MAX_BODY:
+                self._send(413, {"error": "body too large"})
+                return None
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except json.JSONDecodeError:
+                body = None
+            if not isinstance(body, dict):
+                self._send(400, {"error": "a JSON object body is required"})
+                return None
+            return body
+
+        def _card(self, act: Callable[[Cards], object]) -> None:
+            if not self._admit_service():
+                return
+            if cards is None:
+                self._send(503, {"error": "the controller has no database for cards"})
+                return
+            try:
+                act(cards)
+            except ApiError as err:
+                self._send(err.status, {"error": str(err)})
+                return
+            except Exception as err:  # noqa: BLE001
+                logger.exception("card write failed", extra={**_C, "path": self.path})
+                self._send(500, {"error": f"could not queue the card ({err}); please try again"})
+                return
+            self._send(202, {"ok": True})
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            m = _WITHDRAW.match(self.path.split("?", 1)[0])
+            if not m:
+                self._send(404, {"error": "not found"})
+                return
+            key, contrib, request_id = (urllib.request.unquote(g) for g in m.groups())
+            self._card(lambda c: c.withdraw(key, contrib, request_id))
+
+        def _raise(self, m: re.Match) -> None:
+            if (body := self._body()) is None:
+                return
+            key, contrib = (urllib.request.unquote(g) for g in m.groups())
+            self._card(lambda c: c.raise_card(key, contrib, body))
+
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path in ("/healthz", "/readyz"):
@@ -161,7 +231,11 @@ def make_handler(auth: CallerAuth | AdmitAll, approvals: Approvals | None) -> ty
             self._send(200, approvals.inbox(approver))
 
         def do_POST(self) -> None:  # noqa: N802
-            m = _ANSWER.match(self.path.split("?", 1)[0])
+            path = self.path.split("?", 1)[0]
+            if raised := _RAISE.match(path):
+                self._raise(raised)
+                return
+            m = _ANSWER.match(path)
             if not m:
                 self._send(404, {"error": "not found"})
                 return
@@ -170,15 +244,9 @@ def make_handler(auth: CallerAuth | AdmitAll, approvals: Approvals | None) -> ty
             if approvals is None:
                 self._send(404, {"error": "no approvals inbox"})
                 return
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > _MAX_BODY:
-                self._send(413, {"error": "body too large"})
+            if (body := self._body()) is None:
                 return
-            try:
-                body = json.loads(self.rfile.read(length) or b"{}")
-            except json.JSONDecodeError:
-                body = None
-            option = body.get("optionId") if isinstance(body, dict) else None
+            option = body.get("optionId")
             if not isinstance(option, str) or not option:
                 self._send(400, {"error": "optionId required"})
                 return
@@ -198,9 +266,16 @@ def make_handler(auth: CallerAuth | AdmitAll, approvals: Approvals | None) -> ty
     return Handler
 
 
-def serve(port: int, auth: CallerAuth | AdmitAll, approvals: Approvals | None, stop: threading.Event) -> ThreadingHTTPServer:
+def serve(
+    port: int,
+    auth: CallerAuth | AdmitAll,
+    approvals: Approvals | None,
+    stop: threading.Event,
+    cards: Cards | None = None,
+    services: CallerAuth | AdmitAll | None = None,
+) -> ThreadingHTTPServer:
     """Serve on a daemon thread until `stop` is set."""
-    server = ThreadingHTTPServer(("", port), make_handler(auth, approvals))
+    server = ThreadingHTTPServer(("", port), make_handler(auth, approvals, cards, services))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, name="api", daemon=True).start()
     threading.Thread(target=lambda: (stop.wait(), server.shutdown()), name="api-stop", daemon=True).start()

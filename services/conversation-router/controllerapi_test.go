@@ -26,6 +26,25 @@ func TestIsControllerRoute(t *testing.T) {
 	}
 }
 
+func TestIsCardRoute(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodPost, "/conversations/c1/approvals/aws", true},
+		{http.MethodDelete, "/conversations/c1/approvals/aws/r1", true},
+		{http.MethodGet, "/conversations/c1/approvals/aws/r1/can-approve", false},
+		{http.MethodPost, "/conversations/c1/approvals/aws/r1", false},
+		{http.MethodDelete, "/conversations/c1/approvals/aws", false},
+		{http.MethodPost, "/conversations/c1/grants/aws", false},
+	}
+	for _, c := range cases {
+		if got := IsCardRoute(c.method, c.path); got != c.want {
+			t.Errorf("IsCardRoute(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}
+
 func TestServeControllerStampsTheIngressUserOverAClientsCopy(t *testing.T) {
 	var got http.Header
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

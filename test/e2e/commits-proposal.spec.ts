@@ -91,7 +91,8 @@ test.describe("commit identity proposal", () => {
 
     // Another proposal won, so the broker withdraws this one.
     const res = await request.delete(`${base}/conversations/${encodeURIComponent(conv)}/approvals/commits/${requestId}`);
-    expect(await res.json()).toEqual({ withdrawn: true });
+    // Queued for the owning host, which settles the card.
+    expect(res.status()).toBe(202);
     await expect(page.locator(sel.panel)).toHaveCount(0, { timeout: 15_000 });
 
     // After a reload the log still says it is settled.

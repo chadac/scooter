@@ -325,6 +325,11 @@ func newRouter(shutdownCtx context.Context, cfg config, resolver ownerResolver, 
 			serveController(w, r, controller, identity)
 			return
 		}
+		// Without a controller the owning host still takes cards.
+		if controller != nil && IsCardRoute(r.Method, r.URL.Path) {
+			serveController(w, r, controller, identity)
+			return
+		}
 		if IsOwnerEventPost(r.Method, r.URL.Path) {
 			if writeStore == nil {
 				writeJSONError(w, http.StatusServiceUnavailable, "conversation store unavailable")

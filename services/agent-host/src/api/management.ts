@@ -32,6 +32,7 @@ import { steeringAuthor, type AuthorStore, type ResolvedAuthor } from "../sessio
 import { describeAuthor, describeTaint, parseShown, shownRows, taintingAuthors } from "../session/taint.js";
 import { SubagentLimitError, type SubagentManager } from "../agent/subagentTools.js";
 import type { NotificationBus } from "../notify/bus.js";
+import { isConversationTopic, type QueuedEvent } from "../notify/types.js";
 import type { IdentityRegistry } from "../session/identityRegistry.js";
 import { targetError, type ConversationOwnerLookup, type SchedulerClient } from "../agent/schedulerTools.js";
 import { mountContribApi, type ContribApiDeps } from "./contribApi.js";
@@ -425,6 +426,25 @@ export async function fetchPendingApprovalsByKeys(
   return [...byId.values()];
 }
 
+type CardBody = {
+  request_id?: string;
+  message?: string;
+  options?: Array<{ optionId: string; name: string; kind: string }>;
+  summary?: string;
+};
+
+export type CardEvent = { kind: "raised" | "withdrawn"; conversationId: string; contrib: string; request: ApprovalRequest };
+
+/** A controller card event, or undefined for anything else. */
+export function parseCardEvent(ev: QueuedEvent): CardEvent | undefined {
+  const kind = ev.topic === "conversation.card.raised" ? "raised" : ev.topic === "conversation.card.withdrawn" ? "withdrawn" : undefined;
+  const conversationId = ev.conversationId ?? ev.linked?.[0];
+  const { contrib, ...card } = (ev.data ?? {}) as CardBody & { contrib?: unknown };
+  if (!kind || ev.source !== "controller" || !conversationId) return undefined;
+  if (typeof contrib !== "string" || !contrib || typeof card.request_id !== "string" || !card.request_id) return undefined;
+  return { kind, conversationId, contrib, request: card as ApprovalRequest };
+}
+
 /** Raise the Approve/Deny interrupt for a contrib's approval request on a conversation's
  *  bridge, the one builder shared by the POST approvals route and the revive re-raise so
  *  both produce an identical interrupt. */
@@ -509,6 +529,39 @@ export function createManagementApi(deps: ManagementDeps): Router {
       .catch((err) => log.warn("telling the agent an approval was withdrawn failed", { conversation_id: id, error: formatError(err) }));
     return true;
   };
+
+  /** Raise a card, reviving the bridge; false when it can't. */
+  const raiseCard = async (id: string, contrib: string, req: ApprovalRequest): Promise<boolean> => {
+    // Reviving rebuilds a suspended or torn-down bridge.
+    let bridge = sessions.get(id)?.bridge;
+    if (!bridge) {
+      try {
+        await sessions.revive(id);
+        bridge = sessions.get(id)?.bridge;
+      } catch (err) {
+        log.errorWith("approval request could not revive", err, { conversation_id: id, contrib });
+      }
+    }
+    if (!bridge) return false;
+    raiseApprovalInterrupt(bridge, id, contrib, req, deps.resolveApproval);
+    // The Needs attention page shows approvers who can't open this conversation only the summary.
+    if (!req.summary) void deps.describeApproval?.(id, contrib, req.request_id);
+    return true;
+  };
+
+  // Cards brokers raise or withdraw, queued by the controller.
+  deps.notify?.onConversationEvent(async (ev) => {
+    const card = parseCardEvent(ev);
+    if (!card) {
+      log.warn("ignoring a conversation event", { topic: ev.topic, source: ev.source, event_id: ev.id });
+      return;
+    }
+    if (card.kind === "raised") {
+      if (!(await raiseCard(card.conversationId, card.contrib, card.request))) throw new Error("could not activate the conversation");
+      return;
+    }
+    await withdrawApproval(card.conversationId as SessionId, card.request.request_id, card.contrib);
+  });
 
   const sandboxReady =
     deps.sandboxReady ?? (deps.webServices ? (id: string) => deps.webServices!.ready(id) : async () => false);
@@ -1028,7 +1081,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     const body = await ctx.body<{ topic?: unknown; title?: unknown; body?: unknown; resource?: unknown; data?: unknown; dedupe_key?: unknown }>();
     const topic = typeof body.topic === "string" ? body.topic : "";
     const source = topic.split(".")[0];
-    if (!NOTIFY_TOPIC.test(topic) || !isPostableSource(source)) {
+    if (!NOTIFY_TOPIC.test(topic) || !isPostableSource(source) || isConversationTopic(topic)) {
       return { status: 400, json: { error: "topic must be <source>.<name>, lowercase, with a non-reserved source such as sandbox" } };
     }
     if (typeof body.title !== "string" || !body.title.trim()) return { status: 400, json: { error: "title required" } };
@@ -1807,12 +1860,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
   // a contrib deployed slightly ahead of the agent-host can still raise.
   r.post("/conversations/:id/approvals/:contrib", async (ctx) => {
     if (!(await fromService(ctx.req))) return serviceOnly;
-    const body = await ctx.body<{
-      request_id?: string;
-      message?: string;
-      options?: Array<{ optionId: string; name: string; kind: string }>;
-      summary?: string;
-    }>();
+    const body = await ctx.body<CardBody>();
     if (!body.request_id) return { status: 400, json: { error: "request_id required" } };
     // The broker sends the sandbox key, not always the id.
     const conv =
@@ -1820,26 +1868,9 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (!conv) {
       return { status: 404, json: { error: "unknown conversation" } };
     }
-    // The bridge may be absent (idle-suspended, hydrated-but-not-revived, or torn down by
-    // a model switch) while the agent is still blocked on the answer, so revive to rebuild
-    // it, keyed by the resolved conv.id rather than the possibly-short path id.
-    let bridge = sessions.get(conv.id)?.bridge;
-    if (!bridge) {
-      try {
-        await sessions.revive(conv.id);
-        bridge = sessions.get(conv.id)?.bridge;
-      } catch (err) {
-        log.errorWith("approval request could not revive", err, {
-          conversation_id: conv.id,
-          contrib: ctx.params.contrib,
-        });
-      }
+    if (!(await raiseCard(conv.id, ctx.params.contrib, body as ApprovalRequest))) {
+      return { status: 503, json: { error: "could not activate conversation to raise the approval" } };
     }
-    if (!bridge) return { status: 503, json: { error: "could not activate conversation to raise the approval" } };
-
-    raiseApprovalInterrupt(bridge, conv.id, ctx.params.contrib, body as ApprovalRequest, deps.resolveApproval);
-    // The Needs attention page shows approvers who can't open this conversation only the summary.
-    if (!body.summary) void deps.describeApproval?.(conv.id, ctx.params.contrib, body.request_id);
     return { status: 202, json: { ok: true } };
   });
 

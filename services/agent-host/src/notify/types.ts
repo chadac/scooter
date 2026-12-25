@@ -76,11 +76,20 @@ export interface NotificationSelector {
   topic?: string;
 }
 
+/** The owning host applies these; subscriptions never match them. */
+export const CONVERSATION_TOPIC_PREFIX = "conversation.";
+
+export const isConversationTopic = (topic: string): boolean => topic.startsWith(CONVERSATION_TOPIC_PREFIX);
+
 export interface NotificationStore {
   /** Append an event; false when its dedupe key was used. */
   appendEvent(event: BusEvent, now: number): Promise<boolean>;
   /** Fan unmatched events out to subscriptions; return new notifications. */
   matchPending(now: number, limit?: number): Promise<Notification[]>;
+  /** Claim unapplied conversation.* events linking any of `owned`, oldest first. */
+  claimConversationEvents(owned: string[], now: number, limit?: number): Promise<QueuedEvent[]>;
+  /** Return claimed events to the queue, to apply again later. */
+  releaseEvents(ids: number[]): Promise<void>;
 
   /** Create, or update the one with the same key. */
   upsertSubscription(input: SubscriptionInput, now: number): Promise<Subscription>;

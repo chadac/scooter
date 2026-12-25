@@ -1,13 +1,14 @@
 /** NotificationStore on Postgres; any replica may consume the queue. */
 
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, lt, lte, ne, notLike, or, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { agent_host } from "@scooter/schema";
 
 import { createPgPool } from "../db/pgPool.js";
 import { globMatch, linkedSubscription, subscriptionMatches } from "./match.js";
 import { newSubscriptionId } from "./memoryStore.js";
-import type { BusEvent, Delivery, Notification, NotificationStore, Subscription } from "./types.js";
+import { CONVERSATION_TOPIC_PREFIX } from "./types.js";
+import type { BusEvent, Delivery, Notification, NotificationStore, QueuedEvent, Subscription } from "./types.js";
 
 const { eventQueue, conversationSubscriptions: subsT, conversationNotifications: notesT } = agent_host;
 
@@ -99,7 +100,7 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
         const claimed = await tx
           .select()
           .from(eventQueue)
-          .where(isNull(eventQueue.matchedAt))
+          .where(and(isNull(eventQueue.matchedAt), notLike(eventQueue.topic, `${CONVERSATION_TOPIC_PREFIX}%`)))
           .orderBy(asc(eventQueue.id))
           .limit(limit)
           .for("update", { skipLocked: true });
@@ -163,6 +164,31 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
         }
         return out;
       });
+    },
+
+    async claimConversationEvents(owned, now, limit = 100) {
+      if (!owned.length) return [];
+      const ids = db
+        .select({ id: eventQueue.id })
+        .from(eventQueue)
+        .where(
+          and(
+            isNull(eventQueue.matchedAt),
+            like(eventQueue.topic, `${CONVERSATION_TOPIC_PREFIX}%`),
+            sql`${eventQueue.linked} && ARRAY[${sql.join(owned.map((id) => sql`${id}`), sql`, `)}]::text[]`,
+          ),
+        )
+        .orderBy(asc(eventQueue.id))
+        .limit(limit)
+        .for("update", { skipLocked: true });
+      const rows = await db.update(eventQueue).set({ matchedAt: now }).where(inArray(eventQueue.id, ids)).returning();
+      return rows
+        .map((r): QueuedEvent => ({ ...toEvent(r), createdAt: Number(r.createdAt) }))
+        .sort((a, b) => a.id - b.id);
+    },
+
+    async releaseEvents(ids) {
+      if (ids.length) await db.update(eventQueue).set({ matchedAt: null }).where(inArray(eventQueue.id, ids));
     },
 
     async upsertSubscription(input, now) {

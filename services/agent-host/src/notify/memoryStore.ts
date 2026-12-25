@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 
 import { linkedSubscription, selectorMatches, subscriptionMatches } from "./match.js";
+import { isConversationTopic } from "./types.js";
 import type { BusEvent, Delivery, Notification, NotificationStore, QueuedEvent, Subscription, SubscriptionInput } from "./types.js";
 
 export function newSubscriptionId(): string {
@@ -57,7 +58,7 @@ export function createMemoryNotificationStore(): NotificationStore {
 
     async matchPending(now, limit = 100) {
       const out: Notification[] = [];
-      for (const ev of events.filter((e) => e.matchedAt === undefined).slice(0, limit)) {
+      for (const ev of events.filter((e) => e.matchedAt === undefined && !isConversationTopic(e.topic)).slice(0, limit)) {
         ev.matchedAt = now;
         for (const conv of ev.linked ?? []) {
           const has = [...subs.values()].some((s) => s.conversationId === conv && s.resource === ev.resource);
@@ -91,6 +92,20 @@ export function createMemoryNotificationStore(): NotificationStore {
         }
       }
       return out;
+    },
+
+    async claimConversationEvents(owned, now, limit = 100) {
+      const mine = new Set(owned);
+      const claimed = events
+        .filter((e) => e.matchedAt === undefined && isConversationTopic(e.topic) && (e.linked ?? []).some((c) => mine.has(c)))
+        .slice(0, limit);
+      for (const e of claimed) e.matchedAt = now;
+      return claimed.map(({ matchedAt: _, ...e }) => e);
+    },
+
+    async releaseEvents(ids) {
+      const back = new Set(ids);
+      for (const e of events) if (back.has(e.id)) e.matchedAt = undefined;
     },
 
     async upsertSubscription(input: SubscriptionInput, now) {

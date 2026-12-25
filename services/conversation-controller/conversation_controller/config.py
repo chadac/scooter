@@ -44,6 +44,11 @@ class Config:
     # Callers the API admits, and their tokens' audience.
     api_callers: frozenset[str] = frozenset()
     caller_token_audience: str = ""
+    # Services that may raise and withdraw cards, and their tokens' audiences.
+    service_callers: frozenset[str] = frozenset()
+    service_token_audiences: tuple[str, ...] = ("agent-host", "scooter-router")
+    # Off, service routes admit anyone, as on the agent-host.
+    auth_enforce: bool = True
     broker_url: str = ""
     broker_token_path: str = "/var/run/secrets/broker/token"
     approval_contribs_json: str = ""
@@ -73,8 +78,15 @@ class Config:
             api_port=int(os.environ.get("API_PORT", "8080")),
             api_callers=frozenset(s.strip() for s in os.environ.get("API_CALLER_SERVICE_ACCOUNTS", "").split(",") if s.strip()),
             caller_token_audience=os.environ.get("CALLER_TOKEN_AUDIENCE", ""),
+            service_callers=frozenset(_csv(os.environ.get("CONVERSATION_SERVICE_ACCOUNTS", ""))),
+            auth_enforce=os.environ.get("AUTH_ENFORCE") == "true",
+            service_token_audiences=tuple(_csv(os.environ.get("SERVICE_TOKEN_AUDIENCES", "agent-host,scooter-router"))),
             broker_url=os.environ.get("BROKER_URL", ""),
             broker_token_path=os.environ.get("BROKER_TOKEN_PATH", "/var/run/secrets/broker/token"),
             approval_contribs_json=os.environ.get("APPROVAL_CONTRIBS_JSON", ""),
             dev_mode=os.environ.get("CONTROLLER_DEV_MODE", "") not in ("", "0"),
         )
+
+
+def _csv(raw: str) -> list[str]:
+    return [s.strip() for s in raw.split(",") if s.strip()]

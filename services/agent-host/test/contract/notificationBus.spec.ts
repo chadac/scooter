@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createNotificationBus } from "../../src/notify/bus.js";
 import { globMatch, subscriptionMatches } from "../../src/notify/match.js";
 import { createMemoryNotificationStore } from "../../src/notify/memoryStore.js";
-import type { BusEvent, Subscription } from "../../src/notify/types.js";
+import type { BusEvent, QueuedEvent, Subscription } from "../../src/notify/types.js";
 
 const sub = (over: Partial<Subscription> = {}): Subscription => ({
   id: "sub_1",
@@ -277,5 +277,55 @@ describe("notification bus", () => {
       ac.abort();
       expect(await waiting).toEqual({ kind: "cancelled", reason: "stopped" });
     });
+  });
+});
+
+describe("conversation events", () => {
+  const card = (topic: string, conv = "c1", over: Partial<BusEvent> = {}): BusEvent =>
+    event({ topic, source: "controller", resource: `card:${conv}:${topic}`, conversationId: conv, linked: [conv], dedupeKey: `${conv}:${topic}`, ...over });
+
+  it("are applied by the owner in order, never matched or delivered as turns", async () => {
+    const { store, bus, turns } = setup(["c1"]);
+    const applied: string[] = [];
+    bus.onConversationEvent(async (ev) => void applied.push(`${ev.conversationId}:${ev.topic}`));
+    await bus.publish(card("conversation.card.raised"));
+    await bus.publish(card("conversation.card.withdrawn"));
+    await bus.publish(card("conversation.card.raised", "c2"));
+    await bus.pump();
+    expect(applied).toEqual(["c1:conversation.card.raised", "c1:conversation.card.withdrawn"]);
+    expect(turns).toEqual([]);
+    expect(await store.listSubscriptions("c1", 0)).toEqual([]);
+    await bus.pump();
+    expect(applied).toHaveLength(2);
+  });
+
+  it("wait for a host that takes ownership", async () => {
+    const owned: string[] = [];
+    const { bus } = setup(owned);
+    const applied: string[] = [];
+    bus.onConversationEvent(async (ev) => void applied.push(ev.topic));
+    await bus.publish(card("conversation.card.raised"));
+    await bus.pump();
+    expect(applied).toEqual([]);
+    owned.push("c1");
+    await bus.pump();
+    expect(applied).toEqual(["conversation.card.raised"]);
+  });
+
+  it("retry from the first failure, keeping the conversation's order", async () => {
+    const { bus } = setup(["c1"]);
+    const applied: string[] = [];
+    let fail = true;
+    bus.onConversationEvent(async (ev: QueuedEvent) => {
+      if (fail && ev.topic === "conversation.card.raised") throw new Error("no bridge");
+      applied.push(ev.topic);
+    });
+    await bus.publish(card("conversation.card.raised"));
+    await bus.publish(card("conversation.card.withdrawn"));
+    await bus.pump();
+    expect(applied).toEqual([]);
+    fail = false;
+    await bus.pump();
+    expect(applied).toEqual(["conversation.card.raised", "conversation.card.withdrawn"]);
   });
 });

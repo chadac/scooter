@@ -24,6 +24,7 @@ import { RoleDirectory, createMemoryRoleMemberStore, parseRoles } from "../../sr
 import type { Conversation, SessionManager, ConversationStore, ConversationLink } from "../../src/session/manager.js";
 import type { AguiServer } from "../../src/agui/server.js";
 import type { NotificationBus } from "../../src/notify/bus.js";
+import type { QueuedEvent } from "../../src/notify/types.js";
 import { createMemoryNotificationStore } from "../../src/notify/memoryStore.js";
 import { PRIORITY_INTERRUPT, PRIORITY_NORMAL, type AguiEvent } from "../../src/bridge.js";
 
@@ -817,7 +818,7 @@ describe("management API", () => {
   describe("POST /conversations/:id/notifications", () => {
     const withBus = () => {
       const published: unknown[] = [];
-      const notify = { publish: vi.fn(async (e: unknown) => (published.push(e), true)) } as unknown as NotificationBus;
+      const notify = { publish: vi.fn(async (e: unknown) => (published.push(e), true)), onConversationEvent: vi.fn() } as unknown as NotificationBus;
       const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
       return { api, published };
     };
@@ -847,6 +848,7 @@ describe("management API", () => {
       [{ topic: "sandbox.build", title: "" }],
       [{ topic: "sandbox.build", title: "x", resource: "github:repo:o/r" }],
       [{ topic: "sandbox.build", title: "x", data: [1] }],
+      [{ topic: "conversation.card.raised", title: "x", resource: "conversation:x" }],
     ])("refuses %j", async (body) => {
       const { api, published } = withBus();
       expect((await call(api, "POST", "/conversations/c1/notifications", body)).status).toBe(400);
@@ -864,7 +866,7 @@ describe("management API", () => {
   describe("the subscriptions panel", () => {
     const withStore = async () => {
       const store = createMemoryNotificationStore();
-      const notify = { store, publish: vi.fn() } as unknown as NotificationBus;
+      const notify = { store, publish: vi.fn(), onConversationEvent: vi.fn() } as unknown as NotificationBus;
       const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
       const base = { conversationId: "c1", kind: "linked" as const, filter: {}, delivery: "wake" as const, once: false };
       const implicit = await store.upsertSubscription({ ...base, topic: "github.*", resource: "github:pull_request:o/r#1", createdBy: "implicit" }, 0);
@@ -1515,6 +1517,55 @@ describe("management API", () => {
       await call(api, "POST", `/conversations/${SHORT}/approvals/permissions`, awsBody);
       await call(api, "POST", `/conversations/${SHORT}/approvals/permissions`, { ...awsBody, request_id: "req-2", summary: "Mine." });
       expect(describeApproval.mock.calls).toEqual([[UUID, "permissions", "req-1"]]);
+    });
+  });
+
+  describe("the controller's card events", () => {
+    const UUID = "aee8b191-a4ca-4cb5-81f0-ffd058a89663";
+    const cardEvent = (topic: string, over: Partial<QueuedEvent> = {}): QueuedEvent => ({
+      id: 1, createdAt: 0, topic, source: "controller", resource: `card:${UUID}:aws:req-1`, conversationId: UUID, linked: [UUID],
+      title: "t", body: "", data: { contrib: "aws", request_id: "req-1", message: "Read prod logs?" }, ...over,
+    });
+    const setup = (bridge: boolean) => {
+      const raiseInterrupt = vi.fn();
+      const withdrawInterrupt = vi.fn(() => true);
+      const live = { raiseInterrupt, withdrawInterrupt } as never;
+      let c = conv({ id: UUID, threadId: UUID, bridge: bridge ? live : undefined });
+      const sessions = {
+        ...fakeSessions(),
+        get: (id: string) => (id === UUID ? c : undefined),
+        revive: vi.fn(async () => (c = conv({ id: UUID, threadId: UUID, bridge: live }))),
+      } as unknown as SessionManager;
+      let apply: ((ev: QueuedEvent) => Promise<void>) | undefined;
+      const notify = { onConversationEvent: (fn: typeof apply) => (apply = fn) } as unknown as NotificationBus;
+      createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
+      return { apply: apply!, raiseInterrupt, withdrawInterrupt, sessions };
+    };
+
+    it("raises a card, reviving a conversation with no bridge", async () => {
+      const { apply, raiseInterrupt, sessions } = setup(false);
+      await apply(cardEvent("conversation.card.raised"));
+      expect(sessions.revive).toHaveBeenCalledWith(UUID);
+      expect(raiseInterrupt).toHaveBeenCalledWith(expect.objectContaining({ id: "req-1", message: "Read prod logs?" }));
+    });
+
+    it("withdraws a card", async () => {
+      const { apply, withdrawInterrupt } = setup(true);
+      await apply(cardEvent("conversation.card.withdrawn"));
+      expect(withdrawInterrupt).toHaveBeenCalledWith("req-1");
+    });
+
+    it("ignores an event the controller didn't publish", async () => {
+      const { apply, raiseInterrupt } = setup(true);
+      await apply(cardEvent("conversation.card.raised", { source: "conversation" }));
+      await apply(cardEvent("conversation.card.raised", { data: { contrib: "aws" } }));
+      expect(raiseInterrupt).not.toHaveBeenCalled();
+    });
+
+    it("throws to retry when the conversation can't be activated", async () => {
+      const { apply, sessions } = setup(false);
+      (sessions.revive as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("no pod"));
+      await expect(apply(cardEvent("conversation.card.raised"))).rejects.toThrow();
     });
   });
 
