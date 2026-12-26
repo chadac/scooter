@@ -342,19 +342,31 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
       await request.put(`${base}/conversations/${threadId(page)}/folder`, { data: { folderId: board.stages[0].id } });
     }
     const [apples, pears] = ids.map((id) => page.locator(`[data-testid="kanban-card"][data-conversation-id="${id}"]`));
+    // Light and dark screenshots for the PR, under KANBAN_SHOTS.
+    const searchShot = async (name: string) => {
+      if (!process.env.KANBAN_SHOTS) return;
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: `${process.env.KANBAN_SHOTS}/search-${name}-${colorScheme}.png` });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+    };
 
     await page.goto(`/boards/${board.folder}`);
     await expect(apples).toHaveCount(1, { timeout: 20_000 });
     await expect(pears).toHaveCount(1);
+    await searchShot("none");
 
     const search = page.getByTestId("session-search");
     await fillStable(search, `apples ${nonce}`);
     await expect(pears).toHaveCount(0);
     await expect(apples).toHaveCount(1);
+    await searchShot("match");
 
     await fillStable(search, `no-such-card-${nonce}`);
     await expect(page.getByTestId("kanban-card")).toHaveCount(0);
     await expect(page.getByTestId("kanban-search-empty")).toBeVisible();
+    await searchShot("empty");
 
     // Edit board shows every card, whatever the search.
     await page.getByTestId("kanban-edit-stages").click();
