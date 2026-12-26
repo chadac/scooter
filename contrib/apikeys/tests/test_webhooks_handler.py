@@ -18,6 +18,11 @@ KEYS = {
     "sct_ro": Caller("alice", "ro", ("read",)),
 }
 CONVS = {"c-alice": "alice", "c-bob": "bob"}
+# Leaving s-1 asks the agent for tests; entering s-3 asks the user's approval.
+BOARD = {"folder": "f-board", "tags": [], "skills": [],
+         "stages": [{"id": "s-1", "label": "Design"}, {"id": "s-2", "label": "Review"}, {"id": "s-3", "label": "Done"}],
+         "gates": [{"id": "g-1", "stage": "s-3", "kind": "approval", "direction": "enter", "name": "Ship it"},
+                   {"id": "g-2", "stage": "s-1", "kind": "prompt", "direction": "leave", "name": "Tests"}]}
 HISTORY = {"events": [
     {"type": "RUN_FINISHED", "outcome": {"type": "interrupt", "interrupts": [
         {"id": "q1", "metadata": {"kind": "ask-user.questions"}},
@@ -42,6 +47,10 @@ class FakeRouter:
             return httpx.Response(200, json=[{"id": c, "owner": o} for c, o in CONVS.items()])
         if path == "/conversations" and req.method == "POST":
             return httpx.Response(200, json={"id": "c-new", "body": json.loads(req.content)})
+        if path == "/contrib-api/kanban/boards":
+            return httpx.Response(200, json={"boards": [BOARD]})
+        if path.endswith("/contrib-api/kanban/card") and req.method == "GET":
+            return httpx.Response(200, json={"card": {"column": "s-1"}, "blockers": [], "tags": [], "awaiting": []})
         if path == "/folders":
             return httpx.Response(200, json={"folders": [{"id": "f-design", "name": "Design"}],
                                              "placements": {"c-alice": "f-design", "c-bob": "f-design"}})
@@ -274,6 +283,19 @@ async def test_a_key_files_and_describes_only_its_own_cards(gw, router):
     async with client("sct_ro") as c:
         assert (await c.put("/conversations/c-alice/contrib-api/kanban/card", json={"column": "s-1"})).status_code == 403
         assert (await c.patch("/conversations/c-alice/contrib-api/kanban/details", json={"priority": "low"})).status_code == 403
+
+
+async def test_a_keys_move_stops_at_an_approval_gate(gw, router):
+    async with client() as c:
+        r = await c.put("/conversations/c-alice/contrib-api/kanban/card", json={"column": "s-3"})
+        assert r.status_code == 403
+        assert all(req.method == "GET" for req in router.calls)
+        # A prompt gate is the agent's to pass, and a card is never gated on its way back.
+        for column in ("s-2", "s-1"):
+            assert (await c.put("/conversations/c-alice/contrib-api/kanban/card", json={"column": column})).status_code == 200
+        assert router.calls[-1].method == "PUT"
+        router.calls.clear()
+        assert (await c.put("/conversations/c-alice/contrib-api/kanban/card", json={"column": "s-other"})).status_code == 200
 
 
 async def test_a_key_never_edits_a_board_or_decides_a_gate(gw):
