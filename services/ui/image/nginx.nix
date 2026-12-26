@@ -176,6 +176,12 @@ let
           add_header Cache-Control "public, max-age=31536000, immutable" always;
         }
 
+        # The installable-app manifest; nginx's mime.types has no webmanifest entry.
+        location = /manifest.webmanifest {
+          default_type application/manifest+json;
+          add_header Cache-Control "no-cache" always;
+        }
+
         # SPA fallback; no-cache since 1970 store mtimes invite heuristic caching.
         location / {
           try_files $uri $uri/ /index.html;

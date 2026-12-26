@@ -99,7 +99,7 @@ function QueuedMessageRow({ m }: { m: QueuedMessage }) {
               size="xs"
               data-testid="queued-message-toggle"
               onClick={() => setExpanded((e) => !e)}
-              className="mt-0.5 h-auto p-0 text-muted-foreground"
+              className="mt-0.5 h-auto p-0 text-muted-foreground phone:min-h-11 phone:pe-3"
             >
               {expanded ? "Show less" : "Show more"}
             </Button>

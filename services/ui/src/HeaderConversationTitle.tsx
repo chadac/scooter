@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import { FolderGlyph } from "./FolderGlyph.js";
 import { PrivacyPopover } from "./PrivacyPopover.js";
 import { folderOf, folderStore, moveTo, STARRED, useFolders } from "./folders.js";
+import { useIsPhone } from "./mobileNav.js";
 import { displayTitle } from "./pageTitle.js";
 import { DRAFT_LABEL, isDraft, sessionStore, useSessions, type Session } from "./sessions.js";
 import {
@@ -70,7 +71,16 @@ const menuItem =
   "flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
 /** Star / move / visibility / rename / delete: inline buttons on desktop, a "⋯" menu on phones. */
-function Actions({ session: s }: { session: Session }) {
+function Actions({
+  session: s,
+  menuOpen,
+  onMenuOpenChange,
+}: {
+  session: Session;
+  /** The phone menu's open state, lifted so tapping the title can open it. */
+  menuOpen?: boolean;
+  onMenuOpenChange?: (open: boolean) => void;
+}) {
   const { currentUser, currentUserAnonymous } = useSessions();
   const [moving, setMoving] = useState(false);
   const [privacy, setPrivacy] = useState(false);
@@ -95,7 +105,7 @@ function Actions({ session: s }: { session: Session }) {
     void removeSession(s);
   };
   const menu = (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={menuOpen} onOpenChange={onMenuOpenChange}>
       <DropdownMenu.Trigger asChild>
         <Button
           variant="ghost"
@@ -103,7 +113,7 @@ function Actions({ session: s }: { session: Session }) {
           data-testid="session-menu"
           aria-label={`Actions for ${s.title}`}
           title="Conversation actions"
-          className="text-muted-foreground"
+          className="text-muted-foreground phone:size-10"
         >
           <EllipsisVertical />
         </Button>
@@ -235,29 +245,47 @@ function Actions({ session: s }: { session: Session }) {
 /** The conversation's title beside the wordmark, or the draft label before its first send. */
 export function HeaderConversationTitle({ actions = false }: { actions?: boolean }) {
   const { sessions, currentId, editingId } = useSessions();
+  const phone = useIsPhone();
+  const [menuOpen, setMenuOpen] = useState(false);
   const s = sessions.find((x) => x.id === currentId);
   const draft = !!s && isDraft(s);
   const title = displayTitle(s?.title) ?? (draft ? DRAFT_LABEL : undefined);
   if (!s || (!title && !(actions && isServerBacked(s)))) return null;
   const editing = actions && editingId === s.id;
+  const titleClass = phone
+    ? cn("min-w-0 truncate text-sm font-semibold text-foreground", draft && "font-normal italic text-muted-foreground")
+    : cn("min-w-0 truncate text-[13.5px] text-muted-foreground desk:max-w-[32rem]", draft && "italic");
+  // On a phone the title is the actions menu's big tap target.
+  const tapTitle = actions && phone;
   return (
     <div data-testid="header-conversation" className="flex min-w-0 flex-1 items-center gap-1.5">
       {editing ? (
         // Keyed so reopening starts from the current title, not a stale draft.
         <RenameInput key={s.id} session={s} />
       ) : (
-        title && (
-          <span
+        title &&
+        (tapTitle ? (
+          <button
+            type="button"
             data-testid="header-conversation-title"
             title={title}
             data-draft={draft ? "true" : undefined}
-            className={cn("min-w-0 truncate text-[13.5px] text-muted-foreground desk:max-w-[32rem]", draft && "italic")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(true)}
+            className={cn(titleClass, "h-10 text-start")}
           >
             {title}
+          </button>
+        ) : (
+          <span data-testid="header-conversation-title" title={title} data-draft={draft ? "true" : undefined} className={titleClass}>
+            {title}
           </span>
-        )
+        ))
       )}
-      {actions && !editing && <Actions session={s} />}
+      {actions && !editing && (
+        <Actions session={s} menuOpen={phone ? menuOpen : undefined} onMenuOpenChange={phone ? setMenuOpen : undefined} />
+      )}
     </div>
   );
 }

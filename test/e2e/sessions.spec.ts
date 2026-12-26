@@ -4,7 +4,9 @@
  * them. Uses the dummy-agent stack and the automatic no-error assertion.
  */
 
-import { test, expect } from "./fixtures.js";
+import type { Page } from "@playwright/test";
+
+import { test, expect, PHONE, phoneTab, assertNoHorizontalScroll, type Chat } from "./fixtures.js";
 import { fastOnly, fullOnly } from "./target.js";
 
 const sidebar = {
@@ -34,6 +36,40 @@ const folders = {
 
 /** The open conversation's title in the top header, which mirrors the tab title. */
 const headerTitle = '[data-testid="header-conversation-title"]';
+
+/** On a phone `/` lands on Home, so a new conversation starts from the Chats screen. */
+async function newChatOnPhone(page: Page, chat: Chat): Promise<void> {
+  await page.goto("/");
+  await phoneTab(page, "chats");
+  await page.getByTestId("new-session").click();
+  await expect(chat.input()).toBeVisible({ timeout: 20_000 });
+}
+
+/** A long press then a drag to `to`'s centre, as a finger: pointer events with pointerType "touch". */
+async function touchDrag(page: Page, from: string, to: string): Promise<void> {
+  // Earlier tests leave folders behind, so centre the row: the last folder sits just above it.
+  await page.locator(from).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(page.locator(to)).toBeInViewport();
+  const a = (await page.locator(from).boundingBox())!;
+  const b = (await page.locator(to).boundingBox())!;
+  const start = { x: a.x + a.width / 3, y: a.y + a.height / 2 };
+  const end = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const fire = (type: string, x: number, y: number) =>
+    page.evaluate(
+      ([type, x, y]) => {
+        const el = document.elementFromPoint(x as number, y as number) ?? document.body;
+        el.dispatchEvent(
+          new PointerEvent(type as string, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x as number, clientY: y as number, bubbles: true, cancelable: true }),
+        );
+      },
+      [type, x, y] as const,
+    );
+  await fire("pointerdown", start.x, start.y);
+  await expect(page.locator(from)).toHaveAttribute("data-touch-dragging", "true", { timeout: 5_000 });
+  await expect(page.getByTestId("touch-drag-ghost")).toHaveCount(1);
+  for (let i = 1; i <= 5; i++) await fire("pointermove", start.x + ((end.x - start.x) * i) / 5, start.y + ((end.y - start.y) * i) / 5);
+  await fire("pointerup", end.x, end.y);
+}
 
 test.describe("session selector & titles", () => {
   // Most tests here run two conversations, which on the full target is two sandbox boots.
@@ -174,8 +210,8 @@ test.describe("session selector & titles", () => {
   });
 
   test("on a phone, the conversation's actions fold into one menu and the header fits", async ({ chat, page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await chat.open();
+    await page.setViewportSize(PHONE);
+    await newChatOnPhone(page, chat);
     await chat.send("phone header");
     await chat.waitForReply(/dummy agent/i);
 
@@ -688,3 +724,130 @@ fullOnly("registers the locked folder as the broker, through the kubectl hook")(
     });
   },
 );
+
+test.describe("the Chats screen on a phone", () => {
+  test.use({ viewport: PHONE });
+  test.setTimeout(180_000);
+
+  const row = (page: Page, text: RegExp) => page.locator(sidebar.item).filter({ hasText: text });
+
+  test("Chats from the tab bar: search, the filters sheet, open a conversation and back", async ({ chat, page }) => {
+    await newChatOnPhone(page, chat);
+    await chat.send("phone chats alpha");
+    await chat.waitForReply(/dummy agent/i);
+
+    // The header's back chevron returns to the list.
+    await page.getByTestId("mobile-nav-open").click();
+    await expect(page.getByTestId("sidebar")).toBeVisible();
+    await page.getByTestId("tab-home").click();
+    await expect(page.getByTestId("sidebar")).toBeHidden();
+    await phoneTab(page, "chats");
+    await expect(page.getByTestId("sidebar")).toBeVisible();
+    // The tab bar and Home cover the sidebar's nav.
+    await expect(page.getByTestId("sidebar-nav")).toHaveCount(0);
+
+    const alpha = row(page, /phone chats alpha/i);
+    await expect(alpha).toBeVisible({ timeout: 30_000 });
+    const box = (await alpha.boundingBox())!;
+    expect(box.height, "a row is a 44px touch target").toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+    await expect(alpha.getByTestId("session-meta")).toBeVisible();
+    await expect(alpha.getByTestId("session-row-menu")).toBeVisible();
+    await assertNoHorizontalScroll(page, "Chats");
+
+    const search = page.getByTestId("session-search");
+    await search.fill("phone chats alpha");
+    await expect(alpha).toHaveCount(1);
+    await search.fill("zz-no-such-chat-zz");
+    await expect(page.getByTestId("session-empty")).toBeVisible();
+    await search.fill("");
+    await expect(alpha).toBeVisible();
+
+    // Filters are a bottom sheet, not an inline panel.
+    await expect(page.getByTestId("filters-panel")).toHaveCount(0);
+    await page.getByTestId("filters-toggle").click();
+    const sheet = page.getByTestId("filters-sheet");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId("filters-panel")).toBeVisible();
+    await assertNoHorizontalScroll(page, "filters sheet");
+    await sheet.getByTestId("scope-all").click();
+    await expect(sheet.getByTestId("scope-all")).toHaveAttribute("data-active", "true");
+    await sheet.getByTestId("scope-mine").click();
+    await page.getByTestId("filters-sheet-close").click();
+    await expect(sheet).toBeHidden();
+
+    await alpha.getByTestId("session-title").click();
+    await expect(page.locator(headerTitle)).toHaveText(/phone chats alpha/i);
+    await expect(chat.input()).toBeVisible();
+    await expect(page.getByTestId("sidebar")).toBeHidden();
+
+    await page.getByTestId("mobile-nav-open").click();
+    await expect(page.getByTestId("sidebar")).toBeVisible();
+    await expect(page.getByTestId("tab-chats")).toHaveAttribute("aria-current", "page");
+  });
+
+  test("a row's kebab stars, moves and renames it by touch", async ({ chat, page, request, baseURL }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const name = `e2e-phone-move-${Date.now()}`;
+    const folder = (await (await request.post(`${base}/folders`, { data: { name } })).json()) as { id: string };
+    await newChatOnPhone(page, chat);
+    await chat.send("phone kebab");
+    await chat.waitForReply(/dummy agent/i);
+    await page.getByTestId("mobile-nav-open").click();
+
+    const r = row(page, /phone kebab/i);
+    await expect(r).toBeVisible({ timeout: 30_000 });
+    const id = await r.getAttribute("data-conversation-id");
+
+    await r.getByTestId("session-row-menu").click();
+    await page.getByTestId("session-row-star").click();
+    await expect(r).toHaveAttribute("data-starred", "true", { timeout: 10_000 });
+
+    await r.getByTestId("session-row-menu").click();
+    await page.getByTestId("session-row-move").click();
+    const sheet = page.getByTestId("move-sheet");
+    await expect(sheet).toBeVisible();
+    await sheet.locator(`[data-testid="move-target"][data-folder-id="${folder.id}"]`).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.locator(folders.section(folder.id)).locator(sidebar.item).filter({ hasText: /phone kebab/i })).toHaveCount(1, { timeout: 10_000 });
+    await expect
+      .poll(async () => ((await (await request.get(`${base}/folders`)).json()) as { placements: Record<string, string> }).placements[id!])
+      .toBe(folder.id);
+
+    await r.getByTestId("session-row-menu").click();
+    await page.getByTestId("session-row-rename").click();
+    const input = page.getByTestId("session-row-rename-input");
+    await expect(input).toBeFocused();
+    await input.fill("phone kebab renamed");
+    await input.press("Enter");
+    await expect(row(page, /phone kebab renamed/i)).toHaveCount(1, { timeout: 10_000 });
+
+    await request.delete(`${base}/folders/${folder.id}`);
+  });
+
+  test("a long press drags a conversation into a folder", async ({ chat, page, request, baseURL }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const name = `e2e-phone-drag-${Date.now()}`;
+    const folder = (await (await request.post(`${base}/folders`, { data: { name } })).json()) as { id: string };
+    await newChatOnPhone(page, chat);
+    await chat.send("drag me by touch");
+    await chat.waitForReply(/dummy agent/i);
+    await page.getByTestId("mobile-nav-open").click();
+
+    const r = row(page, /drag me by touch/i);
+    await expect(r).toBeVisible({ timeout: 30_000 });
+    const id = await r.getAttribute("data-conversation-id");
+    await expect(page.locator(folders.head(folder.id))).toBeVisible();
+    await touchDrag(page, `${sidebar.item}[data-conversation-id="${id}"]`, folders.head(folder.id));
+
+    await expect(page.getByTestId("touch-drag-ghost")).toHaveCount(0);
+    await expect(page.locator(folders.section(folder.id)).locator(`${sidebar.item}[data-conversation-id="${id}"]`)).toHaveCount(1, { timeout: 10_000 });
+    await expect
+      .poll(async () => ((await (await request.get(`${base}/folders`)).json()) as { placements: Record<string, string> }).placements[id!])
+      .toBe(folder.id);
+    // The lift swallowed the release, so the list is still showing.
+    await expect(page.getByTestId("sidebar")).toBeVisible();
+
+    await request.delete(`${base}/folders/${folder.id}`);
+  });
+});

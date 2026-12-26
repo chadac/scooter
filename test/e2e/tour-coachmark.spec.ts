@@ -111,15 +111,29 @@ test.describe("tour coachmark", () => {
     await shot(page, "coachmark on a settings tab");
   });
 
-  test("opens the drawer on a phone to point at the sidebar", async ({ chat, page, baseURL, request }) => {
+  test("on a phone, spotlights the composer, and opens the Chats screen to point at the conversation list", async ({ chat, page, baseURL, request }) => {
     await serve(page);
-    await page.setViewportSize({ width: 390, height: 844 });
     const base = (baseURL ?? "").replace(/\/$/, "");
     const conv = await start(chat, page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mark = page.locator('[data-testid="tour-coachmark"]');
+    const spotlit = async (target: string) => {
+      await expect(mark).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator(target)).toBeInViewport();
+      const spot = (await page.locator('[data-testid="tour-spotlight"]').boundingBox())!;
+      expect(inside(spot, (await page.locator(target).boundingBox())!)).toBe(true);
+    };
 
+    // In the conversation the composer is on screen.
+    expect((await highlight(request, base, conv, "composer.model-picker", "Switch the model here.")).status()).toBe(202);
+    await spotlit('[data-tour="composer.model-picker"]');
+    await page.locator('[data-testid="tour-next"]').click();
+    await expect(mark).toHaveCount(0, { timeout: 15_000 });
+
+    // A phone has no sessions drawer: the anchor's reveal routes to /chats.
     expect((await highlight(request, base, conv, "sidebar.new-conversation", "Start a new conversation here.")).status()).toBe(202);
-    await expect(page.locator('[data-testid="tour-coachmark"]')).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('[data-testid="new-session"]')).toBeInViewport();
+    await expect(page).toHaveURL(/\/chats(\?|$)/, { timeout: 30_000 });
+    await spotlit('[data-testid="new-session"]');
     await shot(page, "coachmark on the sidebar mobile");
   });
 

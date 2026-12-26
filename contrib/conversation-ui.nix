@@ -53,7 +53,7 @@ let
   # Paths the UI's nginx proxies (services/ui/image/nginx.nix) or the SPA routes itself. A
   # bare nginx prefix also catches longer ids, so an id may not start with one either.
   reservedPrefixes = [ "agui" "conversations" "sessions" "models" "whoami" "scheduled-tasks" "folders" "user-skills" "users" "remote-agent" ];
-  reservedIds = [ "c" "s" "chat" "settings" "contrib" "contrib-api" "telemetry" "healthz" "assets" ];
+  reservedIds = [ "c" "s" "chat" "chats" "home" "you" "attention" "approvals" "settings" "contrib" "contrib-api" "telemetry" "healthz" "assets" ];
 
   viewsOf = name: c: lib.mapAttrsToList
     (id: p:

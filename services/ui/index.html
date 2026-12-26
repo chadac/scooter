@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <!-- Favicon: the scooter emoji as an inline SVG data: URI. Inlined (not a /favicon.svg
          fetch) so it renders even when a deployer's ingress auth (oauth2-proxy / ALB-OIDC)
          fronts the whole host — there's no separate HTTP request to gate. -->
@@ -10,6 +10,15 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%B4%3C/text%3E%3C/svg%3E"
     />
+    <!-- Installable app (Chrome/Android/iOS). use-credentials: ingress auth (oauth2-proxy /
+         ALB-OIDC) gates the manifest fetch on the same cookies as the page. theme.ts keeps
+         theme-color on the header colour. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="theme-color" content="#f3f0e7" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Scooter" />
     <!-- The bare wordmark; src/pageTitle.ts appends " - <conversation title>" once one exists. -->
     <title>scooter</title>
     <!-- Apply the persisted theme (or the OS preference for "system"/unset) BEFORE

@@ -6,7 +6,8 @@
 // from /kanban/user/boards. Each lane shows its most recent cards, more as it scrolls, read
 // with POST /kanban/user/boards/<id>/cards and again when kanban pushes a change to them. Moving a card files the
 // conversation in the stage, then tells it as the user.
-import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DropdownMenu } from "radix-ui";
 import {
   ArrowLeft,
@@ -53,6 +54,7 @@ import {
   useFolders,
   useOpenConversation,
   usePendingApprovals,
+  useTouchDrag,
   useViewRoute,
   type ViewConversation,
   type ViewFolder,
@@ -66,6 +68,93 @@ const CARD_TABS: Array<[CardTab, string]> = [
   ["session", "Session"],
   ["approvals", "Approvals"],
 ];
+
+/** A card; a long press lifts it over the stage overlay on touch, as the HTML5 drag does for the mouse. */
+function CardItem({
+  cardId,
+  touchEnabled,
+  onTouchDrop,
+  onTouchLift,
+  ...props
+}: ComponentProps<"li"> & {
+  cardId: string;
+  touchEnabled: boolean;
+  onTouchDrop: (column: string) => void;
+  onTouchLift: (lifted: boolean) => void;
+}) {
+  const touch = useTouchDrag({
+    payload: () => cardId,
+    enabled: touchEnabled,
+    onLiftChange: onTouchLift,
+    onDrop: (_, target) => {
+      const column = target.dataset.column;
+      if (column) onTouchDrop(column);
+    },
+  });
+  return <li {...props} {...touch} />;
+}
+
+/**
+ * While a card is lifted by touch: every stage as a box, top to bottom, to drop it on. The list
+ * scrolls (and auto-scrolls at its edges) when the stages don't fit; anywhere else cancels.
+ */
+export function StageDropOverlay({
+  title,
+  stages,
+}: {
+  title: string;
+  stages: Array<{ id: string; label: string; count: number; here: boolean; gates: string[] }>;
+}) {
+  // On the body: the board's own stacking context would leave the tab bar painted over it.
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex flex-col gap-3 bg-black/45 select-none [-webkit-touch-callout:none] p-3.5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))]"
+      data-testid="kanban-stage-overlay"
+    >
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background shadow-2xl">
+        <p className="truncate px-4 pt-3 pb-1.5 text-xs tracking-wide text-muted-foreground uppercase">Move “{title}” to…</p>
+        <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3 pb-3">
+          {stages.map((s) => (
+            <li
+              key={s.id}
+              data-testid="kanban-stage-drop"
+              data-column={s.id}
+              data-drop-target={s.here ? undefined : "stage"}
+              className={cn(
+                "group flex min-h-16 shrink-0 items-center justify-between gap-3 rounded-xl border-2 border-dashed bg-card px-4 py-2.5 font-semibold transition-transform",
+                s.here && "border-solid opacity-55",
+                "data-[drop-hover=true]:scale-[1.02] data-[drop-hover=true]:border-solid data-[drop-hover=true]:border-primary data-[drop-hover=true]:bg-accent",
+              )}
+            >
+              <span className="truncate">{s.label}</span>
+              <span className="shrink-0 text-end text-xs font-normal text-muted-foreground">
+                {s.here ? (
+                  "here now"
+                ) : (
+                  <>
+                    <span className="group-data-[drop-hover=true]:hidden">
+                      {s.count === 1 ? "1 card" : `${s.count} cards`}
+                      {s.gates.length > 0 && ` · gate: ${s.gates.join(", ")}`}
+                    </span>
+                    <span className="hidden group-data-[drop-hover=true]:inline">release to move</span>
+                  </>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div
+        data-testid="kanban-stage-cancel"
+        data-drop-target="cancel"
+        className="flex h-12 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-white/70 bg-neutral-900 font-semibold text-white data-[drop-hover=true]:border-transparent data-[drop-hover=true]:bg-red-600/85"
+      >
+        Drop here to cancel
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 /** The card panel's tabs: its chat, its card, and the chat page's Session and Approvals. */
 function CardTabs({ shown, open, select }: { shown: CardTab; open: boolean; select: (t: CardTab) => void }) {
@@ -643,12 +732,12 @@ function BoardList({
     setBusy(false);
   };
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6" data-testid="kanban-boards">
+    <div className="mx-auto max-w-3xl space-y-6 p-6 phone:p-4" data-testid="kanban-boards">
       <h1 className="text-xl font-semibold">Boards</h1>
       {boards.length === 0 ? (
         <EmptyState title="No boards yet." description="Start one below, then file conversations into its stages." />
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2">
+        <ul className="grid gap-3 sm:grid-cols-2 phone:grid-cols-1 phone:gap-0 phone:divide-y phone:overflow-hidden phone:rounded-md phone:border">
           {boards.map(({ folder: b, count: cards }) => (
             <li key={b.id}>
               <button
@@ -656,7 +745,7 @@ function BoardList({
                 data-testid="kanban-board-link"
                 data-folder-id={b.id}
                 onClick={() => open(b.id)}
-                className="w-full rounded-lg border bg-card p-4 text-start hover:bg-accent/50"
+                className="w-full rounded-lg border bg-card p-4 text-start hover:bg-accent/50 phone:rounded-none phone:border-0 phone:px-3 phone:py-2.5"
               >
                 <div className="font-medium">{b.name}</div>
                 <div className="mt-1 text-xs text-muted-foreground">
@@ -891,6 +980,21 @@ function Board({
     if (next) openConversation(next.id);
   };
 
+  // The card a finger is dragging, and the last touch drop that can still be undone.
+  const [lifted, setLifted] = useState<string | null>(null);
+  const liftedConv = lifted ? conversations.find((c) => c.id === lifted) : undefined;
+  const touchMoved = useRef<string | null>(null);
+  const [moved, setMoved] = useState<{ id: string; from: string; to: string } | null>(null);
+  useEffect(() => {
+    if (!moved) return;
+    // Page the strip to the card's new stage.
+    document
+      .querySelector(`[data-testid="kanban-lane"][data-column="${CSS.escape(moved.to)}"]`)
+      ?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+    const t = window.setTimeout(() => setMoved(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [moved]);
+
   const move = useCallback(
     async (id: string, column: string, before?: string) => {
       const conv = conversations.find((c) => c.id === id);
@@ -937,7 +1041,10 @@ function Board({
         return;
       }
       setError(null);
+      const touched = touchMoved.current === id;
+      if (touched) touchMoved.current = null;
       if (from !== column) {
+        if (touched) setMoved({ id, from, to: column });
         const label = (sid: string) => stages.find((s) => s.id === sid)?.label ?? sid;
         void send(id, `I moved this card from **${label(from)}** to **${label(column)}** on the "${folder.name}" board.`);
       }
@@ -1096,7 +1203,41 @@ function Board({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="kanban-board" data-folder-id={folder.id}>
-      <div className="flex items-center gap-1 border-b px-2 py-1.5 md:gap-2 md:px-4 md:py-2">
+      {liftedConv && (
+        <StageDropOverlay
+          title={liftedConv.title || "this card"}
+          stages={stages
+            .filter((s) => !isNew(s.id))
+            .map((s) => ({
+              id: s.id,
+              label: s.label,
+              count: (lanes[s.id] ?? []).length,
+              here: s.id === stageOf(liftedConv),
+              gates: gatesOnTheWay(savedStages, savedGates, stageOf(liftedConv), s.id).map((g) => g.name),
+            }))}
+        />
+      )}
+      {moved && (
+        <div
+          role="status"
+          data-testid="kanban-moved-toast"
+          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-lg bg-foreground px-3.5 py-2 text-sm whitespace-nowrap text-background shadow-lg"
+        >
+          Moved to {stages.find((s) => s.id === moved.to)?.label ?? moved.to}
+          <button
+            type="button"
+            data-testid="kanban-moved-undo"
+            className="font-semibold underline underline-offset-2"
+            onClick={() => {
+              setMoved(null);
+              void move(moved.id, moved.from);
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      )}
+      <div className={cn("flex items-center gap-1 border-b px-2 py-1.5 md:gap-2 md:px-4 md:py-2", showing && "max-md:hidden")}>
         <Button size="sm" variant="ghost" data-testid="kanban-all-boards" aria-label="Boards" onClick={() => leave("")}>
           <ArrowLeft aria-hidden /> <span className="max-md:hidden">Boards</span>
         </Button>
@@ -1482,6 +1623,8 @@ function Board({
         <div
           className={cn(
             "flex min-h-0 min-w-0 flex-1 gap-3 overflow-x-auto p-4 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-4",
+            // Snapping would undo each auto-scroll step of a touch drag; it pages again on release.
+            "has-[[data-touch-dragging]]:snap-none",
             // Phones show the open card instead of the lanes.
             showing && "max-md:hidden",
           )}
@@ -1492,6 +1635,7 @@ function Board({
               data-testid="kanban-lane"
               data-column={col.id}
               aria-label={col.label}
+              data-drop-target={isNew(col.id) ? undefined : "stage"}
               onDragOver={(e) => {
                 // A draft stage has no folder to file into yet.
                 if (!dragging || isNew(col.id)) return;
@@ -1506,11 +1650,12 @@ function Board({
                 if (id) requestMove(id, col.id, dropAt?.column === col.id ? dropAt.before : undefined);
               }}
               className={cn(
-                "flex w-64 shrink-0 flex-col rounded-lg bg-muted/40 max-md:w-[85vw] max-md:snap-start",
+                "flex w-64 shrink-0 flex-col rounded-md border bg-muted/40 max-md:w-[85vw] max-md:snap-start",
+                "data-[drop-hover=true]:ring-2 data-[drop-hover=true]:ring-primary/50",
                 dropAt?.column === col.id && !dropAt.before && "ring-2 ring-primary/50",
               )}
             >
-              <header className="flex items-center justify-between gap-1 px-3 py-2 text-sm font-medium">
+              <header className="flex items-center justify-between gap-1 px-3 py-2 text-sm font-medium phone:rounded-t-md phone:border-b phone:bg-muted/60 phone:font-semibold">
                 <span className="truncate">{col.label}</span>
                 {editing ? (
                   <span className="flex shrink-0 items-center" data-testid="kanban-stage-tools">
@@ -1605,8 +1750,15 @@ function Board({
                   const cardTags = tagsOf(conv.id);
                   const open = showing && conv.id === openId;
                   return (
-                    <li
+                    <CardItem
                       key={conv.id}
+                      cardId={conv.id}
+                      touchEnabled={tagging !== conv.id && !editing}
+                      onTouchLift={(up) => setLifted(up ? conv.id : null)}
+                      onTouchDrop={(column) => {
+                        touchMoved.current = conv.id;
+                        requestMove(conv.id, column);
+                      }}
                       data-testid="kanban-card"
                       data-conversation-id={conv.id}
                       data-open={open || undefined}
@@ -1637,6 +1789,7 @@ function Board({
                         open && "ring-2 ring-primary",
                         waiting.length > 0 && "border-dashed bg-muted/40",
                         dragging === conv.id && "opacity-50",
+                        "data-[touch-dragging=true]:opacity-50 [-webkit-touch-callout:none] [@media(hover:none)]:select-none",
                         dropAt?.before === conv.id && "border-t-2 border-t-primary",
                       )}
                     >
@@ -1726,7 +1879,7 @@ function Board({
                           </span>
                         )}
                       </div>
-                    </li>
+                    </CardItem>
                   );
                 })}
                 {(counts[col.id] ?? 0) > (lanes[col.id]?.length ?? 0) && (
@@ -1782,6 +1935,20 @@ function Board({
           >
             <ResizeHandle width={chatWidth} resize={setChatWidth} />
             <ConversationRuntime>
+            {/* Below md the card is a page of its own, with the board behind it. */}
+            <div className="flex items-center border-b px-1 py-1 md:hidden">
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="kanban-back-to-board"
+                aria-label={`Back to ${folder.name}`}
+                onClick={() => setPanel(false)}
+                className="min-h-10 min-w-0 gap-1 text-brand"
+              >
+                <ChevronLeft aria-hidden />
+                <span className="truncate">{folder.name}</span>
+              </Button>
+            </div>
             <div className="flex items-center gap-1 border-b px-2 text-sm">
               <CardTabs shown={shownTab} open={!!openConv} select={setTab} />
               <span className="ms-auto" />
@@ -1816,6 +1983,7 @@ function Board({
                 size="icon-sm"
                 variant="ghost"
                 data-testid="kanban-close-chat"
+                className="max-md:hidden"
                 aria-label="Close"
                 title="Close"
                 onClick={() => setPanel(false)}

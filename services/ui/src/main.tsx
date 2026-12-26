@@ -98,7 +98,7 @@ const threadParam = new URLSearchParams(globalThis.location?.search ?? "").get("
 if (chatId) {
   // Pinned above; the subpage ignores ?thread= and has no fresh conversation to start.
 } else if (threadParam) sessionStore.requestSelect(threadParam);
-else if (viewStore.get() === "chat") sessionStore.startFresh();
+else if (["chat", "home", "chats", "you"].includes(viewStore.get())) sessionStore.startFresh();
 
 installTitleSync();
 
@@ -113,7 +113,7 @@ sessionStore.subscribe(() => {
   const url = new URL(globalThis.location.href);
   if (url.searchParams.get("thread") !== id) {
     url.searchParams.set("thread", id);
-    globalThis.history.replaceState(null, "", url);
+    globalThis.history.replaceState(globalThis.history.state, "", url);
   }
 });
 
@@ -129,3 +129,9 @@ void loadContribManifest().then(loadContribSyntax).then(() => {
     </StrictMode>,
   );
 });
+
+// A pass-through worker (public/sw.js) so browsers offer to install the app; the subpage
+// is a popup, not an app.
+if (!chatId && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("[ui] service worker:", e));
+}

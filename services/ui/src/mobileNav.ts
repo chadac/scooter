@@ -1,11 +1,13 @@
 /**
- * Mobile navigation state: which off-canvas drawer is open on a narrow viewport. Below
- * the `md` breakpoint the two side columns collapse into overlay drawers toggled from
- * the header and the thread takes the full width; desktop (≥1200px) ignores this state
- * because the CSS `desk:` variants pin both panels back in-flow. Same dependency-free
- * useSyncExternalStore store as view.ts.
+ * Mobile navigation state below `desk` (1200px), where the phone layout takes over:
+ * "panel" is the right panel as a bottom sheet, and the conversation list is the Chats
+ * screen (/chats) rather than a drawer. Desktop ignores this state because the CSS
+ * `desk:` variants pin both panels in-flow. Same
+ * dependency-free useSyncExternalStore store as view.ts.
  */
 import { useSyncExternalStore } from "react";
+
+import { viewStore } from "./view.js";
 
 /** Which drawer is open; "none" is the resting state. */
 export type Drawer = "none" | "sessions" | "panel";
@@ -25,6 +27,7 @@ const subscribe = (cb: () => void) => {
 export const mobileNav = {
   /** Open a specific drawer (replaces any other that was open). */
   open(d: Exclude<Drawer, "none">) {
+    if (d === "sessions" && isPhone()) return viewStore.set("chats");
     if (drawer !== d) {
       drawer = d;
       emit();
@@ -32,6 +35,7 @@ export const mobileNav = {
   },
   /** Open a drawer, or close it if it is already the open one. */
   toggle(d: Exclude<Drawer, "none">) {
+    if (d === "sessions" && isPhone()) return viewStore.set(viewStore.get() === "chats" ? "chat" : "chats");
     drawer = drawer === d ? "none" : d;
     emit();
   },
@@ -67,5 +71,25 @@ export function useIsMobile(): boolean {
     },
     () => globalThis.matchMedia?.(MOBILE_QUERY).matches ?? false,
     () => false, // no matchMedia (SSR/tests): assume desktop
+  );
+}
+
+// The phone layout (tab bar, full-screen lists, bottom sheet) covers every width below desk.
+const PHONE_QUERY = MOBILE_QUERY;
+
+/** True below the `phone:` breakpoint (globals.css). */
+export const isPhone = (): boolean => globalThis.matchMedia?.(PHONE_QUERY).matches ?? false;
+
+/** True on a phone-width viewport; re-renders on viewport change. */
+export function useIsPhone(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = globalThis.matchMedia?.(PHONE_QUERY);
+      if (!mq) return () => {};
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    isPhone,
+    () => false,
   );
 }

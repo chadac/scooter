@@ -54,7 +54,7 @@ export function ChatsPanelView({ members, currentId, onOpen, onStop, onNew }: Ch
             <Button
               variant="ghost"
               size="sm"
-              className={cn("h-7 min-w-0 flex-1 justify-start truncate px-1", s.id === currentId && "font-medium")}
+              className={cn("h-7 min-w-0 flex-1 justify-start truncate px-1 phone:h-11", s.id === currentId && "font-medium")}
               title={s.title}
               onClick={() => onOpen(s.id)}
               data-testid="chat-open"

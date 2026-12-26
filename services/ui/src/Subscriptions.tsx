@@ -47,7 +47,7 @@ export function SubscriptionsPanel({
       <Button
         variant="ghost"
         size="sm"
-        className="w-full justify-between text-muted-foreground"
+        className="w-full justify-between text-muted-foreground phone:h-11"
         onClick={() => setOpen(!open)}
         data-testid="subscriptions-toggle"
         aria-expanded={open}
@@ -63,7 +63,7 @@ export function SubscriptionsPanel({
             <li
               key={s.id}
               data-testid="subscription"
-              className={`group flex items-center gap-2 rounded px-2 py-1 hover:bg-accent ${s.delivery === "off" ? "opacity-60" : ""}`}
+              className={`group flex items-center gap-2 rounded px-2 py-1 hover:bg-accent phone:min-h-11 ${s.delivery === "off" ? "opacity-60" : ""}`}
               title={`${s.id}: ${subscriptionLabel(s)}`}
             >
               {s.delivery === "off" ? (
@@ -76,7 +76,7 @@ export function SubscriptionsPanel({
               {s.delivery !== "off" && (
                 <button
                   type="button"
-                  className="shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  className="flex shrink-0 items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 phone:-me-2 phone:size-11 phone:opacity-100"
                   onClick={() => onStop(s.id)}
                   aria-label={s.createdBy === "implicit" ? `Mute ${subscriptionLabel(s)}` : `Stop ${subscriptionLabel(s)}`}
                   data-testid="subscription-stop"

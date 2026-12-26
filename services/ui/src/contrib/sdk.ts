@@ -209,5 +209,8 @@ export function useAgentImage(src: string | undefined): AgentImage {
   return useAgentImageAt(src, ASSET_BASE_URL);
 }
 
+/** Long-press drag for touch, beside a view's HTML5 drag-and-drop. */
+export { useTouchDrag, type TouchDragOptions } from "../touchDrag.js";
+
 export { LinkedResourcesPanel } from "../LinkedResources.js";
 export { SourceBadge } from "../sourceIcon.js";

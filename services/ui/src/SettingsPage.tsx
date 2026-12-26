@@ -57,10 +57,12 @@ import {
 } from "./view.js";
 import { contribSettingsTabs } from "./contribManifest.js";
 import { useSessions } from "./sessions.js";
+import { useIsPhone } from "./mobileNav.js";
 import { ContribTabBody } from "./contribTabs.js";
 import type { ContribSettingsTab } from "./contribTypes.js";
 import { AppearanceSection } from "./AppearanceSection.js";
 import { Button } from "@/components/ui/button";
+import { HomeButton } from "./PhoneHeader.js";
 import { ErrorState } from "@/components/ui/error-state";
 import { cn } from "@/lib/utils";
 
@@ -281,7 +283,7 @@ function TaskRow({
           {task.last_run_at && <span>last: {new Date(task.last_run_at).toLocaleString()}</span>}
           {task.conversation_id && (
             <span data-testid="task-target">
-              into <span className="font-mono">{task.conversation_id}</span>
+              into <span className="font-mono break-all">{task.conversation_id}</span>
             </span>
           )}
         </div>
@@ -1523,7 +1525,7 @@ const TAB_BODIES: Record<BuiltinTab, FC> = {
 };
 
 /** The settings tabs this user may see. */
-function useSettingsTabList() {
+export function useSettingsTabList() {
   const contribTabs = contribSettingsTabs();
   const isAdmin = useSessions().currentUserRoles.includes(ADMIN_ROLE);
   return { contribTabs, tabs: useMemo(() => settingsTabList(contribTabs, isAdmin), [contribTabs, isAdmin]) };
@@ -1569,6 +1571,7 @@ export function SettingsPage() {
   const tab = resolveTab(useSettingsTab(), tabs, contribTabs);
   const [menuOpen, setMenuOpen] = useState(false);
   const activeLabel = tabs.find((t) => t.id === tab)?.label ?? "Settings";
+  const phone = useIsPhone();
 
   const tabButton = (t: TabRow) => {
     const active = t.id === tab;
@@ -1590,23 +1593,38 @@ export function SettingsPage() {
   };
 
   return (
-    <div data-testid="settings-page" className="mx-auto flex h-full w-full max-w-5xl flex-col gap-4 overflow-hidden p-4 sm:p-6">
-      <div className="flex items-center gap-3">
-        <Button
-          variant="outline"
-          size="sm"
-          data-testid="settings-back"
-          onClick={() => viewStore.set("chat")}
-        >
-          <ArrowLeft className="size-4" aria-hidden /> Back
-        </Button>
-        <h1 className="text-lg font-semibold">Settings</h1>
+    <div
+      data-testid="settings-page"
+      data-phone={phone || undefined}
+      className="mx-auto flex h-full w-full max-w-5xl flex-col gap-4 overflow-hidden p-4 sm:p-6 phone:gap-3 phone:p-0"
+    >
+      <div className="flex items-center gap-3 phone:border-b phone:px-2 phone:py-1.5">
+        {phone ? (
+          // Each tab is a page of its own on a phone, and back is the You list.
+          <Button
+            variant="ghost"
+            size="icon"
+            data-testid="settings-back"
+            aria-label="Back to You"
+            title="You"
+            onClick={() => viewStore.back("you")}
+            className="size-11"
+          >
+            <ArrowLeft className="size-5" aria-hidden />
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" data-testid="settings-back" onClick={() => viewStore.set("chat")}>
+            <ArrowLeft className="size-4" aria-hidden /> Back
+          </Button>
+        )}
+        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold phone:text-base">{phone ? activeLabel : "Settings"}</h1>
+        {phone && <HomeButton />}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 sm:flex-row sm:gap-6">
         {/* Accordion tab menu, collapsed below the desk (1200px) breakpoint; at desk and
-            above the list is always shown and the trigger hidden. */}
-        <div data-testid="settings-tabs" data-tour="settings.nav" className="shrink-0 sm:w-56">
+            above the list is always shown and the trigger hidden. A phone lists the tabs on You. */}
+        <div data-testid="settings-tabs" data-tour="settings.nav" className="shrink-0 sm:w-56 phone:hidden">
           <Button
             variant="outline"
             size="sm"
@@ -1655,7 +1673,7 @@ export function SettingsPage() {
           role="tabpanel"
           data-testid={`settings-panel-${tab}`}
           data-tour={`settings.${tab}`}
-          className="min-h-0 flex-1 overflow-y-auto pr-1"
+          className="min-h-0 flex-1 overflow-y-auto pr-1 phone:px-4 phone:pb-6"
         >
           <TabContent key={tab} id={tab} contribTabs={contribTabs} />
         </div>

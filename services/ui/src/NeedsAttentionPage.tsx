@@ -33,8 +33,8 @@ export function NeedsAttentionPage() {
   const yours = all.yours.filter((e) => matchesEntry(e, query));
   return (
     <div className="h-full overflow-y-auto" data-testid="attention-page">
-      <div className="mx-auto max-w-4xl px-4 py-6 desk:px-8">
-        <h1 className="text-xl font-semibold">Needs attention</h1>
+      <div className="mx-auto max-w-4xl px-4 py-6 desk:px-8 phone:py-3">
+        <h1 className="text-xl font-semibold phone:sr-only">Needs attention</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Approvals waiting on you, and your conversations where the agent asked a question or is waiting on an
           approval.
@@ -45,7 +45,7 @@ export function NeedsAttentionPage() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Filter by title, owner, request or linked resource"
           aria-label="Filter conversations"
-          className="mt-4 h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+          className="mt-4 h-9 w-full rounded-md border border-input bg-background px-3 text-sm phone:h-11 phone:text-base"
         />
         {inbox.error && <p className="mt-3 text-sm text-destructive">{inbox.error}</p>}
         {inbox.unavailable.length > 0 && (

@@ -640,3 +640,18 @@ export async function checkpoint(page: Page, when: string): Promise<UiSnapshot> 
   assertConsistent(s, when);
   return s;
 }
+
+/** The phone viewport every phone spec uses (iPhone 14). */
+export const PHONE = { width: 390, height: 844 } as const;
+
+/** Assert nothing on the page scrolls sideways at the current viewport. */
+export async function assertNoHorizontalScroll(page: Page, when: string): Promise<void> {
+  const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
+  expect(scroll, `${when}: horizontal scroll`).toBeLessThanOrEqual(width);
+}
+
+/** Go to a tab-bar screen on a phone. */
+export async function phoneTab(page: Page, tab: "home" | "chats" | "attention" | "you"): Promise<void> {
+  await page.getByTestId(`tab-${tab}`).click();
+  await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute("aria-current", "page");
+}

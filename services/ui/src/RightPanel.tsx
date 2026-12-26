@@ -8,10 +8,10 @@
  * ApprovalsPanel, are also what a contrib view shows for its open conversation.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { X } from "lucide-react";
 
-import { mobileNav, useDrawer } from "./mobileNav.js";
+import { mobileNav, useDrawer, useIsPhone } from "./mobileNav.js";
 import { panelTab, usePanelTab, type PanelTab } from "./panelTab.js";
 import { InterruptList, useApprovalInterrupts } from "./InterruptPanel.js";
 import { GrantsPanel } from "./GrantsPanel.js";
@@ -142,6 +142,42 @@ export function ApprovalsPanel() {
   );
 }
 
+/** How far (px) a drag on the sheet's handle must pull it down to close it. */
+const SHEET_CLOSE_DRAG = 80;
+
+/** Drag-to-close for the phone sheet: the downward offset to draw, and handlers for the handle. */
+function useSheetDrag(onClose: () => void) {
+  const [offset, setOffset] = useState(0);
+  const start = useRef<{ y: number; t: number } | null>(null);
+  const end = (e: PointerEvent) => {
+    const from = start.current;
+    start.current = null;
+    if (!from) return;
+    const dy = e.clientY - from.y;
+    // A quick flick closes it too, short of the distance.
+    const fast = dy > 24 && dy / Math.max(1, e.timeStamp - from.t) > 0.5;
+    setOffset(0);
+    if (dy > SHEET_CLOSE_DRAG || fast) onClose();
+  };
+  return {
+    offset,
+    handlers: {
+      onPointerDown: (e: PointerEvent) => {
+        start.current = { y: e.clientY, t: e.timeStamp };
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      },
+      onPointerMove: (e: PointerEvent) => {
+        if (start.current) setOffset(Math.max(0, e.clientY - start.current.y));
+      },
+      onPointerUp: end,
+      onPointerCancel: () => {
+        start.current = null;
+        setOffset(0);
+      },
+    },
+  };
+}
+
 export function RightPanel() {
   const { interrupts } = useApprovalInterrupts();
   const { currentId } = useSessions();
@@ -150,9 +186,12 @@ export function RightPanel() {
   const active = usePanelTab();
   const setActive = (t: PanelTab) => panelTab.set(t);
 
-  // On mobile the panel is an overlay right-drawer toggled from the header; desktop
-  // (≥1200px) pins it in-flow regardless.
+  // Below desk the panel is an overlay toggled from the header: a right drawer on a
+  // tablet, a bottom sheet on a phone. Desktop (≥1200px) pins it in-flow regardless.
   const drawer = useDrawer();
+  const phone = useIsPhone();
+  const sheetOpen = phone && drawer === "panel";
+  const drag = useSheetDrag(() => mobileNav.close());
 
   // Auto-focus Approvals whenever the pending-interrupt count rises; tracking the count
   // keeps re-renders from re-stealing focus.
@@ -162,14 +201,110 @@ export function RightPanel() {
     prevInterrupts.current = nInterrupts;
   }, [nInterrupts]);
 
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      // An open menu or popover inside the sheet takes the Escape for itself.
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("[data-radix-popper-content-wrapper]")) return;
+      mobileNav.close();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [sheetOpen]);
+
   // Only an app with no conversation hides the panel.
   if (!currentId) return null;
+
+  const tabs = (
+    <>
+      <TabButton
+        active={active === "session"}
+        onClick={() => setActive("session")}
+        label="Session"
+        count={0}
+        anchor="panel.session"
+      />
+      <TabButton
+        active={active === "approvals"}
+        onClick={() => setActive("approvals")}
+        label="Approvals"
+        count={nInterrupts}
+        anchor="panel.approvals"
+        alert // a pending approval is a gate, so its badge is red
+      />
+    </>
+  );
+  const close = (
+    <button
+      type="button"
+      data-testid="mobile-panel-close"
+      aria-label="Close panel"
+      onClick={() => mobileNav.close()}
+      className="flex size-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+    >
+      <X className="size-4" aria-hidden />
+    </button>
+  );
+  const body = (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+      {/* Session stays mounted while hidden, so contrib sections keep their counts. */}
+      <div hidden={active !== "session"}>
+        <SessionPanel />
+      </div>
+      {active === "approvals" ? <ApprovalsPanel /> : null}
+    </div>
+  );
+
+  if (phone) {
+    return (
+      <>
+        {sheetOpen && (
+          <div
+            data-testid="right-panel-backdrop"
+            aria-hidden
+            onClick={() => mobileNav.close()}
+            className="fixed inset-0 z-40 bg-black/40 animate-in fade-in duration-200"
+          />
+        )}
+        <aside
+          role="dialog"
+          aria-label="Session and approvals"
+          data-testid="right-panel"
+          data-sheet={sheetOpen ? "open" : "closed"}
+          // Closed, it sits below the screen; inert keeps its controls out of the tab order.
+          inert={!sheetOpen}
+          style={{
+            transform: sheetOpen ? `translateY(${drag.offset}px)` : "translateY(100%)",
+            // Hidden only once it has slid away; a finger on the handle moves it directly.
+            visibility: sheetOpen ? "visible" : "hidden",
+            transition: drag.offset ? "none" : `transform 200ms ease-out, visibility 0s linear ${sheetOpen ? "0s" : "200ms"}`,
+          }}
+          className={cn(
+            "fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] min-h-[50dvh] flex-col rounded-t-2xl border-t bg-background pb-[env(safe-area-inset-bottom)] shadow-2xl",
+          )}
+        >
+          <div
+            data-testid="right-panel-handle"
+            {...drag.handlers}
+            className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+          >
+            <span aria-hidden className="h-1 w-10 rounded-full bg-muted-foreground/40" />
+          </div>
+          <div className="flex border-b" role="tablist">
+            {tabs}
+            {close}
+          </div>
+          {body}
+        </aside>
+      </>
+    );
+  }
 
   return (
     <aside
       className={cn(
         "flex flex-col border-l bg-background",
-        // Mobile: off-canvas right drawer over the thread, below the h-11 header.
+        // Tablet: off-canvas right drawer over the thread, below the h-11 header.
         "fixed bottom-0 right-0 top-11 z-40 w-[86vw] max-w-80 translate-x-full shadow-xl transition-transform duration-200 ease-out",
         // Desktop (≥1200px): a static, in-flow column.
         "desk:static desk:h-full desk:w-80 desk:max-w-none desk:translate-x-0 desk:shadow-lg desk:transition-none",
@@ -178,41 +313,8 @@ export function RightPanel() {
       data-testid="right-panel"
       aria-label="Session and approvals"
     >
-      <div className="flex border-b" role="tablist">
-        {/* Mobile-only: dismiss the drawer (backdrop tap also closes it). */}
-        <button
-          type="button"
-          data-testid="mobile-panel-close"
-          aria-label="Close panel"
-          onClick={() => mobileNav.close()}
-          className="flex w-9 shrink-0 items-center justify-center border-r text-muted-foreground hover:text-foreground desk:hidden"
-        >
-          <X className="size-4" aria-hidden />
-        </button>
-        <TabButton
-          active={active === "session"}
-          onClick={() => setActive("session")}
-          label="Session"
-          count={0}
-          anchor="panel.session"
-        />
-        <TabButton
-          active={active === "approvals"}
-          onClick={() => setActive("approvals")}
-          label="Approvals"
-          count={nInterrupts}
-          anchor="panel.approvals"
-          alert // a pending approval is a gate, so its badge is red
-        />
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 py-3">
-        {/* Session stays mounted while hidden, so contrib sections keep their counts. */}
-        <div hidden={active !== "session"}>
-          <SessionPanel />
-        </div>
-        {active === "approvals" ? <ApprovalsPanel /> : null}
-      </div>
+      <div className="flex border-b" role="tablist">{tabs}</div>
+      {body}
     </aside>
   );
 }

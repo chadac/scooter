@@ -210,7 +210,7 @@ function PlainCard({
             data-option-id={o.optionId}
             data-blocked={isBlocked ? "true" : undefined}
             title={isBlocked ? blocked?.title : undefined}
-            className={cn(isBlocked && "cursor-not-allowed")}
+            className={cn("phone:h-11 phone:px-4", isBlocked && "cursor-not-allowed")}
             onClick={() => !isBlocked && choose(o.optionId)}
           >
             {o.name}
@@ -223,7 +223,7 @@ function PlainCard({
         size="sm"
         disabled={busy}
         data-testid="interrupt-cancel"
-        className={cn("text-muted-foreground", detail && "mr-auto")}
+        className={cn("text-muted-foreground phone:h-11", detail && "mr-auto")}
         onClick={dismiss}
       >
         Dismiss
@@ -394,7 +394,7 @@ export function InterruptList() {
               <button
                 type="button"
                 data-testid="interrupt-open-detail"
-                className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground phone:h-11 phone:px-3"
                 onClick={() => (open ? approvalFocus.close() : approvalFocus.open(intr.id))}
               >
                 {open ? "Close details" : <>Details <ChevronRight className="inline size-3" aria-hidden /></>}
@@ -479,7 +479,7 @@ export function OverlayInterrupts() {
   const cards = interrupts.filter(inOverlay);
   if (cards.length === 0) return null;
   return createPortal(
-    <div data-testid="overlay-interrupts" className="fixed right-4 bottom-4 z-50 flex max-w-sm flex-col gap-3">
+    <div data-testid="overlay-interrupts" className="fixed right-4 bottom-4 z-50 flex max-w-sm flex-col gap-3 phone:left-3 phone:right-3 phone:bottom-[max(0.75rem,env(safe-area-inset-bottom))] phone:max-w-none">
       {cards.map((intr) => (
         <InterruptView
           key={intr.id}
@@ -536,26 +536,26 @@ export function ApprovalDetail() {
       data-interrupt-id={intr.id}
       aria-label="Approval request details"
     >
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-4">
-        <Button variant="outline" size="sm" data-testid="approval-detail-back" onClick={() => approvalFocus.close()}>
-          <ArrowLeft className="size-4" aria-hidden /> Back to conversation
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-4 phone:h-14 phone:px-3">
+        <Button variant="outline" size="sm" data-testid="approval-detail-back" onClick={() => approvalFocus.close()} className="phone:h-11">
+          <ArrowLeft className="size-4" aria-hidden /> Back<span className="phone:hidden"> to conversation</span>
         </Button>
         {pending.length > 1 && (
           <div className="flex items-center gap-1 text-sm text-muted-foreground">
             <span className="mr-2" data-testid="approval-detail-position">
               Approval {index + 1} of {pending.length}
             </span>
-            <Button variant="outline" size="icon-sm" aria-label="Previous request" onClick={() => step(-1)}>
+            <Button variant="outline" size="icon-sm" aria-label="Previous request" onClick={() => step(-1)} className="phone:size-11">
               <ChevronLeft />
             </Button>
-            <Button variant="outline" size="icon-sm" aria-label="Next request" onClick={() => step(1)}>
+            <Button variant="outline" size="icon-sm" aria-label="Next request" onClick={() => step(1)} className="phone:size-11">
               <ChevronRight />
             </Button>
           </div>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-8 py-6">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-8 py-6 phone:px-4 phone:py-4">
           {owner && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <SourceBadge source={owner} fallback={null} />

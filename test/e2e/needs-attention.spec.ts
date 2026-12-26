@@ -3,7 +3,7 @@
  * the nav link and listed on the page, and its row opens the conversation.
  */
 
-import { test, expect } from "./fixtures.js";
+import { test, expect, PHONE, assertNoHorizontalScroll, phoneTab } from "./fixtures.js";
 
 test.beforeEach(() => test.setTimeout(180_000));
 
@@ -73,7 +73,7 @@ test("Needs attention shows approvals inline and answers them", async ({ chat, p
     await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: `${shots}/attention-approvals-dark.png` });
     await page.emulateMedia({ colorScheme: "light" });
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(PHONE);
     await page.reload();
     await expect(needs.getByTestId("approval-row")).toBeInViewport();
     await page.screenshot({ path: `${shots}/attention-approvals-phone.png`, fullPage: true });
@@ -136,4 +136,55 @@ test("Needs attention answers others' requests and keeps private ones closed", a
   await expect(needs.getByTestId("approval-row")).toHaveCount(1);
   expect(answered).toEqual([{ url: expect.stringMatching(/\/approval-inbox\/permissions\/r-aws$/), body: { optionId: "deny" } }]);
   await expect(page.getByTestId("nav-attention").getByTestId("nav-badge")).toHaveText("1");
+});
+
+test("Needs attention on a phone: the tab's badge, thumb-sized answers, and nothing scrolls sideways", async ({ page }) => {
+  const now = Date.now();
+  let rows: Array<Record<string, unknown>> = [
+    {
+      contrib: "k8s", requestId: "r-phone", message: "rollout restart on prod/checkout-service-with-a-long-name",
+      owner: "marcus", ownerName: "Marcus Lee", createdAt: now - 3 * 60_000, expiresAt: now + 3600_000,
+      summary: "Pods are stuck on the old ConfigMap.", mine: false, canDecide: true,
+      conversation: { id: "c-marcus", title: "Checkout 502s after cert rotation", visibility: "shared" },
+    },
+  ];
+  const answered: string[] = [];
+  await page.route("**/approval-inbox", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ requests: rows, unavailable: [] }) }),
+  );
+  await page.route("**/approval-inbox/*/*", async (route) => {
+    answered.push(route.request().url());
+    rows = rows.filter((r) => !route.request().url().endsWith(`/${String(r.requestId)}`));
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"answered":true}' });
+  });
+
+  await page.setViewportSize(PHONE);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/home$/);
+  // The header bell gives way to the tab bar on a phone.
+  await expect(page.getByTestId("header-attention")).toHaveCount(0);
+  // Earlier tests leave their own conversations waiting on the shared server, so only its presence is certain.
+  await expect(page.getByTestId("tab-attention-count")).toBeVisible({ timeout: 30_000 });
+  const before = Number(await page.getByTestId("tab-attention-count").textContent());
+  await phoneTab(page, "attention");
+
+  const row = page.getByTestId("attention-needs-you").getByTestId("approval-row");
+  await expect(row).toContainText("Marcus Lee");
+  await assertNoHorizontalScroll(page, "needs attention");
+  for (const name of ["Approve", "Deny"]) {
+    const box = await row.getByRole("button", { name }).boundingBox();
+    expect(box!.height, `${name} height`).toBeGreaterThanOrEqual(44);
+    expect(box!.width, `${name} width`).toBeGreaterThanOrEqual(44);
+  }
+  await row.getByRole("button", { name: "Details" }).click();
+  await expect(row).toContainText("Pods are stuck on the old ConfigMap.");
+  await assertNoHorizontalScroll(page, "needs attention, details open");
+  if (process.env.ATTENTION_SHOTS) await page.screenshot({ path: `${process.env.ATTENTION_SHOTS}/attention-phone-tabbar.png`, fullPage: true });
+
+  await row.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByTestId("attention-needs-you")).toHaveCount(0);
+  await expect
+    .poll(async () => Number((await page.getByTestId("tab-attention-count").textContent({ timeout: 1_000 }).catch(() => "0")) ?? 0))
+    .toBe(before - 1);
+  expect(answered).toEqual([expect.stringMatching(/\/approval-inbox\/k8s\/r-phone$/)]);
 });

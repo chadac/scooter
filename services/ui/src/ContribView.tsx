@@ -40,7 +40,7 @@ export function ContribViewHost({ id, view }: { id: string; view: ViewRow }) {
     return <Failed label={view.label} error={`${view.entry} is not in this UI build; the UI image and the contrib manifest are out of step.`} />;
   }
   return (
-    <div data-testid="contrib-view" data-view={id} className="h-full min-h-0">
+    <div data-testid="contrib-view" data-view={id} className="h-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto">
       <Boundary key={id} label={view.label}>
         <Suspense
           fallback={

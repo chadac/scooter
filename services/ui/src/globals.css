@@ -5,6 +5,8 @@
 @source "../../../contrib/*/ui/**/*.{ts,tsx}";
 
 @custom-variant dark (&:is(.dark *));
+/* Phones: the tab-bar layout (BottomTabBar, full-screen lists). Every width below desk; keep in sync with PHONE_QUERY in mobileNav.ts. */
+@custom-variant phone (@media (width < 1200px));
 
 @theme inline {
   /* The three-column shell (sidebar | thread | right panel) needs real width to

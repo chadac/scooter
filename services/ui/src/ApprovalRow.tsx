@@ -88,7 +88,7 @@ export function ApprovalRow({ req, nested = false }: { req: InboxRequest; nested
                 key={o.optionId}
                 size="sm"
                 variant={i === 0 && !o.kind.startsWith("reject") ? "default" : "outline"}
-                className={cn(o.kind.startsWith("reject") && "text-destructive")}
+                className={cn("phone:h-11 phone:min-w-24 phone:flex-1", o.kind.startsWith("reject") && "text-destructive")}
                 disabled={busy !== null}
                 onClick={() => void answer(o)}
               >
@@ -102,7 +102,7 @@ export function ApprovalRow({ req, nested = false }: { req: InboxRequest; nested
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground phone:h-11"
           >
             {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
             {open ? "Hide details" : "Details"}

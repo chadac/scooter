@@ -215,6 +215,7 @@ function paint(appearance: Appearance, css: string | undefined) {
   let el = doc.getElementById(STYLE_ID);
   if (!css) {
     el?.remove();
+    syncThemeColor();
     return;
   }
   if (!el) {
@@ -223,6 +224,16 @@ function paint(appearance: Appearance, css: string | undefined) {
     doc.head.append(el);
   }
   if (el.textContent !== css) el.textContent = css;
+  syncThemeColor();
+}
+
+/** Match the browser and installed-app chrome to the header (index.html's <meta name="theme-color">). */
+function syncThemeColor() {
+  const doc = globalThis.document;
+  const meta = doc?.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta || !globalThis.getComputedStyle) return;
+  const color = getComputedStyle(doc.documentElement).getPropertyValue("--header").trim();
+  if (color && meta.content !== color) meta.content = color;
 }
 
 /** Converge <html> to the state; idempotent. */

@@ -3,6 +3,9 @@
  * no router) that also owns the settings path so settings has bookmarkable URLs.
  *
  *   /                     -> chat
+ *   /home                 -> Home ("My work"); the phone's landing screen
+ *   /chats                -> the chat list as its own screen (phone); chat elsewhere
+ *   /you                  -> You: account, theme, settings sections (phone)
  *   /settings             -> settings, first tab
  *   /settings/<tab>       -> settings, that tab (built-in or contrib; see resolveTab)
  *   /approvals            -> Needs attention too, so old links still land
@@ -18,7 +21,10 @@ import { useSyncExternalStore } from "react";
 
 import { contribViews } from "./contribManifest.js";
 
-export type View = "chat" | "settings" | "attention" | "contrib";
+export type View = "chat" | "home" | "chats" | "you" | "settings" | "attention" | "contrib";
+
+/** Views with a fixed one-segment path. */
+const FIXED: Partial<Record<string, View>> = { home: "home", chats: "chats", you: "you", attention: "attention", approvals: "attention" };
 
 /** Where the app is; `viewId` and `viewPath` are set only on a contrib view. */
 export interface Route {
@@ -75,7 +81,8 @@ export const isBuiltinTab = (v: string): v is BuiltinTab => SETTINGS_TABS.some((
  *  `views` is that contrib view, and the rest of the path is its own. */
 export function parsePath(pathname: string, views: readonly string[] = Object.keys(contribViews())): Route {
   const parts = pathname.split("/").filter(Boolean);
-  if (parts[0] === "attention" || parts[0] === "approvals") return { view: "attention", tab: DEFAULT_TAB };
+  const fixed = parts[0] ? FIXED[parts[0]] : undefined;
+  if (fixed) return { view: fixed, tab: DEFAULT_TAB };
   if (parts[0] && views.includes(parts[0])) {
     return { view: "contrib", tab: DEFAULT_TAB, viewId: parts[0], viewPath: parts.slice(1).join("/") };
   }
@@ -160,7 +167,7 @@ export function nestedTabIds(
 /** The URL for a route — the single place paths are constructed. */
 export function pathFor(view: View, tab: SettingsTab = DEFAULT_TAB, viewId?: string, viewPath = ""): string {
   if (view === "contrib" && viewId) return viewPath ? `/${viewId}/${viewPath}` : `/${viewId}`;
-  if (view === "attention") return "/attention";
+  if (view === "home" || view === "chats" || view === "you" || view === "attention") return `/${view}`;
   return view === "settings" ? `/settings/${tab}` : "/";
 }
 
@@ -187,14 +194,19 @@ const emit = () => {
 const same = (a: Route, b: Route) =>
   a.view === b.view && a.tab === b.tab && a.viewId === b.viewId && a.viewPath === b.viewPath;
 
-/** Apply a state change and push it to the URL; `replace` skips the history entry. */
+/** Apply a state change and push it to the URL; `replace` rewrites the current entry instead. */
 function go(next: Route, replace = false) {
   if (same(next, state)) return;
+  // A chat opened from a view (a board's "Open in chat") marks its entry, so the phone's
+  // back button returns there rather than to Chats.
+  const fromView = !replace && next.view === "chat" && state.view === "contrib";
   state = next;
   const url = new URL(globalThis.location.href);
   url.pathname = pathFor(next.view, next.tab, next.viewId, next.viewPath);
   // Preserving ?thread= means Back to chat restores the same conversation.
-  if (!replace) globalThis.history.pushState(null, "", url);
+  if (replace) globalThis.history.replaceState(globalThis.history.state, "", url);
+  // `inApp` marks an entry this app pushed, so Back has somewhere in the app to go.
+  else globalThis.history.pushState({ inApp: true, fromView }, "", url);
   emit();
 }
 
@@ -206,6 +218,10 @@ export const viewStore = {
   set(v: View) {
     go({ view: v, tab: v === "settings" ? DEFAULT_TAB : state.tab });
   },
+  /** Switch view without a history entry (a landing redirect). */
+  replace(v: View) {
+    go({ view: v, tab: state.tab }, true);
+  },
   /** Open settings on a specific tab. */
   setTab(tab: SettingsTab) {
     go({ view: "settings", tab });
@@ -216,6 +232,14 @@ export const viewStore = {
   },
   get(): View {
     return state.view;
+  },
+  /** Back to the previous page in the app, else to `fallback` (a deep link has none).
+   *  The open chat goes back only to the view it was opened from, else to Chats. */
+  back(fallback: View = "home") {
+    const entry = globalThis.history.state as { inApp?: boolean; fromView?: boolean } | null;
+    const chat = state.view === "chat";
+    if (chat ? entry?.fromView : entry?.inApp) globalThis.history.back();
+    else this.set(chat ? "chats" : fallback);
   },
   getTab(): SettingsTab {
     return state.tab;

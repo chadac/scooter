@@ -55,3 +55,15 @@ including whatever Scooter fetched while it was private, becomes visible to ever
 Private means hidden from other Scooter users, not from the deployment's operators: anyone with
 access to the cluster or the database can still read it. A conversation needs a signed-in
 owner to be private, so a deployment without user identity has no private conversations.
+
+## On a phone or tablet
+
+Below 1200px wide the web UI switches to a layout after GitHub's mobile app: a tab bar with
+*Home* (your conversations, Needs attention and each listed view, such as Boards), *Chats*,
+*Needs attention* and *You* (theme and settings). A conversation fills the screen, and its
+sandbox, services and approvals open as a sheet from the bottom. Long-press a conversation to
+drag it into a folder, or a kanban card to move it to another stage.
+
+Scooter is installable as an app: in Chrome, choose *Install app* (or *Add to Home screen* on
+Android and iOS). The app opens standalone and always loads the current release; nothing is
+cached offline.

@@ -4,7 +4,7 @@
  * live as the agent works in the sandbox.
  */
 
-import { Fragment, useContext } from "react";
+import { Fragment, useContext, useEffect } from "react";
 import { Menu, PanelRight, PictureInPicture2 } from "lucide-react";
 
 import { RuntimeProvider, useConversationInterrupts } from "./RuntimeProvider.js";
@@ -21,13 +21,19 @@ import { SettingsPage } from "./SettingsPage.js";
 import { NeedsAttentionPage } from "./NeedsAttentionPage.js";
 import { ContribViewHost } from "./ContribView.js";
 import { contribViews } from "./contribManifest.js";
-import { useRoute, type View } from "./view.js";
+import { useRoute, viewStore, type View } from "./view.js";
 import { currentConversation, useSessions } from "./sessions.js";
 import { chatPath } from "./chatRoute.js";
 import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
-import { mobileNav, useDrawer } from "./mobileNav.js";
+import { mobileNav, useDrawer, useIsPhone } from "./mobileNav.js";
 import { StartingPodLanding } from "./DeadPodLanding.js";
 import { useSandboxStatus } from "./SandboxPanel.js";
+import { PhoneHeader } from "./PhoneHeader.js";
+import { BottomTabBar } from "./BottomTabBar.js";
+import { HomePage } from "./HomePage.js";
+import { YouPage } from "./YouPage.js";
+import { useInComposer } from "./typingElsewhere.js";
+import { cn } from "@/lib/utils";
 import { Thread } from "@/components/assistant-ui/thread";
 import { Button } from "@/components/ui/button";
 import { UpdateBanner } from "./UpdateBanner.js";
@@ -37,7 +43,7 @@ const OPEN_COMPONENTS = { ToolFallback: ToolCallView, ToolGroup: ToolGroupOpen }
 const COMPACT_COMPONENTS = { ToolFallback: ToolCallView, ToolGroup: ToolGroupCompact };
 
 /** Titles of the built-in pages; a contrib view brings its own label. */
-const PAGE_TITLES: Partial<Record<View, string>> = { settings: "Settings", attention: "Needs attention" };
+const PAGE_TITLES: Partial<Record<View, string>> = { home: "Home", chats: "Chats", you: "You", settings: "Settings", attention: "Needs attention" };
 
 /** The Thread in an error boundary keyed to the render tick, so a transient runtime crash recovers on the next frame. */
 export function GuardedThread() {
@@ -93,7 +99,7 @@ function MobileDrawerBackdrop() {
       data-testid="mobile-drawer-backdrop"
       aria-hidden
       onClick={() => mobileNav.close()}
-      className="fixed inset-x-0 bottom-0 top-11 z-30 bg-black/40 desk:hidden"
+      className="fixed inset-x-0 bottom-0 top-11 z-30 bg-black/40 phone:hidden desk:hidden"
     />
   );
 }
@@ -108,61 +114,82 @@ function PageTitle({ label }: { label?: string }) {
   );
 }
 
+/** A phone opening the bare app lands on Home, as GitHub's does; a ?thread= link opens its chat. */
+function usePhoneLanding(phone: boolean) {
+  useEffect(() => {
+    const loc = globalThis.location;
+    if (phone && loc.pathname === "/" && !new URLSearchParams(loc.search).has("thread")) viewStore.replace("home");
+    // Only on first load: a later `/` is the user opening a chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 export function App() {
   const route = useRoute();
-  const view = route.view;
+  const phone = useIsPhone();
+  usePhoneLanding(phone);
+  // /chats is a screen of its own on a phone; wider, the sidebar is always the list.
+  const view: View = route.view === "chats" && !phone ? "chat" : route.view;
   const chat = view === "chat";
+  const chatsScreen = view === "chats";
   const contribView = route.viewId ? contribViews()[route.viewId] : undefined;
   // A contrib view sits outside the runtime keyed on the open conversation, so switching
   // conversations keeps its state. Its <ChatPanel> brings its own.
   const Shell = route.viewId && contribView ? Fragment : RuntimeProvider;
   const drawer = useDrawer(); // for the header toggles' pressed state
+  // An on-screen keyboard needs the room the tab bar takes.
+  const typing = useInComposer() && globalThis.matchMedia?.("(pointer: coarse)").matches;
   return (
     <div className="relative flex h-dvh">
-      {/* Outside the Shell, so changing view keeps it mounted. */}
-      <Sidebar app />
+      {/* Outside the Shell, so changing view keeps it mounted; on a phone it is the Chats screen. */}
+      <Sidebar app screen={chatsScreen} />
       {/* Dim + dismiss layer behind an open mobile drawer. */}
       <MobileDrawerBackdrop />
       <Shell>
         {/* Above every view, so a coachmark survives entering Settings. */}
         {Shell === RuntimeProvider && <OverlayInterrupts />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b bg-header px-3 pl-4 text-sm">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {/* Mobile-only sidebar-drawer toggle, hidden at desk+. */}
-              <Button
-                data-testid="mobile-nav-open"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Toggle sidebar"
-                title="Conversations and views"
-                aria-pressed={drawer === "sessions"}
-                onClick={() => mobileNav.toggle("sessions")}
-                className="-ml-1 text-muted-foreground desk:hidden"
-              >
-                <Menu />
-              </Button>
-              <PageTitle label={chat ? undefined : (PAGE_TITLES[view] ?? contribView?.label)} />
-            </div>
-            {chat && (
-              <div className="flex shrink-0 items-center gap-2">
-                {/* Mobile-only right-panel toggle, hidden at desk+. */}
+          {phone ? (
+            // A phone's settings tab brings its own back bar.
+            view !== "settings" && <PhoneHeader label={chat ? undefined : (PAGE_TITLES[view] ?? contribView?.label)} />
+          ) : (
+            <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b bg-header px-3 pl-4 text-sm">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {/* Mobile-only sidebar-drawer toggle and view links, hidden at desk+. */}
                 <Button
-                  data-testid="mobile-panel-open"
+                  data-testid="mobile-nav-open"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Toggle sandbox & approvals panel"
-                  title="Sandbox & approvals"
-                  aria-pressed={drawer === "panel"}
-                  onClick={() => mobileNav.toggle("panel")}
-                  className="text-muted-foreground desk:hidden"
+                  aria-label="Toggle sidebar"
+                  title="Conversations and views"
+                  aria-pressed={drawer === "sessions"}
+                  onClick={() => mobileNav.toggle("sessions")}
+                  className="-ml-1 text-muted-foreground desk:hidden"
                 >
-                  <PanelRight />
+                  <Menu />
                 </Button>
-                <PopOutChatButton />
+                <PageTitle label={chat ? undefined : (PAGE_TITLES[view] ?? contribView?.label)} />
               </div>
-            )}
-          </header>
+              {chat && (
+                <div className="flex shrink-0 items-center gap-2">
+                  {/* Mobile-only right-panel toggle, hidden at desk+. */}
+                  <Button
+                    data-testid="mobile-panel-open"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Toggle sandbox & approvals panel"
+                    title="Sandbox & approvals"
+                    aria-pressed={drawer === "panel"}
+                    onClick={() => mobileNav.toggle("panel")}
+                    className="text-muted-foreground desk:hidden"
+                  >
+                    <PanelRight />
+                  </Button>
+                  <PopOutChatButton />
+                </div>
+              )}
+            </header>
+          )}
           <UpdateBanner />
           {view === "settings" ? (
             <div className="min-h-0 flex-1">
@@ -172,12 +199,21 @@ export function App() {
             <div className="min-h-0 flex-1">
               <NeedsAttentionPage />
             </div>
+          ) : view === "home" ? (
+            <div className="min-h-0 flex-1">
+              <HomePage />
+            </div>
+          ) : view === "you" ? (
+            <div className="min-h-0 flex-1">
+              <YouPage />
+            </div>
           ) : route.viewId && contribView ? (
             <div className="min-h-0 flex-1">
               <ContribViewHost id={route.viewId} view={contribView} />
             </div>
           ) : (
-            <div className="relative flex min-h-0 flex-1">
+            // Kept mounted under the Chats screen, so going back to the chat is instant.
+            <div className={cn("relative flex min-h-0 flex-1", chatsScreen && "invisible")}>
               <main className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <div className="min-h-0 flex-1">
                   {/* Provider "post" tool calls render as cards, and ToolGroupOpen keeps grouped tool calls expanded. */}
@@ -188,6 +224,7 @@ export function App() {
               <RightPanel />
             </div>
           )}
+          {phone && !(chat && typing) && <BottomTabBar />}
         </div>
       </Shell>
     </div>

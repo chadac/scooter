@@ -13,7 +13,7 @@ test.describe("composer focus", () => {
       route.fulfill({
         contentType: "text/html",
         body: `<!doctype html><input id="note" aria-label="Note">
-          <iframe src="/" title="chat" style="width:1000px;height:700px"></iframe>`,
+          <iframe src="/" title="chat" style="width:1240px;height:700px"></iframe>`,
       }),
     );
     await page.goto(HOST);

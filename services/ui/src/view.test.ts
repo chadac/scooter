@@ -183,3 +183,12 @@ describe("the Needs attention page", () => {
     expect(pathFor("attention")).toBe("/attention");
   });
 });
+
+describe("the phone's top-level screens", () => {
+  it("each has its own path, ahead of a contrib view of the same name", () => {
+    for (const v of ["home", "chats", "you"] as const) {
+      expect(parsePath(`/${v}`, [v])).toEqual({ view: v, tab: DEFAULT_TAB });
+      expect(pathFor(v)).toBe(`/${v}`);
+    }
+  });
+});

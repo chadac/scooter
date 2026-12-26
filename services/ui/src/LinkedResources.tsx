@@ -42,7 +42,7 @@ export function LinkedResourcesPanel({ links }: { links: ConversationLink[] }) {
       <Button
         variant="ghost"
         size="sm"
-        className="w-full justify-between text-muted-foreground"
+        className="w-full justify-between text-muted-foreground phone:h-11"
         onClick={() => setOpen(!isOpen)}
         data-testid="linked-resources-toggle"
         aria-expanded={isOpen}
@@ -59,14 +59,14 @@ export function LinkedResourcesPanel({ links }: { links: ConversationLink[] }) {
                   href={l.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent"
+                  className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent phone:min-h-11"
                   title={linkLabel(l)}
                 >
                   <LinkIcon link={l} />
                   <LinkText link={l} />
                 </a>
               ) : (
-                <span className="flex items-center gap-2 px-2 py-1" title={linkLabel(l)}>
+                <span className="flex items-center gap-2 px-2 py-1 phone:min-h-11" title={linkLabel(l)}>
                   <LinkIcon link={l} />
                   <LinkText link={l} />
                 </span>

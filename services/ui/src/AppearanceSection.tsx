@@ -66,6 +66,36 @@ function ThemeCard({ theme, selected, isDefault }: { theme: Theme; selected: boo
   );
 }
 
+/** Light / dark / system as a segmented control; `testIdPrefix` keeps each page's ids distinct. */
+export function ModeControl({ testIdPrefix = "theme-mode", className }: { testIdPrefix?: string; className?: string }) {
+  const state = useThemeState();
+  const fixed = fixedAppearance(activeTheme(state));
+  return (
+    <div role="radiogroup" aria-label="Mode" className={cn("inline-flex rounded-md border bg-muted p-0.5", className)}>
+      {MODES.map((m) => {
+        const on = state.mode === m.id;
+        return (
+          <button
+            key={m.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            data-testid={`${testIdPrefix}-${m.id}`}
+            disabled={fixed !== undefined}
+            onClick={() => themeStore.setMode(m.id)}
+            className={cn(
+              "h-7 flex-1 rounded-[5px] px-4 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 phone:h-9",
+              on ? "bg-card font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {m.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AppearanceSection() {
   const state = useThemeState();
   const active = activeTheme(state);
@@ -89,7 +119,7 @@ export function AppearanceSection() {
           <p className="text-sm text-muted-foreground">
             {fixed
               ? `${active.name} has only a ${fixed} variant.`
-              : "System follows your device. The sun/moon button in the header switches this too."}
+              : "System follows your device. The sun/moon button in the header, or You on a phone, switches this too."}
           </p>
         </div>
         <div role="radiogroup" aria-label="Mode" className="flex gap-1">
