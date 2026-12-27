@@ -1,8 +1,8 @@
 # Architecture
 
-Scooter runs the agent **outside** its sandbox. The agent-host runs the agent process
+Scooter runs the agent **outside** its workspace. The agent-host runs the agent process
 (Goose over ACP, by default) and carries out each tool call by exec'ing into the
-conversation's sandbox pod through the Kubernetes API. The sandbox is a plain NixOS
+conversation's workspace pod through the Kubernetes API. The workspace is a plain NixOS
 machine with no agent inside it. Everything it reaches outside the cluster goes through
 the broker, which holds the credentials.
 
@@ -49,26 +49,26 @@ flowchart LR
 The first five components do the core work: running the agent, isolating it and
 holding its credentials. The rest support them.
 
-### Sandbox
+### Workspace
 
-The sandbox is the agent's compute environment. Each conversation gets its own: a NixOS
+The workspace is the agent's compute environment. Each conversation gets its own: a NixOS
 machine that works like a virtual machine the agent has full control over. The agent
 can install packages, run services, change its own system configuration and resize its
-CPU and memory. Its workspace persists, and an idle sandbox is suspended and picks up
+CPU and memory. Its files persist, and an idle workspace is suspended and picks up
 where it left off on the next message. It holds no credentials, so whatever the agent
 does there can't leak a secret.
 
 ### Broker
 
 The broker gives the agent secretless access to privileged services, under a permission
-model the infrastructure owner defines. The sandbox never holds a credential. It
+model the infrastructure owner defines. The workspace never holds a credential. It
 authenticates to the broker with its ServiceAccount token, and the broker checks each
 request against the deployment's permission rules, asks the user to approve it when a
 rule says so, and then makes the call or vends a short-lived credential.
 
 On top of that, the broker offers a few conveniences:
 
-- **Forge proxy:** CLI tools like `git`, `gh`, `glab` and `jira` work in the sandbox with
+- **Forge proxy:** CLI tools like `git`, `gh`, `glab` and `jira` work in the workspace with
   no configuration, because the proxy injects the token on the way out.
 - **MCP tools:** typed tools the agent can call for common tasks on each service.
 - **REST interface:** plain HTTP routes for each service, which contribs declare.
@@ -86,12 +86,12 @@ The webhooks service lets outside events start or steer conversations.
 
 The agent-host is a horizontally scalable service that runs the agents. Each replica runs
 the agent sessions for many conversations, and carries out their tool calls by exec'ing
-into each conversation's sandbox through the Kubernetes API. It also creates, suspends
-and resumes those sandboxes.
+into each conversation's workspace through the Kubernetes API. It also creates, suspends
+and resumes those workspaces.
 
-The agent is kept out of its sandbox on purpose. Secrets the agent process needs, such as
-its model credentials, stay in the agent-host and never enter the sandbox, where the
-agent runs arbitrary code. And because the sandbox holds no agent state, it can be resized
+The agent is kept out of its workspace on purpose. Secrets the agent process needs, such as
+its model credentials, stay in the agent-host and never enter the workspace, where the
+agent runs arbitrary code. And because the workspace holds no agent state, it can be resized
 or restarted without interrupting the agent's session.
 
 The conversation-router sits in front of the agent-host replicas. Each conversation is
@@ -113,12 +113,12 @@ and it serves each conversation's web services from their own origin on
 - **BYOC-controller** (optional): holds the WebSocket from each
   [bring-your-own-Claude](features/byoc.md) container, so any agent-host can drive it.
 - **Warm-store-controller** (optional): keeps a pool of pre-filled `/nix/store` volumes so
-  new sandboxes start faster.
+  new workspaces start faster.
 
 ## Network boundaries
 
 When the CNI enforces NetworkPolicy, Scooter's policies mean that:
 
-- sandboxes reach only the broker, its forge proxy, the router's self-access listener, DNS and the internet, and never each other;
-- only the agent-host and the router reach a sandbox, and only the agent-host reaches its MCP servers (ports 9700-9799);
+- workspaces reach only the broker, its forge proxy, the router's self-access listener, DNS and the internet, and never each other;
+- only the agent-host and the router reach a workspace, and only the agent-host reaches its MCP servers (ports 9700-9799);
 - only the router and the conversation-controller reach agent-host pods.

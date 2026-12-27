@@ -10,7 +10,7 @@ A contrib can reach into each part of Scooter. It can add routes to the
 holds. It can give the agent [typed tools](tools.md) and [skills](skills.md) that teach it
 the integration. It can [handle webhooks](webhooks.md), so a provider's events start or
 steer conversations. It can add packages and services to the agent's
-[sandbox](sandbox.md), and a brand icon and tool cards to the [chat UI](ui.md). Each of
+[workspace](sandbox.md), and a brand icon and tool cards to the [chat UI](ui.md). Each of
 these parts is optional, and the [deployment half](deployment.md) turns the operator's
 options into config for whichever ones the contrib uses.
 
