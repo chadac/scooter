@@ -59,6 +59,8 @@ prefix:
       clusters.e2e = {
         auth.inCluster = { };
         defaultNamespace = "scooter";
+        # Sandboxes share the broker's namespace; the exec test needs it.
+        protectedNamespaces = [ "kube-system" ];
         impersonate = {
           user = "scooter-k8s";
           namespaceRoles.scooter = [ "edit" ];
