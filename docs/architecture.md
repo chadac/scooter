@@ -98,7 +98,7 @@ The conversation-router sits in front of the agent-host replicas. Each conversat
 owned by one replica, and the router sends every request for it there, whether HTTP, SSE
 or WebSocket. It also checks who the caller is and whether they may see the conversation,
 and it serves each conversation's web services from their own origin on
-`*.sandboxDomain`.
+`*.workspaceDomain`.
 
 ### Supporting services
 
