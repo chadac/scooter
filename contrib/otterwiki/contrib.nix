@@ -160,6 +160,7 @@ in
       };
 
       skills."otterwiki.md" = ./skills/otterwiki.md;
+      skills."otterwiki-designs.md" = ./skills/otterwiki-designs.md;
 
       # A deployment may tighten these, never loosen them.
       permissions = {
