@@ -146,7 +146,7 @@ function ServerForm({
           className={cn(textareaClass, "font-mono")}
         />
         <span className="text-[11px] text-muted-foreground">
-          One per line. Don’t put API keys here: Scooter can read everything in its sandbox.
+          One per line. Don’t put API keys here: Scooter can read everything in its workspace.
         </span>
       </label>
       {error && (
@@ -409,8 +409,8 @@ export default function McpServersSettingsTab() {
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">MCP servers</h2>
           <p className="text-sm text-muted-foreground">
-            MCP servers started in each conversation’s sandbox. Scooter gets their tools once a server is running,
-            and a change here reaches running sandboxes within a couple of minutes.
+            MCP servers started in each conversation’s workspace. Scooter gets their tools once a server is running,
+            and a change here reaches running workspaces within a couple of minutes.
           </p>
         </div>
         {!adding && (

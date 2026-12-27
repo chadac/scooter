@@ -64,7 +64,7 @@ Add packages to PATH:
 }
 ```
 
-Some tools are already LAZY — the sandbox ships them as stubs that fetch the real
+Some tools are already LAZY — the workspace ships them as stubs that fetch the real
 tool on first use, so they cost nothing until you run them: `uv`, `tree`,
 `marimo`, `ttyd`, `code-server`, `awscli2`. Just reference them:
 ```nix
@@ -130,7 +130,7 @@ scooter-rebuild status
 
 ## What happens (the safety model)
 
-1. Your module is **built** in the sandbox. The build is the validation gate — if
+1. Your module is **built** in the workspace. The build is the validation gate — if
    the module has an error (a typo, an undefined variable, a missing package), the
    build FAILS, nothing changes, and `scooter-rebuild status` shows the error.
 2. On a clean build it's **switched into the running system** live, registered as a
@@ -138,7 +138,7 @@ scooter-rebuild status
 3. If the switch itself fails (a service won't start), it **auto-rolls-back** to the
    previous good config. Your environment is never left broken.
 
-So: iterate freely. A bad module can't brick the sandbox — worst case the switch
+So: iterate freely. A bad module can't brick the workspace — worst case the switch
 fails and the old environment stays (check `scooter-rebuild status` for the error).
 **Heavy packages make the switch slow** — they are built or downloaded during it,
 not on first use. The already-lazy set (`uv`, `tree`, `marimo`, `ttyd`,

@@ -2,12 +2,12 @@
 
 Scooter's integrations are packaged as **contribs**: GitHub, GitLab, Slack, AWS, web
 search, kanban boards and others. Each one adds some mix of broker routes, agent tools, skills, webhook
-handlers and sandbox packages. This chapter turns on the common ones.
+handlers and workspace packages. This chapter turns on the common ones.
 
 ## How credentials work
 
 Most contribs give the agent access to an external API. The credential never enters
-the sandbox. It lives in a Kubernetes Secret that only the **broker** reads. When the
+the workspace. It lives in a Kubernetes Secret that only the **broker** reads. When the
 agent calls the API, the broker adds the credential to the outbound request:
 
 ```text
@@ -240,7 +240,7 @@ contribs = {
 
 ## Files and the VS Code editor
 
-These two need no credentials. They add tools inside the sandbox.
+These two need no credentials. They add tools inside the workspace.
 
 ```nix
 contribs = {
@@ -289,7 +289,7 @@ account the Viewer role unless you want the agent editing dashboards.
 
 The AWS contrib doesn't hand out standing credentials. The agent asks for scoped,
 time-limited access to a named account, a human approves it in the conversation, and
-the broker vends short-lived STS credentials into the sandbox.
+the broker vends short-lived STS credentials into the workspace.
 
 It needs more setup than the others: an IRSA role for the broker, and in every account a
 base role that the broker may assume.
@@ -371,7 +371,7 @@ contribs = {
 ```
 
 The broker's forge proxy intercepts `api.atlassian.com` and injects the app's
-token into each enabled product's paths, so `curl` in the sandbox works against
+token into each enabled product's paths, so `curl` in the workspace works against
 the real URLs. Turning a product off stops the proxy authenticating it; the
 app's scopes are still the upper limit. `jira.enable` also ships Jira's agent
 tools, issue links and UI. Configure them here, not under `contribs.jira`.
@@ -390,8 +390,8 @@ atlassian = {
 ```
 
 The forge proxy then intercepts each site's own host, so `curl https://<site>/rest/…`
-works from the sandbox, and the `jira_*` and `confluence_*` tools call the site.
-`siteUrl` must be the hostname the sandbox calls, not an alias. Jira and
+works from the workspace, and the `jira_*` and `confluence_*` tools call the site.
+`siteUrl` must be the hostname the workspace calls, not an alias. Jira and
 Confluence on one host must share a `tokenSecret`. Jira webhooks still need the
 OAuth app.
 

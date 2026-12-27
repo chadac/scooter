@@ -6,7 +6,7 @@ There are two reasons to run images other than the ones on `ghcr.io/chadac-me/sc
   [Mirror them](#mirror-the-published-images): copy the published images into your
   registry, unchanged. No builds.
 - **You've changed what goes into the images**: your own
-  [contribs](../writing-a-contrib/index.md), extra packages in the sandbox image, a patch,
+  [contribs](../writing-a-contrib/index.md), extra packages in the workspace image, a patch,
   or a [different nixpkgs](published-images.md#the-deployment-repository).
   [Build your own](#build-your-own-images) from a fork.
 
@@ -107,7 +107,7 @@ let pullSecrets = [ { name = "regcred"; } ]; in
 ```
 
 The first is plain kubenix: a default applied to every resource of that kind. The second is
-merged into each conversation's Sandbox when the agent-host creates it.
+merged into each conversation's `Sandbox` object when the agent-host creates it.
 
 **The warm store is the exception.** Its controller creates Jobs at runtime, and neither
 setting reaches them. One of those Jobs also pulls `busybox:1.36` from Docker Hub, which

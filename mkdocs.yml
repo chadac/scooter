@@ -73,12 +73,12 @@ nav:
           - Agent tools: tutorial/writing-a-contrib/tools.md
           - Skills: tutorial/writing-a-contrib/skills.md
           - The webhook handler: tutorial/writing-a-contrib/webhooks.md
-          - The sandbox module: tutorial/writing-a-contrib/sandbox.md
+          - The workspace module: tutorial/writing-a-contrib/sandbox.md
           - UI metadata: tutorial/writing-a-contrib/ui.md
           - Testing and shipping: tutorial/writing-a-contrib/testing.md
   - Features:
       - Overview: features/index.md
-      - Conversations & sandboxes: features/conversations.md
+      - Conversations & workspaces: features/conversations.md
       - Skills: features/skills.md
       - Bring your own Claude: features/byoc.md
       - Models: features/models.md

@@ -157,7 +157,7 @@ If the user wants to skip the doc ("just do it"), do that instead.
 
 ## If the viewer can't wake you
 
-If `SCOOTER_SELF_URL` is empty in this sandbox, remarks are still stored but you
+If `SCOOTER_SELF_URL` is empty in this workspace, remarks are still stored but you
 won't be told about them. Say so when you send the link, and ask the user to
 tell you in chat when they're done. Then read the remarks with the `curl`
 commands above.

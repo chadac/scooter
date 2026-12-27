@@ -10,14 +10,14 @@ description: >-
 
 # Docker and k3d in Scooter
 
-Your sandbox runs a real `dockerd` inside its own user, network and mount
+Your workspace runs a real `dockerd` inside its own user, network and mount
 namespace. It starts the first time something connects to `/run/docker.sock`
 (`DOCKER_HOST` points there), so it costs nothing until you use it. Privileged
 containers work, which is what k3d's nodes need.
 
 If `docker` reports that it cannot connect and `journalctl -u scooter-docker`
-says `/proc/sys is read-only`, this deployment does not run sandboxes in a user
-namespace. Docker cannot work in that sandbox. Tell the user rather than
+says `/proc/sys is read-only`, this deployment does not run workspaces in a user
+namespace. Docker cannot work in that workspace. Tell the user rather than
 working around it.
 
 ## Before a cluster: scale up
@@ -44,9 +44,9 @@ k3d cluster create dev --agents 2   # ~40s; images pull live
 docker-netns kubectl get nodes      # k3d wrote ~/.kube/config
 ```
 
-`k3d cluster create` here adds what a cluster needs in this sandbox: a
+`k3d cluster create` here adds what a cluster needs in this workspace: a
 `/dev/kmsg` stand-in and a proxy for the nodes' image pulls. Clusters come back
-by themselves after a sandbox restart.
+by themselves after a workspace restart.
 
 ## `docker-netns`: reaching ports
 

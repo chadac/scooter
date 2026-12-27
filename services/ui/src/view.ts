@@ -37,7 +37,7 @@ export interface Route {
 /** Sidebar sections in display order; mirrored in contrib/submodule.nix. */
 export const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance" },
-  { id: "sandbox", label: "Sandbox Customization" },
+  { id: "sandbox", label: "Workspace Customization" },
   { id: "identity", label: "Identity" },
   { id: "integrations", label: "Integrations" },
   { id: "admin", label: "Admin" },

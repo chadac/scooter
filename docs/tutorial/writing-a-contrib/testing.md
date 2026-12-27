@@ -65,7 +65,7 @@ PR. It includes:
     when it's disabled, and that configuring the contrib while it's disabled fails the
     render.
 
-If the contrib has a sandbox half, the `dev-env-*` NixOS tests build the sandbox image with
+If the contrib has a workspace half, the `dev-env-*` NixOS tests build the workspace image with
 it, and CI runs them on every PR.
 
 ## Shipping it

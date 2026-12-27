@@ -20,7 +20,7 @@ export function SyncBadge({ a, onChange }: { a: Annotation; onChange?: () => voi
     return stalled ? (
       <button
         className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-warning hover:underline"
-        title="Saved in this browser; it sends once the sandbox is up"
+        title="Saved in this browser; it sends once the workspace is up"
         onClick={() => outbox.poke()}
       >
         <RotateCcw className="size-3" /> still waking, retry
@@ -28,7 +28,7 @@ export function SyncBadge({ a, onChange }: { a: Annotation; onChange?: () => voi
     ) : (
       <span
         className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
-        title="Waking the sandbox to send this; it's saved in this browser meanwhile"
+        title="Waking the workspace to send this; it's saved in this browser meanwhile"
       >
         <Loader2 className="size-3 animate-spin" /> submitting…
       </span>

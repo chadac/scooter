@@ -62,10 +62,10 @@ Disabled skills count toward the total — a disabled skill is one toggle away f
 prompt, and finding out you are over budget at the moment you enable one is the worst
 time to learn it.
 
-## Skills in the sandbox and skill sources
+## Skills in the workspace and skill sources
 
 With the `skills` contrib enabled, a conversation also loads the skills in its own
-sandbox, at `~/.scooter/skills/<name>/SKILL.md`. You or the agent can write one there,
+workspace, at `~/.scooter/skills/<name>/SKILL.md`. You or the agent can write one there,
 and it's offered from the next message.
 
 Settings → Skills → **Skill sources** installs skill packages there in every conversation of
@@ -73,11 +73,11 @@ yours, and only yours:
 
 - **skills.sh**: anything `npx skills add` accepts, such as `vercel-labs/agent-skills`.
 - **GitHub repo**: `owner/repo`, optionally with a `/path` and an `@ref`. Every `SKILL.md`
-  under it becomes a skill. Private repos work, because the sandbox clones with its own
+  under it becomes a skill. Private repos work, because the workspace clones with its own
   git access.
 
 A source can be limited to named skills. A built-in or personal skill with the same name
-always wins. In the sandbox, `scooter-skills status` shows any source that failed to install.
+always wins. In the workspace, `scooter-skills status` shows any source that failed to install.
 In a private conversation the agent can also propose a source, which is added only once
 you approve its card.
 

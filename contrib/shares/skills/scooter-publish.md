@@ -20,7 +20,7 @@ triggers:
 You can publish **static webpages that persist past this session** — the broker
 stores the files and serves them at a stable, shareable URL. Use this for
 dashboards, generated reports, docs, or interactive visualizations you want a
-human to open later, after the sandbox is gone.
+human to open later, after the workspace is gone.
 
 There is no CLI wrapper yet: publish through the broker HTTP API shown below.
 A 404 from `agent-broker shares` means publishing is not enabled here.
@@ -125,6 +125,6 @@ Notes:
   rejected — the embed can only ever point at a published share.
 - The frame is sandboxed (`allow-scripts`, no same-origin), so interactive JS
   charts work but the page can't touch the conversation. The broker sends the
-  same sandbox as a CSP, so it applies when the link is opened directly too:
+  same workspace as a CSP, so it applies when the link is opened directly too:
   inline your data and scripts, not `fetch()`, cookies or `localStorage`. A `frame-ancestors` CSP lets shares embed only in the Scooter UI.
 - Publish/update the share first (above), then embed it by its UUID.

@@ -202,14 +202,14 @@ screenshot is often the point of the report.
 
 The `*_comment` tools only *comment on the triggering resource*. For any OTHER
 provider API work — read a PR's files, list MRs — go through the **broker
-proxy**, which is already configured in your sandbox. You do NOT need to find
+proxy**, which is already configured in your workspace. You do NOT need to find
 tokens or base URLs; the broker injects them. Don't rediscover this each time — it's fixed:
 
 ```
 $BROKER_URL/<provider>/<the provider's own API path>
 ```
 authenticated with a Bearer token read from `$BROKER_TOKEN_PATH`. Both env vars
-are always set in your sandbox.
+are always set in your workspace.
 
 **Jira and Confluence** don't go through `$BROKER_URL`. Call the real
 `https://api.atlassian.com/ex/jira/$ATLASSIAN_CLOUD_ID/rest/api/3/…` (or
@@ -234,7 +234,7 @@ list and use the Slack reply tool there — do not curl Slack.
 
 ## When to still use the shell
 
-The shell is for **doing work in your sandbox** — running code, tests, git, build
+The shell is for **doing work in your workspace** — running code, tests, git, build
 tools, reading/writing files in the workspace. Use it freely there. Just don't use
 it to *respond to people or reach external services* when a tool above already does
 that reliably. For provider APIs beyond a comment, use the broker proxy shape
@@ -243,7 +243,7 @@ above rather than hunting for credentials.
 ## Subagents (delegating work)
 
 You can delegate an independent task to a **subagent** — a second agent that
-shares this conversation's sandbox (same `/workspace` + credentials) and runs in
+shares this conversation's workspace (same `/workspace` + credentials) and runs in
 the background:
 
 - **spawn_subagent(prompt, title?)** — start one; returns a subagent id. After

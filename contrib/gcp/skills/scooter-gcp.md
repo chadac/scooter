@@ -21,10 +21,10 @@ triggers:
 
 # Google Cloud: gcloud, terraform and the REST APIs (scooter-gcp)
 
-`gcloud`, `terraform` and `curl` reach Google Cloud from this sandbox without a
+`gcloud`, `terraform` and `curl` reach Google Cloud from this workspace without a
 credential of yours. The broker's forge proxy intercepts the `*.googleapis.com`
 hosts and swaps in a short-lived token for the deployment's **service
-account**. The sandbox holds only the placeholder `scooter-forge-proxy`, so
+account**. The workspace holds only the placeholder `scooter-forge-proxy`, so
 don't run `gcloud auth login` or look for a key: there is none, and none is
 needed.
 

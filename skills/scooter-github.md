@@ -26,13 +26,13 @@ triggers:
 - react with eyes
 ---
 
-# GitHub from a Scooter sandbox
+# GitHub from a Scooter workspace
 
 **Applies when you are trying to use the `gh` CLI, to open/submit a pull request
 or issue on GitHub, or to acknowledge a comment someone left you there. It is not
 relevant to ordinary `git` work.**
 
-## `gh` and `glab`: use them if this sandbox has the forge proxy
+## `gh` and `glab`: use them if this workspace has the forge proxy
 
 Check once:
 
@@ -56,7 +56,7 @@ bug, so don't retry it another way. Tell the user what was refused.
 
 ### More than one GitHub host or account
 
-`$SCOOTER_GH_HOSTS` lists every GitHub host this sandbox reaches (the first is the
+`$SCOOTER_GH_HOSTS` lists every GitHub host this workspace reaches (the first is the
 main one). On one host, different orgs may go through different Apps or tokens; the
 broker picks by the repo's owner, so nothing changes for you. `git` works on all of them, and inside a clone `gh` talks to the host of
 its `origin`. Outside a clone, pass the host: `gh api user --hostname HOST`, or

@@ -64,9 +64,9 @@ macOS, because tags always come from the x86_64 build.
 |---|---|---|---|
 | **Published images** | `ghcr.io/chadac-me/scooter`, built by Scooter's CI | Almost always: you configure Scooter but don't change its code | [Using the published images](published-images.md) |
 | **Mirrored images** | your registry, copied unchanged from ghcr | Your cluster can't pull from ghcr.io, or policy requires an internal registry | [Custom images → Mirroring](custom-images.md#mirror-the-published-images) |
-| **Your own images** | your registry, built from your fork | You've changed Scooter's code: your own contribs, sandbox packages, patches | [Custom images → Building](custom-images.md#build-your-own-images) |
+| **Your own images** | your registry, built from your fork | You've changed Scooter's code: your own contribs, workspace packages, patches | [Custom images → Building](custom-images.md#build-your-own-images) |
 
 Most of what feels like it needs a custom image doesn't. Skills, contrib settings, models,
-sandbox sizes and webhooks are all deployment config. The agent can also install tools
-into its own sandbox at runtime, and the warm store can pre-build common ones. You need
+workspace sizes and webhooks are all deployment config. The agent can also install tools
+into its own workspace at runtime, and the warm store can pre-build common ones. You need
 your own images only when the *code* in them changes.

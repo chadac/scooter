@@ -11,7 +11,7 @@ description: >-
 
 # marimo in Scooter
 
-Your sandbox can serve a **marimo notebook** to the user as the `notebook` web
+Your workspace can serve a **marimo notebook** to the user as the `notebook` web
 service, and you can drive that same notebook yourself with the **marimo-pair**
 skill: run code in its kernel, read live variables, and add, edit and run cells.
 The user watches and edits in their browser at the same time.
@@ -65,7 +65,7 @@ Read the **marimo-pair** skill and follow it. Two things differ here:
   ```
 
   With several notebooks open, add `--file <notebook.py>`.
-- **Its scripts are in your sandbox** at `/etc/scooter/skills/marimo-pair`.
+- **Its scripts are in your workspace** at `/etc/scooter/skills/marimo-pair`.
   `curl` and `jq` are on PATH.
 
 marimo-pair's rules hold as written:
@@ -139,7 +139,7 @@ The marimo settings panel writes the same file, so the user and you share it. ma
 reads it whenever a notebook opens, so changes need no restart.
 
 - Notebooks **run when opened** (`runtime.auto_instantiate = true`), so a bookmark
-  that wakes the sandbox lands on a computed notebook. Leave that on unless the user
+  that wakes the workspace lands on a computed notebook. Leave that on unless the user
   asks otherwise.
 - **Never put marimo settings in a `pyproject.toml`.** The server only reads
   `/workspace/pyproject.toml`, never one beside a notebook, and creating that one

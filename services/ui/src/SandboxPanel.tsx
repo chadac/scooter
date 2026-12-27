@@ -143,11 +143,11 @@ const BANNER: Record<SandboxState, string> = {
 };
 
 const BANNER_TEXT: Record<SandboxState, string> = {
-  running: "Sandbox running",
-  suspended: "Sandbox suspended",
-  starting: "Starting sandbox…",
-  ended: "Sandbox ended",
-  unknown: "Checking sandbox…",
+  running: "Workspace running",
+  suspended: "Workspace suspended",
+  starting: "Starting workspace…",
+  ended: "Workspace ended",
+  unknown: "Checking workspace…",
 };
 
 /** Whether a resources object carries any value worth showing. */
@@ -275,7 +275,7 @@ export function SizeSection({ sizes, resources, onSelect, saving, error, pending
         </p>
       ) : pendingRestart ? (
         <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground" data-testid="sandbox-size-pending">
-          Takes effect when the sandbox next restarts.
+          Takes effect when the workspace next restarts.
           {onRestart ? (
             <Button
               variant="outline"
@@ -322,7 +322,7 @@ export function UpdateBanner({
   onRestart?: () => void;
 }) {
   const update = !!(pending.image || pending.env || pending.template?.length);
-  const what = [update ? "the latest sandbox image and settings" : null, pending.size ? "your new size" : null]
+  const what = [update ? "the latest workspace image and settings" : null, pending.size ? "your new size" : null]
     .filter(Boolean)
     .join(" and ");
   return (
@@ -344,7 +344,7 @@ export function UpdateBanner({
           onClick={onRestart}
           className="ml-auto"
         >
-          {restarting ? "Restarting…" : "Restart sandbox"}
+          {restarting ? "Restarting…" : "Restart workspace"}
         </Button>
       ) : null}
     </div>
@@ -447,7 +447,7 @@ export function SandboxPanelView({
             data-testid="sandbox-rescan-services"
             disabled={rescanning}
             onClick={onRescanServices}
-            title="Re-read the sandbox's service manifest (after scooter-rebuild)"
+            title="Re-read the workspace's service manifest (after scooter-rebuild)"
             aria-label="Rescan services"
             className="ml-auto text-muted-foreground hover:text-foreground"
           >
@@ -460,7 +460,7 @@ export function SandboxPanelView({
             size="xs"
             data-testid="sandbox-stop"
             onClick={onStopSandbox}
-            title="Stop the sandbox pod to free its capacity; /workspace persists"
+            title="Stop the workspace pod to free its capacity; /workspace persists"
             className={cn("text-muted-foreground hover:text-foreground", onRescanServices ? "" : "ml-auto")}
           >
             Stop
@@ -516,7 +516,7 @@ export function SandboxPanelView({
           <div className="flex flex-col gap-2">
             {services.length === 0 ? (
               <p className="text-xs text-muted-foreground" data-testid="sandbox-no-services">
-                No web services declared in this sandbox.
+                No web services declared in this workspace.
               </p>
             ) : null}
             <ServiceRows
@@ -538,12 +538,12 @@ export function SandboxPanelView({
         ) : (
           <p className="text-xs text-muted-foreground">
             {state === "suspended"
-              ? "The sandbox pod is suspended (idle). Start it to reach its web services."
+              ? "The workspace pod is suspended (idle). Start it to reach its web services."
               : state === "starting"
-                ? "Bringing the sandbox pod up… services appear once it's running."
+                ? "Bringing the workspace pod up… services appear once it's running."
                 : state === "ended"
-                  ? "This conversation was ended; its sandbox is gone."
-                  : "Checking the sandbox status…"}
+                  ? "This conversation was ended; its workspace is gone."
+                  : "Checking the workspace status…"}
           </p>
         )}
       </PanelSection>

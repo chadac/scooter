@@ -58,9 +58,9 @@ describe("HeaderConversationTitle", () => {
     expect(confirmDeleteMessage({ title: "A", starred: false })).not.toMatch(/starred/);
   });
 
-  it("does not threaten to destroy a sandbox a never-sent conversation does not have", () => {
-    expect(confirmDeleteMessage({ title: "New chat", starred: false }, false)).not.toMatch(/sandbox/);
-    expect(confirmDeleteMessage({ title: "A", starred: false }, true)).toMatch(/sandbox/);
+  it("does not threaten to destroy a workspace a never-sent conversation does not have", () => {
+    expect(confirmDeleteMessage({ title: "New chat", starred: false }, false)).not.toMatch(/workspace/);
+    expect(confirmDeleteMessage({ title: "A", starred: false }, true)).toMatch(/workspace/);
   });
 });
 

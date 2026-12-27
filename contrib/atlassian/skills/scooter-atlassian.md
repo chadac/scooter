@@ -14,7 +14,7 @@ triggers:
 
 # Jira and Confluence: the Atlassian REST APIs (scooter-atlassian)
 
-`curl` and scripts in this sandbox reach Atlassian Cloud without a credential of
+`curl` and scripts in this workspace reach Atlassian Cloud without a credential of
 yours. The broker's forge proxy intercepts `api.atlassian.com` and injects a token for the deployment's Atlassian app.
 Send no `Authorization` header; the proxy replaces any you send. There is no
 token to look for and no login to run.

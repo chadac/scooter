@@ -10,7 +10,7 @@ description: >-
 
 # Jupyter in Scooter
 
-Your sandbox can serve **JupyterLab** to the user as the `jupyter` web service.
+Your workspace can serve **JupyterLab** to the user as the `jupyter` web service.
 This conversation sits in lab's left sidebar, so the user can ask you for changes
 without leaving it. Real-time collaboration is on: a cell you edit or run shows
 up in the user's open tab as it happens, and theirs reach you the same way.
@@ -34,7 +34,7 @@ Use the `mcp__sandbox-jupyter__*` tools: `use_notebook`, `read_notebook`,
 collaborative document, so the user sees each change.
 
 **Attach to the user's kernel.** `use_notebook` joins the kernel of the open
-tab only if the notebook has a session already. If it answers "No active sandbox
+tab only if the notebook has a session already. If it answers "No active workspace
 or Jupyter session was found", it will start a kernel of its own on first run,
 and that kernel never gets the notebook's packages. Once the user has the
 notebook open, call `unuse_notebook` and then `use_notebook` again. It should

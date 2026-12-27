@@ -23,9 +23,9 @@ triggers:
 - nix develop
 ---
 
-# Dev environment (this sandbox)
+# Dev environment (this workspace)
 
-This sandbox is a **NixOS** dev box with **systemd**. You can build/install tools
+This workspace is a **NixOS** dev box with **systemd**. You can build/install tools
 on demand, and run real background services. Four things specific to here:
 
 ## 1. Common tools are LAZY — just run them
@@ -72,13 +72,13 @@ journalctl -u <service> -f            # follow its logs
 ```
 
 A service that's defined-but-off is enabled on demand with `systemctl start`.
-Once it's listening on a port, that port is reachable inside the sandbox (port-
+Once it's listening on a port, that port is reachable inside the workspace (port-
 forwarding to expose it externally is a separate step — ask if you need it).
 
 ## 4. The Nix store is garbage-collected
 
 Once the store's writable layer passes about 12 GiB, and again when the
-sandbox suspends, the least recently used unrooted paths are deleted until it
+workspace suspends, the least recently used unrooted paths are deleted until it
 is back under 8 GiB. Anything rooted survives:
 
 - the running system and installed tools (`nix profile install`)
@@ -104,5 +104,5 @@ call pauses while the tool arrives, and later calls are instant.
 
 The set is declared when the image is built
 (`modules/sandbox-os/stubs.nix` in the scooter repo). A module you write in the
-sandbox cannot add to it: any other package you install is built or downloaded
+workspace cannot add to it: any other package you install is built or downloaded
 then and there, not on first use.

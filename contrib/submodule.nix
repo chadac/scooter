@@ -155,7 +155,7 @@ let
         example = "identity";
         description = ''
           The sidebar heading the tab sits under: `appearance` (Appearance), `sandbox`
-          (Sandbox Customization), `identity` (Identity) or `integrations` (Integrations).
+          (Workspace Customization), `identity` (Identity) or `integrations` (Integrations).
           Set exactly one of `section` and `parent`.
         '';
       };

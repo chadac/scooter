@@ -1,8 +1,8 @@
-# The sandbox module
+# The workspace module
 
-Some integrations need something inside the agent's sandbox: a CLI, a config file, a
+Some integrations need something inside the agent's workspace: a CLI, a config file, a
 background service. A contrib adds these with `sandbox.nix`, a plain **NixOS module**
-that's layered into the sandbox image.
+that's layered into the workspace image.
 
 ```nix
 # contrib/acme/contrib.nix
@@ -37,11 +37,11 @@ There's no special schema. A package is `environment.systemPackages`, a daemon i
 a disabled contrib's module is never imported.
 
 A contrib can be **sandbox-only**, with no `services.*` at all. `contrib/code-server` is:
-it just puts VS Code in the sandbox.
+it just puts VS Code in the workspace.
 
-## Rules for sandbox modules
+## Rules for workspace modules
 
-The agent can rebuild its own sandbox at runtime (to install tools, for example). That
+The agent can rebuild its own workspace at runtime (to install tools, for example). That
 rebuild runs **inside the pod**, with no network and no flake, from a copy of the Scooter
 source tree baked into the image. It replays your module from that copy. So:
 
@@ -49,13 +49,13 @@ source tree baked into the image. It replays your module from that copy. So:
   works in CI and then fails in the pod.
 - **Keep paths relative and inside the repo.** `../../pkgs/…` resolves the same on both
   sides. A path outside the Scooter tree doesn't exist in the pod.
-- **No secrets.** The sandbox is the agent's. Credentials belong in the broker; give the
-  sandbox a CLI that calls `agent-broker` instead, as above.
+- **No secrets.** The workspace is the agent's. Credentials belong in the broker; give the
+  workspace a CLI that calls `agent-broker` instead, as above.
 
-To pass deployment config into the sandbox (a ConfigMap, an env var), use
+To pass deployment config into the workspace (a ConfigMap, an env var), use
 `scooter.sandboxPod.extraEnv`/`extraVolumes`/`extraVolumeMounts` from your
 [deployment half](deployment.md). `contrib/aws` mounts its account list into every
-sandbox that way, and its `sandbox.nix` renders `~/.aws/config` from it.
+workspace that way, and its `sandbox.nix` renders `~/.aws/config` from it.
 
 `contrib/echo/sandbox.nix` is the smallest example, and the `dev-env-contrib-sandbox`
 check asserts its marker file reaches the image.

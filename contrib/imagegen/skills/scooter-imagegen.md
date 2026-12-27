@@ -1,11 +1,11 @@
 ---
 name: scooter-imagegen
-description: Generating or editing an image. Use when the user asks for a picture, illustration, icon, photo, diagram-as-image, or an edit of an existing image — not for SVG/mermaid diagrams, which the sandbox can already draw itself.
+description: Generating or editing an image. Use when the user asks for a picture, illustration, icon, photo, diagram-as-image, or an edit of an existing image — not for SVG/mermaid diagrams, which the workspace can already draw itself.
 ---
 
 # Generating images
 
-Call `generate_image(prompt)`. It writes the result into your sandbox under
+Call `generate_image(prompt)`. It writes the result into your workspace under
 `/workspace/images/` and gives you back the path(s) — `view_image` one to check it
 before showing or linking it to the user.
 

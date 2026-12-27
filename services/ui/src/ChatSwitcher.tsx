@@ -59,7 +59,7 @@ export function ChatSwitcher({ members, activeId, onSelect, onNew }: ChatSwitche
           </span>
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           {members.length > 1 && (
-            <span data-testid="chat-switcher-count" className="shrink-0 text-xs text-muted-foreground" title={`${members.length} chats in this sandbox`}>
+            <span data-testid="chat-switcher-count" className="shrink-0 text-xs text-muted-foreground" title={`${members.length} chats in this workspace`}>
               {members.length}
             </span>
           )}

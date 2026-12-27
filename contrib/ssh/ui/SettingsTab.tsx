@@ -64,7 +64,7 @@ export default function SshKeySettingsTab() {
         <h2 className="text-lg font-semibold">SSH key</h2>
         <p className="text-sm text-muted-foreground">
           In your private conversations, Scooter authenticates over SSH with this key: git over ssh:// and SSH to
-          your own hosts. Scooter holds the private key and never puts it in a sandbox. Shared conversations don't
+          your own hosts. Scooter holds the private key and never puts it in a workspace. Shared conversations don't
           use it. Add the public key below to any server you want Scooter to reach.
         </p>
       </section>

@@ -1,21 +1,21 @@
-# Conversations & sandboxes
+# Conversations & workspaces
 
 Every conversation owns a **cold, dedicated `Sandbox`** — not a claim from a shared pool. That
-is what makes a per-conversation ServiceAccount and persistent volumes possible: the sandbox is
+is what makes a per-conversation ServiceAccount and persistent volumes possible: the workspace is
 the conversation's durable body.
 
-## The sandbox
+## The workspace
 
 - A NixOS image with **systemd as PID 1** — real services, timers, and a login environment,
   not a bare shell in a scratch container.
 - The agent's tool calls **exec into the pod via the Kubernetes API**; there is no in-pod
-  agent or HTTP server. The sandbox stays a clean execution environment.
+  agent or HTTP server. The workspace stays a clean execution environment.
 - The agent can **modify its own environment** declaratively: it edits the machine's Nix
   configuration and rebuilds, and the change persists with the conversation.
 
 ## Suspend, don't delete
 
-An idle conversation's sandbox is **suspended** (the pod is torn down; the `Sandbox` object and
+An idle conversation's workspace is **suspended** (the pod is torn down; the `Sandbox` object and
 its volumes remain). The next prompt revives it:
 
 - the workspace volume comes back as it was,
@@ -29,12 +29,12 @@ its volumes remain). The next prompt revives it:
 Conversation ownership lives in a `Conversation` custom resource — the **source of truth** for
 existence, ownership, and liveness. A controller assigns each conversation to a host pod;
 routing follows the assignment; phase (live/suspended) is continuously reconciled against the
-sandbox's real state. Any replica can serve any conversation after a reassignment, and a
+workspace's real state. Any replica can serve any conversation after a reassignment, and a
 rollout cannot strand one.
 
 ## Subagents
 
-A conversation can spawn subagents: full conversations that **share the parent's sandbox pod**,
+A conversation can spawn subagents: full conversations that **share the parent's workspace pod**,
 run asynchronously, and report back. The parent can monitor, search, and interrupt a running
 subagent.
 
@@ -47,7 +47,7 @@ Its owner can make it **private** with the lock beside its title in the header. 
 conversation is visible to its owner alone: other users don't see it in the list, and its
 history, its messages and its services answer them as if it did not exist. Making it private
 also ends any event stream or terminal another user already had open. Subagents share their
-parent's sandbox, so they are always exactly as private as their parent.
+parent's workspace, so they are always exactly as private as their parent.
 
 The owner can make a private conversation shared again after a warning: everything in it,
 including whatever Scooter fetched while it was private, becomes visible to everyone.
