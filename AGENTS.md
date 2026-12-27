@@ -151,6 +151,12 @@ A PR that fixes a flaky test declares the test in its **description** and opts i
 with a **label**. Without the label nothing extra runs; without the description
 line the check fails loudly rather than passing on zero tests.
 
+The labels are `e2e-full-flake-check` for a flake seen on `e2e-full` (k3d) and
+`flake-check` for one on the fast stack or in vitest. A description with an
+unfenced `flake-test:` line and neither label fails the `tier` job, so a flake fix
+cannot go out with no check running. Opening a PR does not set labels: add the
+label in a second call, then confirm it is there.
+
 ```
 flake-test: THREE messages sent mid-run       # playwright -g pattern (required)
 flake-specs: test/e2e/queue-durability.spec.ts test/e2e/ui-state-consistency.spec.ts

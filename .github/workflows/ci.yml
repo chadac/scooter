@@ -58,6 +58,7 @@ jobs:
             scripts/ci-report.mjs
             .github/ci-gates.yml
             .github/scripts/e2e-target-pattern.sh
+            .github/scripts/flake-label-check.sh
             scripts/ci-scope.mjs
             contrib/
             test/e2e/*.spec.ts
@@ -86,6 +87,13 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
         run: .github/scripts/e2e-target-pattern.sh
+      # An unlabelled flake fix would run no focused check.
+      - id: flake-label
+        if: github.event_name == 'pull_request'
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: .github/scripts/flake-label-check.sh
       # Fork PRs never reach the home runners; ONPREM_RUNNERS=off disables them.
       # ONPREM_SHARE% go onprem: 4 slots, each ~2x a hosted one.
       - id: runners
