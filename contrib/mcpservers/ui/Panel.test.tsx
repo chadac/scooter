@@ -7,14 +7,14 @@ import { parseListing, ServerList } from "./Panel.js";
 
 const row = (over: Record<string, unknown> = {}) => ({
   name: "time", kind: "nixpkgs", spec: "mcp-server-time", enabled: true, state: "active",
-  tool_prefix: "mcp__sandbox-time__", ...over,
+  tool_prefix: "mcp__workspace-time__", ...over,
 });
 
 describe("parseListing", () => {
   it("maps the snake_case listing", () => {
     const l = parseListing({ servers: [row()], reported_at: "2026-11-06T15:00:00Z", error: null });
     expect(l).toEqual({
-      servers: [{ name: "time", kind: "nixpkgs", spec: "mcp-server-time", enabled: true, state: "active", toolPrefix: "mcp__sandbox-time__" }],
+      servers: [{ name: "time", kind: "nixpkgs", spec: "mcp-server-time", enabled: true, state: "active", toolPrefix: "mcp__workspace-time__" }],
       reportedAt: "2026-11-06T15:00:00Z",
       error: null,
     });
@@ -48,7 +48,7 @@ describe("ServerList", () => {
     expect(html).toContain('data-server="git" data-state="failed"');
     expect(html).toContain('data-server="fetch" data-state="not started"');
     expect(html).toContain('data-server="old" data-state="disabled"');
-    expect(html).toContain("mcp__sandbox-time__");
+    expect(html).toContain("mcp__workspace-time__");
   });
 
   it("says the sandbox has not reported before its first sync", () => {

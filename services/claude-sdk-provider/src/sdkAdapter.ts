@@ -29,9 +29,9 @@ export type SdkStreamEvent =
   | { type: string; [k: string]: unknown };
 
 /** The tool-name prefix of the in-process sandbox MCP server; must match createSandboxMcpServer's name. */
-export const SANDBOX_MCP_PREFIX = "mcp__sandbox__";
+export const SANDBOX_MCP_PREFIX = "mcp__workspace__";
 
-/** Human title for a sandbox tool_use, without the mcp__sandbox__ prefix. */
+/** Human title for a sandbox tool_use, without the mcp__workspace__ prefix. */
 function toolTitle(name: string): string {
   return name.startsWith(SANDBOX_MCP_PREFIX) ? name.slice(SANDBOX_MCP_PREFIX.length) : name;
 }

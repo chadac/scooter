@@ -4,7 +4,7 @@
  * than host:port mean a user's machine can only reach servers the platform offers it.
  * The conversation id is supplied server-side from the stream's session, never from
  * the frame payload, so a container cannot name another conversation's resources.
- * `sandbox-<name>` resolves only to a server declared in this conversation's own pod.
+ * `workspace-<name>` resolves only to a server declared in this conversation's own pod.
  */
 
 import { MCP_NAME_RE, SANDBOX_PREFIX, type OfferedMcpServer } from "../agent/mcpServerRegistry.js";
@@ -82,10 +82,10 @@ export async function resolveTunnelTarget(
   if (target.startsWith(SANDBOX_PREFIX)) {
     const name = target.slice(SANDBOX_PREFIX.length);
     if (!deps.sandboxMcpUrlFor || !deps.sandboxServerDeclared)
-      return { ok: false, reason: "sandbox MCP servers are not configured on this deployment" };
+      return { ok: false, reason: "workspace MCP servers are not configured on this deployment" };
     // Only this conversation's registry decides, so another pod's server never resolves.
     if (!MCP_NAME_RE.test(name) || !(await deps.sandboxServerDeclared(conversationId, name)))
-      return { ok: false, reason: `no MCP server named ${JSON.stringify(name)} is declared in this sandbox` };
+      return { ok: false, reason: `no MCP server named ${JSON.stringify(name)} is declared in this workspace` };
     // The proxy re-checks the server against the conversation the token names.
     return {
       ok: true,

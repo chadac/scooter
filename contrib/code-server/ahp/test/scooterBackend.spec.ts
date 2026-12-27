@@ -113,7 +113,7 @@ describe("ScooterBackend", () => {
   it("replays history into completed turns", async () => {
     const { chat } = await setup([
       ...user("u1", "list files"),
-      ...run("r1", tool("t1", "mcp__sandbox__bash", { command: "ls" }, "a\nb\n"), say("m1", "Two files.")),
+      ...run("r1", tool("t1", "mcp__workspace__bash", { command: "ls" }, "a\nb\n"), say("m1", "Two files.")),
     ]);
     const c = chat();
     expect(c.activeTurn).toBeUndefined();

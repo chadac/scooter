@@ -23,7 +23,7 @@ export interface WorkspaceToolsWiring {
 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
 
-/** The workspace line of show_sandbox_resources. */
+/** The workspace line of show_workspace_resources. */
 export function workspaceLine(limits: WorkspaceLimits, vol: WorkspaceVolume | undefined): string {
   if (!vol) return "";
   const size = vol.capacity ?? vol.requested;

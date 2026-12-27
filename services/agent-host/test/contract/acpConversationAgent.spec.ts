@@ -103,7 +103,7 @@ describe("ConversationAgent (ACP agent over a conversation)", () => {
       ...userMsg("u1", "plot it"),
       ...run("r1", [
         ...reply("a1", "Sure <!-- hidden marker -->done"),
-        { type: "TOOL_CALL_START", toolCallId: "t1", toolCallName: "mcp__sandbox__bash" },
+        { type: "TOOL_CALL_START", toolCallId: "t1", toolCallName: "mcp__workspace__bash" },
         { type: "TOOL_CALL_ARGS", toolCallId: "t1", delta: '{"command":"ls"}' },
         { type: "TOOL_CALL_END", toolCallId: "t1" },
         { type: "TOOL_CALL_RESULT", toolCallId: "t1", messageId: "m", content: "a.py" },
@@ -271,9 +271,9 @@ describe("helpers", () => {
   });
 
   it("toolKind guesses ACP kinds from tool names", () => {
-    expect(toolKind("mcp__sandbox__bash")).toBe("execute");
-    expect(toolKind("mcp__sandbox__read")).toBe("read");
-    expect(toolKind("mcp__sandbox__grep")).toBe("search");
+    expect(toolKind("mcp__workspace__bash")).toBe("execute");
+    expect(toolKind("mcp__workspace__read")).toBe("read");
+    expect(toolKind("mcp__workspace__grep")).toBe("search");
     expect(toolKind("mcp__scooter-broker__kanban_set_status")).toBe("other");
   });
 

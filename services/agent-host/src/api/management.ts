@@ -584,8 +584,8 @@ export function createManagementApi(deps: ManagementDeps): Router {
       const body = await ctx.body<unknown>().catch(() => undefined);
       await tools(ctx.req, ctx.res, body);
     };
-    r.post("/sandbox-tools-mcp", route as never);
-    r.get("/sandbox-tools-mcp", route as never);
+    r.post("/workspace-tools-mcp", route as never);
+    r.get("/workspace-tools-mcp", route as never);
   }
 
   // MCP servers declared in the conversation's own pod.
@@ -595,10 +595,10 @@ export function createManagementApi(deps: ManagementDeps): Router {
       const body = ctx.req.method === "POST" ? await ctx.body<unknown>().catch(() => undefined) : undefined;
       await proxy(ctx.req, ctx.res, body, ctx.params.name);
     };
-    r.post("/sandbox-mcp/:name", route as never);
-    r.get("/sandbox-mcp/:name", route as never);
+    r.post("/workspace-mcp/:name", route as never);
+    r.get("/workspace-mcp/:name", route as never);
     // MCP clients end a session with DELETE.
-    r.del("/sandbox-mcp/:name", route as never);
+    r.del("/workspace-mcp/:name", route as never);
   }
 
   /** Whether the caller is in the built-in `admin` role. */
@@ -957,7 +957,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
 
   // Restarts the sandbox; 409 while another run uses it.
   r.post("/conversations/:id/restart", async (ctx) => {
-    if (!sessions.restartSandbox) return { status: 501, json: { error: "sandbox restart unavailable" } };
+    if (!sessions.restartSandbox) return { status: 501, json: { error: "workspace restart unavailable" } };
     if (!sessions.get(ctx.params.id)) await sessions.ensureReadable(ctx.params.id);
     const { conv, error } = mutableFor(ctx.params.id, ctx.user);
     if (error === 404) return { status: 404, json: { error: "not found" } };
@@ -1127,7 +1127,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     if (error === 404) return { status: 404, json: { error: "not found" } };
     if (error === 403) return { status: 403, json: { error: "not your conversation" } };
     if (conv!.parentId) return { status: 400, json: { error: "a session's parent must be a top-level conversation" } };
-    if (conv!.status !== "running") return { status: 409, json: { error: "the sandbox is not running; resume the conversation first" } };
+    if (conv!.status !== "running") return { status: 409, json: { error: "the workspace is not running; resume the conversation first" } };
     // A prefixed title already names its origin, as VS Code's does.
     const origin = (body.origin ?? body.titlePrefix) as string | undefined;
     try {
@@ -1646,7 +1646,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
 
   // Contribs run outside the sandbox, so file I/O for them goes through here.
   r.post("/conversations/:id/files", async (ctx) => {
-    if (!deps.writeSandboxFile) return { status: 501, json: { error: "sandbox file writes unavailable" } };
+    if (!deps.writeSandboxFile) return { status: 501, json: { error: "workspace file writes unavailable" } };
     const id = await resolveLiveConvId(ctx.params.id);
     if (!id) return { status: 404, json: { error: "not found" } };
     const body = await ctx.body<{ dir?: string; name?: string; data?: string }>();
@@ -1660,7 +1660,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
   });
 
   r.get("/conversations/:id/files", async (ctx) => {
-    if (!deps.readSandboxFile) return { status: 501, json: { error: "sandbox file reads unavailable" } };
+    if (!deps.readSandboxFile) return { status: 501, json: { error: "workspace file reads unavailable" } };
     const id = await resolveLiveConvId(ctx.params.id);
     if (!id) return { status: 404, json: { error: "not found" } };
     const path = ctx.query.get("path");
@@ -1746,7 +1746,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
 
   // The named sandbox size presets and the default preset name; an absent getter yields
   // {sizes: {}, default: null}.
-  r.get("/sandbox-sizes", async () => {
+  r.get("/workspace-sizes", async () => {
     if (!deps.sandboxSizes) return { json: { sizes: {}, default: null } };
     const result = (await deps.sandboxSizes().catch(() => ({ sizes: {}, default: null })));
     return { json: result };
@@ -1755,7 +1755,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
   // Pick a size preset by name for this conversation (the raw-resources path stays
   // agent-only), taking effect on the next sandbox restart.
   r.patch("/conversations/:id/size", async (ctx) => {
-    if (!deps.setSandboxSize) return { status: 501, json: { error: "sandbox sizing unavailable" } };
+    if (!deps.setSandboxSize) return { status: 501, json: { error: "workspace sizing unavailable" } };
     // Hydrate-if-absent so a size write against an idle conversation does not 404.
     if (!sessions.get(ctx.params.id)) await sessions.ensureReadable(ctx.params.id);
     // Resizing changes what the cluster reserves, so it follows the same mutableFor gate

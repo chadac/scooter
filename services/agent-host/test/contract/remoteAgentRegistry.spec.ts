@@ -163,19 +163,19 @@ describe("remote-personalized: the pod's own MCP servers", () => {
   };
   const resolved = [
     { type: "http" as const, name: "scooter-env", url: "http://mcp/conv-1", headers: [{ name: "Authorization", value: "t" }] },
-    { type: "http" as const, name: "sandbox-jupyter", url: "http://agent-host/sandbox-mcp/jupyter", headers: [{ name: "Authorization", value: "t" }] },
+    { type: "http" as const, name: "workspace-jupyter", url: "http://agent-host/workspace-mcp/jupyter", headers: [{ name: "Authorization", value: "t" }] },
   ];
 
   it("offers each running sandbox server as a tunnel name", () => {
     const provider = createRemotePersonalizedProvider({
       ...base,
-      sandboxMcpUrlFor: (n: string) => `http://agent-host/sandbox-mcp/${n}`,
+      sandboxMcpUrlFor: (n: string) => `http://agent-host/workspace-mcp/${n}`,
       sandboxServerDeclared: async () => true,
     });
     const offered = provider.mcpServersFor?.("conv-1", resolved) ?? [];
     expect(offered).toEqual([
       { type: "http", name: "scooter-env", url: "tunnel://scooter-env", headers: [] },
-      { type: "http", name: "sandbox-jupyter", url: "tunnel://sandbox-jupyter", headers: [] },
+      { type: "http", name: "workspace-jupyter", url: "tunnel://workspace-jupyter", headers: [] },
     ]);
   });
 

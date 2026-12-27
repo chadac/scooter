@@ -67,7 +67,7 @@ export function createSandboxMcpProxy(deps: SandboxMcpProxyDeps): SandboxMcpProx
 
   return {
     urlFor(name) {
-      return `${deps.baseUrl.replace(/\/$/, "")}/sandbox-mcp/${encodeURIComponent(name)}`;
+      return `${deps.baseUrl.replace(/\/$/, "")}/workspace-mcp/${encodeURIComponent(name)}`;
     },
 
     async handle(req, res, body, name) {
@@ -75,13 +75,13 @@ export function createSandboxMcpProxy(deps: SandboxMcpProxyDeps): SandboxMcpProx
       if (!conversationId) return fail(res, 401, "missing or invalid conversation token");
 
       const server = await deps.serverFor(conversationId, name);
-      if (!server) return fail(res, 404, `no MCP server named ${JSON.stringify(name)} is declared in this sandbox`);
+      if (!server) return fail(res, 404, `no MCP server named ${JSON.stringify(name)} is declared in this workspace`);
 
       let podIP: string;
       try {
         podIP = await podIPFor(conversationId);
       } catch (err) {
-        return fail(res, 503, `the sandbox is not running: ${describeError(err)}`);
+        return fail(res, 503, `the workspace is not running: ${describeError(err)}`);
       }
 
       const headers: Record<string, string> = {};
@@ -113,7 +113,7 @@ export function createSandboxMcpProxy(deps: SandboxMcpProxyDeps): SandboxMcpProx
           upstream,
           error: formatError(err),
         });
-        return fail(res, 502, `could not reach sandbox MCP server ${JSON.stringify(name)}: ${describeError(err)}`);
+        return fail(res, 502, `could not reach workspace MCP server ${JSON.stringify(name)}: ${describeError(err)}`);
       }
 
       res.statusCode = upstreamRes.status;

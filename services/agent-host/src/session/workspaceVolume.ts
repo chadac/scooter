@@ -52,7 +52,7 @@ export type GrowthCheck =
 export function checkGrowth(limits: WorkspaceLimits, vol: WorkspaceVolume | undefined, size: string): GrowthCheck {
   const want = memoryToBytes(size);
   if (want === undefined) return { kind: "refused", reason: `"${size}" is not a size; use a k8s quantity like "50Gi".` };
-  if (!vol) return { kind: "refused", reason: "This sandbox has no workspace volume to grow." };
+  if (!vol) return { kind: "refused", reason: "This workspace has no volume to grow." };
   if (want <= bytes(vol.requested)) {
     return { kind: "refused", reason: `/workspace is already ${vol.requested}; volumes only grow, so ask for more than that.` };
   }
@@ -94,7 +94,7 @@ export async function growAndWait(
   const why = last?.pending ? ` (${last.pending})` : "";
   return {
     ok: true,
-    text: `Asked for ${size}; /workspace is still ${last?.capacity ?? "unknown"} and resizing${why}. Check show_sandbox_resources in a minute.`,
+    text: `Asked for ${size}; /workspace is still ${last?.capacity ?? "unknown"} and resizing${why}. Check show_workspace_resources in a minute.`,
   };
 }
 

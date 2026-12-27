@@ -293,7 +293,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
       const found = await sessions.getBySandboxKey("thread-broker-1");
       expect(
         found?.id,
-        "the broker addresses the conversation ONLY by its sandbox key — a suspend must not orphan it",
+        "the broker addresses the conversation ONLY by its workspace key — a suspend must not orphan it",
       ).toBe(conv.id);
     } finally {
       await removeRoot(root);
@@ -345,11 +345,11 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
     }
   });
 
-  it("refuses to start a conversation whose id cannot name a sandbox", async () => {
+  it("refuses to start a conversation whose id cannot name a workspace", async () => {
     const root = mkdtempSync(join(tmpdir(), "susp-key-bad-"));
     try {
       const { sessions } = harness(root);
-      await expect(sessions.start("Not_A_Name")).rejects.toThrow(/cannot name a sandbox/);
+      await expect(sessions.start("Not_A_Name")).rejects.toThrow(/cannot name a workspace/);
     } finally {
       await removeRoot(root);
     }

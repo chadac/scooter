@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 
 import { decideTool, SUBAGENT_BUILTINS, TOOL_REDIRECTS } from "./toolPolicy.js";
 
-const ALIASES = ["mcp__sandbox__bash", "mcp__sandbox__glob"];
+const ALIASES = ["mcp__workspace__bash", "mcp__workspace__glob"];
 
 describe("decideTool", () => {
   it("DENIES an unknown tool rather than letting it prompt", () => {
@@ -60,21 +60,21 @@ describe("decideTool", () => {
     expect(decideTool("TodoWrite", ALIASES).allow).toBe(true);
   });
 
-  it("allows every mcp__ tool — sandbox, scooter-env, and BYOC-tunnelled servers", () => {
-    expect(decideTool("mcp__sandbox__bash", []).allow).toBe(true);
+  it("allows every mcp__ tool — workspace, scooter-env, and BYOC-tunnelled servers", () => {
+    expect(decideTool("mcp__workspace__bash", []).allow).toBe(true);
     expect(decideTool("mcp__scooter-env__list_models", []).allow).toBe(true);
     expect(decideTool("mcp__some-byoc-server__thing", []).allow).toBe(true);
   });
 
   it("allows the aliased tool names themselves", () => {
-    expect(decideTool("mcp__sandbox__glob", ALIASES).allow).toBe(true);
+    expect(decideTool("mcp__workspace__glob", ALIASES).allow).toBe(true);
   });
 
-  it("tells a LOCAL built-in to use its sandbox alias", () => {
+  it("tells a LOCAL built-in to use its workspace alias", () => {
     // If a disallowed built-in reaches the hook, the reason names the sandbox alias rather than the generic refusal.
     const d = decideTool("Bash", ALIASES);
     expect(d.allow).toBe(false);
-    expect(d.allow === false && d.reason).toMatch(/sandbox/i);
+    expect(d.allow === false && d.reason).toMatch(/workspace/i);
   });
 
   it("denies NotebookEdit without inventing a replacement", () => {

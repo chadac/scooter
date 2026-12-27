@@ -132,7 +132,7 @@ function ServerForm({
           className={monoInputClass}
         />
         <span className="text-[11px] text-muted-foreground">
-          Scooter sees its tools as <code className="font-mono">mcp__sandbox-{shownName || "<name>"}__…</code>.
+          Scooter sees its tools as <code className="font-mono">mcp__workspace-{shownName || "<name>"}__…</code>.
         </span>
       </label>
       <label className="flex flex-col gap-1">

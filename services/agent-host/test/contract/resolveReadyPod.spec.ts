@@ -96,7 +96,7 @@ describe("pollForReadyPod — the deadline warn is de-duped per sandbox", () => 
   });
 });
 
-describe("pollForReadyPod — a pod terminating after stop_sandbox", () => {
+describe("pollForReadyPod — a pod terminating after stop_workspace", () => {
   it("skips the terminating pod, which still reports ready, and self-heals once it is gone", async () => {
     let polls = 0;
     let resumed = false;

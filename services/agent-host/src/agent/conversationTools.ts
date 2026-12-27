@@ -76,7 +76,7 @@ export async function handleConversationStatus(
   const lines = [
     `id: ${self.id}`,
     `title: ${self.title}`,
-    ...(self.parentId ? [`subagent of: ${root.id} (shares its sandbox and visibility)`] : []),
+    ...(self.parentId ? [`subagent of: ${root.id} (shares its workspace and visibility)`] : []),
     `owner: ${root.owner ?? "(none)"}`,
     `visibility: ${visibility} — ` +
       (visibility === "private"

@@ -14,7 +14,7 @@ describe("toolRunAt", () => {
     text("u1", "user"),
     tools("a", "grep"),
     tools("b", "read_file", "grep"),
-    tools("c", "mcp__sandbox__bash"),
+    tools("c", "mcp__workspace__bash"),
     text("d"),
     tools("e", "edit"),
   ];

@@ -102,7 +102,7 @@ Give yourself an MCP server's tools with `mcpServers.<name>`:
 ```
 
 After the switch is `ready`, its tools appear on your **next message**, from an
-MCP server named `sandbox-<name>` (here `sandbox-time`). A server
+MCP server named `workspace-<name>` (here `workspace-time`). A server
 that already speaks streamable HTTP uses `command` instead, and must listen on
 `0.0.0.0:$MCP_PORT`. Names may use only letters, digits, `_` and `-`.
 `scooter-mcp list` shows each server's state; a server that is not running is

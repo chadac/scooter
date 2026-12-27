@@ -41,8 +41,8 @@ describe("tunnel target resolution", () => {
     }
   });
 
-  it("refuses sandbox-<name> when the deployment has no sandbox MCP proxy", async () => {
-    const r = await resolveTunnelTarget("sandbox-my-server", "conv-a", deps);
+  it("refuses workspace-<name> when the deployment has no sandbox MCP proxy", async () => {
+    const r = await resolveTunnelTarget("workspace-my-server", "conv-a", deps);
     expect(r.ok).toBe(false);
     expect(r.ok === false && r.reason).toMatch(/not configured/);
   });
@@ -142,40 +142,40 @@ describe("scooter-broker — the contrib provider tools", () => {
 
 
 // --- sandbox-declared MCP servers ---------------------------------------------------
-describe("sandbox-<name> — the pod's own MCP servers", () => {
+describe("workspace-<name> — the pod's own MCP servers", () => {
   // conv-a's pod declares jupyter; conv-b's declares fetch.
   const declared: Record<string, string[]> = { "conv-a": ["jupyter"], "conv-b": ["fetch"] };
   const withSandbox = {
     ...deps,
     mcpHeadersFor: (conv: string) => [{ name: "Authorization", value: `Bearer token-for-${conv}` }],
-    sandboxMcpUrlFor: (name: string) => `http://127.0.0.1:8080/sandbox-mcp/${name}`,
+    sandboxMcpUrlFor: (name: string) => `http://127.0.0.1:8080/workspace-mcp/${name}`,
     sandboxServerDeclared: async (conv: string, name: string) => (declared[conv] ?? []).includes(name),
   };
   const running = (...names: string[]): OfferedMcpServer[] =>
-    names.map((n) => ({ type: "http", name: `sandbox-${n}`, url: `http://127.0.0.1:8080/sandbox-mcp/${n}`, headers: [{ name: "Authorization", value: "Bearer x" }] }));
+    names.map((n) => ({ type: "http", name: `workspace-${n}`, url: `http://127.0.0.1:8080/workspace-mcp/${n}`, headers: [{ name: "Authorization", value: "Bearer x" }] }));
 
   it("resolves a declared server to the sandbox-MCP proxy, with THIS conversation's token", async () => {
-    const r = await resolveTunnelTarget("sandbox-jupyter", "conv-a", withSandbox);
+    const r = await resolveTunnelTarget("workspace-jupyter", "conv-a", withSandbox);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.target.url).toBe("http://127.0.0.1:8080/sandbox-mcp/jupyter");
+    expect(r.target.url).toBe("http://127.0.0.1:8080/workspace-mcp/jupyter");
     expect(r.target.rule).toBe("sandbox");
     expect(r.target.headers).toEqual([{ name: "Authorization", value: "Bearer token-for-conv-a" }]);
   });
 
-  it("REFUSES an unknown sandbox-x", async () => {
-    const r = await resolveTunnelTarget("sandbox-x", "conv-a", withSandbox);
+  it("REFUSES an unknown workspace-x", async () => {
+    const r = await resolveTunnelTarget("workspace-x", "conv-a", withSandbox);
     expect(r.ok).toBe(false);
     expect(r.ok === false && r.reason).toMatch(/no MCP server named "x"/);
   });
 
   it("REFUSES another conversation's server", async () => {
-    const r = await resolveTunnelTarget("sandbox-fetch", "conv-a", withSandbox);
+    const r = await resolveTunnelTarget("workspace-fetch", "conv-a", withSandbox);
     expect(r.ok).toBe(false);
   });
 
   it("REFUSES a name that is not a bare server name", async () => {
-    for (const bad of ["sandbox-", "sandbox-../mcp", "sandbox-10.0.0.1:9700", "sandbox-a/b"]) {
+    for (const bad of ["workspace-", "workspace-../mcp", "workspace-10.0.0.1:9700", "workspace-a/b"]) {
       const r = await resolveTunnelTarget(bad, "conv-a", { ...withSandbox, sandboxServerDeclared: async () => true });
       expect(r.ok, `${bad} must not resolve`).toBe(false);
     }
@@ -186,7 +186,7 @@ describe("sandbox-<name> — the pod's own MCP servers", () => {
       { type: "http", name: "scooter-env", url: "http://127.0.0.1:8080/mcp", headers: [] },
       ...running("fetch", "jupyter"),
     ]);
-    expect(offered.map((s) => s.name)).toEqual(["scooter-env", "sandbox-fetch", "sandbox-jupyter"]);
+    expect(offered.map((s) => s.name)).toEqual(["scooter-env", "workspace-fetch", "workspace-jupyter"]);
     for (const s of offered.slice(1)) {
       expect(s.url).toBe(`tunnel://${s.name}`);
       expect(s.headers).toEqual([]);

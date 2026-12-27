@@ -19,7 +19,7 @@ function toolBackend(id: string) {
         async initialize() { return { protocolVersion: 1 }; },
         async newSession() { return { sessionId: "acp-1" }; },
         async prompt() {
-          const r = await deps.exec.run({ command: "restart_sandbox" });
+          const r = await deps.exec.run({ command: "restart_workspace" });
           return { stopReason: r.stdout };
         },
         async cancel() {},

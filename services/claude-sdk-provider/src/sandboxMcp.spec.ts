@@ -151,10 +151,10 @@ describe("sandbox MCP tool handlers", () => {
   });
 
   it("exposes the built-in→sandbox alias map + the disabled built-ins list", () => {
-    expect(TOOL_ALIASES.Bash).toBe("mcp__sandbox__bash");
-    expect(TOOL_ALIASES.Read).toBe("mcp__sandbox__read");
-    expect(TOOL_ALIASES.Glob).toBe("mcp__sandbox__glob");
-    expect(TOOL_ALIASES.Grep).toBe("mcp__sandbox__grep");
+    expect(TOOL_ALIASES.Bash).toBe("mcp__workspace__bash");
+    expect(TOOL_ALIASES.Read).toBe("mcp__workspace__read");
+    expect(TOOL_ALIASES.Glob).toBe("mcp__workspace__glob");
+    expect(TOOL_ALIASES.Grep).toBe("mcp__workspace__grep");
     // Every aliased built-in must also be disabled, or the model can call the local one.
     expect(DISABLED_BUILTINS).toEqual(expect.arrayContaining(Object.keys(TOOL_ALIASES)));
     // The native subagent tools are hidden too, so the model reaches for spawn_subagent, whose subagents the UI shows.
