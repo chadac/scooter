@@ -509,6 +509,10 @@ check-image-coverage:
 check-shell-syntax:
     @.github/scripts/check-shell-syntax.sh
 
+# No new uses of the per-conversation computer's old name.
+check-retired-terms:
+    @node scripts/check-retired-terms.mjs
+
 # Every contrib directory must be imported by contrib/all-modules.nix, and its
 # halves must use the filenames the evals look for.
 check-contrib-coverage:
@@ -608,7 +612,7 @@ ci-eval: check-flakehub check-manifests
 ci-node: check-lockfiles lint test-unit
 
 # Repo consistency: stubs, npm hashes, generated code, migrations.
-ci-repo: check-stubs check-image-coverage check-contrib-coverage check-skill-lock check-conv-token-vector check-user-grants check-npm-hashes check-shell-syntax db-generate-check db-migrate-check
+ci-repo: check-stubs check-image-coverage check-contrib-coverage check-skill-lock check-conv-token-vector check-user-grants check-npm-hashes check-retired-terms check-shell-syntax db-generate-check db-migrate-check
 
 # Build + serve the docs site locally (mkdocs + the generated kubenix option pages).
 docs:
