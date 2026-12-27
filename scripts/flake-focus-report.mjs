@@ -42,6 +42,9 @@ export function patternToRegExp(pattern) {
 
 const FAILED = new Set(["failed", "timedOut", "interrupted"]);
 
+// Errors from a stack that stopped answering, not from a test.
+const PLATFORM_LOST = /\b(ECONNREFUSED|ECONNRESET|socket hang up)\b|net::ERR_CONNECTION_(REFUSED|RESET)/;
+
 /**
  * Flatten the report's nested suites into one record per test title; --repeat-each=N
  * emits N sibling `specs` entries with the same title, so aggregating by title is
@@ -95,7 +98,8 @@ function errorText(result) {
 
 /**
  * Resolve the pattern against the report; verdict is `not-run` (the pattern matched
- * no executed test, which the caller fails the job on), `reproduced` (at least one
+ * no executed test, which the caller fails the job on), `platform-lost` (every
+ * failure was the stack refusing connections), `reproduced` (at least one
  * repetition failed) or `fixed` (every repetition passed).
  */
 export function summarize(report, pattern) {
@@ -116,7 +120,14 @@ export function summarize(report, pattern) {
     others: specs.filter((s) => !matched.includes(s) && s.failed > 0),
     runs,
     failed,
-    verdict: runs === 0 ? "not-run" : failed > 0 ? "reproduced" : "fixed",
+    verdict:
+      runs === 0
+        ? "not-run"
+        : failed === 0
+          ? "fixed"
+          : executed.every((s) => s.errors.every((e) => PLATFORM_LOST.test(e)))
+            ? "platform-lost"
+            : "reproduced",
   };
 }
 
@@ -261,7 +272,14 @@ export function renderReproduction(summary, opts = {}) {
   if (summary.verdict === "not-run") return renderMarkdown(summary, opts);
   const { cap, maxShards } = budgetKnob(target);
   const L = [];
-  if (summary.verdict === "reproduced") {
+  if (summary.verdict === "platform-lost") {
+    L.push(
+      `### ⚠️ flake repro (${target}) — the platform went away on \`${ref}\`, no rate`,
+      "",
+      `Every failure (${summary.failed}/${summary.runs}) was the stack refusing or dropping connections, so this is no base rate to size a fix PR from. Check the platform state dump, then re-run.`,
+      "",
+    );
+  } else if (summary.verdict === "reproduced") {
     const rate = summary.failed / summary.runs;
     const need = repetitionsFor(rate);
     let advice;
@@ -345,6 +363,15 @@ export function renderMarkdown(summary, opts = {}) {
       L.push(
         `- This was a contention run over \`${specs}\` — the flaky test must live in one of those files, or it never runs here.`,
       );
+  } else if (summary.verdict === "platform-lost") {
+    L.push(
+      `### ⚠️ flake focus (${target}) — the platform went away, no verdict`,
+      "",
+      `\`${summary.pattern}\` failed **${summary.failed} of ${plural(summary.runs, "repetition")}**, every one with the stack refusing or dropping connections, so the experiment never reached the fix. Check the platform state dump in the run (evictions, DiskPressure, a crashed pod), then re-run the failed jobs. This run does not count toward the flake lifecycle.`,
+      "",
+      `If the flake itself is a platform crash, this heading hides a real reproduction: the dump will show the crash.`,
+      "",
+    );
   } else if (summary.verdict === "reproduced") {
     L.push(
       `### ❌ flake focus (${target}) — the flake STILL reproduces`,
@@ -380,8 +407,8 @@ export function renderMarkdown(summary, opts = {}) {
 
   // Only a tight control proves a fix.
   const fixed =
-    summary.verdict !== "reproduced" && control.kind === "strong" && control.strength === "tight";
-  if (summary.verdict !== "not-run" && !fixed)
+    summary.verdict === "fixed" && control.kind === "strong" && control.strength === "tight";
+  if (summary.verdict !== "not-run" && summary.verdict !== "platform-lost" && !fixed)
     L.push(
       `> **Not a fix.** Close this PR, or change the experiment until the control fires. See "The flake lifecycle" in AGENTS.md.`,
       "",
@@ -475,7 +502,7 @@ export function renderMarkdown(summary, opts = {}) {
     );
     // A clean control while the nightly still fails the spec is an unrepresentative
     // control, not a fix.
-    if (history.failed > 0 && (control.kind === "inconclusive" || control.kind === "none"))
+    if (summary.verdict === "fixed" && history.failed > 0 && (control.kind === "inconclusive" || control.kind === "none"))
       L.push(
         `⚠️ **This flake is live on \`${historyRef}\` but the control did not reproduce it.** That makes the control unrepresentative of the conditions the flake needs, not the flake fixed. Treat the clean run above as *no reproduction under these conditions*, and change the experiment until the control fires too. ${sized ? "The budget that would take is sized above." : budgetAdvice(target, history.rate, `nightly \`${historyRef}\``)}`,
         "",

@@ -279,6 +279,21 @@ describe("hasSection", () => {
 });
 
 describe("renderComment", () => {
+  it("does not lead with a green check while an advisory gate failed", () => {
+    let body = mergeSection("", section("e2e-fast", "pass"), all);
+    body = mergeSection(body, section("size", "pass"), all);
+    body = mergeSection(body, section("flake-full", "fail"), all);
+    expect(body).toContain("⚠️ mergeable, but 1 advisory gate needs a look");
+    expect(body).not.toContain("all gates satisfied");
+  });
+
+  it("leads with all gates satisfied when every reported gate passed", () => {
+    let body = mergeSection("", section("e2e-fast", "pass"), all);
+    body = mergeSection(body, section("size", "pass"), all);
+    body = mergeSection(body, section("flake-full", "pass"), all);
+    expect(body).toContain("✅ all gates satisfied");
+  });
+
   it("is stable: re-rendering a parsed body reproduces it", () => {
     let body = mergeSection("", section("e2e-fast", "pass", "A"), all);
     body = mergeSection(body, section("size", "warn", "B"), all);

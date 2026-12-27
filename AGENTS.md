@@ -370,6 +370,7 @@ renders exactly one of these, and only the first means done:
 | `✅ … no reproduction in n repetitions` | No control ran at all | No — unfalsifiable alone |
 | `❌ … the flake STILL reproduces` | Fails here | No |
 | `⚠️ … the targeted test never ran` | `flake-test:` matched nothing that executed; the gate fails the job | No — fix the pattern |
+| `⚠️ … the platform went away, no verdict` | Every failure was the stack refusing or dropping connections (evictions, DiskPressure, a crashed pod) | No, and not a strike either: fix the infra, re-run |
 
 A green check with any heading other than the first is **not** evidence of a
 fix. "0 failures in n runs" cannot distinguish a fix from a flake that simply

@@ -2179,6 +2179,7 @@ jobs:
           # but the gate blocks while it is pending.
           status=pass
           grep -q "STILL reproduces" flake-comment.md && status=fail
+          grep -q "the platform went away" flake-comment.md && status=warn
           grep -q "no power" flake-comment.md && status=warn
           node scripts/ci-report.mjs post --section flake-fast --status "$status" \
             --summary "$(sed -n 's/^### [^ ]* //p' flake-comment.md | head -1 | grep . || echo 'flake focus (fast)')" \
@@ -2530,6 +2531,7 @@ jobs:
           # but the gate blocks while it is pending.
           status=pass
           grep -q "STILL reproduces" flake-comment.md && status=fail
+          grep -q "the platform went away" flake-comment.md && status=warn
           grep -q "no power" flake-comment.md && status=warn
           node scripts/ci-report.mjs post --section flake-full --status "$status" \
             --summary "$(sed -n 's/^### [^ ]* //p' flake-comment.md | head -1 | grep . || echo 'flake focus (full)')" \

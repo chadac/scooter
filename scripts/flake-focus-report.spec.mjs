@@ -42,7 +42,29 @@ const report = (files) => ({
 const targeted = (statuses) =>
   report([["test/e2e/queue-durability.spec.ts", [["THREE messages sent mid-run", statuses]]]]);
 
+/** A targeted run whose failures carry `message` instead of an assertion. */
+const failingWith = (message, statuses) => {
+  const r = targeted(statuses);
+  for (const spec of r.suites[0].specs)
+    for (const res of spec.tests[0].results) if (res.error) res.error.message = message;
+  return r;
+};
+
+const lost = "Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:8899";
+
 describe("summarize", () => {
+  it("calls a run where every failure lost the stack platform-lost", () => {
+    const s = summarize(failingWith(lost, ["failed", "failed", "passed"]), "mid-run");
+    expect(s.verdict).toBe("platform-lost");
+    expect(s.failed).toBe(2);
+  });
+
+  it("still calls it reproduced when one failure is the test's own", () => {
+    const r = failingWith(lost, ["failed", "failed"]);
+    r.suites[0].specs[1].tests[0].results[0].error.message = "expected 3, got 2";
+    expect(summarize(r, "mid-run").verdict).toBe("reproduced");
+  });
+
   it("reports a clean targeted run as fixed, counting every repetition", () => {
     const s = summarize(targeted(Array(20).fill("passed")), "THREE messages sent mid-run");
     expect(s.verdict).toBe("fixed");
@@ -168,6 +190,23 @@ describe("renderMarkdown", () => {
     expect(md(["passed"], { target: "fast", suggestFull: true })).toContain("e2e-full-flake-check");
     expect(md(["passed"], { target: "fast" })).not.toContain("e2e-full-flake-check");
     expect(md(["failed"], { target: "fast", suggestFull: true })).not.toContain("e2e-full-flake-check");
+  });
+
+  it("gives no verdict, and no close advice, when the platform went away", () => {
+    const body = renderMarkdown(summarize(failingWith(lost, ["failed", "failed"]), "mid-run"), {
+      target: "full",
+    });
+    expect(body).toContain("the platform went away, no verdict");
+    expect(body).not.toContain("STILL reproduces");
+    expect(body).not.toContain("Close this PR");
+  });
+
+  it("gives no base rate from a reproduction that lost the platform", () => {
+    const body = renderReproduction(summarize(failingWith(lost, ["failed"]), "mid-run"), {
+      target: "full",
+    });
+    expect(body).toContain("the platform went away");
+    expect(body).not.toContain("reproduced on");
   });
 
   it("shows the failure output when the flake still reproduces", () => {

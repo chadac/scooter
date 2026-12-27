@@ -194,11 +194,17 @@ export function renderComment(sections, gates) {
     return `${startTag(id, s.status)}\n${s.content}\n${endTag(id)}`;
   });
   const { blocking, pending } = evaluateGates(sections, gates);
+  // A failed advisory gate must not read as all green.
+  const flagged = gates.filter(
+    (g) => g.advisory && ["fail", "warn"].includes(sections.get(g.id)?.status),
+  ).length;
   const verdict = blocking.length
     ? `❌ ${blocking.length} gate${blocking.length === 1 ? "" : "s"} failing`
     : pending.length
       ? `⏳ ${pending.length} gate${pending.length === 1 ? "" : "s"} still to report`
-      : "✅ all gates satisfied";
+      : flagged
+        ? `⚠️ mergeable, but ${flagged} advisory gate${flagged === 1 ? " needs" : "s need"} a look`
+        : "✅ all gates satisfied";
   return [
     MARKER,
     "",
