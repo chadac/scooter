@@ -825,7 +825,7 @@ jobs:
       - name: build + import sandbox image
         run: |
           set -euo pipefail
-          # The overlay-store spec uses this same image (OVERLAY_IMAGE == SANDBOX_OS_IMAGE).
+          # The overlay-store spec uses this same image (OVERLAY_IMAGE == WORKSPACE_OS_IMAGE).
           nix run ".#workspace-os-image.copyTo" -- docker-daemon:agent-workspace-os:latest
           nix shell nixpkgs#k3d -c k3d image import agent-workspace-os:latest -c scooter-ci
 
@@ -835,7 +835,7 @@ jobs:
         env:
           RUN_CLUSTER_TESTS: "1"
           CLUSTER_PROVIDER: existing
-          SANDBOX_OS_IMAGE: agent-workspace-os:latest
+          WORKSPACE_OS_IMAGE: agent-workspace-os:latest
           OVERLAY_IMAGE: agent-workspace-os:latest   # same image (overlay always on)
           CI: "1"
         # --no-file-parallelism: each spec boots a privileged systemd-PID-1 pod, and
@@ -895,8 +895,8 @@ jobs:
         env:
           RUN_CLUSTER_TESTS: "1"
           CLUSTER_PROVIDER: existing
-          SANDBOX_OS_IMAGE: agent-workspace-os:latest
-          SANDBOX_RUNTIME_CLASS: crun
+          WORKSPACE_OS_IMAGE: agent-workspace-os:latest
+          WORKSPACE_RUNTIME_CLASS: crun
           CI: "1"
           KEEP_TEST_PODS: "1"
         run: nix develop --command bash -c 'npm install && npm run test:cluster -- nix-build-sandbox userns-migration sandbox-docker'
@@ -904,7 +904,7 @@ jobs:
       - name: dump pod state on failure
         if: failure()
         run: |
-          k() { nix shell nixpkgs#kubectl -c kubectl -n agent-sandbox-test "$@" || true; }
+          k() { nix shell nixpkgs#kubectl -c kubectl -n scooter-test "$@" || true; }
           k get pods -o wide
           for pod in $(k get pods -o name); do
             k describe "$pod"

@@ -82,7 +82,7 @@ pkgs.testers.runNixOSTest {
           # A fake agent and a fake sandbox, so a BYOC run starts in a bare VM with no
           # model API or k8s to reconcile against.
           GOOSE_BIN = "fake";
-          FAKE_SANDBOX = "1";
+          FAKE_WORKSPACE = "1";
           GOOSE_MODEL = "model-default";
           AGENT_AVAILABLE_MODELS = "model-default";
           LOCAL_STATE_PATH = "/var/lib/agent-host/state";

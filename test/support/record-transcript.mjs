@@ -5,7 +5,7 @@
  * Usage: `node test/support/record-transcript.mjs goose <scenario> [prompt]`, with
  * GOOSE_BACKEND=ollama (OLLAMA_HOST, GOOSE_MODEL, optional GOOSE_TOOLSHIM=1) or
  * GOOSE_BACKEND=bedrock (AWS creds in the env, AWS_REGION, GOOSE_MODEL). Boots agent-host
- * in FAKE_SANDBOX mode with the platform MCP endpoint wired, so subagent scenarios record
+ * in FAKE_WORKSPACE mode with the platform MCP endpoint wired, so subagent scenarios record
  * locally when the model actually emits tool calls. CI never runs this; it replays the
  * committed fixtures.
  */
@@ -24,7 +24,7 @@ const SCENARIOS = {
   "plain-text-turn": "Reply with exactly one short sentence and nothing else.",
   "shell-tool-and-result": "Run the shell command `echo HARNESS_MARKER` using your shell tool, then tell me its output.",
   "subagent-poll-loop": "Spawn a subagent with spawn_subagent to run 'sleep 6 && echo SUBDONE'. Then call check_subagent a few times to poll until you receive its result.",
-  // Two subagents finishing close together so their completions race the parent; pure-text tasks so it records in FAKE_SANDBOX.
+  // Two subagents finishing close together so their completions race the parent; pure-text tasks so it records in FAKE_WORKSPACE.
   "subagent-fanout": "Use spawn_subagent to create two subagents. Ask subagent one to write a haiku about the ocean. Ask subagent two to write a haiku about mountains. Wait for both results, then share them.",
   // Two prompts in one conversation, the second depending on the first's session context.
   "multi-turn": [
@@ -80,7 +80,7 @@ const child = spawn("node", ["services/agent-host/dist/index.js"], {
     PORT: String(port),
     GOOSE_BIN: gooseBin,
     ...backendEnv,
-    FAKE_SANDBOX: "1",
+    FAKE_WORKSPACE: "1",
     LOCAL_STATE_PATH: join(recordDir, "state"),
     TRANSCRIPT_RECORD_DIR: recordDir,
     // Give the watchdogs room for a local model's slow cold load.

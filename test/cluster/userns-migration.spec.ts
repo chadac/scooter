@@ -5,9 +5,9 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-workspace-os:latest";
-const RUNTIME_CLASS = process.env.SANDBOX_RUNTIME_CLASS ?? "crun";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_OS_IMAGE ?? "agent-workspace-os:latest";
+const RUNTIME_CLASS = process.env.WORKSPACE_RUNTIME_CLASS ?? "crun";
 const POD = `userns-migration-${RUNTIME_CLASS || "default"}`;
 const SELECTOR = `app=${POD}`;
 const CLAIMS = { workspace: `${POD}-workspace`, store: `${POD}-scooter-rw` };

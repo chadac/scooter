@@ -92,8 +92,8 @@ func TestTargetURL(t *testing.T) {
 
 func TestFallbackURL(t *testing.T) {
 	// Non-scoped, unassigned and stale-IP requests go to the agent-host ClusterIP Service.
-	u := FallbackURL("agent-host", "agent-sandbox", 8080)
-	want := "http://agent-host.agent-sandbox.svc.cluster.local:8080"
+	u := FallbackURL("agent-host", "scooter", 8080)
+	want := "http://agent-host.scooter.svc.cluster.local:8080"
 	if u.String() != want {
 		t.Errorf("FallbackURL = %q, want %q", u.String(), want)
 	}

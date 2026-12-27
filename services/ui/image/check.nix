@@ -45,12 +45,12 @@ pkgs.runCommand "ui-nginx-frame-ancestors"
   fail=0
 
   # Render as the container would, then point the writable paths at $TMPDIR.
-  serve() { # serve <name> <port> [SANDBOX_DOMAIN] [CONTRIB_MANIFEST_FILE] [UPLOAD_MAX_BODY]
+  serve() { # serve <name> <port> [WORKSPACE_DOMAIN] [CONTRIB_MANIFEST_FILE] [UPLOAD_MAX_BODY]
     local dir=$TMPDIR/$1
     mkdir -p $dir
     env -i PATH="$PATH" AGENT_HOST_URL="''${AGENT_HOST_URL:-http://127.0.0.1:1}" BROKER_URL=http://127.0.0.1:1 \
       ''${SHUTDOWN_TIMEOUT:+SHUTDOWN_TIMEOUT=$SHUTDOWN_TIMEOUT} \
-      ''${3:+SANDBOX_DOMAIN=$3} ''${4:+CONTRIB_MANIFEST_FILE=$4} ''${5:+UPLOAD_MAX_BODY=$5} \
+      ''${3:+WORKSPACE_DOMAIN=$3} ''${4:+CONTRIB_MANIFEST_FILE=$4} ''${5:+UPLOAD_MAX_BODY=$5} \
       ${conf.render} $dir/rendered.conf
     sed -e "s|pid /var/run/nginx.pid;|pid $dir/nginx.pid;|" \
         -e "s|listen 8080;|listen 127.0.0.1:$2;|" \

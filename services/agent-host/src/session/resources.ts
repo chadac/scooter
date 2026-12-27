@@ -51,7 +51,7 @@ export function validateResources(r: SandboxResources): SandboxResources {
 
 /** k8s extended-resource name for a whole GPU (scooter.sandboxGpuResource); a GPU request must
  *  equal its limit, so one friendly `gpu` count renders on both sides. */
-export const GPU_RESOURCE = process.env.SANDBOX_GPU_RESOURCE || "nvidia.com/gpu";
+export const GPU_RESOURCE = process.env.WORKSPACE_GPU_RESOURCE || "nvidia.com/gpu";
 
 /** A k8s container `resources` block: arbitrary quantity strings per side, including extended
  *  resources like nvidia.com/gpu. */
@@ -112,7 +112,7 @@ export function unrenderResources(block: RenderedResources | undefined): Sandbox
   return out;
 }
 
-/** A named size preset from the deployment's catalog (SANDBOX_SIZES_JSON). */
+/** A named size preset from the deployment's catalog (WORKSPACE_SIZES_JSON). */
 export interface SandboxSizePreset {
   cpu: string;
   memory: string;

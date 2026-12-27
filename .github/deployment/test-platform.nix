@@ -58,10 +58,10 @@ prefix:
       enable = true;
       clusters.e2e = {
         auth.inCluster = { };
-        defaultNamespace = "agent-sandbox";
+        defaultNamespace = "scooter";
         impersonate = {
           user = "scooter-k8s";
-          namespaceRoles.agent-sandbox = [ "edit" ];
+          namespaceRoles.scooter = [ "edit" ];
         };
       };
     };

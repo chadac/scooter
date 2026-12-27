@@ -29,4 +29,4 @@ def test_agent_host_url_still_reads_its_env_var(monkeypatch):
 def test_the_brokers_own_settings_are_untouched():
     s = BrokerSettings()
     assert s.token_audience == "agent-broker"
-    assert s.sandbox_namespace == "agent-sandbox"
+    assert s.workspace_namespace == "scooter"

@@ -4,7 +4,7 @@
  * scooter-apply-module decides success from a failed-unit diff rather than the switch's
  * exit code, so a switch that aborts before touching any unit reports success having done
  * nothing; every assertion here is therefore on the observed effect (the marker changed),
- * never on the exit code or a log string. When SANDBOX_RUNTIME_CLASS names a
+ * never on the exit code or a log string. When WORKSPACE_RUNTIME_CLASS names a
  * cgroup-delegating runtime the pod runs unprivileged with CAP_SYS_ADMIN, the shape
  * k8sProvisioner.ts uses, and the first test asserts the cgroup isolation holds before any
  * switch runs.
@@ -15,13 +15,13 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-rebuild-twice";
+const NS = "scooter-rebuild-twice";
 const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 const POD = "rebuild-twice";
 const SELECTOR = "app=rebuild-twice";
 const UPPER = "/nix/.scooter-rw";
 /** Cgroup-delegating runtime class for the pod; unset on CI, which has no crun RuntimeClass and a disposable node. */
-const RUNTIME_CLASS = process.env.SANDBOX_RUNTIME_CLASS;
+const RUNTIME_CLASS = process.env.WORKSPACE_RUNTIME_CLASS;
 /** Cgroup isolation is required whenever a runtime class is set. */
 const REQUIRE_ISOLATION = RUNTIME_CLASS !== undefined;
 

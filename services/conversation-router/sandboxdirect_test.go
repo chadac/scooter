@@ -379,7 +379,7 @@ func TestDirectDisabled(t *testing.T) {
 	ah := newFakeAgentHost(t, func(*http.Request) (int, directTarget) { return 200, directTarget{} })
 	rec := sandboxGet(t, directHandler(t, ah, nil), "GET", "/marimo/", nil)
 	if rec.Header().Get("X-Served-By") != "agent-host" || ah.lookups.Load() != 0 {
-		t.Errorf("SANDBOX_DIRECT=0 still looked up (%d) or did not use the agent-host", ah.lookups.Load())
+		t.Errorf("WORKSPACE_DIRECT=0 still looked up (%d) or did not use the agent-host", ah.lookups.Load())
 	}
 }
 

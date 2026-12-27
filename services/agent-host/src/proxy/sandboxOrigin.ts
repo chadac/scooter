@@ -18,9 +18,9 @@ export interface SandboxOrigins {
   scheme: string;
 }
 
-/** SANDBOX_DOMAIN plus PUBLIC_URL's scheme, or undefined when sandbox origins are off. */
+/** WORKSPACE_DOMAIN plus PUBLIC_URL's scheme, or undefined when sandbox origins are off. */
 export function sandboxOriginsFromEnv(env: NodeJS.ProcessEnv = process.env): SandboxOrigins | undefined {
-  const domain = (env.SANDBOX_DOMAIN || "").trim().replace(/\.$/, "").toLowerCase();
+  const domain = (env.WORKSPACE_DOMAIN || "").trim().replace(/\.$/, "").toLowerCase();
   if (!domain) return undefined;
   let scheme = "https";
   try {

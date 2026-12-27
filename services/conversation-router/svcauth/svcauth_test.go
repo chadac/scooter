@@ -16,10 +16,10 @@ import (
 )
 
 const (
-	ns          = "agent-sandbox"
-	webhooks    = "system:serviceaccount:agent-sandbox:agent-webhooks"
-	broker      = "system:serviceaccount:agent-sandbox:agent-broker"
-	sandboxUser = "system:serviceaccount:agent-sandbox:sandbox-abc123"
+	ns          = "scooter"
+	webhooks    = "system:serviceaccount:scooter:agent-webhooks"
+	broker      = "system:serviceaccount:scooter:agent-broker"
+	sandboxUser = "system:serviceaccount:scooter:sandbox-abc123"
 )
 
 // fakeReview knows token -> username; "boom" errors; anything else is rejected.

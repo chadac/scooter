@@ -174,10 +174,10 @@ export interface K8sProvisionerOptions {
    *  (2) and memory (4Gi) for Guaranteed QoS, so a runaway sandbox is hard-capped rather than
    *  starving its neighbours. */
   sandboxResources?: RenderedResources;
-  /** The deployment's named size catalog as JSON (SANDBOX_SIZES_JSON), name -> {cpu, memory, gpu?,
+  /** The deployment's named size catalog as JSON (WORKSPACE_SIZES_JSON), name -> {cpu, memory, gpu?,
    *  hint?}; empty means no presets. */
   sizePresetsJson?: string;
-  /** Which preset is the default (SANDBOX_DEFAULT_SIZE_NAME), shown in the UI; the rendered default
+  /** Which preset is the default (WORKSPACE_DEFAULT_SIZE_NAME), shown in the UI; the rendered default
    *  itself arrives as sandboxResources. */
   defaultSizeName?: string;
   /** Broker token audience (projected SA token). */
@@ -185,14 +185,14 @@ export interface K8sProvisionerOptions {
   /** Run the sandbox container as a systemd-PID-1 NixOS dev environment (tmpfs on /run and /tmp);
    *  set when sandboxImage is the agent-workspace-os image. */
   systemdImage?: boolean;
-  /** imagePullPolicy for the sandbox pod (SANDBOX_PULL_POLICY); default "Always", with
+  /** imagePullPolicy for the sandbox pod (WORKSPACE_PULL_POLICY); default "Always", with
    *  "IfNotPresent"/"Never" for a side-loaded local cluster. */
   sandboxPullPolicy?: "Always" | "IfNotPresent" | "Never";
   /** A deployment's `.scooter` ConfigMap (its own injected Nix tools), mounted at
    *  /etc/scooter/deployment. */
   scooterConfigMap?: string;
   /** Name of the ConfigMap holding a consumer Sandbox-manifest overlay
-   *  (SANDBOX_MANIFEST_OVERLAY_CONFIGMAP), read at every create so an edit lands on the next
+   *  (WORKSPACE_MANIFEST_OVERLAY_CONFIGMAP), read at every create so an edit lands on the next
    *  conversation; undefined = no overlay. */
   manifestOverlayConfigMap?: string;
   /** A deployment's config-files ConfigMap (filename -> contents), mounted as a flat dir at
@@ -213,7 +213,7 @@ export interface K8sProvisionerOptions {
    *  systemd PID 1 a writable cgroup subtree without `privileged`; unset means the cluster default,
    *  and it is ignored for the generic image. */
   sandboxRuntimeClass?: string;
-  /** Sandbox PVCs keyed by claim name (SANDBOX_VOLUME_CLAIMS), each replacing the built-in claim. */
+  /** Sandbox PVCs keyed by claim name (WORKSPACE_VOLUME_CLAIMS), each replacing the built-in claim. */
   volumeClaims?: VolumeClaims;
   /** Backoff before each image-reconcile retry (default 3s, 6s). */
   reconcileRetryDelaysMs?: number[];
@@ -230,7 +230,7 @@ export interface K8sProvisionerOptions {
   /** Run the systemd sandbox in its own user namespace (hostUsers: false) with an unmasked /proc, so
    *  its root and SYS_ADMIN map to an unprivileged host uid and Nix's build sandbox can run. */
   sandboxUserNamespace?: boolean;
-  /** When a running pod adopts a changed template (SANDBOX_UPDATE_POLICY): "deferred" (default)
+  /** When a running pod adopts a changed template (WORKSPACE_UPDATE_POLICY): "deferred" (default)
    *  patches the CR and leaves the pod until it next stops; "immediate" replaces it on resume. */
   updatePolicy?: "deferred" | "immediate";
   kubeConfig?: KubeConfig;
@@ -1002,16 +1002,16 @@ export interface VolumeClaim {
 }
 export type VolumeClaims = Record<string, VolumeClaim>;
 
-/** Parse SANDBOX_VOLUME_CLAIMS; unset is no override, and a malformed value throws so a
+/** Parse WORKSPACE_VOLUME_CLAIMS; unset is no override, and a malformed value throws so a
  *  bad deploy fails at startup rather than creating wrong claims. */
 export function parseVolumeClaims(raw: string | undefined): VolumeClaims | undefined {
   if (!raw) return undefined;
   const parsed: unknown = JSON.parse(raw);
   const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-  if (!isObj(parsed)) throw new Error("SANDBOX_VOLUME_CLAIMS must be a JSON object keyed by claim name");
+  if (!isObj(parsed)) throw new Error("WORKSPACE_VOLUME_CLAIMS must be a JSON object keyed by claim name");
   for (const [name, c] of Object.entries(parsed)) {
     if (!isObj(c) || !isObj(c.spec) || (c.metadata !== undefined && !isObj(c.metadata))) {
-      throw new Error(`SANDBOX_VOLUME_CLAIMS.${name} must be { metadata?, spec } objects`);
+      throw new Error(`WORKSPACE_VOLUME_CLAIMS.${name} must be { metadata?, spec } objects`);
     }
   }
   return parsed as VolumeClaims;

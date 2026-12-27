@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	gwNS       = "agent-sandbox"
+	gwNS       = "scooter"
 	gwBroker   = "system:serviceaccount:" + gwNS + ":agent-broker"
 	gwWebhooks = "system:serviceaccount:" + gwNS + ":agent-webhooks"
 )
@@ -542,7 +542,7 @@ func TestBuildGatewaysPicksProofPerListener(t *testing.T) {
 			t.Setenv("AUTH_MODE", c.mode)
 			t.Setenv("AUTH_ALB_REGION", "us-east-1")
 			t.Setenv("AUTH_SESSION_CHECK_URL", c.check)
-			t.Setenv("AUTH_SANDBOX_SESSION_CHECK_URL", c.sandboxCheck)
+			t.Setenv("AUTH_WORKSPACE_SESSION_CHECK_URL", c.sandboxCheck)
 			main, sandbox := buildGateways(cfg, log)
 			if (main.session != nil) != c.mainSession || (sandbox.session != nil) != c.sandboxSession {
 				t.Fatalf("main session %v, sandbox session %v", main.session != nil, sandbox.session != nil)

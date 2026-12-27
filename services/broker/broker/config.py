@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import os
+from collections.abc import MutableMapping
 from typing import TYPE_CHECKING
 
 from pydantic_settings import BaseSettings
@@ -17,7 +20,7 @@ class BrokerSettings(ScooterBaseSettings):
     token_audience: str = "agent-broker"
     # Seconds one TokenReview may take before the caller gets a 502.
     token_review_timeout_s: float = 5.0
-    sandbox_namespace: str = "agent-sandbox"
+    workspace_namespace: str = "scooter"
 
     # SA usernames admitted as non-sandbox callers acting for a user (CSV of
     # system:serviceaccount:{ns}:{name}), which sets Identity.is_approver.
@@ -96,7 +99,7 @@ class BrokerSettings(ScooterBaseSettings):
     # --- Sandbox-adjacent settings --------------------------------------------
     # A mounted directory of `.nix` files served unauthenticated as the deployment's
     # default modules at GET /modules/default.tar.gz; empty serves an empty tarball.
-    sandbox_default_modules_dir: str = ""
+    workspace_default_modules_dir: str = ""
 
     # --- The forge egress proxy (broker/forge/) --------------------------------
     # Sandboxes reach git/gh/glab hosts through this CONNECT proxy, which injects the provider credential.
@@ -118,6 +121,27 @@ class BrokerSettings(ScooterBaseSettings):
             db_sslmode=self.broker_db_sslmode,
         )
 
+
+# TODO(remove next release): pre-rename env var names, old -> new.
+_RENAMED_ENV = {
+    "SANDBOX_NAMESPACE": "WORKSPACE_NAMESPACE",
+    "SANDBOX_DEFAULT_MODULES_DIR": "WORKSPACE_DEFAULT_MODULES_DIR",
+}
+
+
+def adopt_legacy_env(environ: MutableMapping[str, str]) -> list[str]:
+    """Copy each set old env var to its unset new name; return the old names used."""
+    used = [old for old, new in _RENAMED_ENV.items() if old in environ and new not in environ]
+    for old in used:
+        environ[_RENAMED_ENV[old]] = environ[old]
+    if used:
+        logging.getLogger(__name__).warning(
+            "env vars set under their old SANDBOX_* names, which stop working next release: %s",
+            ", ".join(f"{o} -> {_RENAMED_ENV[o]}" for o in used))
+    return used
+
+
+adopt_legacy_env(os.environ)
 
 # The process-wide settings snapshot, which `refresh_settings()` updates in place.
 settings = BrokerSettings()

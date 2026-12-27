@@ -6,7 +6,7 @@ in
 {
   scooter.packages.scooter-ui = lib.mkDefault (buildPkgs.callPackage ./. { });
 
-  scooter.images.agent-sandbox-ui = {
+  scooter.images.agent-ui = {
     package = lib.mkDefault (import ./image.nix {
       pkgs = buildPkgs;
       inherit (cfg) n2c;

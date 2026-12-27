@@ -21,7 +21,7 @@ in
   options.scooter = {
     namespace = mkOption {
       type = types.str;
-      default = "agent-sandbox";
+      default = "scooter";
       description = "Namespace for the platform + sandboxes.";
     };
 

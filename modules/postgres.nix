@@ -519,7 +519,7 @@ in
             name = initJobName;
             namespace = ns;
             labels = initJobLabels;
-            annotations."agent-sandbox/provisions" = lib.concatStringsSep "," secretNames;
+            annotations."scooter.io/provisions" = lib.concatStringsSep "," secretNames;
           };
           spec = initJobSpec;
         };

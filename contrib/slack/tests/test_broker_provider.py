@@ -11,7 +11,7 @@ from scooter_contrib_slack.broker_provider import slack
 
 
 def _identity() -> Identity:
-    return Identity("conv1", "agent-sandbox", "system:serviceaccount:agent-sandbox:sandbox-conv1")
+    return Identity("conv1", "scooter", "system:serviceaccount:scooter:sandbox-conv1")
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +59,7 @@ def test_the_proxy_does_not_swallow_the_awaiting_input_route(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **kw: real(*a, transport=httpx.MockTransport(handler), **kw))
 
     async def approver() -> Identity:
-        return Identity("", "agent-sandbox", "system:serviceaccount:agent-sandbox:agent-host", is_approver=True)
+        return Identity("", "scooter", "system:serviceaccount:scooter:agent-host", is_approver=True)
 
     # Mounted in the provider's order, as the broker app does.
     provider = slack()

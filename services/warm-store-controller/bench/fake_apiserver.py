@@ -7,7 +7,7 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-NS = "agent-sandbox"
+NS = "scooter"
 TAG = "bench-tag"
 POOL_CLASS = "pool"
 SANDBOX = "conv-bench"

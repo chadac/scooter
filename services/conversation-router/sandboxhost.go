@@ -9,7 +9,7 @@
 // (sandboxdirect.go); otherwise, and for the loading page's poll, the agent-host serves it.
 //
 // Sandbox hosts are served by their own listener (newSandboxRouter, on
-// SANDBOX_LISTEN_ADDR), which is all the public wildcard Ingress reaches. It serves a
+// WORKSPACE_LISTEN_ADDR), which is all the public wildcard Ingress reaches. It serves a
 // conversation's web services and nothing else: an unknown host, a bad label or a
 // path with no service is a 404, and no router endpoint is behind it. The main
 // listener in turn refuses every sandbox-domain host.

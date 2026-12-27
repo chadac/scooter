@@ -276,7 +276,7 @@ in
                 env = [
                   { name = "PORT"; value = "8080"; }
                   { name = "TOKEN_AUDIENCE"; value = "agent-broker"; }
-                  { name = "SANDBOX_NAMESPACE"; value = cfg.namespace; }
+                  { name = "WORKSPACE_NAMESPACE"; value = cfg.namespace; }
                   { name = "TEST_PROVIDER_ENABLED"; value = lib.boolToString bcfg.testProvider; }
                   # Where the broker POSTs auto-linked PRs/issues and approval
                   # interrupts.

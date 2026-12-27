@@ -2,8 +2,29 @@
 
 from __future__ import annotations
 
+import logging
 import os
+from collections.abc import MutableMapping
 from dataclasses import dataclass
+
+
+# TODO(remove next release): pre-rename env var names, old -> new.
+_RENAMED_ENV = {
+    "REAP_ORPHANED_SANDBOXES": "REAP_ORPHANED_WORKSPACES",
+    "SANDBOX_RETENTION_SECONDS": "WORKSPACE_RETENTION_SECONDS",
+}
+
+
+def adopt_legacy_env(environ: MutableMapping[str, str]) -> list[str]:
+    """Copy each set old env var to its unset new name; return the old names used."""
+    used = [old for old, new in _RENAMED_ENV.items() if old in environ and new not in environ]
+    for old in used:
+        environ[_RENAMED_ENV[old]] = environ[old]
+    if used:
+        logging.getLogger(__name__).warning(
+            "env vars set under their old SANDBOX_* names, which stop working next release: %s",
+            ", ".join(f"{o} -> {_RENAMED_ENV[o]}" for o in used))
+    return used
 
 
 @dataclass
@@ -18,7 +39,7 @@ class Config:
     :param identity: this replica's lease holder identity, the downward-API pod name.
     """
 
-    namespace: str = "agent-sandbox"
+    namespace: str = "scooter"
     pod_cap: int = 100
     reconcile_interval: float = 5.0
     lease_seconds: int = 15
@@ -43,18 +64,19 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         """Build a Config from environment variables (the in-cluster path)."""
+        adopt_legacy_env(os.environ)
         return cls(
-            namespace=os.environ.get("NAMESPACE", "agent-sandbox"),
+            namespace=os.environ.get("NAMESPACE", "scooter"),
             pod_cap=int(os.environ.get("CONVERSATION_POD_CAP", "100")),
             reconcile_interval=float(os.environ.get("RECONCILE_INTERVAL_SECONDS", "5")),
             lease_seconds=int(os.environ.get("LEASE_DURATION_SECONDS", "15")),
             lease_name=os.environ.get("LEASE_NAME", "conversation-controller-leader"),
             identity
 =os.environ.get("POD_NAME") or os.environ.get("HOSTNAME", "unknown"),
-            reap_orphans=os.environ.get("REAP_ORPHANED_SANDBOXES", "1") != "0",
+            reap_orphans=os.environ.get("REAP_ORPHANED_WORKSPACES", "1") != "0",
             orphan_grace_seconds=float(os.environ.get("ORPHAN_GRACE_SECONDS", "600")),
             overlay_retention_seconds=float(os.environ.get("OVERLAY_RETENTION_SECONDS", str(7 * 86400))),
-            sandbox_retention_seconds=float(os.environ.get("SANDBOX_RETENTION_SECONDS", str(28 * 86400))),
+            sandbox_retention_seconds=float(os.environ.get("WORKSPACE_RETENTION_SECONDS", str(28 * 86400))),
             autoscale=os.environ.get("AUTOSCALE_AGENT_HOST", "1") != "0",
             min_replicas=int(os.environ.get("AGENT_HOST_MIN_REPLICAS", "2")),
             max_replicas=int(os.environ.get("AGENT_HOST_MAX_REPLICAS", "10")),

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const webhooksSA = "system:serviceaccount:agent-sandbox:agent-webhooks"
+const webhooksSA = "system:serviceaccount:scooter:agent-webhooks"
 
 func withBearer(token string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/conversations", nil)
@@ -68,7 +68,7 @@ func TestTrustedCallerRejectsEverythingElse(t *testing.T) {
 		t.Error("an unauthenticated token must not be trusted")
 	}
 	// A valid token for a different SA must not pass.
-	other := newTrustedCaller(reviewer("good", "system:serviceaccount:agent-sandbox:conv-abc"), allowed)
+	other := newTrustedCaller(reviewer("good", "system:serviceaccount:scooter:conv-abc"), allowed)
 	if other(context.Background(), withBearer("good")) {
 		t.Error("a valid token for a non-allowlisted SA must not be trusted")
 	}
@@ -96,9 +96,9 @@ func TestTrustedCallerDisabledWithoutAnAllowlist(t *testing.T) {
 
 func TestTrustedServiceAccountsParsesTheSharedEnvVar(t *testing.T) {
 	// The same variable the agent-host reads, so one setting configures both ends of the trust chain.
-	t.Setenv("WEBHOOKS_SERVICE_ACCOUNT", " "+webhooksSA+" ,system:serviceaccount:agent-sandbox:agent-scheduler,")
+	t.Setenv("WEBHOOKS_SERVICE_ACCOUNT", " "+webhooksSA+" ,system:serviceaccount:scooter:agent-scheduler,")
 	got := trustedServiceAccounts()
-	if len(got) != 2 || !got[webhooksSA] || !got["system:serviceaccount:agent-sandbox:agent-scheduler"] {
+	if len(got) != 2 || !got[webhooksSA] || !got["system:serviceaccount:scooter:agent-scheduler"] {
 		t.Fatalf("want both SAs parsed, got %+v", got)
 	}
 	t.Setenv("WEBHOOKS_SERVICE_ACCOUNT", "")

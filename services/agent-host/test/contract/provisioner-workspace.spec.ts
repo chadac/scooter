@@ -24,7 +24,7 @@ function fakeKc(opts: { pvc?: Obj | null; events?: Obj[] } = {}) {
   return { kc: { makeApiClient: () => api as never } as never, reads, patches };
 }
 
-const provisioner = (kc: never) => createK8sProvisioner({ namespace: "agent-sandbox", sandboxImage: "img", kubeConfig: kc });
+const provisioner = (kc: never) => createK8sProvisioner({ namespace: "scooter", sandboxImage: "img", kubeConfig: kc });
 
 const pvc = (requested: string, capacity?: string, conditions: Obj[] = []): Obj => ({
   spec: { resources: { requests: { storage: requested } } },
@@ -37,7 +37,7 @@ describe("k8sProvisioner workspace volume", () => {
   it("reads the claim agent-sandbox names after the Sandbox", async () => {
     const { kc, reads } = fakeKc({ pvc: pvc("10Gi", "10Gi") });
     expect(await provisioner(kc).getWorkspace("abc")).toEqual({ requested: "10Gi", capacity: "10Gi" });
-    expect(reads[0]).toEqual({ name: "workspace-conv-abc", namespace: "agent-sandbox" });
+    expect(reads[0]).toEqual({ name: "workspace-conv-abc", namespace: "scooter" });
   });
 
   it("is undefined without a claim", async () => {
@@ -63,7 +63,7 @@ describe("k8sProvisioner workspace volume", () => {
     expect(patches).toHaveLength(1);
     expect(patches[0]).toMatchObject({
       name: "workspace-conv-abc",
-      namespace: "agent-sandbox",
+      namespace: "scooter",
       body: { spec: { resources: { requests: { storage: "50Gi" } } } },
     });
   });

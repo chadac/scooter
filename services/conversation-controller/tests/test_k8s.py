@@ -16,7 +16,7 @@ from conversation_controller.loop import reconcile_once
 
 from .test_loop import FakeRows, RowStore
 
-NS = "agent-sandbox"
+NS = "scooter"
 
 # What a real cluster serves; a request to anything else is a 404.
 SERVED = {

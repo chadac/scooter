@@ -44,7 +44,7 @@
       evalPlatformWith = { system, buildSystem ? "x86_64-linux", modules }: kubenix.evalModules.${system} {
         module = { kubenix, ... }: {
           imports = [ platformModule { scooter.config.buildSystem = buildSystem; } ] ++ modules;
-          kubenix.project = "agent-sandbox";
+          kubenix.project = "scooter";
           kubernetes.version = "1.31";
         };
       };
@@ -637,7 +637,7 @@
               }).config.scooter.images.agent-host.package;
 
             # nix build .#ui-image -> UI (nginx + static build) OCI
-            ui-image = builtImages.agent-sandbox-ui.package;
+            ui-image = builtImages.agent-ui.package;
 
             # nix build .#contrib-ui-manifest -> the contribs' UI metadata as one manifest.
             contrib-ui-manifest = contribs.uiManifest;

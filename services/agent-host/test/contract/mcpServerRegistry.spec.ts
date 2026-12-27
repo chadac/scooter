@@ -20,7 +20,7 @@ import {
 } from "../../src/agent/mcpServerRegistry.js";
 import type { SandboxRef } from "../../src/types.js";
 
-const REF: SandboxRef = { name: "conv-1", namespace: "agent-sandbox" };
+const REF: SandboxRef = { name: "conv-1", namespace: "scooter" };
 
 const entry = (over: Partial<McpServerDescriptor> = {}) => ({
   name: "alpha",

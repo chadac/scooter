@@ -15,7 +15,7 @@ import {
 } from "../../src/proxy/webServiceRegistry.js";
 import type { SandboxRef } from "../../src/types.js";
 
-const REF: SandboxRef = { name: "conv-1", namespace: "agent-sandbox" };
+const REF: SandboxRef = { name: "conv-1", namespace: "scooter" };
 
 const MANIFEST = JSON.stringify({
   services: [

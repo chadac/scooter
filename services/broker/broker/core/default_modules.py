@@ -1,5 +1,5 @@
 """Deployment-default module serving: GET /modules/default.tar.gz returns a gzipped tar of
-the `.nix` files mounted at SANDBOX_DEFAULT_MODULES_DIR, which the sandbox pod
+the `.nix` files mounted at WORKSPACE_DEFAULT_MODULES_DIR, which the sandbox pod
 fetchTarballs and imports at re-converge.
 
 Unauthenticated because the pod fetches it at boot and module Nix is not a secret; an
@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 def _read_default_module_files() -> dict[str, str]:
-    """{filename: content} for each `.nix` file directly in SANDBOX_DEFAULT_MODULES_DIR, or {} when it is unset or missing."""
-    dir_path = settings.sandbox_default_modules_dir
+    """{filename: content} for each `.nix` file directly in WORKSPACE_DEFAULT_MODULES_DIR, or {} when it is unset or missing."""
+    dir_path = settings.workspace_default_modules_dir
     if not dir_path or not os.path.isdir(dir_path):
         return {}
     out: dict[str, str] = {}

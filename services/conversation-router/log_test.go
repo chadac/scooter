@@ -322,7 +322,7 @@ func TestDialFailureRetriesViaFallbackAtWarn(t *testing.T) {
 }
 
 func TestResolveTargetForReturnsConvID(t *testing.T) {
-	cfg := config{namespace: "agent-sandbox", upstreamPort: 8080, clusterIPService: "agent-host"}
+	cfg := config{namespace: "scooter", upstreamPort: 8080, clusterIPService: "agent-host"}
 	fallback := FallbackURL(cfg.clusterIPService, cfg.namespace, cfg.upstreamPort)
 	res := liveAssigner(newMemStore("conv-assigned"), pods("pod-a", "10.42.0.2"))
 

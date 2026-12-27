@@ -3,7 +3,7 @@
  *
  * This covers the OCI packaging and the k8s privileged boot the nixosTests cannot: the image
  * starts systemd PID 1 under containerd, exec works, and `systemctl is-system-running`
- * reports a healthy system. Gated on RUN_CLUSTER_TESTS=1; SANDBOX_OS_IMAGE selects the image.
+ * reports a healthy system. Gated on RUN_CLUSTER_TESTS=1; WORKSPACE_OS_IMAGE selects the image.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -11,8 +11,8 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-workspace-os:latest";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_OS_IMAGE ?? "agent-workspace-os:latest";
 const POD = "workspace-os-boot";
 const SELECTOR = "app=workspace-os-boot";
 

@@ -29,11 +29,11 @@ With that prefix, the UI and broker images in the rendered manifests change like
 
 ```text
 # default
-ghcr.io/chadac-me/scooter/agent-sandbox-ui:zvyycww2x1gj
+ghcr.io/chadac-me/scooter/agent-ui:zvyycww2x1gj
 ghcr.io/chadac-me/scooter/agent-broker:3mb12pgj38v5
 
 # with the prefix above
-123456789012.dkr.ecr.us-east-1.amazonaws.com/scooter/agent-sandbox-ui:zvyycww2x1gj
+123456789012.dkr.ecr.us-east-1.amazonaws.com/scooter/agent-ui:zvyycww2x1gj
 123456789012.dkr.ecr.us-east-1.amazonaws.com/scooter/agent-broker:3mb12pgj38v5
 ```
 
@@ -191,7 +191,7 @@ while read -r name attr; do
   nix run ".#$attr.copyTo" -- "docker://$registry/$name:$tag"
 done <<'EOF'
 agent-host agent-host-image
-agent-sandbox-ui ui-image
+agent-ui ui-image
 agent-broker broker-image
 agent-scheduler scheduler-image
 agent-webhooks webhooks-image
