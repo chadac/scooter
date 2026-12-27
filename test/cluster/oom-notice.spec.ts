@@ -160,7 +160,7 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
     await oomGroup(1);
     const r = await seen(client.execute({ ...sh(HOG), timeoutMs: 120_000 }));
     expect(r.text).toContain("OUT OF MEMORY");
-    expect(r.text).toContain("set_sandbox_resources");
+    expect(r.text).toContain("set_workspace_resources");
     await running();
   }, 240_000);
 });
