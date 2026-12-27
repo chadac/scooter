@@ -131,7 +131,7 @@ push_attrs=(
   ui-image
   broker-image
   webhooks-image
-  sandbox-os-image
+  workspace-os-image
   conversation-controller-image
   conversation-router-image
   db-migrator-image

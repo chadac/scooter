@@ -1,9 +1,14 @@
 # scooter.images.<name>: one ref per image, for every render.
-{ config, lib, ... }:
+{ config, options, lib, ... }:
 
 let
   inherit (lib) mkOption types literalExpression;
   cfg = config.scooter;
+
+  # TODO(remove next release): definitions under the old image name.
+  oldImageDefs = lib.concatMap
+    (d: lib.optional (builtins.isAttrs d.value && d.value ? agent-sandbox-os) d.value.agent-sandbox-os)
+    options.scooter.images.definitionsWithLocations;
 
   imageModule = { name, config, ... }: {
     options = {
@@ -67,7 +72,7 @@ in
     # submoduleWith, so an image can add its own options via imports.
     type = types.attrsOf (types.submoduleWith { modules = [ imageModule ]; });
     description = ''
-      Images by canonical name (agent-host, agent-sandbox-os, ...). Each carries
+      Images by canonical name (agent-host, agent-workspace-os, ...). Each carries
       a `ref` for manifests, a `package` for builds and a `path` for side-loads.
     '';
   };
@@ -83,4 +88,9 @@ in
     # dep, so reading a tag would realise every image.
     builtins.unsafeDiscardStringContext
       (builtins.substring 0 12 (builtins.baseNameOf img.outPath));
+
+  # TODO(remove next release): forwards scooter.images.agent-sandbox-os to its new name.
+  config.scooter.images.agent-workspace-os = lib.mkMerge oldImageDefs;
+  config.warnings = lib.optional (oldImageDefs != [ ])
+    "scooter.images.agent-sandbox-os is renamed to scooter.images.agent-workspace-os; the old name goes in the next release.";
 }

@@ -25,14 +25,14 @@ def env(**kv):
 
 def test_tag_derived_from_sandbox_image_ref():
     # SANDBOX_IMAGE carries a registry port and a git-sha tag.
-    with env(SANDBOX_IMAGE="localhost:5000/agent-sandbox-os:scooter-git-abc123", SANDBOX_IMAGE_TAG=None):
+    with env(SANDBOX_IMAGE="localhost:5000/agent-workspace-os:scooter-git-abc123", SANDBOX_IMAGE_TAG=None):
         cfg = Config.from_env()
     assert cfg.current_image_tag == "scooter-git-abc123"
-    assert cfg.warm_job_image == "localhost:5000/agent-sandbox-os:scooter-git-abc123"
+    assert cfg.warm_job_image == "localhost:5000/agent-workspace-os:scooter-git-abc123"
 
 
 def test_explicit_tag_override_wins():
-    with env(SANDBOX_IMAGE="localhost:5000/agent-sandbox-os:latest", SANDBOX_IMAGE_TAG="pinned"):
+    with env(SANDBOX_IMAGE="localhost:5000/agent-workspace-os:latest", SANDBOX_IMAGE_TAG="pinned"):
         cfg = Config.from_env()
     assert cfg.current_image_tag == "pinned"
 

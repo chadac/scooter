@@ -82,7 +82,7 @@ contrib/<name>/
   pyproject.toml            # optional: overrides the generated one (contrib/build.nix)
   contrib.nix               # the DECLARATION: `contribs.<name>` (see schema below)
   deployment.nix            # optional: a KUBENIX module -> renders manifests
-  workspace.nix             # optional: a NIXOS module  -> goes into the sandbox-os image
+  workspace.nix             # optional: a NIXOS module  -> goes into the workspace-os image
   stubs.nix, stubs.lock     # optional: tools shipped as nix-stubs shims (see "Tools that download on first use")
   module.nix                # optional: its own packages -> scooter.packages, for the platform eval
   permissions.nix           # optional: its `permissions` catalog and layers, imported by contrib.nix

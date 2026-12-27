@@ -97,7 +97,7 @@ function fakeCluster(init: ClusterState, opts: { failImagePatches?: number; fail
 const provisioner = (kc: never) =>
   createK8sProvisioner({
     namespace: "agent-manager",
-    sandboxImage: "sandbox-os:new",
+    sandboxImage: "workspace-os:new",
     kubeConfig: kc,
     podPollMs: 1,
     reconcileRetryDelaysMs: [1, 1],
@@ -118,31 +118,31 @@ describe("sameResources", () => {
 
 describe("k8sProvisioner.pendingRestart", () => {
   it("is undefined when the image is current and the pod runs the recorded size", async () => {
-    const { kc } = fakeCluster({ image: "sandbox-os:new", mode: "Running", resources: small, pod: { resources: small } });
+    const { kc } = fakeCluster({ image: "workspace-os:new", mode: "Running", resources: small, pod: { resources: small } });
     expect(await provisioner(kc).pendingRestart(ref)).toBeUndefined();
   });
 
   it("reports a stale image with both refs", async () => {
-    const { kc } = fakeCluster({ image: "sandbox-os:old", mode: "Running", resources: small, pod: { resources: small } });
-    expect(await provisioner(kc).pendingRestart(ref)).toEqual({ image: { from: "sandbox-os:old", to: "sandbox-os:new" } });
+    const { kc } = fakeCluster({ image: "workspace-os:old", mode: "Running", resources: small, pod: { resources: small } });
+    expect(await provisioner(kc).pendingRestart(ref)).toEqual({ image: { from: "workspace-os:old", to: "workspace-os:new" } });
   });
 
   it("reports a recorded size the running pod lacks", async () => {
-    const { kc } = fakeCluster({ image: "sandbox-os:new", mode: "Running", resources: big, pod: { resources: small } });
+    const { kc } = fakeCluster({ image: "workspace-os:new", mode: "Running", resources: big, pod: { resources: small } });
     expect(await provisioner(kc).pendingRestart(ref)).toEqual({ size: true });
   });
 
   it("does not report size for a suspended sandbox, which applies it on its next start anyway", async () => {
-    const { kc } = fakeCluster({ image: "sandbox-os:new", mode: "Suspended", resources: big });
+    const { kc } = fakeCluster({ image: "workspace-os:new", mode: "Suspended", resources: big });
     expect(await provisioner(kc).pendingRestart(ref)).toBeUndefined();
   });
 });
 
 describe("k8sProvisioner.restart", () => {
   it("cycles a running pod onto the current image and recorded size and waits for it", async () => {
-    const cluster = fakeCluster({ image: "sandbox-os:old", mode: "Running", resources: big, pod: { resources: small } });
+    const cluster = fakeCluster({ image: "workspace-os:old", mode: "Running", resources: big, pod: { resources: small } });
     const r = await provisioner(cluster.kc).restart(ref);
-    expect(r).toEqual({ fromImage: "sandbox-os:old", toImage: "sandbox-os:new", imageCurrent: true, sizeApplied: true, ready: true });
+    expect(r).toEqual({ fromImage: "workspace-os:old", toImage: "workspace-os:new", imageCurrent: true, sizeApplied: true, ready: true });
     // The CR never leaves Running.
     expect(cluster.modes).not.toContain("Suspended");
     expect(cluster.deletes()).toBe(1);
@@ -152,7 +152,7 @@ describe("k8sProvisioner.restart", () => {
   });
 
   it("restarts for a size-only change, which the image reconcile alone never cycles for", async () => {
-    const cluster = fakeCluster({ image: "sandbox-os:new", mode: "Running", resources: big, pod: { resources: small } });
+    const cluster = fakeCluster({ image: "workspace-os:new", mode: "Running", resources: big, pod: { resources: small } });
     const r = await provisioner(cluster.kc).restart(ref);
     expect(r.sizeApplied).toBe(true);
     expect(cluster.modes).toEqual(["Running"]);
@@ -163,9 +163,9 @@ describe("k8sProvisioner.restart", () => {
 
 describe("k8sProvisioner.restart — pod never Ready", () => {
   it("reports the pod's state and events", async () => {
-    const cluster = fakeCluster({ image: "sandbox-os:new", mode: "Running", pod: {} });
+    const cluster = fakeCluster({ image: "workspace-os:new", mode: "Running", pod: {} });
     cluster.stickNewPods();
-    const r = await createK8sProvisioner({ namespace: "agent-manager", sandboxImage: "sandbox-os:new", kubeConfig: cluster.kc, podPollMs: 1, podReadyTimeoutMs: 5 }).restart(ref);
+    const r = await createK8sProvisioner({ namespace: "agent-manager", sandboxImage: "workspace-os:new", kubeConfig: cluster.kc, podPollMs: 1, podReadyTimeoutMs: 5 }).restart(ref);
     expect(r.ready).toBe(false);
     expect(r.notReadyReason).toBe("pod Pending (ContainerCreating); FailedAttachVolume x4: attach timed out");
   });
@@ -173,23 +173,23 @@ describe("k8sProvisioner.restart — pod never Ready", () => {
 
 describe("k8sProvisioner — image reconcile retry", () => {
   it("retries a transient failure (an apiserver 429) and then adopts the image", async () => {
-    const cluster = fakeCluster({ image: "sandbox-os:old", mode: "Suspended" }, { failImagePatches: 2 });
+    const cluster = fakeCluster({ image: "workspace-os:old", mode: "Suspended" }, { failImagePatches: 2 });
     await provisioner(cluster.kc).resume(ref);
     expect(cluster.imagePatchAttempts()).toBe(3);
-    expect(cluster.state.image).toBe("sandbox-os:new");
+    expect(cluster.state.image).toBe("workspace-os:new");
     expect(cluster.state.mode).toBe("Running");
   });
 
   it("runs the sandbox as-is after the last try, and pendingRestart still reports the stale image", async () => {
-    const cluster = fakeCluster({ image: "sandbox-os:old", mode: "Suspended" }, { failImagePatches: 99 });
+    const cluster = fakeCluster({ image: "workspace-os:old", mode: "Suspended" }, { failImagePatches: 99 });
     await provisioner(cluster.kc).resume(ref);
     expect(cluster.imagePatchAttempts()).toBe(3);
     expect(cluster.state.mode).toBe("Running");
-    expect((await provisioner(cluster.kc).pendingRestart(ref))?.image).toEqual({ from: "sandbox-os:old", to: "sandbox-os:new" });
+    expect((await provisioner(cluster.kc).pendingRestart(ref))?.image).toEqual({ from: "workspace-os:old", to: "workspace-os:new" });
   });
 
   it("restart reports imageCurrent=false when every reconcile try fails", async () => {
-    const cluster = fakeCluster({ image: "sandbox-os:old", mode: "Running", pod: {} }, { failImagePatches: 99 });
+    const cluster = fakeCluster({ image: "workspace-os:old", mode: "Running", pod: {} }, { failImagePatches: 99 });
     const r = await provisioner(cluster.kc).restart(ref);
     expect(r.imageCurrent).toBe(false);
     expect(r.ready).toBe(true);

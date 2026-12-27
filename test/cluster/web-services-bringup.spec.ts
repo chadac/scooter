@@ -30,7 +30,7 @@ import type { SandboxRef, SessionId } from "../../services/agent-host/src/types.
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-sandbox-os:latest";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-workspace-os:latest";
 const SELF = "agent-host-test";
 type SandboxStatus = {
   status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> };

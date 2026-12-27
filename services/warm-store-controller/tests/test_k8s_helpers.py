@@ -6,26 +6,26 @@ from warm_store_controller.k8s import _tag_of, _tag_slug
 # --- _tag_of: agrees with the kubenix `lib.last (splitString ":" ...)` split ---
 
 def test_tag_of_simple():
-    assert _tag_of("agent-sandbox-os:latest") == "latest"
+    assert _tag_of("agent-workspace-os:latest") == "latest"
 
 
 def test_tag_of_registry_with_port():
     # A registry port is not a tag.
-    assert _tag_of("localhost:5000/agent-sandbox-os:scooter-git-abc123") == "scooter-git-abc123"
+    assert _tag_of("localhost:5000/agent-workspace-os:scooter-git-abc123") == "scooter-git-abc123"
 
 
 def test_tag_of_registry_port_no_tag():
     # An untagged ref yields "".
-    assert _tag_of("localhost:5000/agent-sandbox-os") == ""
+    assert _tag_of("localhost:5000/agent-workspace-os") == ""
 
 
 def test_tag_of_no_tag():
-    assert _tag_of("agent-sandbox-os") == ""
+    assert _tag_of("agent-workspace-os") == ""
 
 
 def test_tag_of_digest_stripped():
     # A digest is not a tag.
-    assert _tag_of("agent-sandbox-os:latest@sha256:deadbeef") == "latest"
+    assert _tag_of("agent-workspace-os:latest@sha256:deadbeef") == "latest"
 
 
 def test_tag_of_empty():
