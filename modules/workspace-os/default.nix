@@ -34,6 +34,9 @@
   systemd.tmpfiles.rules = [
     "d /workspace/.scooter/modules 0755 root root -"
     "L+ /etc/scooter/modules - - - - /workspace/.scooter/modules"
+    # TODO(remove next release): the old /etc/agent-sandbox mount paths.
+    "L /etc/agent-sandbox/config - - - - /etc/scooter/config"
+    "L /etc/agent-sandbox/scooter - - - - /etc/scooter/deployment"
   ];
 
   # --- systemd base ----------------------------------------------------------

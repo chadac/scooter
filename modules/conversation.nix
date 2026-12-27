@@ -70,7 +70,7 @@ let
             ] ++ cfg.workspace.pod.extraVolumeMounts
             ++ lib.optionals (cfg.deployTools.configFiles or { } != { }) [
               # Deployment config files as a flat read-only dir, so multi-line config survives the CRD controller.
-              { name = "deploy-config"; mountPath = "/etc/agent-sandbox/config"; readOnly = true; }
+              { name = "deploy-config"; mountPath = "/etc/scooter/config"; readOnly = true; }
             ];
             env = [
               { name = "BROKER_URL"; value = "http://agent-broker.${cfg.namespace}.svc.cluster.local:8080"; }

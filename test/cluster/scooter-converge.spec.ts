@@ -2,9 +2,9 @@
  * Tier-2 cluster: the deployment `.scooter` injection path end to end in the real OCI image.
  *
  * A deployment ships a `.scooter` ConfigMap (module.nix, flake.nix and a tool source) mounted at
- * /etc/agent-sandbox/scooter; the boot unit runs `scooter-apply-module --detach`, which builds
+ * /etc/scooter/deployment; the boot unit runs `scooter-apply-module --detach`, which builds
  * and switches to the base plus the mounted module in the background. The module declares the
- * tool as a `programs.injectedTools` stub resolving `path:/etc/agent-sandbox/scooter#<tool>`, so
+ * tool as a `programs.injectedTools` stub resolving `path:/etc/scooter/deployment#<tool>`, so
  * after the boot converge the tool is on PATH and builds on first call. The spec asserts both
  * that the tool lands on PATH and that the async status reaches a terminal state.
  */
@@ -19,7 +19,7 @@ const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 const POD = "converge-boot";
 const SELECTOR = "app=converge-boot";
 const UPPER = "/nix/.scooter-rw";
-const SCOOTER_MOUNT = "/etc/agent-sandbox/scooter";
+const SCOOTER_MOUNT = "/etc/scooter/deployment";
 const STATUS = "/run/scooter/env-switch/status";
 const TOOL = "review-app";
 

@@ -51,7 +51,7 @@ in
     };
     script = ''
       accts=$(tr '\0' '\n' < /proc/1/environ | sed -n 's/^AWS_ACCOUNTS_FILE=//p' | head -1)
-      accts="''${accts:-/etc/agent-sandbox/aws/accounts.json}"
+      accts="''${accts:-/etc/scooter/aws/accounts.json}"
       if [ -r "$accts" ]; then
         mkdir -p ${lib.escapeShellArg "${home}/.aws"}
         if ${scooter-aws-credentials}/bin/scooter-aws-credentials --render-config "$accts" > ${lib.escapeShellArg "${home}/.aws/config"} 2>/dev/null; then
