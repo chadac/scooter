@@ -1,7 +1,7 @@
 /**
  * The bridge rebuilds its agent session when the sandbox's MCP server set changes and
  * leaves it alone when it does not. Port auto-assignment in
- * modules/sandbox-os/mcp-servers.nix can hand a port to a different server on a
+ * modules/workspace-os/mcp-servers.nix can hand a port to a different server on a
  * `scooter-rebuild`, so the set is re-resolved per run and compared by fingerprint.
  */
 

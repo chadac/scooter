@@ -26,7 +26,7 @@ mount whatever registered factories they find, alongside the in-tree built-ins. 
 integration is a self-contained package under `contrib/<name>/` — a broker provider, a
 webhooks handler, or both — that plugs in without editing any service's core. See
 `contrib/README.md` for the layout — one file per half: `contrib.nix` (what it is),
-`deployment.nix` (its kubenix options), `sandbox.nix` (its half of the agent image).
+`deployment.nix` (its kubenix options), `workspace.nix` (its half of the agent image).
 The direction of travel is
 entry-point-first: every integration eventually ships as a contrib package, with the in-tree
 scan retained only for development.
@@ -38,11 +38,11 @@ are proxied out through the platform with per-conversation URLs, and survive sus
 enabled services restart when the workspace wakes.
 
 By default they're served under `https://<host>/c/<conversation-id>/<service>/`, on the
-same origin as the Scooter UI. Setting `scooter.ingress.sandboxDomain` gives each
-conversation its own origin instead, `https://<label>.<sandboxDomain>/<service>/` (the
+same origin as the Scooter UI. Setting `scooter.ingress.workspaceDomain` gives each
+conversation its own origin instead, `https://<label>.<workspaceDomain>/<service>/` (the
 label is the first 8 characters of the conversation id), so a page a workspace serves can't
 script the Scooter UI or another conversation's services. That needs a wildcard DNS record
-and certificate for `*.<sandboxDomain>`, authenticated by the ingress like the main host.
+and certificate for `*.<workspaceDomain>`, authenticated by the ingress like the main host.
 Workspaces created before the setting changes keep their old URLs until they're recreated.
 
 ## MCP servers from Settings

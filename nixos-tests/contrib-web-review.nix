@@ -9,7 +9,7 @@
 let
   serve = "${pkgs.python3}/bin/python3 ${../contrib/web-review/example}/serve.py";
   common = {
-    imports = [ sandboxModule ../contrib/web-review/sandbox.nix ];
+    imports = [ sandboxModule ../contrib/web-review/workspace.nix ];
     boot.kernelParams = [ "CONVERSATION_ID=conv-review" ];
     # Headless screenshots need chromium, which this test doesn't exercise.
     webReview.chromium = null;

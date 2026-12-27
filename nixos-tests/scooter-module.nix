@@ -21,7 +21,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine = { config, pkgs, lib, ... }: {
     imports = [ sandboxModule ] ++ reconverge.contribSandbox.modules;
 
-    # The out-of-tree contrib wired as pkgs/sandbox-os wires one.
+    # The out-of-tree contrib wired as pkgs/workspace-os wires one.
     programs.scooterModule.contribSrcs = reconverge.contribSandbox.outOfTreeSrcs;
     programs.scooterModule.extraReconvergeModuleFiles = reconverge.contribSandbox.treeRelative;
 

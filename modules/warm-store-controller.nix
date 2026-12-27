@@ -243,7 +243,7 @@ in
                 env = [
                   { name = "NAMESPACE"; value = cfg.namespace; }
                   # The controller derives the pool version key from this ref, the same one the provisioner claims by.
-                  { name = "SANDBOX_IMAGE"; value = cfg.sandboxImage; }
+                  { name = "SANDBOX_IMAGE"; value = cfg.workspace.image; }
                   { name = "WARM_STORE_MIN_WARM"; value = toString wcfg.minWarm; }
                   { name = "WARM_STORE_MAX_WARM"; value = toString wcfg.maxWarm; }
                   { name = "WARM_STORE_MAX_WARM_JOBS"; value = toString wcfg.maxWarmJobs; }
@@ -260,10 +260,10 @@ in
                   { name = "WARM_STORE_GOLDEN_EXPR"; value = wcfg.goldenExpr; }
                 ]
                 # The warm Job's systemd pod needs the same runtimeClass as the per-conversation sandboxes.
-                ++ lib.optional (cfg.sandboxRuntimeClass != null)
-                  { name = "SANDBOX_RUNTIME_CLASS"; value = cfg.sandboxRuntimeClass; }
+                ++ lib.optional (cfg.workspace.runtimeClass != null)
+                  { name = "SANDBOX_RUNTIME_CLASS"; value = cfg.workspace.runtimeClass; }
                 # The warm Job boots the same image, so it gets the same user-namespace posture.
-                ++ lib.optional cfg.sandboxUserNamespace
+                ++ lib.optional cfg.workspace.userNamespace
                   { name = "SANDBOX_USER_NAMESPACE"; value = "1"; }
                 ++ [
                   { name = "RECONCILE_INTERVAL_SECONDS"; value = toString wcfg.reconcileInterval; }

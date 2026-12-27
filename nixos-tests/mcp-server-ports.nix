@@ -6,7 +6,7 @@
 
 let
   # The whole module dir, interpolated into the store, since web-services.nix imports its siblings.
-  moduleDir = ../modules/sandbox-os;
+  moduleDir = ../modules/workspace-os;
   mcpModule = "${moduleDir}/mcp-servers.nix";
   webModule = "${moduleDir}/web-services.nix";
 

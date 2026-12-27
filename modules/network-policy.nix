@@ -25,7 +25,7 @@ let
   anyPorts = map udp npcfg.udpPorts ++ map tcp npcfg.tcpPorts;
 
   # The router carries web services, never MCP, so it gets every port outside the MCP range.
-  mcpPorts = import ./sandbox-os/mcp-port-range.nix;
+  mcpPorts = import ./workspace-os/mcp-port-range.nix;
   tcpRange = port: endPort: { protocol = "TCP"; inherit port endPort; };
   notMcpPorts = [ (tcpRange 1 (mcpPorts.first - 1)) (tcpRange (mcpPorts.last + 1) 65535) ];
 
@@ -89,7 +89,7 @@ in
       '';
       description = "Extra NetworkPolicy egress rules for sandbox pods, e.g. an in-network Nix cache.";
     };
-    sandboxExtraIngress = mkOption {
+    workspaceExtraIngress = mkOption {
       type = types.listOf types.attrs;
       default = [ ];
       example = lib.literalExpression ''
@@ -141,7 +141,7 @@ in
         ingress = [
           { from = [{ podSelector.matchLabels.app = "agent-host"; }]; }
           { from = [{ podSelector.matchLabels.app = "conversation-router"; }]; ports = notMcpPorts; }
-        ] ++ npcfg.sandboxExtraIngress;
+        ] ++ npcfg.workspaceExtraIngress;
 
         egress =
           # Any destination: NodeLocal DNSCache's host-network IP matches no podSelector.

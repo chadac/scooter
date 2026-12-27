@@ -52,7 +52,7 @@ and a broker provider.
 | Agent tools | `mcp_tools.py` | Typed tools the agent calls, such as `acme_comment` | [Agent tools](tools.md) |
 | Skills | `skills/*.md` | Teach the agent how to use the integration | [Skills](skills.md) |
 | Webhook handler | `webhooks_handler.py` | Start or steer conversations from the provider's events | [Webhooks](webhooks.md) |
-| Workspace module | `sandbox.nix` | Packages and services inside the agent's workspace | [Workspace](sandbox.md) |
+| Workspace module | `workspace.nix` | Packages and services inside the agent's workspace | [Workspace](sandbox.md) |
 | UI metadata | in `contrib.nix` | Brand icon and tool cards in the chat UI | [UI](ui.md) |
 | Tests | `tests/` | Run in the package build, and in CI | [Testing and shipping](testing.md) |
 

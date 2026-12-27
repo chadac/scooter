@@ -49,7 +49,7 @@ flowchart LR
 | Component | What it does |
 |---|---|
 | **UI** | Serves the chat app. Its nginx proxies the API to the router and contribs' public paths to the broker. |
-| **conversation-router** | Sits in front of every agent-host. It looks up which host pod owns a conversation and proxies the request (HTTP, SSE or WebSocket) there. It also serves each conversation's web services on `*.sandboxDomain`. |
+| **conversation-router** | Sits in front of every agent-host. It looks up which host pod owns a conversation and proxies the request (HTTP, SSE or WebSocket) there. It also serves each conversation's web services on `*.workspaceDomain`. |
 | **conversation-controller** | Leader-elected. It assigns each conversation to an agent-host pod and reassigns conversations when a pod goes away, so any replica can pick up any conversation. It also scales the agent-host fleet to demand. |
 | **agent-host** | Runs one agent session per live conversation and bridges ACP to AG-UI for the browser. It provisions, suspends and resumes workspaces, and runs tool calls by exec'ing into them. |
 | **Workspace** | A `Sandbox` object from [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox), one per conversation, with its own ServiceAccount. An idle workspace is suspended and keeps its files and installed tools. |

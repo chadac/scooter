@@ -673,8 +673,8 @@ jobs:
           base: ${{ github.event.merge_group.base_sha }}
           filters: |
             image:
-              - 'pkgs/sandbox-os/**'
-              - 'modules/sandbox-os/**'
+              - 'pkgs/workspace-os/**'
+              - 'modules/workspace-os/**'
               - 'pkgs/broker-tools/**'
               - 'flake.nix'
               - 'test/cluster/sandbox-os.spec.ts'
@@ -845,7 +845,7 @@ jobs:
         if: failure() && github.event_name == 'merge_group'
         uses: ./.github/actions/cancel-run
 
-  # The image in a user-namespaced pod (`sandboxUserNamespace`): systemd boots with namespaced
+  # The image in a user-namespaced pod (`workspace.userNamespace`): systemd boots with namespaced
   # SYS_ADMIN, the overlay store mounts through idmapped volumes, and Nix builds run in Nix's own
   # build sandbox. Pinned to the production k3s line, since user namespaces need Kubernetes >= 1.33.
   cluster-userns:

@@ -13,7 +13,7 @@
 , skillDirs ? { }
   # name -> out-of-tree contrib src, copied to contrib-ext/<name>.
 , contribSrcs ? { }
-  # The image's stub sets (contrib/sandbox-modules.nix), listed in stub-sets.json.
+  # The image's stub sets (contrib/workspace-modules.nix), listed in stub-sets.json.
 , stubSets ? { }
   # The contribs' extra stubs.nix arguments, vendored with the base set's.
 , stubArgs ? { }
@@ -28,7 +28,7 @@ let
     root = repoRoot;
     fileset = lib.fileset.unions [
       (repoRoot + "/modules")
-      # The re-converge module list names contrib/<name>/sandbox.nix paths under this tree.
+      # The re-converge module list names contrib/<name>/workspace.nix paths under this tree.
       (repoRoot + "/contrib")
       (repoRoot + "/pkgs")
       (repoRoot + "/services")
@@ -90,6 +90,6 @@ let
     '') skillDirs)}  };
     }
   '';
-  modulesSrc = "${modulesTree}/modules/sandbox-os";
+  modulesSrc = "${modulesTree}/modules/workspace-os";
 in
 { inherit baseConfig modulesTree modulesSrc; }

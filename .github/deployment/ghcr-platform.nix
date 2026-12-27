@@ -5,7 +5,7 @@
   # The real agent: this is a production deploy.
   fakeAgent = false;
   # Confined sandboxes, as every production deploy must run them.
-  sandboxRuntimeClass = "crun";
+  workspace.runtimeClass = "crun";
   broker.enable = true;
   # No testWebhook -- /webhooks/test is e2e-only.
   webhooks.enable = true;

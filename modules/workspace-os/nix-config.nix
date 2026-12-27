@@ -27,7 +27,7 @@ in
       description = ''
         Probe at boot whether a build can mount its own /proc inside a nested user
         namespace (true in a user-namespaced pod with an unmasked /proc, i.e.
-        `scooter.sandboxUserNamespace`), and turn on Nix's build sandbox only if it
+        `scooter.workspace.userNamespace`), and turn on Nix's build sandbox only if it
         can. A pod that fails the probe keeps building unsandboxed.
       '';
     };
@@ -82,7 +82,7 @@ in
     systemd.globalEnvironment.UV_NIX_NIXPKGS = "nixpkgs";
 
     # Only reaches login shells; the non-login exec path inherits the container
-    # image's Env.PATH (pkgs/sandbox-os), which prepends the profile bin itself.
+    # image's Env.PATH (pkgs/workspace-os), which prepends the profile bin itself.
     environment.sessionVariables.PATH = lib.mkAfter [ "$HOME/.nix-profile/bin" ];
   };
 }

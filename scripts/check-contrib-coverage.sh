@@ -40,11 +40,11 @@ done
 # contrib directory is a half nothing imports.
 for f in contrib/*/*.nix; do
   case "${f##*/}" in
-    contrib.nix | deployment.nix | sandbox.nix | module.nix | stubs.nix) ;;
+    contrib.nix | deployment.nix | workspace.nix | module.nix | stubs.nix) ;;
     permissions.nix)
       grep -q "\./permissions\.nix" "${f%/*}/contrib.nix" \
         || note "$f exists but ${f%/*}/contrib.nix does not import ./permissions.nix" ;;
-    *) note "$f is not one of contrib.nix / deployment.nix / sandbox.nix / module.nix / stubs.nix / permissions.nix — no eval imports it (see contrib/README.md)" ;;
+    *) note "$f is not one of contrib.nix / deployment.nix / workspace.nix / module.nix / stubs.nix / permissions.nix — no eval imports it (see contrib/README.md)" ;;
   esac
 done
 
