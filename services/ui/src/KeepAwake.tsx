@@ -55,7 +55,7 @@ export function KeepAwakeRow({ choices, idleSuspendMs, until, saving, error, onH
           <span
             className="inline-flex items-center gap-1 rounded-sm bg-brand/10 px-1.5 py-0.5 font-medium text-brand"
             data-testid="keep-awake-until"
-            title="Idle suspend and retention leave this sandbox up until then. Stop, Restart and node maintenance still end it."
+            title="Idle suspend and retention leave this workspace up until then. Stop, Restart and node maintenance still end it."
           >
             <Coffee className="size-3.5" aria-hidden />
             Kept awake until {formatUntil(until)}
@@ -79,7 +79,7 @@ export function KeepAwakeRow({ choices, idleSuspendMs, until, saving, error, onH
             disabled={saving}
             onClick={() => onHold(h)}
             data-testid={`keep-awake-${h}`}
-            title={`Keep the sandbox up for ${h}h from now`}
+            title={`Keep the workspace up for ${h}h from now`}
           >
             {h}h
           </Button>
@@ -164,7 +164,7 @@ export function KeepAwakeSection() {
         <p className="text-sm text-muted-foreground">
           {off
             ? "Keep-awake is turned off on this deployment."
-            : `The Session tab's Keep awake buttons hold a sandbox up so it is not suspended while idle. Pick up to six durations, from 1 to ${settings.maxHours} hours.`}
+            : `The Session tab's Keep awake buttons hold a workspace up so it is not suspended while idle. Pick up to six durations, from 1 to ${settings.maxHours} hours.`}
         </p>
       </div>
       {!off && settings.configurable ? (

@@ -1492,8 +1492,8 @@ in
         default = [ 6 12 24 48 ];
         description = ''
           Hours offered by the Session tab's "Keep awake" buttons to users
-          who have not picked their own in Settings → Sandbox. A hold
-          spares the sandbox from idle suspend and retention until it ends.
+          who have not picked their own in Settings → Keep Awake. A hold
+          spares the workspace from idle suspend and retention until it ends.
           Entries above `maxHours` are dropped.
         '';
       };
@@ -1501,7 +1501,7 @@ in
         type = types.ints.unsigned;
         default = 48;
         description = ''
-          Longest keep-awake hold, in hours. A held sandbox keeps its full
+          Longest keep-awake hold, in hours. A held workspace keeps its full
           CPU and memory reserved, so this bounds what a forgotten hold
           costs. 0 turns holds off and hides the control.
         '';
