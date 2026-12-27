@@ -24,7 +24,7 @@ describe("pod readiness wait", () => {
       sleep: async () => {},
       deadlineMs: -1,
     }).catch((e: Error) => e);
-    expect(String(err)).toMatch(/no ready pod for sandbox agent-manager\/conv-nt4eo0/);
+    expect(String(err)).toMatch(/no ready pod for workspace agent-manager\/conv-nt4eo0/);
     expect(String(err)).toMatch(/call wait_for_workspace, then retry/);
     const w = podWaitStatus(REF);
     expect(w).toBeDefined();

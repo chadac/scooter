@@ -2,9 +2,9 @@
 {
   contribs.echo = {
     src = ./.;
-    # The fixture for the sandbox surface's disabled-contrib path.
+    # The fixture for the workspace surface's disabled-contrib path.
     workspace.module = ./workspace.nix;
-    # The fixture for skill DIRECTORIES: SKILL.md to the agent, the folder to the sandbox.
+    # The fixture for skill DIRECTORIES: SKILL.md to the agent, the folder to the workspace.
     skillDirs.echo-skill.path = ./skills/echo-skill;
     services.broker.enable = true;
     services.webhooks.enable = true;

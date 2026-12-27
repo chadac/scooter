@@ -1,7 +1,7 @@
 /**
- * The sandbox pod's cgroup-isolation posture. A privileged container runs in the host
- * cgroup namespace, where the sandbox's systemd PID 1 would drive the host cgroup tree,
- * so the systemd sandbox runs non-privileged under a cgroup-delegating runtimeClass
+ * The workspace pod's cgroup-isolation posture. A privileged container runs in the host
+ * cgroup namespace, where the workspace's systemd PID 1 would drive the host cgroup tree,
+ * so the systemd workspace runs non-privileged under a cgroup-delegating runtimeClass
  * with SYS_ADMIN, and the generic image stays plain with no runtimeClass or caps.
  */
 
@@ -33,11 +33,11 @@ const podSpec = (m: Manifest) => m.spec.podTemplate.spec;
 const ctxOf = (m: Manifest) => podSpec(m).containers[0].securityContext;
 
 describe("workspaceManifest cgroup isolation", () => {
-  it("does NOT run the systemd sandbox as privileged (privileged => host cgroup ns => node contention)", () => {
+  it("does NOT run the systemd workspace as privileged (privileged => host cgroup ns => node contention)", () => {
     expect(ctxOf(render(true))?.privileged).not.toBe(true);
   });
 
-  it("sets the configured sandbox runtimeClass on the systemd sandbox (cgroup-delegating runtime, e.g. crun)", () => {
+  it("sets the configured workspace runtimeClass on the systemd workspace (cgroup-delegating runtime, e.g. crun)", () => {
     const m = render(true, { workspaceRuntimeClass: "crun" });
     expect(podSpec(m).runtimeClassName).toBe("crun");
   });
@@ -46,7 +46,7 @@ describe("workspaceManifest cgroup isolation", () => {
     expect(podSpec(render(true)).runtimeClassName).toBeUndefined();
   });
 
-  it("grants SYS_ADMIN to the systemd sandbox (NixOS stage-2 specialfs mounts /proc,/dev,/run) — non-privileged", () => {
+  it("grants SYS_ADMIN to the systemd workspace (NixOS stage-2 specialfs mounts /proc,/dev,/run) — non-privileged", () => {
     // Stage-2's `specialfs` snippet mounts /proc, /dev and /run, which needs the mount capability.
     const ctx = ctxOf(render(true, { workspaceRuntimeClass: "crun" }));
     expect(ctx?.capabilities?.add ?? []).toContain("SYS_ADMIN");
@@ -62,7 +62,7 @@ describe("workspaceManifest cgroup isolation", () => {
 });
 
 describe("workspaceManifest user namespace (workspaceUserNamespace)", () => {
-  it("runs the systemd sandbox with hostUsers: false and an unmasked /proc, keeping SYS_ADMIN", () => {
+  it("runs the systemd workspace with hostUsers: false and an unmasked /proc, keeping SYS_ADMIN", () => {
     const m = render(true, { workspaceRuntimeClass: "crun", userNamespace: true });
     expect(podSpec(m).hostUsers).toBe(false);
     expect(ctxOf(m)?.procMount).toBe("Unmasked");

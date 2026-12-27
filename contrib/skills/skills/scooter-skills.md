@@ -17,7 +17,7 @@ No rebuild is needed: the skill is offered from your **next message**.
 
 In the owner's private, untainted conversation you can ask to add a source to
 the user's own Settings → Skills → Skill sources. It is theirs alone: its skills follow them
-into every sandbox of theirs, and nobody else gets them:
+into every workspace of theirs, and nobody else gets them:
 
 - `user_skill_sources_list` shows their personal sources and any change awaiting approval.
 - `user_skill_source_propose(kind, spec, skills, summary)` adds a `skills.sh` or `github`

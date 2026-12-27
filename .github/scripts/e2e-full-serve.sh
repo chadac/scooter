@@ -13,7 +13,7 @@ nix shell nixpkgs#kubectl -c kubectl -n scooter port-forward svc/ui 8899:8080 >/
 PF_PID=$!
 
 # Cluster sampler: every 15s, the node's Allocated-resources table and the pod
-# list, so a sandbox Pending on Insufficient cpu leaves a trace.
+# list, so a workspace Pending on Insufficient cpu leaves a trace.
 ( while true; do
     echo "== $(date -u +%H:%M:%S)"
     nix shell nixpkgs#kubectl -c bash -c '
@@ -42,7 +42,7 @@ nix shell nixpkgs#kubectl nixpkgs#python3 -c python3 test/e2e/support/rolloutHoo
 HOOK_PID=$!
 
 # Per-conversation service origins, when the deployed platform has them on: a
-# port-forward of the router's sandbox listener, behind workspaceEdge.mjs playing the
+# port-forward of the router's workspace listener, behind workspaceEdge.mjs playing the
 # wildcard Ingress (TLS, Host intact). The domain is read off the deployment, so a
 # platform without one (e.g. the base branch's control run) gets neither, and
 # playwright.config.ts only maps `*.<domain>` when E2E_SANDBOX_DOMAIN is set.
@@ -72,7 +72,7 @@ for _ in $(seq 1 60); do
 done
 curl -sf -o /dev/null http://127.0.0.1:8899/ || { echo "the UI never served:"; cat /tmp/pf.log; exit 1; }
 
-# The sandbox listener 404s a host with no conversation, so any answer means the
+# The workspace listener 404s a host with no conversation, so any answer means the
 # forward, the edge and the router are all up.
 if [ -n "${E2E_SANDBOX_DOMAIN:-}" ]; then
   for _ in $(seq 1 30); do

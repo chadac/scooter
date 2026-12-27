@@ -42,7 +42,7 @@ const sel = {
 };
 
 test.describe("agent asks the user a question", () => {
-  // On the full target a fresh conversation provisions a real sandbox before its first run event.
+  // On the full target a fresh conversation provisions a real workspace before its first run event.
   test.beforeEach(() => test.setTimeout(180_000));
 
   test.describe("with the ask-user card in the manifest", () => {

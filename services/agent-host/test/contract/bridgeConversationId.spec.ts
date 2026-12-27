@@ -1,7 +1,7 @@
 /**
  * The bridge mints its own `sess-` id, but everything it hands a provider about the
  * conversation must carry the real conversation id: the RunContext, the per-provider MCP
- * set (a BYO agent's scooter-env token is minted for it) and the sandbox MCP resolver.
+ * set (a BYO agent's scooter-env token is minted for it) and the workspace MCP resolver.
  * With the bridge's id instead, every scooter-env tool a remote agent called failed with
  * `no conversation sess-… for marimo`.
  */
@@ -58,7 +58,7 @@ describe("bridge — the conversation id it hands providers", () => {
     await bridge.stop();
   });
 
-  it("resolves the sandbox's MCP servers for the real conversation id", async () => {
+  it("resolves the workspace's MCP servers for the real conversation id", async () => {
     const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const resolvedFor: string[] = [];
     const bridge = createSessionBridge({

@@ -144,7 +144,7 @@ describe("the repetition budget", () => {
   });
 
   // Per-target keys: a repetition on the fast stack is a browser against fakes, a
-  // full one is a real sandbox pod, so neither number may leak into the other job.
+  // full one is a real workspace pod, so neither number may leak into the other job.
   it("keeps the two keys on their own targets", () => {
     const body = "flake-test: a test\nflake-repeat: 60\nflake-full-repeat: 14";
     expect(run(body).outputs.repeat).toBe("60");

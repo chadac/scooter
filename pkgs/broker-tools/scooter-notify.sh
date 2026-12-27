@@ -1,4 +1,4 @@
-# scooter-notify: let sandbox scripts wake the agent with an event.
+# scooter-notify: let workspace scripts wake the agent with an event.
 
 usage() {
   cat >&2 <<'USAGE'
@@ -40,7 +40,7 @@ url="${SCOOTER_SELF_URL:-$(pid1 SCOOTER_SELF_URL)}"
 token_path="${SCOOTER_SELF_TOKEN_PATH:-$(pid1 SCOOTER_SELF_TOKEN_PATH)}"
 conversation="${CONVERSATION_ID:-$(pid1 CONVERSATION_ID)}"
 if [ -z "$url" ] || [ -z "$conversation" ] || [ ! -r "$token_path" ]; then
-  echo "scooter-notify: this sandbox has no self-access (SCOOTER_SELF_URL, its token, CONVERSATION_ID)" >&2
+  echo "scooter-notify: this workspace has no self-access (SCOOTER_SELF_URL, its token, CONVERSATION_ID)" >&2
   exit 1
 fi
 

@@ -320,7 +320,7 @@ export function App() {
   );
 }
 
-/** Shows queued changes waiting on the sandbox to wake. */
+/** Shows queued changes waiting on the workspace to wake. */
 function SleepBar() {
   const { entries, stalled } = useOutbox();
   const n = entries.filter((e) => !e.error).length;

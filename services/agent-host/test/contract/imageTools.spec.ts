@@ -1,5 +1,5 @@
 /**
- * view_image: an agent must be able to SEE an image in its own sandbox. The fake client
+ * view_image: an agent must be able to SEE an image in its own workspace. The fake client
  * runs the real in-pod script on this host, so stat/base64 and the argv quoting are
  * exercised, and one case goes through a real McpServer to prove the image block
  * survives the MCP SDK.
@@ -51,7 +51,7 @@ function tmpImage(name: string, bytes: Buffer): string {
 }
 
 describe("view_image handler", () => {
-  it("returns the sandbox file as an image block, resolved for THIS conversation", async () => {
+  it("returns the workspace file as an image block, resolved for THIS conversation", async () => {
     // A quote, a space and `$(...)` in the name: the path must reach stat/base64 as one literal argument.
     const path = tmpImage("it's a $(id) shot.PNG", Buffer.from(PNG_B64, "base64"));
     const { client, reqs } = hostClient();
@@ -78,7 +78,7 @@ describe("view_image handler", () => {
     expect(res.isError).toBe(true);
   });
 
-  it("rejects a non-image path and an empty path without touching the sandbox", async () => {
+  it("rejects a non-image path and an empty path without touching the workspace", async () => {
     const { client, reqs } = hostClient();
     const { wiring } = wiringFor(client);
     expect((await handleViewImage(wiring, "c", { path: "/workspace/notes.md" })).isError).toBe(true);
@@ -96,7 +96,7 @@ describe("view_image handler", () => {
     expect(reqs[0].args.at(-1)).toBe("/workspace/shots/a.png");
   });
 
-  it("reports a sandbox that cannot be reached as a tool error, not a throw", async () => {
+  it("reports a workspace that cannot be reached as a tool error, not a throw", async () => {
     const wiring: ImageToolsWiring = { client: () => { throw new Error("no such conversation"); } };
     const res = await handleViewImage(wiring, "gone", { path: "/workspace/a.png" });
     expect(res.isError).toBe(true);

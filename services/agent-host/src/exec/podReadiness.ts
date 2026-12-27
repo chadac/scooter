@@ -1,5 +1,5 @@
 /**
- * Tracks, per sandbox, a readiness poll that is waiting on a pod that isn't Ready,
+ * Tracks, per workspace, a readiness poll that is waiting on a pod that isn't Ready,
  * so a command that times out before reaching the pod says it never started (rather
  * than "narrow your command"), and conversation_status doesn't report a bare "running".
  * Both also say why, from the pod's status and events (see podDiagnosis.ts).
@@ -55,7 +55,7 @@ function age(ms: number): string {
   return s >= 120 ? `${Math.round(s / 60)}m` : `${s}s`;
 }
 
-/** The wait as one line for an agent: "the sandbox pod has not been Ready for 40s". */
+/** The wait as one line for an agent: "the workspace pod has not been Ready for 40s". */
 export function formatPodWait(status: PodWaitStatus, now: number = Date.now()): string {
   const why = status.reason ? ` (${status.reason})` : "";
   return `the workspace pod has not been Ready for ${age(now - status.since)}${why}`;

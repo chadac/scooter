@@ -1,4 +1,4 @@
-# Base-config builder shipped into the sandbox image so the pod can rebuild its
+# Base-config builder shipped into the workspace image so the pod can rebuild its
 # own system toplevel at runtime from the base config plus a deployment's
 # module, then `switch-to-configuration` to it.
 #

@@ -66,7 +66,7 @@ def run(cfg: Config, stop: threading.Event) -> None:
                     try:
                         reap_workspaces(k8s, rows, cfg.workspace_retention_seconds, int(time.time() * 1000))
                     except Exception:  # noqa: BLE001
-                        logger.exception("sandbox-reaper pass failed", extra={**_C, "will_retry_next_tick": True})
+                        logger.exception("workspace-reaper pass failed", extra={**_C, "will_retry_next_tick": True})
                 # Guarded so a scale failure does not abort the tick.
                 if cfg.autoscale:
                     try:

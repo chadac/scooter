@@ -1,9 +1,9 @@
-/** Conversation hooks: sandbox scripts speaking Claude Code's hook protocol. */
+/** Conversation hooks: workspace scripts speaking Claude Code's hook protocol. */
 
 export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 
-/** In-process preconditions, so a rare hook costs no sandbox exec. */
+/** In-process preconditions, so a rare hook costs no workspace exec. */
 export const HOOK_CONDITIONS = ["untitled", "filed", "getting-started"] as const;
 export type HookCondition = (typeof HOOK_CONDITIONS)[number];
 
@@ -53,7 +53,7 @@ export interface HookOutcome {
   systemMessages: string[];
   /** A hook ended the turn outright (`continue: false`). */
   stop?: string;
-  /** Hooks not run because the sandbox pod wasn't Ready. */
+  /** Hooks not run because the workspace pod wasn't Ready. */
   skipped?: string[];
   runs: HookRunRecord[];
 }

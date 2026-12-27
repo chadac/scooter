@@ -1,7 +1,7 @@
 /**
  * Tier 2: the web-service reverse proxy against a real cluster pod.
  *
- * Provisions a sandbox, declares and starts a web service inside the pod, then drives the
+ * Provisions a workspace, declares and starts a web service inside the pod, then drives the
  * production proxy (createWebServiceProxy, WebServiceRegistry, resolvePodTarget) in-process on
  * a real http.Server and asserts it forwards HTTP and a WebSocket upgrade into the pod's
  * service. Gated on RUN_CLUSTER_TESTS=1; it reaches the pod IP directly, so the pod network

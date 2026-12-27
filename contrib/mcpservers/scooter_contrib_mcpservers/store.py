@@ -19,7 +19,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from scooter_broker_lib.store import StoreConfig, open_sessions
 
 KINDS = ("npm", "pypi", "nixpkgs")
-# The sandbox reserves 20 ports for them.
+# The workspace reserves 20 ports for them.
 MAX_SERVERS = 20
 MAX_ARGS = 32
 MAX_ARG_LEN = 500
@@ -105,7 +105,7 @@ def parse_args(raw: object) -> tuple[str, ...]:
 
 
 def command(kind: str, spec: str, args: tuple[str, ...] | list[str]) -> list[str]:
-    """The argv a sandbox runs; mirrors cmd_run in scooter-mcp-servers.sh."""
+    """The argv a workspace runs; mirrors cmd_run in scooter-mcp-servers.sh."""
     if kind == "npm":
         base = ["npx", "-y", spec]
     elif kind == "pypi":

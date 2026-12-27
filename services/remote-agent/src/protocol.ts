@@ -50,7 +50,7 @@ export interface AcpCancelPayload {
   sessionId: string;
 }
 
-// Channel B request payloads the container sends: its tool calls, run on the cloud sandbox.
+// Channel B request payloads the container sends: its tool calls, run on the cloud workspace.
 export interface ExecRunPayload {
   command: string;
   args?: string[];

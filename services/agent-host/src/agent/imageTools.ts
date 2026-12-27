@@ -1,11 +1,11 @@
 /**
- * view_image: returns an image file from the conversation's sandbox as MCP image content,
+ * view_image: returns an image file from the conversation's workspace as MCP image content,
  * so an agent can look at a screenshot it took.
  */
 
 import type { SandboxApiClient } from "../exec/workspaceExec.js";
 
-/** What buildServer needs to reach a conversation's sandbox. */
+/** What buildServer needs to reach a conversation's workspace. */
 export interface ImageToolsWiring {
   /** Resolve a conversation's exec client. */
   client: (conversationId: string) => SandboxApiClient | Promise<SandboxApiClient>;
@@ -40,7 +40,7 @@ export function imageMimeType(path: string): string | undefined {
 
 const err = (text: string): ImageToolResult => ({ content: [{ type: "text", text }], isError: true });
 
-/** Read a sandbox file as base64; size is checked in the pod. */
+/** Read a workspace file as base64; size is checked in the pod. */
 export async function readWorkspaceFileBase64(
   client: SandboxApiClient,
   path: string,
@@ -63,7 +63,7 @@ export async function readWorkspaceFileBase64(
   return { data };
 }
 
-/** Read `path` from the sandbox as base64, size-checked in the pod so an oversized file is never shipped. */
+/** Read `path` from the workspace as base64, size-checked in the pod so an oversized file is never shipped. */
 export async function handleViewImage(
   wiring: ImageToolsWiring,
   conversationId: string,
@@ -71,7 +71,7 @@ export async function handleViewImage(
 ): Promise<ImageToolResult> {
   const raw = (args?.path ?? "").trim();
   if (!raw) return err("view_image: path is required.");
-  // Relative paths resolve against the workspace, like the other sandbox tools.
+  // Relative paths resolve against the workspace, like the other workspace tools.
   const path = raw.startsWith("/") ? raw : `/workspace/${raw}`;
   const mimeType = imageMimeType(path);
   if (!mimeType) {

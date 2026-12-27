@@ -21,11 +21,11 @@ flowchart LR
         host2["agent-host 2"]
     end
 
-    subgraph sandboxes["sandbox per conversation"]
-        sb1["sandbox A"]
-        sb2["sandbox B"]
-        sb3["sandbox C"]
-        sb4["sandbox D"]
+    subgraph sandboxes["workspace per conversation"]
+        sb1["workspace A"]
+        sb2["workspace B"]
+        sb3["workspace C"]
+        sb4["workspace D"]
     end
 
     broker["broker"]

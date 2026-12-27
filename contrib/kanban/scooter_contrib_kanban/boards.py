@@ -717,7 +717,7 @@ class Boards:
         known: dict[str, Conversation] = {}
         for f in await filings.filed_in(owner, folders):
             conv = f.conversation
-            # No sandbox recorded yet, so only the agent-host knows its key.
+            # No workspace recorded yet, so only the agent-host knows its key.
             if not conv.key:
                 conv = await self._conversation(conv.id) or conv
             placements[conv.id] = f.folder

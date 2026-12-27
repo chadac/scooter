@@ -473,7 +473,7 @@ def _handshake(server_ctx: ssl.SSLContext, cadata: str, host: str) -> None:
 def test_each_host_is_signed_by_the_ca_that_covers_it():
     old, new = generate_ca(["github.com"]), generate_ca(["gitlab.com"])
     issuer = LeafIssuer(old, new)
-    # A sandbox that booted before gitlab.com was added still verifies github.com.
+    # A workspace that booted before gitlab.com was added still verifies github.com.
     _handshake(issuer.context_for("github.com"), old.cert_pem.decode(), "github.com")
     _handshake(issuer.context_for("api.github.com"), old.cert_pem.decode(), "api.github.com")
     _handshake(issuer.context_for("gitlab.com"), new.cert_pem.decode(), "gitlab.com")

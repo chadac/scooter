@@ -1,6 +1,6 @@
 /**
- * Tier 1 contract test for the claude-code provider's sandbox MCP tools: they must
- * exec via the ExecBackend into the sandbox pod, tested against a fake ExecBackend
+ * Tier 1 contract test for the claude-code provider's workspace MCP tools: they must
+ * exec via the ExecBackend into the workspace pod, tested against a fake ExecBackend
  * with no SDK runtime.
  */
 
@@ -61,8 +61,8 @@ function fakeExec(opts?: {
   return { exec, spawns, writes, files };
 }
 
-describe("sandbox MCP tool handlers", () => {
-  it("bash execs the command in the sandbox under /workspace and returns stdout", async () => {
+describe("workspace MCP tool handlers", () => {
+  it("bash execs the command in the workspace under /workspace and returns stdout", async () => {
     const { exec, spawns } = fakeExec({ output: "hi\n" });
     const h = workspaceToolHandlers(exec);
     const res = await h.bash({ command: "echo hi" });
@@ -110,7 +110,7 @@ describe("sandbox MCP tool handlers", () => {
     expect(spawns[1].cwd).toBe("/workspace");
   });
 
-  it("read returns the sandbox file contents", async () => {
+  it("read returns the workspace file contents", async () => {
     const { exec } = fakeExec({ files: { "/workspace/a.txt": "content" } });
     const res = await workspaceToolHandlers(exec).read({ path: "/workspace/a.txt" });
     expect(res.content[0].text).toBe("content");
@@ -122,14 +122,14 @@ describe("sandbox MCP tool handlers", () => {
     expect(res.isError).toBe(true);
   });
 
-  it("write creates the sandbox file", async () => {
+  it("write creates the workspace file", async () => {
     const { exec, files } = fakeExec();
     const res = await workspaceToolHandlers(exec).write({ path: "/workspace/new.txt", content: "x" });
     expect(res.isError).toBeUndefined();
     expect(files["/workspace/new.txt"]).toBe("x");
   });
 
-  it("edit replaces a unique string in the sandbox file", async () => {
+  it("edit replaces a unique string in the workspace file", async () => {
     const { exec, files } = fakeExec({ files: { "/etc/scooter/modules/m.nix": "a OLD b" } });
     const res = await workspaceToolHandlers(exec).edit({ path: "/etc/scooter/modules/m.nix", old_string: "OLD", new_string: "NEW" });
     expect(res.isError).toBeUndefined();
@@ -150,7 +150,7 @@ describe("sandbox MCP tool handlers", () => {
     expect(res.content[0].text).toContain("not found");
   });
 
-  it("exposes the built-in→sandbox alias map + the disabled built-ins list", () => {
+  it("exposes the built-in→workspace alias map + the disabled built-ins list", () => {
     expect(TOOL_ALIASES.Bash).toBe("mcp__workspace__bash");
     expect(TOOL_ALIASES.Read).toBe("mcp__workspace__read");
     expect(TOOL_ALIASES.Glob).toBe("mcp__workspace__glob");
@@ -162,9 +162,9 @@ describe("sandbox MCP tool handlers", () => {
   });
 });
 
-/** The two search tools must exec in the sandbox and must not escape /workspace. */
-describe("sandbox glob + grep", () => {
-  it("glob execs in the sandbox and confines the search to /workspace", async () => {
+/** The two search tools must exec in the workspace and must not escape /workspace. */
+describe("workspace glob + grep", () => {
+  it("glob execs in the workspace and confines the search to /workspace", async () => {
     const { exec, spawns } = fakeExec({ output: "/workspace/a.ts\n/workspace/b.ts\n" });
     const res = await workspaceToolHandlers(exec).glob({ pattern: "**/*.ts" });
 
@@ -233,8 +233,8 @@ describe("sandbox glob + grep", () => {
   });
 });
 
-/** Image reads: the agent must be able to SEE a screenshot it took in its own sandbox. */
-describe("sandbox read of images", () => {
+/** Image reads: the agent must be able to SEE a screenshot it took in its own workspace. */
+describe("workspace read of images", () => {
   /** An ExecBackend whose run() executes the script on this host, so the real stat/base64 pipeline is exercised. */
   function hostRunExec(): { exec: ExecBackend; runs: ExecRequest[] } {
     const runs: ExecRequest[] = [];

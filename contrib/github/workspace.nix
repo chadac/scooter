@@ -1,4 +1,4 @@
-# github's sandbox half: `gh`, a nix-stubs shim (./stubs.nix) that
+# github's workspace half: `gh`, a nix-stubs shim (./stubs.nix) that
 # materialises on first use. It authenticates through the broker's forge proxy
 # (GH_TOKEN is a placeholder the proxy replaces), so it holds no credential. A
 # wrapper (./gh-wrapper.sh) sends it to the host of the clone's remote.

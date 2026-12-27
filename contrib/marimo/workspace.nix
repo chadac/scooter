@@ -1,4 +1,4 @@
-# marimo's sandbox half: webServices.notebook, the marimo editor served under
+# marimo's workspace half: webServices.notebook, the marimo editor served under
 # /c/<id>/notebook/ (or /notebook/ on the conversation's own origin) with `--base-url`
 # and `--proxy` read from the pod env at start. This conversation is in marimo's own
 # sidebar, its Agent panel: notebook/launch.py turns the panel on and loads
@@ -35,7 +35,7 @@ let
 
   # marimo 0.25 opens a notebook with every cell stale (runtime.auto_instantiate
   # defaults to false). Here a visit is how the user asks for the notebook, often from a
-  # bookmark that wakes the sandbox, so it should arrive computed. This is a user-level
+  # bookmark that wakes the workspace, so it should arrive computed. This is a user-level
   # default: it is written only while marimo has no settings of its own, and anything the
   # user or agent sets afterwards wins.
   defaultSettings = (pkgs.formats.toml { }).generate "marimo-default-settings.toml" {

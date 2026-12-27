@@ -41,7 +41,7 @@ in
             type = types.bool;
             default = true;
             description = ''
-              Intercept the workspace host (and its apps) in the sandbox's forge
+              Intercept the workspace host (and its apps) in the forge
               proxy. A host belongs to one forge workspace only, so a second
               identity on a host another workspace claims (e.g. a service
               principal's token) sets this false: it is then reached only as

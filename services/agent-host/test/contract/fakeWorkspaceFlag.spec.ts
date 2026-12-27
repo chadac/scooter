@@ -1,6 +1,6 @@
 /**
- * The agent and the sandbox are separate choices: a fake agent in a cluster still gets
- * a real sandbox, while out of a cluster it implies a fake one.
+ * The agent and the workspace are separate choices: a fake agent in a cluster still gets
+ * a real workspace, while out of a cluster it implies a fake one.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
@@ -21,26 +21,26 @@ afterEach(() => {
 });
 
 describe("fakeWorkspace is independent of the fake AGENT", () => {
-  it("IN-CLUSTER: the fake agent runs against a REAL sandbox", () => {
+  it("IN-CLUSTER: the fake agent runs against a REAL workspace", () => {
     // The k3d platform's configuration.
     process.env.GOOSE_BIN = "fake";
     process.env.KUBERNETES_SERVICE_HOST = "10.43.0.1";
     expect(configFromEnv().fakeWorkspace).toBe(false);
   });
 
-  it("OUT of a cluster: the fake agent still implies a fake sandbox", () => {
+  it("OUT of a cluster: the fake agent still implies a fake workspace", () => {
     // The local e2e stack has no k8s at all.
     process.env.GOOSE_BIN = "fake";
     expect(configFromEnv().fakeWorkspace).toBe(true);
   });
 
-  it("FAKE_WORKSPACE=1 forces a fake sandbox anywhere, cluster or not", () => {
+  it("FAKE_WORKSPACE=1 forces a fake workspace anywhere, cluster or not", () => {
     process.env.FAKE_WORKSPACE = "1";
     process.env.KUBERNETES_SERVICE_HOST = "10.43.0.1";
     expect(configFromEnv().fakeWorkspace).toBe(true);
   });
 
-  it("a REAL agent in a cluster gets a real sandbox", () => {
+  it("a REAL agent in a cluster gets a real workspace", () => {
     process.env.KUBERNETES_SERVICE_HOST = "10.43.0.1";
     expect(configFromEnv().fakeWorkspace).toBe(false);
   });

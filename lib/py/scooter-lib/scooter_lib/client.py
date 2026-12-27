@@ -183,7 +183,7 @@ class ScooterClient:
     ) -> str:
         """Create a conversation as `owner`, then prompt it; returns the server-assigned id.
 
-        A `oneshot` conversation is deleted, with its sandbox and volumes, once its last run ends.
+        A `oneshot` conversation is deleted, with its workspace and volumes, once its last run ends.
         `unattributed` marks the prompt as nobody's, so it taints the conversation rather than
         counting as the owner's own text.
         Raises SpawnError when either call is refused or fails, so a task fails visibly.

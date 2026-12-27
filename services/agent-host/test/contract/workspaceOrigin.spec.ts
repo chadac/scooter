@@ -11,7 +11,7 @@ import {
 const ID = "5A515E73-860b-49ba-bc3f-6ff8d5fda5ff";
 const ORIGINS = { domain: "scooter.example.com", scheme: "https" };
 
-describe("sandbox origins", () => {
+describe("workspace origins", () => {
   it("reads WORKSPACE_DOMAIN with PUBLIC_URL's scheme, and is off without it", () => {
     expect(workspaceOriginsFromEnv({})).toBeUndefined();
     expect(workspaceOriginsFromEnv({ WORKSPACE_DOMAIN: "Scooter.Example.com." })).toEqual(ORIGINS);

@@ -1,4 +1,4 @@
-# The sandbox's systemd journal, bind-mounted onto the workspace PVC so it survives
+# The workspace's systemd journal, bind-mounted onto its PVC so it survives
 # a container restart. The journal is the only record of what systemd did, since
 # PID 1 logs nothing to stdio. The bind happens in the activation script, before
 # systemd starts, so journald writes to the PVC from its first record; read a
@@ -57,9 +57,9 @@ in
         # Report rather than fail the boot, and skip when already bound since
         # activation re-runs on every `scooter-rebuild switch`.
         if ${pkgs.util-linux}/bin/mountpoint -q /var/log/journal 2>/dev/null; then
-          echo "sandbox-journal: /var/log/journal already bound -- nothing to do"
+          echo "workspace-journal: /var/log/journal already bound -- nothing to do"
         elif ! ${pkgs.util-linux}/bin/mountpoint -q "$pvc" 2>/dev/null; then
-          echo "sandbox-journal: $pvc is not a mountpoint -- journal stays container-local (lost on restart)"
+          echo "workspace-journal: $pvc is not a mountpoint -- journal stays container-local (lost on restart)"
         else
           ${pkgs.coreutils}/bin/mkdir -p "$jdir"
 
@@ -70,16 +70,16 @@ in
             ${pkgs.coreutils}/bin/ls -1dt "$jdir"/*/ 2>/dev/null \
               | ${pkgs.coreutils}/bin/tail -n +$((keep + 1)) \
               | while read -r old; do ${pkgs.coreutils}/bin/rm -rf "$old"; done
-            echo "sandbox-journal: pruned $((n - keep)) boot(s), keeping $keep"
+            echo "workspace-journal: pruned $((n - keep)) boot(s), keeping $keep"
             n=$(${pkgs.coreutils}/bin/ls -1 "$jdir" 2>/dev/null | ${pkgs.coreutils}/bin/wc -l)
           fi
 
           ${pkgs.coreutils}/bin/mkdir -p /var/log/journal
           if err=$(${pkgs.util-linux}/bin/mount --bind "$jdir" /var/log/journal 2>&1); then
-            echo "sandbox-journal: /var/log/journal -> $jdir ($n prior boot(s) readable)"
+            echo "workspace-journal: /var/log/journal -> $jdir ($n prior boot(s) readable)"
           else
-            echo "sandbox-journal: bind FAILED -- journal stays container-local (lost on restart)"
-            echo "sandbox-journal: mount said: $err"
+            echo "workspace-journal: bind FAILED -- journal stays container-local (lost on restart)"
+            echo "workspace-journal: mount said: $err"
           fi
         fi
       '';

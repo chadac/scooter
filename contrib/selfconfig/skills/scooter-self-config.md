@@ -18,7 +18,7 @@ Approvals inbox. Only the user's **Approve** applies it.
   one with that name. `body` is the markdown without frontmatter.
 - `user_skill_remove(name, summary)` deletes one.
 
-A skill you wrote under `~/.scooter/skills/` lasts only as long as this sandbox. To
+A skill you wrote under `~/.scooter/skills/` lasts only as long as this workspace. To
 keep it, read its `SKILL.md` and propose its description and body (scripts beside it
 are not kept).
 

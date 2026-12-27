@@ -36,7 +36,7 @@ export interface TunnelTargetDeps {
   /** The broker MCP proxy's URL (brokerMcpProxy.url); absent when the broker is not
    *  configured, so scooter-broker is not offered. */
   brokerMcpUrlFor?: () => string;
-  /** workspaceMcpProxy.urlFor; absent offers and resolves no sandbox server. */
+  /** workspaceMcpProxy.urlFor; absent offers and resolves no workspace server. */
   workspaceMcpUrlFor?: (name: string) => string;
   /** Whether `name` is declared in this conversation's pod. */
   workspaceServerDeclared?: (conversationId: string, name: string) => Promise<boolean>;

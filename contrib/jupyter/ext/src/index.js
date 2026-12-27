@@ -38,7 +38,7 @@ const plugin = {
       frame.allow = 'clipboard-read; clipboard-write; fullscreen';
       widget.node.appendChild(frame);
     } else {
-      widget.node.innerHTML = '<p class="jp-ScooterChat-missing">No chat URL: this sandbox has no CONVERSATION_URL.</p>';
+      widget.node.innerHTML = '<p class="jp-ScooterChat-missing">No chat URL: this workspace has no CONVERSATION_URL.</p>';
     }
     shell.add(widget, 'left', { rank: 0 });
     if (restorer) restorer.add(widget, widget.id);

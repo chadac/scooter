@@ -1,6 +1,6 @@
 /**
- * Parse the SCOOTER_ENV channel, the deployment's extra sandbox env vars that the
- * agent-host sets on every sandbox pod. The value is JSON, which round-trips every
+ * Parse the SCOOTER_ENV channel, the deployment's extra workspace env vars that the
+ * agent-host sets on every workspace pod. The value is JSON, which round-trips every
  * value losslessly including multi-line ones; a flat `k=v;k=v` form is also accepted
  * but cannot carry a newline or `;` in a value.
  */

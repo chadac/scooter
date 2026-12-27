@@ -117,7 +117,7 @@ async def test_the_refusal_does_not_say_WHY(_as):
 
 
 async def test_a_non_allowlisted_sa_cannot_use_a_conversation_token(_as):
-    """A valid conversation token is not enough on its own: a sandbox SA for conv-a presenting a good token for conv-b must not become conv-b."""
+    """A valid conversation token is not enough on its own: a workspace SA for conv-a presenting a good token for conv-b must not become conv-b."""
     _as("system:serviceaccount:scooter:sandbox-conv-a")
     with pytest.raises(HTTPException) as e:
         await auth_mod.authenticate_mcp(_request(_conv_token("conv-b")))
@@ -144,7 +144,7 @@ async def test_fails_closed_when_no_conv_token_secret_is_configured(_as, monkeyp
     assert e.value.status_code == 403
 
 
-# --- the sandbox path -------------------------------------------------------------
+# --- the workspace path -------------------------------------------------------------
 
 async def test_a_workspace_sa_resolves_from_its_own_name(_as):
     """No conversation token is needed, since the SA name already binds it to one conversation."""
@@ -185,7 +185,7 @@ async def test_a_missing_bearer_token_is_a_401(_as):
 # --- the same two tokens on the REST routes (authenticate) --------------------------
 
 async def test_rest_control_plane_acts_for_the_conversation_in_its_token(_as):
-    """The agent-host reads a conversation's own routes (kanban/skills) without its sandbox."""
+    """The agent-host reads a conversation's own routes (kanban/skills) without its workspace."""
     _as(AGENT_HOST)
     identity = await auth_mod.authenticate(_request(_conv_token("conv-7", owner="a@b.c")))
     assert identity.conversation_id == "conv-7"
@@ -218,7 +218,7 @@ async def test_rest_approver_alone_cannot_act_as_a_conversation(_as, monkeypatch
 
 
 async def test_rest_workspace_conversation_token_is_ignored(_as):
-    """A sandbox's identity is its SA name; a token for another conversation changes nothing."""
+    """A workspace's identity is its SA name; a token for another conversation changes nothing."""
     _as("system:serviceaccount:scooter:sandbox-conv-a")
     identity = await auth_mod.authenticate(_request(_conv_token("conv-b")))
     assert identity.conversation_id != "conv-b"

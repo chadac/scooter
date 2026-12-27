@@ -13,7 +13,7 @@ export type ImageVerdict =
   | { kind: "allow"; src: string }
   /** A remote image: shown only once the reader asks. */
   | { kind: "remote"; src: string; host: string }
-  /** A sandbox path or other relative reference the browser cannot fetch. */
+  /** A workspace path or other relative reference the browser cannot fetch. */
   | { kind: "local"; path: string }
   /** Not an image reference we will ever load (javascript:, svg data:, ...). */
   | { kind: "invalid" };
@@ -96,7 +96,7 @@ export type AgentImage =
   | { status: "show"; src: string }
   /** A remote image the reader has not loaded yet; `load()` loads it (and every copy of it). */
   | { status: "ask"; host: string; load: () => void }
-  /** Never loaded: a sandbox path, an svg, or another scheme. */
+  /** Never loaded: a workspace path, an svg, or another scheme. */
   | { status: "blocked" };
 
 /** Classify `src` as the chat's markdown images do, sharing the reader's load choices. */

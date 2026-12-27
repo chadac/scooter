@@ -9,7 +9,7 @@ on their machine, while the conversation, its workspace, and every tool call sta
 laptop container  ──wss──▶  BYOC controller  ◀──http──  agent-host replicas
  (the brain)                (owns the socket)             (the conversation)
         ▲                                                      │
-        └───── tool calls tunnel back to the CLOUD sandbox ────┘
+        └───── tool calls tunnel back to the CLOUD workspace ──┘
 ```
 
 - The user runs one container (`docker run …` — the Settings page generates the exact

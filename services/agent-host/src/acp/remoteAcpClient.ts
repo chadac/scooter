@@ -3,7 +3,7 @@
  * runs in the user's container. ACP requests go down the wire and await the
  * correlated `ack`, the agent's notifications come up and dispatch to the bridge's
  * callbacks, and the agent's tool calls (channel B) are served here against the
- * cloud ExecBackend, so tools run in the cloud sandbox while the model runs on the laptop.
+ * cloud ExecBackend, so tools run in the cloud workspace while the model runs on the laptop.
  */
 
 import { randomUUID } from "node:crypto";
@@ -25,7 +25,7 @@ import {
 export interface RemoteAcpClientDeps {
   /** The duplex frame transport to the container. */
   transport: RemoteTransport;
-  /** The cloud sandbox ExecBackend that services the agent's tunneled tool calls. */
+  /** The cloud workspace ExecBackend that services the agent's tunneled tool calls. */
   exec: ExecBackend;
 }
 

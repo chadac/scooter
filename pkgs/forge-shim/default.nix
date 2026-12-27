@@ -1,4 +1,4 @@
-# The sandbox's local HTTPS proxy: forge CONNECTs go to the broker's forge proxy
+# The workspace's local HTTPS proxy: forge CONNECTs go to the broker's forge proxy
 # with the pod's SA token, everything else is tunnelled directly. Standard library only.
 { lib, buildGoModule }:
 
@@ -11,6 +11,6 @@ buildGoModule {
   postInstall = ''
     mv $out/bin/forge-shim $out/bin/scooter-forge-shim
   '';
-  meta.description = "Scooter sandbox forge proxy shim";
+  meta.description = "Scooter workspace forge proxy shim";
   meta.mainProgram = "scooter-forge-shim";
 }

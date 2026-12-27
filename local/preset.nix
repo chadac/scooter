@@ -355,7 +355,7 @@ in
       })
       # goose's GitHub Copilot provider on a seat's GitHub token. goose keeps the
       # exchanged Copilot token under the agent-host's $HOME (an emptyDir), never in a
-      # sandbox; a rollout wipes it and goose exchanges again on the next launch.
+      # workspace; a rollout wipes it and goose exchanges again on the next launch.
       (lib.mkIf (cfg.provider == "copilot") {
         agent = {
           provider = mkDefault "github_copilot";

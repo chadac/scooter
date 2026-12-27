@@ -1,4 +1,4 @@
-/** Concurrent ready-pod waits on one sandbox share a single poll. */
+/** Concurrent ready-pod waits on one workspace share a single poll. */
 
 import { describe, it, expect } from "vitest";
 

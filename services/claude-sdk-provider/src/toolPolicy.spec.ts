@@ -71,7 +71,7 @@ describe("decideTool", () => {
   });
 
   it("tells a LOCAL built-in to use its workspace alias", () => {
-    // If a disallowed built-in reaches the hook, the reason names the sandbox alias rather than the generic refusal.
+    // If a disallowed built-in reaches the hook, the reason names the workspace alias rather than the generic refusal.
     const d = decideTool("Bash", ALIASES);
     expect(d.allow).toBe(false);
     expect(d.allow === false && d.reason).toMatch(/workspace/i);
@@ -80,7 +80,7 @@ describe("decideTool", () => {
   it("denies NotebookEdit without inventing a replacement", () => {
     const d = decideTool("NotebookEdit", ALIASES);
     expect(d.allow).toBe(false);
-    // marimo notebooks are .py, which the sandbox edit tool covers.
+    // marimo notebooks are .py, which the workspace edit tool covers.
     expect(d.allow === false && d.reason).toMatch(/edit/i);
   });
 });

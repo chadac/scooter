@@ -15,11 +15,11 @@ const bar = {
 };
 
 /** Budget for the first turn of a fresh conversation, the only one that waits for a cold
- *  sandbox pod before its exec starts. */
+ *  workspace pod before its exec starts. */
 const FIRST_TURN_MS = 90_000;
 
 test.describe("Stop button + thinking indicator", () => {
-  // Every test here opens a fresh conversation and funds a cold sandbox boot, so the ceiling
+  // Every test here opens a fresh conversation and funds a cold workspace boot, so the ceiling
   // must clear FIRST_TURN_MS plus the phases chained after it.
   test.beforeEach(() => test.setTimeout(180_000));
   test("a running turn shows the indicator + Stop; clicking Stop ends it, then a new prompt works", async ({
@@ -28,11 +28,11 @@ test.describe("Stop button + thinking indicator", () => {
   }) => {
     await chat.open();
 
-    // A long-running turn: the fake agent runs `sleep 20` in the sandbox as a real tool call.
+    // A long-running turn: the fake agent runs `sleep 20` in the workspace as a real tool call.
     await chat.send("!sleep 20");
 
     // The thinking indicator and Stop button appear while the run is in flight; this is the
-    // first assertion after a cold send, so the sandbox boot is inside its budget.
+    // first assertion after a cold send, so the workspace boot is inside its budget.
     await expect(page.locator(bar.root)).toBeVisible({ timeout: FIRST_TURN_MS });
     await expect(page.locator(bar.thinking)).toBeVisible();
     await expect(page.locator(`${bar.thinking} [aria-label="Scooter is working"]`)).toBeVisible();
@@ -52,7 +52,7 @@ test.describe("Stop button + thinking indicator", () => {
     }).toPass({ timeout: 60_000 });
 
     // The conversation is usable again; the stop cancelled the exec, so this turn may wait
-    // on the sandbox to come back.
+    // on the workspace to come back.
     await chat.sendTurn("!echo after-stop", FIRST_TURN_MS);
     await expect(page.getByText(/after-stop/i).first()).toBeVisible({ timeout: 30_000 });
   });
@@ -102,7 +102,7 @@ test.describe("Stop button + thinking indicator", () => {
     await chat.send("!sleep 20");
     // The first assertion after a cold send.
     await expect(page.locator('[data-testid="provider-tool-running"]')).toBeVisible({ timeout: FIRST_TURN_MS });
-    // The exec waits for a ready sandbox pod before the 20s sleep even starts, so the clear
+    // The exec waits for a ready workspace pod before the 20s sleep even starts, so the clear
     // needs more than 30s.
     await expect(page.locator('[data-testid="provider-tool-running"]')).toHaveCount(0, { timeout: 60_000 });
   });

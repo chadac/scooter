@@ -105,7 +105,7 @@ func TestSpawnDerivesOwnerAndVisibilityFromSource(t *testing.T) {
 			t.Errorf("%s: a spawn is top-level: %+v", vis, spec)
 		}
 		if _, has := spec["sandboxRef"]; has {
-			t.Errorf("%s: a spawn gets its own sandbox: %+v", vis, spec)
+			t.Errorf("%s: a spawn gets its own workspace: %+v", vis, spec)
 		}
 		if got, _ := spec["visibility"].(string); visibilityOf(got) != vis {
 			t.Errorf("%s: visibility must follow the source: %+v", vis, spec)

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced: k3d node setup for user-namespaced sandboxes.
+# Sourced: k3d node setup for user-namespaced workspaces.
 
 # Userns needs Kubernetes >= 1.33; production's k3s line.
 K3S_IMAGE="${K3S_IMAGE:-rancher/k3s:v1.35.4-k3s1}"
@@ -22,7 +22,7 @@ wait_for_crun_runtimeclass() {
     kubectl get runtimeclass crun >/dev/null 2>&1 && return
     sleep 2
   done
-  echo "the cluster has no crun RuntimeClass, so user-namespaced sandboxes cannot boot;" >&2
+  echo "the cluster has no crun RuntimeClass, so user-namespaced workspaces cannot boot;" >&2
   echo "delete the cluster and create it again (a cluster made before crun lacks it)" >&2
   return 1
 }

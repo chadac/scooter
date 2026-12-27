@@ -1,5 +1,5 @@
 /**
- * Tier 2: the NixOS sandbox image boots systemd as PID 1 in a real Kubernetes pod.
+ * Tier 2: the NixOS workspace image boots systemd as PID 1 in a real Kubernetes pod.
  *
  * This covers the OCI packaging and the k8s privileged boot the nixosTests cannot: the image
  * starts systemd PID 1 under containerd, exec works, and `systemctl is-system-running`
@@ -16,7 +16,7 @@ const IMAGE = process.env.WORKSPACE_OS_IMAGE ?? "agent-workspace-os:latest";
 const POD = "workspace-os-boot";
 const SELECTOR = "app=workspace-os-boot";
 
-maybe("NixOS sandbox image boots systemd PID 1 in a pod", () => {
+maybe("NixOS workspace image boots systemd PID 1 in a pod", () => {
   let cluster: Cluster;
 
   beforeAll(async () => {

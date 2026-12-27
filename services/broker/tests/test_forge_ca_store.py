@@ -74,7 +74,7 @@ def test_created_once_then_adopted():
 
 
 def test_a_new_host_adds_a_ca_and_keeps_the_trusted_one():
-    """A running sandbox trusts the CAs it booted with, so they must not change (#1053)."""
+    """A running workspace trusts the CAs it booted with, so they must not change (#1053)."""
     core = FakeCore()
     [old] = load_or_create_cas(core, "ns", ["github.com"])
     cas = load_or_create_cas(core, "ns", ["github.com", "gitlab.com"])

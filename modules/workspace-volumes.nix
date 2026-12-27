@@ -1,4 +1,4 @@
-# The per-conversation sandbox's PVCs, typed with kubenix's generated k8s definitions and
+# The per-conversation workspace's PVCs, typed with kubenix's generated k8s definitions and
 # rendered for the agent-host provisioner (WORKSPACE_VOLUME_CLAIMS), which builds the claims.
 
 { config, lib, ... }:
@@ -77,12 +77,12 @@ in
     workspace = mkOption {
       type = types.submodule [ (claimModule ''
         Spec of the claim mounted at /workspace. Set `storageClassName` when the
-        cluster default can't attach to sandbox nodes.
+        cluster default can't attach to workspace nodes.
       '') workspaceGrowth ];
       default = { };
       example = { spec.storageClassName = "gp3-crun"; spec.resources.requests.storage = "50Gi"; };
       description = ''
-        The /workspace PVC of each conversation's sandbox, as a k8s PersistentVolumeClaim
+        The /workspace PVC of each conversation's workspace, as a k8s PersistentVolumeClaim
         `metadata` + `spec`. Changes apply to new conversations only: an existing claim
         keeps its class and size.
       '';
@@ -95,7 +95,7 @@ in
       default = { };
       example = { spec.storageClassName = "gp3-crun"; };
       description = ''
-        The /nix/.scooter-rw PVC holding each sandbox's runtime Nix builds, as a k8s
+        The /nix/.scooter-rw PVC holding each workspace's runtime Nix builds, as a k8s
         PersistentVolumeClaim `metadata` + `spec`. Changes apply to new conversations only.
       '';
     };

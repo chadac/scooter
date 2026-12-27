@@ -1,4 +1,4 @@
-# gitlab's deployment half: env that points `glab` in every sandbox pod at the forge
+# gitlab's deployment half: env that points `glab` in every workspace pod at the forge
 # proxy, and the OAuth callback URL user auth hands GitLab.
 { config, lib, ... }:
 

@@ -13,7 +13,7 @@ committed before the broker says so.
 
 Acked remarks are then announced to the agent via the router's self-access listener.
 
-Stdlib only: the viewer ships as a store path and runs on the sandbox's python with
+Stdlib only: the viewer ships as a store path and runs on the workspace's python with
 no site-packages.
 """
 

@@ -53,7 +53,7 @@ export default defineConfig({
         },
       },
       {
-        // The in-sandbox Agent Host Protocol server VS Code bridges to: AG-UI -> AHP mapping.
+        // The in-workspace Agent Host Protocol server VS Code bridges to: AG-UI -> AHP mapping.
         test: {
           name: "vscode-ahp",
           include: ["contrib/code-server/ahp/test/**/*.spec.ts"],
@@ -70,7 +70,7 @@ export default defineConfig({
         },
       },
       {
-        // The isolated Claude Agent SDK provider; its SDK→AG-UI adapter and sandbox MCP tool
+        // The isolated Claude Agent SDK provider; its SDK→AG-UI adapter and workspace MCP tool
         // handlers are contract-tested here.
         test: {
           name: "claude-sdk-provider",

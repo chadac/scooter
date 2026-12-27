@@ -1,8 +1,8 @@
 # Credential broker: Deployment, Service and RBAC.
 #
-# The broker authenticates sandbox pods via K8s TokenReview (hence the
+# The broker authenticates workspace pods via K8s TokenReview (hence the
 # cluster-scoped `create tokenreviews` ClusterRole) and then vends credentials;
-# see docs/BROKER.md and services/broker/. Sandboxes reach it at
+# see docs/BROKER.md and services/broker/. Workspaces reach it at
 # http://agent-broker.<ns>.svc.cluster.local:8080 with the projected SA token
 # (audience agent-broker) that modules/conversation.nix mounts.
 
@@ -118,7 +118,7 @@ in
           Serve the agent-facing MCP endpoint (`POST /mcp`) — the contrib-contributed
           agent tools, scoped to ONE conversation per request by a conversation token
           (an allowlisted control-plane SA token plus a signed conversation token, or a
-          sandbox's own SA). See issue #700.
+          workspace's own SA). See issue #700.
 
           ON by default. The tool set is whatever the ENABLED providers contribute, so a
           deployment with no tool-bearing contrib serves an endpoint with an empty
@@ -129,11 +129,11 @@ in
       };
     };
     # --- The forge egress proxy (broker/forge/) -----------------------------
-    # Sandbox git/`gh`/`glab` traffic to the forges (GitHub, GitLab) goes through a
+    # Workspace git/`gh`/`glab` traffic to the forges (GitHub, GitLab) goes through a
     # broker-side CONNECT proxy that terminates TLS for those hosts and injects the
-    # provider credential, so the token never enters the sandbox. The broker creates
-    # its CA (Secret `scooter-forge-ca`, never mounted in a sandbox) and publishes the
-    # public cert and host list (ConfigMap `scooter-forge-ca`), which each sandbox
+    # provider credential, so the token never enters the workspace. The broker creates
+    # its CA (Secret `scooter-forge-ca`, never mounted in a workspace) and publishes the
+    # public cert and host list (ConfigMap `scooter-forge-ca`), which each workspace
     # mounts and trusts; the CA's name constraints limit it to the forge hosts.
     forgeProxy = {
       port = mkOption {
@@ -293,7 +293,7 @@ in
                   { name = "BROKER_DB_PASSWORD"; valueFrom.secretKeyRef = { name = "agent-pg-broker"; key = "password"; }; }
 
                   # The agent-host relays a user's action as itself, so core auth
-                  # admits it as a non-sandbox caller and sets is_approver.
+                  # admits it as a non-workspace caller and sets is_approver.
                   { name = "APPROVER_SERVICE_ACCOUNTS"; value = "system:serviceaccount:${cfg.namespace}:agent-host"; }
                   # The agent-host's /contrib-api relay names the signed-in user in
                   # X-Scooter-User; the broker trusts that header from this account only.
@@ -461,7 +461,7 @@ in
     })
     ];
 
-    # The sandbox half: the CA/hosts ConfigMap (optional, so pods start before the
+    # The workspace half: the CA/hosts ConfigMap (optional, so pods start before the
     # broker first publishes it) and the env that points HTTPS clients at the in-pod
     # shim (modules/workspace-os/forge-proxy.nix). The bundle paths exist from boot:
     # activation appends the forge CA to the system bundle before systemd starts.

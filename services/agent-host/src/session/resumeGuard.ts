@@ -23,7 +23,7 @@ export function resumeUnlessEnded(
   registry?: Pick<ConversationRegistry, "get">,
 ): () => Promise<void> {
   const refuse = (why: string) =>
-    new ResumeRefusedError(`conversation ${id} ${why}; not resuming its sandbox`);
+    new ResumeRefusedError(`conversation ${id} ${why}; not resuming its workspace`);
   return async () => {
     if (sessions.isEnded?.(id)) throw refuse("was ended on this pod");
     if (registry) {

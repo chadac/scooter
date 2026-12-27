@@ -39,7 +39,7 @@ describe("ensureGooseConfig", () => {
     expect(() => ensureGooseConfig(undefined, { fatal: true })).toThrow(/HOME/i);
   });
 
-  it("does NOT throw on a fake/dev sandbox (best-effort) even when the write fails", () => {
+  it("does NOT throw on a fake/dev workspace (best-effort) even when the write fails", () => {
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, ".config"), "not a dir", "utf8");
     expect(() => ensureGooseConfig(home, { fatal: false })).not.toThrow();

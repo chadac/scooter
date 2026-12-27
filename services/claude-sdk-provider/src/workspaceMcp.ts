@@ -1,8 +1,8 @@
 /**
- * In-process MCP server exposing sandbox-routed bash/read/write/edit/glob/grep tools
+ * In-process MCP server exposing workspace-routed bash/read/write/edit/glob/grep tools
  * to the Claude Agent SDK. Claude's own built-ins are disabled and aliased to these
  * tools, whose handlers exec through the per-conversation ExecBackend into the
- * sandbox pod. The pure handlers (workspaceToolHandlers) are testable with a fake
+ * workspace pod. The pure handlers (workspaceToolHandlers) are testable with a fake
  * ExecBackend; createWorkspaceMcpServer imports the SDK lazily so the module loads
  * without it.
  */
@@ -26,7 +26,7 @@ export const TOOL_ALIASES: Record<string, string> = {
   Glob: "mcp__workspace__glob",
   Grep: "mcp__workspace__grep",
 };
-/** The built-ins hidden from the model: the local shell/file tools (aliased into the sandbox) and the native subagent tools, whose subagents never reach the UI, so the model sees only `spawn_subagent`. */
+/** The built-ins hidden from the model: the local shell/file tools (aliased into the workspace) and the native subagent tools, whose subagents never reach the UI, so the model sees only `spawn_subagent`. */
 export const DISABLED_BUILTINS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", ...SUBAGENT_BUILTINS];
 
 /** Commands run under /workspace unless an absolute /workspace path is given. */
@@ -51,7 +51,7 @@ function globToRegex(pattern: string): string {
   return escaped.replace(/\*\*\//g, "(.*/)?").replace(/\*/g, "[^/]*").replace(/\?/g, ".") + "$";
 }
 
-/** Run a shell snippet in the sandbox and return its combined output. */
+/** Run a shell snippet in the workspace and return its combined output. */
 async function runCapture(exec: ExecBackend, script: string): Promise<string> {
   const handle = exec.spawn({ command: "sh", args: ["-lc", script], cwd: DEFAULT_CWD, env: {} });
   let out = "";
@@ -81,7 +81,7 @@ export function imageMimeType(path: string): string | undefined {
   return m ? IMAGE_MIME[m[1].toLowerCase()] : undefined;
 }
 
-/** Read a sandbox image as base64, size-checked in the pod so an oversized file is never shipped. */
+/** Read a workspace image as base64, size-checked in the pod so an oversized file is never shipped. */
 async function readImage(exec: ExecBackend, path: string, mimeType: string): Promise<ToolResult> {
   const p = shq(path);
   const script =
@@ -104,7 +104,7 @@ const err = (text: string): ToolResult => ({ content: [{ type: "text", text }], 
 /** The pure tool handlers, bound to a conversation's ExecBackend. */
 export function workspaceToolHandlers(exec: ExecBackend) {
   return {
-    /** Run a shell command in the sandbox and return the combined output. */
+    /** Run a shell command in the workspace and return the combined output. */
     async bash(args: { command: string; cwd?: string; timeout?: number }): Promise<ToolResult> {
       const command = (args?.command ?? "").trim();
       if (!command) return err("bash: no command provided");
@@ -157,7 +157,7 @@ export function workspaceToolHandlers(exec: ExecBackend) {
       const out = await runCapture(exec, script);
       return ok(out.trim() ? out : `no matches for ${pattern} under ${root}`);
     },
-    /** Return a sandbox file's contents, or the image itself for a png/jpeg/gif/webp. */
+    /** Return a workspace file's contents, or the image itself for a png/jpeg/gif/webp. */
     async read(args: { path: string }): Promise<ToolResult> {
       const path = args?.path;
       if (!path) return err("read: no path provided");
@@ -176,7 +176,7 @@ export function workspaceToolHandlers(exec: ExecBackend) {
       }
     },
 
-    /** Create or overwrite a sandbox file. */
+    /** Create or overwrite a workspace file. */
     async write(args: { path: string; content: string }): Promise<ToolResult> {
       const path = args?.path;
       if (!path) return err("write: no path provided");
@@ -188,7 +188,7 @@ export function workspaceToolHandlers(exec: ExecBackend) {
       }
     },
 
-    /** Exact-string replace in a sandbox file, rejecting an absent or non-unique old_string. */
+    /** Exact-string replace in a workspace file, rejecting an absent or non-unique old_string. */
     async edit(args: { path: string; old_string: string; new_string: string }): Promise<ToolResult> {
       const { path, old_string, new_string } = args ?? {};
       if (!path) return err("edit: no path provided");
@@ -215,7 +215,7 @@ export function workspaceToolHandlers(exec: ExecBackend) {
   };
 }
 
-/** Build the SDK in-process MCP server whose tools exec into `exec`'s sandbox, plus the alias/disable lists the query options need. */
+/** Build the SDK in-process MCP server whose tools exec into `exec`'s workspace, plus the alias/disable lists the query options need. */
 export async function createWorkspaceMcpServer(exec: ExecBackend): Promise<{
   server: unknown;
   toolAliases: Record<string, string>;

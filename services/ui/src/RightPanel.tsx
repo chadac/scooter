@@ -1,5 +1,5 @@
 /**
- * RightPanel: the single right-side panel with two tabs. Session holds the sandbox
+ * RightPanel: the single right-side panel with two tabs. Session holds the workspace
  * status and collapsible sections (Services, Chats, then one per enabled contrib
  * that declares a `ui.panel`), so adding a section never widens the tab bar.
  * Approvals is a gate the user cannot miss, so a new interrupt auto-focuses that tab;
@@ -77,7 +77,7 @@ function TabButton({
   );
 }
 
-/** The Session tab's body: sandbox status, then Chats and each contrib's panel. */
+/** The Session tab's body: workspace status, then Chats and each contrib's panel. */
 export function SessionPanel() {
   const sandbox = useWorkspaceStatus();
   const { sessions, currentId } = useSessions();

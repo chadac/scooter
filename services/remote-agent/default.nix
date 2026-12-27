@@ -1,7 +1,7 @@
 { lib, buildNpmPackage, nodejs, makeWrapper, scooter-claude-sdk-provider ? null, claude-code ? null, ... }:
 
 # The bring-your-own-Claude container app: drives the user's local Claude via
-# @scooter/claude-sdk-provider and tunnels tool-exec back to the cloud sandbox over
+# @scooter/claude-sdk-provider and tunnels tool-exec back to the cloud workspace over
 # a WebSocket. The bin is wrapped so a glibc `claude` CLI is on PATH.
 
 buildNpmPackage {
@@ -41,7 +41,7 @@ buildNpmPackage {
   '';
 
   meta = {
-    description = "Bring-your-own-Claude remote agent (drives local Claude, tunnels tools to the cloud sandbox)";
+    description = "Bring-your-own-Claude remote agent (drives local Claude, tunnels tools to the cloud workspace)";
     mainProgram = "scooter-remote-agent";
   };
 }

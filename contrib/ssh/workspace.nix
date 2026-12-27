@@ -1,4 +1,4 @@
-# ssh's sandbox half: an ssh-agent on a fixed socket whose only key is the user's,
+# ssh's workspace half: an ssh-agent on a fixed socket whose only key is the user's,
 # held by the broker. It is inert until the pod sets SSH_AUTH_SOCK (./deployment.nix).
 { lib, pkgs, ... }:
 

@@ -16,7 +16,7 @@ async function step(page: Page, when: string): Promise<UiSnapshot> {
 
 test.describe("whole-UI consistency through a normal turn", () => {
   test("every surface stays mutually consistent across idle → running → replied", async ({ chat, page, request, baseURL }) => {
-    // On the full target the exec waits for a ready sandbox pod first, so the run alone can take ~30s.
+    // On the full target the exec waits for a ready workspace pod first, so the run alone can take ~30s.
     test.setTimeout(120_000);
     await chat.open();
     const idle = await step(page, "after open");
@@ -105,7 +105,7 @@ test.describe("whole-UI consistency through a normal turn", () => {
 test.describe("whole-UI consistency around the QUEUE", () => {
   test("queueing keeps thread, queue, badge, run-state and composer mutually consistent", async ({ chat, page }) => {
     // startLongRun's run-bar budget plus two sendWhileRunning retry loops plus three
-    // snapshots exceed the 60s default once the sandbox wait stretches the timeline.
+    // snapshots exceed the 60s default once the workspace wait stretches the timeline.
     test.setTimeout(120_000);
     await chat.open();
     await chat.startLongRun(20);
@@ -157,7 +157,7 @@ test.describe("whole-UI consistency around the QUEUE", () => {
   });
 
   test("a reload mid-queue preserves EVERY surface, not just the queue rows", async ({ chat, page, request, baseURL }) => {
-    // Reload plus the re-derive poll on top of a run whose exec first waits for the sandbox
+    // Reload plus the re-derive poll on top of a run whose exec first waits for the workspace
     // exceeds the 60s default.
     test.setTimeout(120_000);
     await chat.open();

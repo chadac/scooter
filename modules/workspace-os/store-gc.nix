@@ -193,7 +193,7 @@ in
     interval = lib.mkOption {
       type = lib.types.str;
       default = "10min";
-      description = "How often the running sandbox checks the soft cap (a systemd time span).";
+      description = "How often the running workspace checks the soft cap (a systemd time span).";
     };
 
     package = lib.mkOption {

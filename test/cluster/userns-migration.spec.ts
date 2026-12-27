@@ -1,4 +1,4 @@
-/** Tier 2: host-root sandbox PVCs survive a move into a user namespace. */
+/** Tier 2: host-root workspace PVCs survive a move into a user namespace. */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
@@ -66,7 +66,7 @@ const dirOutput = (tag: string) =>
 const BUILD =
   'export CU=$(dirname "$(dirname "$(readlink -f "$(command -v mkdir)")")"); nix-build --no-out-link -E "$1"';
 
-maybe("a host-user sandbox migrated into a user namespace keeps its workspace and store", () => {
+maybe("a host-user workspace migrated into a user namespace keeps its workspace and store", () => {
   let cluster: Cluster;
   let builtPath = "";
 

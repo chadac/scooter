@@ -1,5 +1,5 @@
 /**
- * Tier 3 E2E for one scenario with the real `goose acp` binary and a real sandbox, proving
+ * Tier 3 E2E for one scenario with the real `goose acp` binary and a real workspace, proving
  * the actual agent integrates end to end (ACP -> bridge -> AG-UI -> UI, and ACP terminal/fs
  * -> agent-sandbox exec). Non-deterministic and needs a model provider and a cluster, so it
  * is gated on RUN_REAL_GOOSE=1 (plus GOOSE_PROVIDER/GOOSE_MODEL/AWS_*) and asserted loosely.

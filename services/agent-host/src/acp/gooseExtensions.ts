@@ -26,7 +26,7 @@ export function assertOnlyOffered(
 ): void {
   if (agent?.name !== "goose") return;
   const results = (meta as { extensionResults?: unknown } | null | undefined)?.extensionResults;
-  // Unreported extensions cannot be shown to stay in the sandbox.
+  // Unreported extensions cannot be shown to stay in the workspace.
   if (!Array.isArray(results)) {
     throw new Error("goose did not report its extensions; refusing the session");
   }

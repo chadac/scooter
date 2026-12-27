@@ -61,7 +61,7 @@ class Anchor:
 
     The line is a hint and the quote is the identity — the viewer trusts the line
     only if the quote still matches there, and otherwise searches nearby. Carrying
-    the quote is also what makes a thread readable after the sandbox is gone, since
+    the quote is also what makes a thread readable after the workspace is gone, since
     the annotation set then holds a partial shadow of the file.
     """
 

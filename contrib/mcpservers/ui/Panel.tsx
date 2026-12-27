@@ -1,6 +1,6 @@
 /**
  * The MCP servers section (`ui.panel`): the conversation owner's servers from Settings,
- * each with the state the sandbox last reported and the prefix its tools carry. It
+ * each with the state the workspace last reported and the prefix its tools carry. It
  * reads the broker's `/mcpservers/conversation/<id>/servers` through the agent-host's
  * conversation relay, which first checks the user may see this conversation.
  */

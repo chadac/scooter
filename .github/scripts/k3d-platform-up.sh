@@ -101,7 +101,7 @@ echo "Registry is ready!"
 
 phase "sandbox-crd+controller"
 # --- the Sandbox CRD + controller -------------------------------------------
-# Required because the cluster tier provisions a real sandbox; same version and
+# Required because the cluster tier provisions a real workspace; same version and
 # assets as test/support/cluster-up.sh installs locally.
 base="https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v0.5.2"
 nix shell nixpkgs#kubectl -c bash -c "

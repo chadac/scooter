@@ -1,6 +1,6 @@
-"""Materializing bytes into (and reading bytes out of) the conversation's sandbox.
+"""Materializing bytes into (and reading bytes out of) the conversation's workspace.
 
-A broker tool runs in the broker pod, not the sandbox, so an image a backend
+A broker tool runs in the broker pod, not the workspace, so an image a backend
 generated has to be handed to agent-host to write — the same way an uploaded
 attachment is, through agent-host's generic `/conversations/<id>/files` route.
 """
@@ -16,7 +16,7 @@ from scooter_broker_lib.autolink import router_headers
 
 logger = logging.getLogger(__name__)
 
-# Where generated images land in the sandbox.
+# Where generated images land in the workspace.
 IMAGES_DIR = "/workspace/images"
 
 
@@ -37,7 +37,7 @@ async def write_image(agent_host_url: str, conversation_id: str, name: str, data
 
 
 async def read_reference_image(agent_host_url: str, conversation_id: str, path: str) -> bytes:
-    """GET `path`'s bytes out of the sandbox through agent-host."""
+    """GET `path`'s bytes out of the workspace through agent-host."""
     if not agent_host_url:
         raise WorkspaceIOError("no agent-host URL configured (AGENT_HOST_URL) — cannot read reference_image_path")
     url = f"{agent_host_url.rstrip('/')}/conversations/{conversation_id}/files"

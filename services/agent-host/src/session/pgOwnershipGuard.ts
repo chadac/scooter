@@ -49,7 +49,7 @@ export class PgOwnershipTracker extends OwnershipTracker {
   }
 
   /** Re-read `id`'s row now and report whether this pod hosts it; a failed read is false, since the
-   *  callers (sweeps that exec into the sandbox) would rather skip a cycle than resurrect a pod. */
+   *  callers (sweeps that exec into the workspace) would rather skip a cycle than resurrect a pod. */
   async confirmOwns(id: SessionId): Promise<boolean> {
     try {
       await this.enqueue(() => this.apply([id as string]));

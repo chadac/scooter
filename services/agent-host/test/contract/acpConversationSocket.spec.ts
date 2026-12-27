@@ -75,7 +75,7 @@ describe("ACP socket access", () => {
     expect(await connect(port, { host: "scooter.test", origin: "https://evil.test", "x-test-user": "owner" })).toBe(403);
   });
 
-  it("with sandbox hosts on, serves only the conversation's own host", async () => {
+  it("with workspace hosts on, serves only the conversation's own host", async () => {
     const port = await serve({ visibility: "private", workspaceDomain: "sbx.test" });
     const host = { host: "5a515e73.sbx.test", origin: "https://5a515e73.sbx.test", "x-test-user": "owner" };
     expect(await connect(port, { ...sameSite, "x-test-user": "owner" })).toBe(404);

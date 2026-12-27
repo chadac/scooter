@@ -1,6 +1,6 @@
 /**
  * The conversation token is the only thing between a caller and another conversation's
- * sandbox exec, subagents and scheduled tasks, so the negative assertions matter most.
+ * workspace exec, subagents and scheduled tasks, so the negative assertions matter most.
  * The wire format is pinned against a frozen cross-language vector because the broker
  * verifies these tokens in Python (`services/broker/tests/test_conv_token.py`).
  */

@@ -15,22 +15,22 @@ import type { Page } from "@playwright/test";
 
 /**
  * Two ways to run: live (RUN_LIVE_E2E=1) against a live deployment and a real model, or the
- * full target (CI k3d) where the fake agent runs over a real sandbox with real provisioning
+ * full target (CI k3d) where the fake agent runs over a real workspace with real provisioning
  * and pod exec. Only the prompts that induce slowness or tool calls differ between them.
  */
 const live = process.env.RUN_LIVE_E2E === "1";
 const maybe = live
   ? test.describe
   : fullOnly(
-      "real-cluster timing (sandbox provisioning, pod exec) is the point — the fast fake stack skips through the in-flight windows these tests probe; RUN_LIVE_E2E=1 runs them against a live deployment",
+      "real-cluster timing (workspace provisioning, pod exec) is the point — the fast fake stack skips through the in-flight windows these tests probe; RUN_LIVE_E2E=1 runs them against a live deployment",
     );
 
 /** A prompt that keeps a run genuinely in flight: a real model counting slowly, or the fake
- *  agent running a real `sleep 15` in the sandbox. */
+ *  agent running a real `sleep 15` in the workspace. */
 const slowPrompt = (tail: string) =>
   live ? `Count slowly from 1 to 20, one number per line, then say ${tail}.` : "!sleep 15";
 
-// A real turn can take a while (tool calls, cold sandbox, model latency), and the polls are
+// A real turn can take a while (tool calls, cold workspace, model latency), and the polls are
 // event-driven so a fast turn costs nothing extra.
 const TURN = 240_000;
 test.setTimeout(600_000);
@@ -85,7 +85,7 @@ maybe("live deployment, real agent", () => {
     expect(done.queued, "no phantom queue rows").toEqual([]);
   });
 
-  test("a real TOOL CALL leaves the UI consistent (real sandbox, real pods/exec)", async ({ chat, page }) => {
+  test("a real TOOL CALL leaves the UI consistent (real workspace, real pods/exec)", async ({ chat, page }) => {
     await newConversation(page);
     const before = await snapshot(page);
     // A real shell command through the real in-cluster exec path.

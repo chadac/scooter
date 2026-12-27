@@ -1,5 +1,5 @@
 /**
- * Per-conversation service origins: with a sandbox domain configured, a conversation's web
+ * Per-conversation service origins: with a workspace domain configured, a conversation's web
  * services live at `<scheme>://<label>.<domain>/<service>/`, where <label> is the first 8
  * characters of the conversation id. Without one they stay at `/c/<id>/<service>/` on the
  * main host. The conversation-router resolves the label back to the conversation
@@ -18,7 +18,7 @@ export interface WorkspaceOrigins {
   scheme: string;
 }
 
-/** WORKSPACE_DOMAIN plus PUBLIC_URL's scheme, or undefined when sandbox origins are off. */
+/** WORKSPACE_DOMAIN plus PUBLIC_URL's scheme, or undefined when workspace origins are off. */
 export function workspaceOriginsFromEnv(env: NodeJS.ProcessEnv = process.env): WorkspaceOrigins | undefined {
   const domain = (env.WORKSPACE_DOMAIN || "").trim().replace(/\.$/, "").toLowerCase();
   if (!domain) return undefined;
@@ -43,12 +43,12 @@ export function workspaceOrigin(threadId: string, origins: WorkspaceOrigins | un
   return label ? `${origins!.scheme}://${label}.${origins!.domain}` : undefined;
 }
 
-/** The path prefix services serve under inside the pod: "" on a sandbox origin, else /c/<id>. */
+/** The path prefix services serve under inside the pod: "" on a workspace origin, else /c/<id>. */
 export function servicePrefix(threadId: string, origins: WorkspaceOrigins | undefined): string {
   return workspaceOrigin(threadId, origins) ? "" : `/c/${threadId}`;
 }
 
-/** Where the browser opens a service: absolute on a sandbox origin, else main-host relative. */
+/** Where the browser opens a service: absolute on a workspace origin, else main-host relative. */
 export function serviceUrl(threadId: string, service: string, origins: WorkspaceOrigins | undefined): string {
   const origin = workspaceOrigin(threadId, origins);
   return origin

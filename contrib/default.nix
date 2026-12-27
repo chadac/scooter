@@ -4,7 +4,7 @@
 , ... }:
 
 # Contrib registry: evaluates all-modules.nix, builds it, and buckets it by service.
-# The eval is lib-only (contrib/spec.nix) and shared with the sandbox image and the
+# The eval is lib-only (contrib/spec.nix) and shared with the workspace image and the
 # kubenix platform; the build (contrib/build.nix) is applied here because this is
 # the only consumer with a `pkgs`.
 

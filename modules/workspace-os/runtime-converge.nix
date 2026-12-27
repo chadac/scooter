@@ -1,4 +1,4 @@
-# programs.scooterModule: re-converge the running sandbox at runtime via
+# programs.scooterModule: re-converge the running workspace at runtime via
 # switch-to-configuration, rebuilding its own toplevel from the base config plus
 # any mounted or local modules. The image ships the base-config builder
 # (runtime-converge/base-config.nix), the pinned nixpkgs and the vendored
@@ -56,7 +56,7 @@ let
     runtimeInputs = [ config.nix.package pkgs.coreutils pkgs.findutils pkgs.systemd pkgs.gnugrep pkgs.gawk ];
     checkPhase = "";
     text = ''
-      # scooter-apply-module [--module <path>] [--detach]: re-converge this sandbox
+      # scooter-apply-module [--module <path>] [--detach]: re-converge this workspace
       # via switch-to-configuration with generation registration and auto-rollback.
       # The in-pod `nix build` is the validation gate, each good build is registered
       # as a system generation, and a switch that introduces new failed units is
@@ -214,7 +214,7 @@ let
         write_status failed "switch introduced failed units: $(printf '%s ' $new_failures)"
         if [ -n "$prev" ]; then
           echo "scooter-apply-module: ROLLING BACK to $prev..." >&2
-          # Roll the profile back and re-switch so the sandbox is left in the last-good config.
+          # Roll the profile back and re-switch so the workspace is left in the last-good config.
           nix-env -p ${systemProfile} --rollback || true
           systemd-run --scope --collect --quiet \
             --unit="scooter-rollback-$$" \
@@ -276,7 +276,7 @@ let
 
       usage() {
         cat >&2 <<'EOF'
-      scooter-rebuild — build + switch your sandbox environment.
+      scooter-rebuild — build + switch your workspace environment.
 
         scooter-rebuild switch [--detach]   apply the current config (build + switch)
         scooter-rebuild status [--log]      show the switch status (+ log on failure)
@@ -326,7 +326,7 @@ let
               mkdir -p "$MODULES_DIR"
               if [ -e "$path" ]; then echo "scooter-rebuild: $name already exists (edit it: scooter-rebuild module edit $name)" >&2; exit 1; fi
               cat > "$path" <<'TEMPLATE'
-      # A sandbox environment module. This is a NixOS module — declare packages,
+      # A workspace environment module. This is a NixOS module — declare packages,
       # services, env, etc. Run `scooter-rebuild switch` to apply.
       { pkgs, lib, ... }:
       {
@@ -407,7 +407,7 @@ in
 
     extraReconvergeModuleFiles = lib.mkOption {
       # The same list addressed as repo-relative paths resolved against the vendored
-      # tree, since an absolute flake path would drag the whole repo into the sandbox
+      # tree, since an absolute flake path would drag the whole repo into the workspace
       # closure; a module the image imports but this list omits is dropped by the
       # first self-modify.
       type = lib.types.listOf lib.types.str;

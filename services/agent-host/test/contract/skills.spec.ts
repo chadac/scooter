@@ -1,8 +1,5 @@
 /**
- * Skil  it("identityPrompt names goose's sandbox shell and file tools", () => {
-    const p = identityPrompt();
-    expect(p).toContain("`bash`");
-    expect(p).not.toContain("read_image"); to .goosehints assembly: the agent identity and the markdown skills are
+ * Skills -> .goosehints assembly: the agent identity and the markdown skills are
  * assembled into a .goosehints file in the conversation cwd, with frontmatter stripped.
  */
 
@@ -32,7 +29,7 @@ describe("agent skills -> .goosehints", () => {
     expect(identityPrompt({ name: "Ziggy" })).toContain("You are Ziggy");
   });
 
-  it("identityPrompt names goose's sandbox shell and file tools", () => {
+  it("identityPrompt names goose's workspace shell and file tools", () => {
     const p = identityPrompt();
     expect(p).toContain("`bash`");
     expect(p).not.toContain("read_image");

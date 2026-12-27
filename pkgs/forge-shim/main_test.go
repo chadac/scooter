@@ -202,7 +202,7 @@ func TestHostAddedAfterBootIsRefusedWithRestartHint(t *testing.T) {
 
 	_, br, resp := connect(t, addr, "api.github.com:443")
 	body, _ := io.ReadAll(io.LimitReader(br, 300))
-	if resp.StatusCode != 503 || len(got) != 0 || !strings.Contains(string(body), "restart the sandbox") {
+	if resp.StatusCode != 503 || len(got) != 0 || !strings.Contains(string(body), "restart the workspace") {
 		t.Fatalf("status %d, broker calls %d, body %q", resp.StatusCode, len(got), body)
 	}
 	if _, _, resp := connect(t, addr, "github.com:443"); resp.StatusCode != 200 {

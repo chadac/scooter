@@ -1,6 +1,6 @@
 /**
  * Contract tests for subagents at the SessionManager level. A subagent is a full
- * conversation that shares the parent's sandbox pod and carries a `parentId`, so
+ * conversation that shares the parent's workspace pod and carries a `parentId`, so
  * spawnChild provisions nothing new and inherits the owner. end(id) cascade-ends
  * the whole subtree, and a conversation with a live descendant is not idle-swept.
  */
@@ -68,7 +68,7 @@ function fakeBridgeFactory() {
 }
 
 describe("SessionManager subagents", () => {
-  it("spawnChild reuses the parent's sandbox (no new provision) + sets parentId + inherits owner", async () => {
+  it("spawnChild reuses the parent's workspace (no new provision) + sets parentId + inherits owner", async () => {
     const provisioner = fakeProvisioner();
     const sessions = createSessionManager({ provisioner, store: inMemoryStore() });
 
@@ -154,7 +154,7 @@ describe("SessionManager subagents", () => {
     await sessions.end(root.id);
 
     for (const id of ["root", "c1", "gc1", "c2"]) expect(sessions.get(id)).toBeUndefined();
-    // The root owns the shared sandbox, so it is torn down exactly once.
+    // The root owns the shared workspace, so it is torn down exactly once.
     expect(provisioner.destroy).toHaveBeenCalledOnce();
   });
 
@@ -216,8 +216,8 @@ describe("SessionManager subagents", () => {
   });
 });
 
-describe("a subagent never owns a sandbox (the 2026-10-19 subagent storm)", () => {
-  it("suspending a subagent leaves its parent's shared sandbox running", async () => {
+describe("a subagent never owns a workspace (the 2026-10-19 subagent storm)", () => {
+  it("suspending a subagent leaves its parent's shared workspace running", async () => {
     const provisioner = fakeProvisioner();
     const sessions = createSessionManager({ provisioner, store: inMemoryStore() });
     const root = await sessions.start("root", undefined, "alice");
@@ -230,7 +230,7 @@ describe("a subagent never owns a sandbox (the 2026-10-19 subagent storm)", () =
     expect(sessions.get(root.id)?.status).toBe("running");
   });
 
-  it("THE BUG: reviving a subagent revives its root and reuses the root's sandbox, provisioning nothing @proves", async () => {
+  it("THE BUG: reviving a subagent revives its root and reuses the root's workspace, provisioning nothing @proves", async () => {
     const provisioner = fakeProvisioner();
     const sessions = createSessionManager({ provisioner, store: inMemoryStore() });
     const root = await sessions.start("root", undefined, "alice");
@@ -263,7 +263,7 @@ describe("a subagent never owns a sandbox (the 2026-10-19 subagent storm)", () =
 });
 
 describe("sessions (kind: session)", () => {
-  it("a session starts idle: no first prompt, kind and parent set, parent's sandbox shared", async () => {
+  it("a session starts idle: no first prompt, kind and parent set, parent's workspace shared", async () => {
     const prompts: string[] = [];
     const bf = fakeBridgeFactory();
     const factory = (args: { conversationId: string }) => {

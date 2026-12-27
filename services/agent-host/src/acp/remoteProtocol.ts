@@ -1,7 +1,7 @@
 /**
  * ACP-over-WebSocket wire protocol for bring-your-own-Claude. The user's container runs
  * the Claude Agent SDK and dials an outbound WS to the cloud; the cloud's RemoteAcpClient
- * drives it over that WS while the agent's tools still exec into the cloud sandbox.
+ * drives it over that WS while the agent's tools still exec into the cloud workspace.
  * Channels are multiplexed on one WS as JSON `{ch, type, id?, payload}` frames, where
  * `id` correlates a request to its reply: channel A carries ACP (cloud → agent
  * initialize/new_session/prompt/cancel/kill_terminals, agent → cloud

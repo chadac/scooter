@@ -62,7 +62,7 @@ in
       # The agent's instructions, shipped when the contrib is enabled.
       skills."scooter-acme.md" = ./skills/scooter-acme.md;
 
-      # A NixOS module added to the sandbox image.
+      # A NixOS module added to the workspace image.
       workspace.module = ./workspace.nix;
 
       # Brand row and tool cards in the chat UI.
@@ -138,7 +138,7 @@ can never half-configure an integration.
 
 `services` has a fixed set of keys, `broker` and `webhooks`, so a typo like
 `services.brokr` is an evaluation error rather than a half that silently never gets
-built. A contrib that needs neither, like the sandbox-only `contrib/code-server`, leaves
+built. A contrib that needs neither, like the workspace-only `contrib/code-server`, leaves
 `services` out.
 
 `pythonDeps` receives a package set that also contains the other contribs, under

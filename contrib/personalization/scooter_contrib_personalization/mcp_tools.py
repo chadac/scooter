@@ -37,7 +37,7 @@ async def _conversation(ctx: ToolContext) -> dict | None:
 
 
 async def _owner(ctx: ToolContext) -> str | None:
-    # A sandbox token carries no owner, so ask the agent-host whose conversation it is.
+    # A workspace token carries no owner, so ask the agent-host whose conversation it is.
     if ctx.identity.owner:
         return ctx.identity.owner
     conv = await _conversation(ctx)

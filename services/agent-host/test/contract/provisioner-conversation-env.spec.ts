@@ -1,7 +1,7 @@
 /**
  * Resume reconciles the env the provisioner derives from the conversation (CONVERSATION_URL,
  * CONVERSATION_ID, SCOOTER_SERVICES_ORIGIN) the same way it reconciles the image. A Sandbox CR is
- * rendered once, at create, so without this a sandbox created before sandbox origins were turned
+ * rendered once, at create, so without this a workspace created before workspace origins were turned
  * on never learns its origin, however often it is suspended and resumed.
  */
 
@@ -58,7 +58,7 @@ const modes = (patches: Array<Record<string, any>>) =>
 const byName = (env: EnvVar[]) => Object.fromEntries(env.map((e) => [e.name, e.value]));
 
 describe("k8sProvisioner: resume reconciles the conversation env", () => {
-  it("gives a sandbox created before sandbox origins its SCOOTER_SERVICES_ORIGIN, keeping the rest", async () => {
+  it("gives a workspace created before workspace origins its SCOOTER_SERVICES_ORIGIN, keeping the rest", async () => {
     const { kc, patches } = fakeKc([...OTHER_ENV, URL_ENV, { name: "CONVERSATION_ID", value: THREAD }]);
     await provisioner(kc).resume(ref);
 
@@ -82,7 +82,7 @@ describe("k8sProvisioner: resume reconciles the conversation env", () => {
     expect(modes(patches)).toEqual(["Running"]);
   });
 
-  it("leaves an up-to-date sandbox alone, whatever order its env is in", async () => {
+  it("leaves an up-to-date workspace alone, whatever order its env is in", async () => {
     const current = [{ name: "SCOOTER_SERVICES_ORIGIN", value: ORIGIN }, ...OTHER_ENV, { name: "CONVERSATION_ID", value: THREAD }, URL_ENV];
     const { kc, patches } = fakeKc(current);
     await provisioner(kc).resume(ref);
@@ -96,7 +96,7 @@ describe("k8sProvisioner: resume reconciles the conversation env", () => {
     expect(byName(patchedEnvs(patches)[0])).not.toHaveProperty("SCOOTER_SERVICES_ORIGIN");
   });
 
-  it("does nothing to a sandbox with no CONVERSATION_ID to derive from", async () => {
+  it("does nothing to a workspace with no CONVERSATION_ID to derive from", async () => {
     const { kc, patches } = fakeKc([...OTHER_ENV]);
     await provisioner(kc).resume(ref);
     expect(patchedEnvs(patches)).toEqual([]);

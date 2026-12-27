@@ -7,7 +7,7 @@
 
 /user/* is reached only through the /contrib-api relay, as the signed-in user.
 /verify answers only the ServiceAccounts in APIKEYS_VERIFIER_SERVICE_ACCOUNTS,
-proven with TokenReview; it never takes the core's sandbox identity.
+proven with TokenReview; it never takes the core's workspace identity.
 """
 
 from __future__ import annotations

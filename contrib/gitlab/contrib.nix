@@ -10,7 +10,7 @@ in
       example = "gitlab.example.com";
       description = ''
         The GitLab host: `gitlab.com`, or a self-hosted GitLab's hostname. The broker's
-        forge proxy and http-proxy, the webhooks' API calls, and `glab` in the sandbox
+        forge proxy and http-proxy, the webhooks' API calls, and `glab` in the workspace
         all target it.
       '';
     };

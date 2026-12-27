@@ -35,7 +35,7 @@ NIX_IMAGE="nixos/nix:$NIX_VERSION"
 NIX_VOLUME="scooter-local-nix-$NIX_VERSION"
 # Userns needs >= 1.33; test/support/k3d-crun.sh pins the same.
 K3S_IMAGE="@k3sImage@"
-# crun for userns sandboxes; empty when the render opts out.
+# crun for userns workspaces; empty when the render opts out.
 CRUN_DRV="@crunDrv@"
 
 CLUSTER="${SCOOTER_LOCAL_CLUSTER:-scooter}"
@@ -58,7 +58,7 @@ usage() {
 scooter-local ${VERSION} — Scooter on this machine (k3d + the published images)${FIXED_PROVIDER:+, provider: $FIXED_PROVIDER}
 
   scooter-local up         create or start the cluster and deploy; asks for a provider the first time
-  scooter-local down       stop the cluster; conversations, sandboxes and files are kept
+  scooter-local down       stop the cluster; conversations, workspaces and files are kept
   scooter-local destroy    delete the cluster and everything in it
   scooter-local status     cluster, pods, the URL and any stale credential
   scooter-local sync       refresh the Secrets in scooter.local.credentials from their sources
@@ -192,7 +192,7 @@ check_crun() {
   [ -n "$CRUN_DRV" ] || return 0
   docker inspect "k3d-${CLUSTER}-server-0" --format '{{range .Mounts}}{{println .Destination}}{{end}}' 2>/dev/null \
     | grep -qxF "$CRUN_NODE" \
-    || die "cluster '$CLUSTER' predates confined sandboxes (its node has no crun); \`scooter-local destroy\` and \`up\` again to recreate it (this deletes every conversation)."
+    || die "cluster '$CLUSTER' predates confined workspaces (its node has no crun); \`scooter-local destroy\` and \`up\` again to recreate it (this deletes every conversation)."
   local _
   for _ in $(seq 1 60); do
     kubectl get runtimeclass crun >/dev/null 2>&1 && return
@@ -491,7 +491,7 @@ render() {
 
 # Every ghcr image the render names must be published, or pods would sit in
 # ImagePullBackOff; checked before apply, the way the deploy docs do. `value:`
-# too: the sandbox image reaches the agent-host as WORKSPACE_IMAGE, not as a container.
+# too: the workspace image reaches the agent-host as WORKSPACE_IMAGE, not as a container.
 check_images() {
   local manifests="$1" missing=0 ref repo tag token name build=()
   while read -r ref; do
@@ -816,7 +816,7 @@ EOF
 
 cmd_down() {
   cluster_exists || { log "no cluster '$CLUSTER'"; return; }
-  log "stopping cluster '$CLUSTER' (conversations, sandboxes and files are kept)..."
+  log "stopping cluster '$CLUSTER' (conversations, workspaces and files are kept)..."
   k3d cluster stop "$CLUSTER"
 }
 
@@ -824,7 +824,7 @@ cmd_destroy() {
   if cluster_exists; then
     if [ -t 0 ] && [ -z "${SCOOTER_LOCAL_YES:-}" ]; then
       local answer
-      ask "Delete cluster '$CLUSTER' and every conversation, sandbox and uploaded file in it? [y/N] " answer
+      ask "Delete cluster '$CLUSTER' and every conversation, workspace and uploaded file in it? [y/N] " answer
       case "$answer" in y|Y|yes) ;; *) log "kept"; return ;; esac
     fi
     k3d cluster delete "$CLUSTER"

@@ -1,6 +1,6 @@
 /**
  * The Services panel's Add service dialog: its answers reach the conversation as a request
- * to Scooter. The fake stack has no sandbox to declare the service in, so the test stops
+ * to Scooter. The fake stack has no workspace to declare the service in, so the test stops
  * at the sent message.
  */
 

@@ -322,7 +322,7 @@ function confinementViolations(base: JsonObject, merged: JsonObject): string[] {
 export function assertConfined(base: JsonObject, merged: JsonObject): void {
   const violations = confinementViolations(base, merged);
   if (violations.length > 0) {
-    throw new OverlayError(`manifest overlay escapes sandbox confinement: ${violations.join("; ")}`);
+    throw new OverlayError(`manifest overlay escapes workspace confinement: ${violations.join("; ")}`);
   }
 }
 

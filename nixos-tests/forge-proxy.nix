@@ -1,4 +1,4 @@
-# nixosTest: sandbox git/gh/glab reach a fake forge only via the broker.
+# nixosTest: workspace git/gh/glab reach a fake forge only via the broker.
 
 { pkgs, lib, sandboxModule, broker }:
 
@@ -167,7 +167,7 @@ pkgs.testers.runNixOSTest {
     seed("gitlab.com", "acme/demo")
     sb("git config --global user.name agent && git config --global user.email agent@x")
 
-    with subtest("the forge hosts do not resolve in the sandbox"):
+    with subtest("the forge hosts do not resolve in the workspace"):
         sb_fail("getent hosts github.com")
 
     with subtest("the forge CA is trusted by the system bundle"):
@@ -204,7 +204,7 @@ pkgs.testers.runNixOSTest {
         ), "a denied push reached the forge"
         broker.succeed("journalctl -u forge-proxy --no-pager | grep -q 'acme/locked is read-only'")
 
-    with subtest("a bad sandbox token gets 407 from the broker"):
+    with subtest("a bad workspace token gets 407 from the broker"):
         code = sb(
             "curl -s -o /dev/null -w '%{http_connect}' --proxy http://broker:${toString PORT}"
             " --proxy-header 'Proxy-Authorization: Bearer bogus' https://github.com/ || true"
@@ -215,7 +215,7 @@ pkgs.testers.runNixOSTest {
         assert sb("curl -fsS --cacert ${certs}/upstream-ca.crt https://other.test/").strip() == "direct"
         broker.fail("journalctl -u forge-proxy --no-pager | grep -q other.test")
 
-    with subtest("the forge saw only the real tokens, never the sandbox placeholder"):
+    with subtest("the forge saw only the real tokens, never the workspace placeholder"):
         log = forge_log()
         forge_hits = [r for r in log if r["host"] != "other.test"]
         assert forge_hits, "nothing reached the forge"

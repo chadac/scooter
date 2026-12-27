@@ -1,6 +1,6 @@
 """Google Cloud provider: service-account tokens injected by the forge proxy into calls to *.googleapis.com.
 
-Mounts no routes of its own. The sandbox's gcloud, terraform and curl send a
+Mounts no routes of its own. The workspace's gcloud, terraform and curl send a
 placeholder token to the real hostnames; the forge proxy intercepts exactly the
 hosts in `GcpSettings.hosts`, runs the ForgePolicy and swaps in the real token.
 Enabled iff a valid service-account key is configured.

@@ -260,9 +260,9 @@ describe("web-service proxy", () => {
     expect(seen).toEqual(["alice"]);
   });
 
-  // --- sandbox hosts (<label>.<sandbox domain>/<service>/) --------------------
+  // --- workspace hosts (<label>.<workspace domain>/<service>/) --------------------
 
-  describe("sandbox hosts", () => {
+  describe("workspace hosts", () => {
     const ID = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff";
     const HOST = { "x-scooter-sandbox-host": "5a515e73" };
 
@@ -352,7 +352,7 @@ describe("web-service proxy", () => {
       expect(body).not.toContain(`/c/${ID}`);
     });
 
-    it("with sandbox hosts on, the main host serves no services", async () => {
+    it("with workspace hosts on, the main host serves no services", async () => {
       const { status, body } = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app`, { method: "POST" });
       expect(status).toBe(404);
       // Non-empty, so a browser navigation renders it rather than its own error page.
@@ -376,7 +376,7 @@ describe("web-service proxy", () => {
       expect(location).toBe("");
     });
 
-    it("with sandbox hosts off, a host-routed request is refused", async () => {
+    it("with workspace hosts off, a host-routed request is refused", async () => {
       const { status } = await proxyGet(workspaceProxy(fakeRegistry(svc.port), ""), `/c/${ID}/marimo/app`, { headers: HOST });
       expect(status).toBe(404);
     });
@@ -457,7 +457,7 @@ describe("web-service proxy", () => {
       expect(status).toBe(200);
     });
 
-    it("target: refuses a wrong label, an unknown service, a missing label and sandbox hosts off", async () => {
+    it("target: refuses a wrong label, an unknown service, a missing label and workspace hosts off", async () => {
       expect((await target(`conversation=${ID}&service=marimo&label=deadbeef`)).status).toBe(404);
       expect((await target(`conversation=${ID}&service=nope&label=5a515e73`)).status).toBe(404);
       expect((await target(`conversation=${ID}&service=marimo`)).status).toBe(404);
@@ -555,7 +555,7 @@ describe("web-service proxy", () => {
 
   it("forwards without asking the pod whether the unit is up (no exec on the hot path)", async () => {
     // `systemctl is-active` is a pod exec -- an API-server round trip, a stream
-    // upgrade and a process spawn, measured at ~0.7s against a sandbox. It used to be
+    // upgrade and a process spawn, measured at ~0.7s against a workspace. It used to be
     // paid before every forward, including every forward that then worked.
     const registry = fakeRegistry(svc.port);
     const proxy = makeProxy(registry);
@@ -619,7 +619,7 @@ describe("web-service proxy", () => {
     expect(body).not.toContain("CONVERSATION_ID");
   });
 
-  it("a navigation to an asleep sandbox wakes it and serves the loading page", async () => {
+  it("a navigation to an asleep workspace wakes it and serves the loading page", async () => {
     const woken: string[] = [];
     const proxy = createWebServiceProxy({
       sessions: { get: () => ({ id: "conv-1", threadId: "conv-1" }), touchById: () => {} } as never,
@@ -637,7 +637,7 @@ describe("web-service proxy", () => {
     expect((await proxyGet(proxy, "/c/conv-1/marimo/api/x", { accept: "*/*" })).status).toBe(503);
   });
 
-  it("the status poll wakes a down sandbox, then starts the unit once the pod is ready", async () => {
+  it("the status poll wakes a down workspace, then starts the unit once the pod is ready", async () => {
     let podReady = false;
     const woken: string[] = [];
     const registry = startingRegistry(svc.port, { runningAfter: 99 });
@@ -662,7 +662,7 @@ describe("web-service proxy", () => {
     expect(registry.starts).toEqual(["marimo"]);
   });
 
-  it("a suspended sandbox with no pod wakes without waiting on a pod exec", async () => {
+  it("a suspended workspace with no pod wakes without waiting on a pod exec", async () => {
     const woken: string[] = [];
     // With no pod, an exec waits for one to become ready.
     const hang = () => new Promise<never>(() => {});

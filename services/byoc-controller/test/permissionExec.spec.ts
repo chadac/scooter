@@ -2,7 +2,7 @@
  * Tier 1 contract for permissions and the exec tunnel. A permission request surfaces on the
  * run's SSE stream and is answered by a stateless POST to /byoc/:session/permission/:id,
  * since the human-decision window has no timeout. Exec frames are relayed to the agent-host,
- * which runs them on its own ExecBackend; the controller never touches the sandbox.
+ * which runs them on its own ExecBackend; the controller never touches the workspace.
  */
 
 import { describe, it, expect, beforeEach } from "vitest";

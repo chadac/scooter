@@ -1,5 +1,5 @@
 /**
- * When the systemd sandbox counts as Ready. /run is a fresh tmpfs on every boot, so until NixOS
+ * When the systemd workspace counts as Ready. /run is a fresh tmpfs on every boot, so until NixOS
  * activation links /run/current-system the image PATH has no coreutils: an exec that lands in that
  * window gets `touch: command not found`. The startup probe holds Ready back until the link exists.
  */
@@ -18,7 +18,7 @@ const sandbox = (systemdImage: boolean) =>
     .podTemplate.spec.containers[0];
 
 describe("workspaceManifest readiness", () => {
-  it("holds the systemd sandbox un-Ready until the system profile is linked", () => {
+  it("holds the systemd workspace un-Ready until the system profile is linked", () => {
     const probe = sandbox(true).startupProbe;
     expect(probe?.exec?.command).toEqual([ACTIVATED_PROBE]);
     expect(ACTIVATED_PROBE.startsWith("/run/current-system/sw/bin/")).toBe(true);

@@ -78,11 +78,11 @@ class ControllerK8s:
 
     :param namespace: where Sandboxes, PVCs and Jobs live.
     :param pool_storage_class: the Retain StorageClass pool PVs are provisioned on.
-    :param warm_job_image: sandbox image the warm Job boots.
+    :param warm_job_image: workspace image the warm Job boots.
     :param warm_golden_expr: the Nix expression the warm Job builds into the upper.
     :param overlay_storage: size of each warm PVC.
-    :param runtime_class: RuntimeClass for the warm Job, matching the sandboxes.
-    :param user_namespace: run the warm Job in its own user namespace, matching the sandboxes.
+    :param runtime_class: RuntimeClass for the warm Job, matching the workspaces.
+    :param user_namespace: run the warm Job in its own user namespace, matching the workspaces.
     """
 
     namespace: str
@@ -95,7 +95,7 @@ class ControllerK8s:
 
     # --- observe -------------------------------------------------------------------
     def list_pvs(self) -> list[dict]:
-        """Every PV, raw: pool PVs plus the workspace PVs that pin sandboxes to nodes."""
+        """Every PV, raw: pool PVs plus the workspace PVs that pin workspaces to nodes."""
         core, _, _, _ = _apis()
         return _items(core.list_persistent_volume(_preload_content=False))
 
@@ -324,7 +324,7 @@ class ControllerK8s:
         )
 
     def start_warm(self, image_tag: str, node: str | None) -> str:
-        """A warm PVC plus the Job that boots the sandbox image against it."""
+        """A warm PVC plus the Job that boots the workspace image against it."""
         core, _, batch, _ = _apis()
         pvc = core.create_namespaced_persistent_volume_claim(
             self.namespace,
@@ -345,7 +345,7 @@ class ControllerK8s:
         return name
 
     def _warm_job_manifest(self, pvc_name: str, image_tag: str, node: str | None = None) -> client.V1Job:
-        """The warm Job: an initContainer writes .warm-request, then the sandbox boots, warms and powers off."""
+        """The warm Job: an initContainer writes .warm-request, then the workspace boots, warms and powers off."""
         init = client.V1Container(
             name="warm-request",
             image="busybox:1.36",

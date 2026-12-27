@@ -1,4 +1,4 @@
-# echo's sandbox half: a plain NixOS module layered into the workspace-os config at
+# echo's workspace half: a plain NixOS module layered into the workspace-os config at
 # image build and replayed by every in-pod re-converge, kept as the fixture for the
 # disabled-contrib path.
 { pkgs, ... }:

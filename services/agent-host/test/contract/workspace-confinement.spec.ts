@@ -1,4 +1,4 @@
-/** The agent-host's startup guard against unconfined sandboxes. */
+/** The agent-host's startup guard against unconfined workspaces. */
 
 import { describe, it, expect } from "vitest";
 
@@ -10,13 +10,13 @@ const unreachable = async () => {
 };
 
 describe("checkWorkspaceConfinement", () => {
-  it("refuses an unconfined sandbox without the escape hatch", async () => {
+  it("refuses an unconfined workspace without the escape hatch", async () => {
     await expect(
       checkWorkspaceConfinement({ userNamespace: false, allowUnconfined: false, serverVersion: unreachable }),
     ).rejects.toThrow(WorkspaceConfinementError);
   });
 
-  it("allows an unconfined sandbox only with allowUnconfined, without asking the cluster", async () => {
+  it("allows an unconfined workspace only with allowUnconfined, without asking the cluster", async () => {
     await expect(
       checkWorkspaceConfinement({ userNamespace: false, allowUnconfined: true, serverVersion: unreachable }),
     ).resolves.toBeUndefined();

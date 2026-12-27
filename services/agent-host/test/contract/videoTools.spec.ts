@@ -1,5 +1,5 @@
 /**
- * show_video: a sandbox video lands in the AssetStore and the result carries only a
+ * show_video: a workspace video lands in the AssetStore and the result carries only a
  * reference the UI plays, never the bytes. The fake client runs the real in-pod script.
  */
 
@@ -76,7 +76,7 @@ describe("show_video handler", () => {
     expect(texts(res)[0]).toMatch(/re-encode/);
   });
 
-  it("rejects a non-video path and an empty path without touching the sandbox", async () => {
+  it("rejects a non-video path and an empty path without touching the workspace", async () => {
     const { client, reqs } = hostClient();
     const w = wiring(client);
     expect((await handleShowVideo(w, "c", { path: "/workspace/clip.mov" })).isError).toBe(true);

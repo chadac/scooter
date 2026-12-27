@@ -85,7 +85,7 @@ export function useWorkspaceStatus() {
     const conv = currentConversation();
     if (!conv) return;
     setStarting(true);
-    // Starting the sandbox creates the conversation if it does not exist yet.
+    // Starting the workspace creates the conversation if it does not exist yet.
     const res = await conv
       .withId((id) => resumeConversation({ baseUrl: BASE_URL }, id))
       .catch(() => null);
@@ -179,7 +179,7 @@ function ResourceItem({ icon: Icon, value, label, testId }: { icon: LucideIcon; 
   );
 }
 
-/** The sandbox's limits and /workspace size on one line. */
+/** The workspace's limits and /workspace size on one line. */
 export function ResourcesSection({ resources, workspace }: { resources: WorkspaceResources | null | undefined; workspace?: WorkspaceVolume | null }) {
   // Limits are the effective size; requests fill in an unset limit.
   const pick = <K extends "cpu" | "memory" | "gpu">(k: K) => resources?.limits?.[k] ?? resources?.requests?.[k];
@@ -237,7 +237,7 @@ export interface SizeSectionProps {
   restarting?: boolean;
 }
 
-/** The sandbox size picker over the deployment's named presets. */
+/** The workspace size picker over the deployment's named presets. */
 export function SizeSection({ sizes, resources, onSelect, saving, error, pendingRestart, onRestart, restarting }: SizeSectionProps) {
   const names = Object.keys(sizes);
   const selected = matchPreset(sizes, resources);
@@ -358,7 +358,7 @@ export interface WorkspacePanelViewProps {
   conversationId?: string;
   /** The conversation's owner, or undefined/null when unowned. */
   owner?: string | null;
-  /** The sandbox's resource allotment, not shown when null or empty. */
+  /** The workspace's resource allotment, not shown when null or empty. */
   resources?: WorkspaceResources | null;
   /** The /workspace volume's size, not shown when null. */
   workspace?: WorkspaceVolume | null;
@@ -468,7 +468,7 @@ export function WorkspacePanelView({
         ) : null}
       </div>
 
-      {/* Only while running: a stopped sandbox picks it up on start anyway. */}
+      {/* Only while running: a stopped workspace picks it up on start anyway. */}
       {state === "running" && pendingRestart && (pendingRestart.image || pendingRestart.env || pendingRestart.template?.length || pendingRestart.size) ? (
         <UpdateBanner
           pending={pendingRestart}
@@ -553,7 +553,7 @@ export function WorkspacePanelView({
 }
 
 export interface WorkspacePanelProps {
-  /** The host's sandbox status, so both share one Start state. */
+  /** The host's workspace status, so both share one Start state. */
   status: ReturnType<typeof useWorkspaceStatus>;
   /** Further Session-tab sections, rendered after Services. */
   children?: ReactNode;

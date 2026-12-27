@@ -1,5 +1,5 @@
 /**
- * A contrib reaches the sandbox pod through the manifest-overlay seam, so the
+ * A contrib reaches the workspace pod through the manifest-overlay seam, so the
  * provisioner knows no integration by name. The overlay modules/platform.nix renders
  * must land its volume, mount and env in the pod, and a deployment's own patch wins a
  * name collision.
@@ -54,7 +54,7 @@ const ctr = (m: Manifest) => m.spec.podTemplate.spec.containers[0];
 const named = (xs: Array<{ name: string }> | undefined, n: string) =>
   (xs ?? []).filter((x) => x.name === n);
 
-describe("sandbox pod: contributed parts", () => {
+describe("workspace pod: contributed parts", () => {
   it("lands a contrib's volume, mount and env in the pod", () => {
     const m = render({ overlay: AWS_OVERLAY });
     expect(named(m.spec.podTemplate.spec.volumes, "aws-accounts")).toHaveLength(1);

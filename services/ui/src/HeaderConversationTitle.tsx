@@ -31,7 +31,7 @@ export const renameStaysOpen = (hasNextTarget: boolean, nextIsInside: boolean): 
   hasNextTarget && nextIsInside;
 
 export function confirmDeleteMessage(s: Pick<Session, "title" | "starred">, backed = true): string {
-  // A never-sent conversation has no sandbox, so don't threaten to destroy one.
+  // A never-sent conversation has no workspace, so don't threaten to destroy one.
   if (!backed) return `Delete "${s.title}"? It was never sent, so there is nothing on the server to remove.`;
   return s.starred
     ? `"${s.title}" is starred. Deleting destroys its workspace and data permanently. Delete anyway?`

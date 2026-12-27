@@ -1,6 +1,6 @@
 /**
- * A conversation's family: the top-level conversation that owns a sandbox, the sessions people
- * started in it and the subagents its agents spawned. Every member shares the sandbox, so the
+ * A conversation's family: the top-level conversation that owns a workspace, the sessions people
+ * started in it and the subagents its agents spawned. Every member shares the workspace, so the
  * chat switcher and the Chats panel list a family together.
  */
 
@@ -61,7 +61,7 @@ export function familyActivity(members: FamilyMember[]): { running: number; awai
   return { running, awaiting };
 }
 
-/** Whether `user` may start a session in `root`'s sandbox now: its owner, while it runs. */
+/** Whether `user` may start a session in `root`'s workspace now: its owner, while it runs. */
 export const canStartSession = (
   root: Session | undefined,
   user: { id: string; anonymous: boolean },

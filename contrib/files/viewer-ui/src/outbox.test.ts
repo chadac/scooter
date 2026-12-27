@@ -37,7 +37,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Outbox", () => {
-  it("sends straight through while the sandbox is up", async () => {
+  it("sends straight through while the workspace is up", async () => {
     const s = sandbox();
     s.state.up = true;
     const box = make(s);
@@ -46,7 +46,7 @@ describe("Outbox", () => {
     expect(s.awake).not.toHaveBeenCalled();
   });
 
-  it("queues an asleep write, wakes the sandbox, then delivers in order", async () => {
+  it("queues an asleep write, wakes the workspace, then delivers in order", async () => {
     const s = sandbox();
     const box = make(s);
     expect(await box.add(body("first"))).toBe("queued");

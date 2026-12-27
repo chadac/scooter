@@ -1,6 +1,6 @@
 /**
  * The advisory fit check between a web service's declared requirement and the
- * sandbox's limits: a real gap is reported, and anything that cannot be judged stays
+ * workspace's limits: a real gap is reported, and anything that cannot be judged stays
  * quiet.
  */
 
@@ -38,7 +38,7 @@ describe("quantity parsing", () => {
 describe("shortfalls", () => {
   const sandbox = { requests: { cpu: "2", memory: "4Gi" }, limits: { cpu: "2", memory: "4Gi" } };
 
-  it("reports memory the sandbox cannot cover", () => {
+  it("reports memory the workspace cannot cover", () => {
     expect(shortfalls({ memory: "8Gi" }, sandbox)).toEqual([
       { dimension: "memory", need: "8Gi", have: "4Gi" },
     ]);
@@ -56,13 +56,13 @@ describe("shortfalls", () => {
     ]);
   });
 
-  it("treats an absent GPU limit as zero — a sandbox without the resource cannot run it", () => {
+  it("treats an absent GPU limit as zero — a workspace without the resource cannot run it", () => {
     expect(shortfalls({ gpu: 1 }, sandbox)).toEqual([
       { dimension: "gpu", need: "1", have: "0" },
     ]);
   });
 
-  it("is quiet when the sandbox has enough GPUs", () => {
+  it("is quiet when the workspace has enough GPUs", () => {
     expect(shortfalls({ gpu: 1 }, { limits: { gpu: 1 } })).toEqual([]);
   });
 

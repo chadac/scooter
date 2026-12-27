@@ -4,7 +4,7 @@
     POST   /user/sources         {kind, spec, skills?, enabled?}
     PATCH  /user/sources/{id}    {kind?, spec?, skills?, enabled?}
     DELETE /user/sources/{id}
-    GET    /sources              the conversation owner's enabled sources, for its sandbox
+    GET    /sources              the conversation owner's enabled sources, for its workspace
 
 The /user/* routes are reached only through the /contrib-api relay, which names the
 user (scooter_broker_lib.user.user_identity); every query is scoped to that user.
