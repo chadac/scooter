@@ -53,9 +53,8 @@ Images the file links to become attachments, and links to other files under
 
 Where pages go, unless the user's own skills say otherwise:
 
-- A design doc goes in `wiki/Designs/<YYYY-MM>/<Title>.md`, with the month you
-  start it. Write it there from the start, not in `/workspace/designs/`, and
-  keep it there when it's revised in a later month.
+- A design doc goes in `wiki/Designs/<YYYY-MM>/<Title>.md` from the start; the
+  otterwiki-designs skill has the details.
 - A research report goes in `wiki/Research/<YYYY-MM>/<Topic>.md`.
 - Anything else goes where `wiki_list` shows similar pages already live.
 
