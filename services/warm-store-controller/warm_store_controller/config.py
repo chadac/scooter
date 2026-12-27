@@ -83,14 +83,14 @@ class Config:
     def from_env(cls) -> "Config":
         adopt_legacy_env(os.environ)
         env = os.environ.get
-        sandbox_image = env("WORKSPACE_IMAGE", "")
+        workspace_image = env("WORKSPACE_IMAGE", "")
         # Derived from WORKSPACE_IMAGE, the ref the provisioner tags reservations with.
         from .k8s import _tag_of
         namespace = env("NAMESPACE", "scooter")
         subjects = env("WARM_STORE_ALLOWED_SUBJECTS", f"system:serviceaccount:{namespace}:agent-host")
         return cls(
             namespace=namespace,
-            current_image_tag=env("WORKSPACE_IMAGE_TAG", "") or _tag_of(sandbox_image),
+            current_image_tag=env("WORKSPACE_IMAGE_TAG", "") or _tag_of(workspace_image),
             pool_storage_class=env("WARM_STORE_STORAGE_CLASS", ""),
             min_warm=int(env("WARM_STORE_MIN_WARM", "1")),
             max_warm=int(env("WARM_STORE_MAX_WARM", "8")),
@@ -103,7 +103,7 @@ class Config:
             returned_ttl=float(env("WARM_STORE_RETURNED_TTL_SECONDS", "86400")),
             marker_retries=int(env("WARM_STORE_MARKER_RETRIES", "3")),
             reserve_grace=float(env("WARM_STORE_RESERVE_GRACE_SECONDS", "600")),
-            warm_job_image=sandbox_image,
+            warm_job_image=workspace_image,
             warm_golden_expr=env("WARM_STORE_GOLDEN_EXPR", ""),
             overlay_storage=env("WARM_STORE_STORAGE", "20Gi"),
             runtime_class=env("WORKSPACE_RUNTIME_CLASS", ""),

@@ -15,7 +15,7 @@ import {
 } from "../../src/agent/sensitiveTools.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const PASSWORD = "hunter2-correct-horse";
@@ -141,7 +141,7 @@ describe("bridge", () => {
       { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `got ${PASSWORD}` } } },
       { finish: { stopReason: "end_turn" } },
     ]);
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const bridge = createSessionBridge({
       config: {
         cwd: "/workspace",

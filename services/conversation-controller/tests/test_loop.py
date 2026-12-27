@@ -6,7 +6,7 @@ import pytest
 
 import conversation_controller.loop as loop_mod
 from conversation_controller.logging_config import forget_warned
-from conversation_controller.loop import reconcile_once, reap_orphans, reap_overlays, reap_sandboxes, autoscale_once, AutoscaleState
+from conversation_controller.loop import reconcile_once, reap_orphans, reap_overlays, reap_workspaces, autoscale_once, AutoscaleState
 from conversation_controller.reconcile import Pod, SandboxRef
 
 
@@ -52,14 +52,14 @@ class FakeK8s(RowStore):
     def __init__(self, pods, convs, sandboxes=None, replicas=2):
         super().__init__(convs)
         self._pods = pods                       # list[Pod]
-        self._sandboxes = {s.name: s for s in (sandboxes or [])}  # name -> SandboxRef
+        self._workspaces = {s.name: s for s in (sandboxes or [])}  # name -> SandboxRef
         self._replicas = replicas               # agent-host Deployment spec.replicas
         self.scale_calls = []                   # [replicas] per set_agent_host_replicas
         self.revives = []                       # [(host_ip, conv_name, generation)]
-        self.deleted_trees = []                 # [sandbox_name] reaped
+        self.deleted_trees = []                 # [workspace_name] reaped
         self.cost_calls = []                    # [(pod, cost)] per set_pod_deletion_cost
-        self.suspends = []                      # [sandbox_name] per suspend_sandbox
-        self.reclaimed = []                     # [sandbox_name] per reclaim_sandbox_pod
+        self.suspends = []                      # [workspace_name] per suspend_sandbox
+        self.reclaimed = []                     # [workspace_name] per reclaim_workspace_pod
         self.pvcs = set()                       # PVC names
         self.deleted_pvcs = []                  # [pvc_name] per delete_pvc
 
@@ -69,12 +69,12 @@ class FakeK8s(RowStore):
     def suspend_sandbox(self, name):
         self.suspends.append(name)
 
-    def reclaim_sandbox_pod(self, name):
+    def reclaim_workspace_pod(self, name):
         # Like the real reclaim, this re-asserts Suspended and leaves the Sandbox CR in place.
         self.reclaimed.append(name)
-        sb = self._sandboxes.get(name)
+        sb = self._workspaces.get(name)
         if sb is not None:
-            self._sandboxes[name] = dc_replace(sb, operating_mode="Suspended")
+            self._workspaces[name] = dc_replace(sb, operating_mode="Suspended")
 
     def get_agent_host_replicas(self):
         return self._replicas
@@ -87,7 +87,7 @@ class FakeK8s(RowStore):
         return list(self._pods)
 
     def list_sandboxes(self):
-        return list(self._sandboxes.values())
+        return list(self._workspaces.values())
 
     def list_pvc_names(self):
         return set(self.pvcs)
@@ -98,9 +98,9 @@ class FakeK8s(RowStore):
         self.deleted_pvcs.append(name)
         self.pvcs.discard(name)
 
-    def delete_sandbox_tree(self, name):
+    def delete_workspace_tree(self, name):
         self.deleted_trees.append(name)
-        self._sandboxes.pop(name, None)
+        self._workspaces.pop(name, None)
 
     def notify_revive(self, host_ip, conv_name, generation):
         self.revives.append((host_ip, conv_name, generation))
@@ -137,7 +137,7 @@ class FakeRows:
         return [r for r in map(self._row, self._store._convs.values())
                 if r["phase"] not in ("Suspended", "Failed") or r["host_pod"] is not None]
 
-    def referenced_sandboxes(self):
+    def referenced_workspaces(self):
         return None if self.fail else {r["sandbox_ref"] for r in map(self._row, self._store._convs.values()) if r["sandbox_ref"]}
 
     def set_phase(self, name, phase):
@@ -176,7 +176,7 @@ def _cr(name, host=None, phase="Pending", gen=0, parent=None, sandbox_ref=None):
 
 # --- the orphan reaper loop -------------------------------------------------
 
-def test_reap_deletes_unreferenced_sandbox_past_grace():
+def test_reap_deletes_unreferenced_workspace_past_grace():
     convs = [_cr("c1", sandbox_ref="conv-a")]
     sbs = [SandboxRef("conv-a", age_seconds=1000), SandboxRef("conv-orphan", age_seconds=1000)]
     k = FakeK8s([], convs, sandboxes=sbs)
@@ -191,7 +191,7 @@ def test_reap_spares_young_orphan():
     assert k.deleted_trees == []
 
 
-def test_reap_spares_referenced_sandbox():
+def test_reap_spares_referenced_workspace():
     convs = [_cr("c1", sandbox_ref="conv-a")]
     k = FakeK8s([], convs, sandboxes=[SandboxRef("conv-a", age_seconds=99999)])
     assert reap_orphans(k, grace_seconds=600, rows=FakeRows(k)) == []
@@ -203,14 +203,14 @@ def test_reap_skips_the_pass_when_rows_are_unreadable():
     assert k.deleted_trees == []
 
 
-def test_reap_skips_the_pass_when_no_row_references_any_sandbox():
+def test_reap_skips_the_pass_when_no_row_references_any_workspace():
     # An empty referenced set while sandboxes exist is the boot/bad-query case that would wipe the fleet.
     k = FakeK8s([], [], sandboxes=[SandboxRef("conv-a", age_seconds=1000), SandboxRef("conv-b", age_seconds=1000)])
     assert reap_orphans(k, grace_seconds=600, rows=FakeRows(k)) == []
     assert k.deleted_trees == []
 
 
-def test_reap_deletes_only_the_sandbox_no_row_references():
+def test_reap_deletes_only_the_workspace_no_row_references():
     k = FakeK8s([], [_cr("a", sandbox_ref="conv-row")], sandboxes=[SandboxRef("conv-row", age_seconds=1000),
                                                                    SandboxRef("conv-orphan", age_seconds=1000)])
     rows = FakeRows(k)
@@ -219,10 +219,10 @@ def test_reap_deletes_only_the_sandbox_no_row_references():
 
 def test_reap_one_failure_does_not_abort_the_pass():
     class Boom(FakeK8s):
-        def delete_sandbox_tree(self, name):
+        def delete_workspace_tree(self, name):
             if name == "conv-bad":
                 raise RuntimeError("boom")
-            super().delete_sandbox_tree(name)
+            super().delete_workspace_tree(name)
 
     sbs = [SandboxRef("conv-bad", age_seconds=1000), SandboxRef("conv-good", age_seconds=1000)]
     k = Boom([], [_cr("live", sandbox_ref="conv-live")], sandboxes=sbs)
@@ -508,7 +508,7 @@ def test_a_revive_on_a_ready_host_is_not_released_or_zombie_suspended(mono):
         assert ("rev", "mark-suspended") not in results
     assert k8s.status("rev") == {"phase": "Assigned", "generation": 5, "hostPod": "a"}
     # The revive lands: the Sandbox runs again and nothing was ever released or suspended.
-    k8s._sandboxes["conv-r"] = SandboxRef(name="conv-r", age_seconds=1000.0, operating_mode="Running")
+    k8s._workspaces["conv-r"] = SandboxRef(name="conv-r", age_seconds=1000.0, operating_mode="Running")
     assert ("rev", "noop") in reconcile_once(k8s, cap=10, rows=FakeRows(k8s))
     assert k8s.patches == []
     assert k8s.suspends == []
@@ -527,10 +527,10 @@ def test_the_revive_grace_restarts_once_the_drift_clears(mono):
     k8s = _reviving_k8s()
     reconcile_once(k8s, cap=10, rows=FakeRows(k8s))
     reconcile_once(k8s, cap=10, rows=FakeRows(k8s))  # grace starts at t=0
-    k8s._sandboxes["conv-r"] = SandboxRef(name="conv-r", age_seconds=1000.0, operating_mode="Running")
+    k8s._workspaces["conv-r"] = SandboxRef(name="conv-r", age_seconds=1000.0, operating_mode="Running")
     mono.t += loop_mod._DRIFT_REVIVE_GRACE_S - 1
     reconcile_once(k8s, cap=10, rows=FakeRows(k8s))  # clean pass forgets it
-    k8s._sandboxes["conv-r"] = SandboxRef(name="conv-r", age_seconds=1000.0, operating_mode="Suspended")
+    k8s._workspaces["conv-r"] = SandboxRef(name="conv-r", age_seconds=1000.0, operating_mode="Suspended")
     mono.t += 2
     assert ("rev", "drift-revive-grace") in reconcile_once(k8s, cap=10, rows=FakeRows(k8s))
 
@@ -541,7 +541,7 @@ def test_drift_on_a_dead_host_gets_no_revive_grace(mono):
     assert ("rev", "mark-suspended") in reconcile_once(k8s, cap=10, rows=FakeRows(k8s))
 
 
-def test_running_sandbox_is_not_repaired():
+def test_running_workspace_is_not_repaired():
     from conversation_controller.reconcile import SandboxRef
 
     k8s = FakeK8s(
@@ -554,13 +554,13 @@ def test_running_sandbox_is_not_repaired():
     assert not any(p[1].get("phase") == "Suspended" for p in k8s.patches)
 
 
-def test_sandbox_list_failure_must_not_abort_assignment():
+def test_workspace_list_failure_must_not_abort_assignment():
     # Without a Sandbox CRD, listing throws; assignment must proceed with no drift repair.
-    class ExplodingSandboxes(FakeK8s):
+    class ExplodingWorkspaces(FakeK8s):
         def list_sandboxes(self):
             raise RuntimeError("the server could not find the requested resource (CRD absent)")
 
-    k8s = ExplodingSandboxes(
+    k8s = ExplodingWorkspaces(
         pods=[Pod("a", True, ip="10.0.0.1")],
         convs=[_cr("newborn")],
     )
@@ -666,7 +666,7 @@ def test_persistent_zombie_is_acted_on_a_bounded_number_of_times_then_terminal()
     assert 1 <= len(k.suspends) <= 5, f"expected a small bounded number of suspends, got {len(k.suspends)}"
     # The escalation reclaims the pod and leaves the Sandbox CR (and its workspace PVC) in place.
     assert k.reclaimed == ["conv-z1"]
-    assert "conv-z1" in k._sandboxes, "the workspace PVC must survive the escalation (#709)"
+    assert "conv-z1" in k._workspaces, "the workspace PVC must survive the escalation (#709)"
     assert k.status("z1")["phase"] == "Failed"
     # The terminal state is idempotent.
     at_terminal = len(k.suspends)
@@ -806,15 +806,15 @@ class OscillatingK8s(FakeK8s):
 
     def suspend_sandbox(self, name):
         super().suspend_sandbox(name)
-        self._sandboxes[name] = SandboxRef(name, age_seconds=1000, operating_mode="Suspended")
+        self._workspaces[name] = SandboxRef(name, age_seconds=1000, operating_mode="Suspended")
         self._pending_resume = self._resume_after
 
     def list_sandboxes(self):
         if self._pending_resume:
             self._pending_resume -= 1
             if not self._pending_resume:
-                for n in list(self._sandboxes):
-                    self._sandboxes[n] = SandboxRef(n, age_seconds=1000, operating_mode="Running")
+                for n in list(self._workspaces):
+                    self._workspaces[n] = SandboxRef(n, age_seconds=1000, operating_mode="Running")
         return super().list_sandboxes()
 
 
@@ -851,7 +851,7 @@ def test_quiescent_tick_keeps_the_budget_but_still_re_confirms():
     assert prog.confirms == 0, "the false-positive confirmation must reset"
 
 
-def test_a_settled_sandbox_is_eventually_forgotten():
+def test_a_settled_workspace_is_eventually_forgotten():
     # A suspend that holds is dropped once quiescence has lasted _ZOMBIE_FORGET_TICKS.
     k = _oscillating_zombie(resume_after=0)
     for _ in range(2 + loop_mod._ZOMBIE_FORGET_TICKS + 1):
@@ -901,11 +901,11 @@ def test_reap_overlays_one_failure_does_not_abort_the_pass():
     assert reap_overlays(k, 7 * day) == ["scooter-rw-conv-ok"]
 
 
-# --- reap_sandboxes (whole-sandbox retention) ----------------------------------
+# --- reap_workspaces (whole-sandbox retention) ----------------------------------
 
 
 class ReapableRows:
-    """reapable_sandboxes() over a fixed set; `revived` drop out on the re-check."""
+    """reapable_workspaces() over a fixed set; `revived` drop out on the re-check."""
 
     def __init__(self, reapable, revived=(), fail=False):
         self.reapable = set(reapable)
@@ -913,7 +913,7 @@ class ReapableRows:
         self.fail = fail
         self.cutoffs = []
 
-    def reapable_sandboxes(self, idle_before_ms, only=None):
+    def reapable_workspaces(self, idle_before_ms, only=None):
         self.cutoffs.append(idle_before_ms)
         if self.fail:
             return None
@@ -927,40 +927,40 @@ def _suspended(name, days):
     return SandboxRef(name, age_seconds=90 * day, operating_mode="Suspended", suspended_seconds=days * day)
 
 
-def test_reap_sandboxes_deletes_the_tree_and_both_pvcs():
+def test_reap_workspaces_deletes_the_tree_and_both_pvcs():
     day = 86400.0
     k = FakeK8s([], [], sandboxes=[_suspended("conv-old", 8), _suspended("conv-new", 1)])
     k.pvcs = {f"{p}-{n}" for p in ("scooter-rw", "workspace") for n in ("conv-old", "conv-new")}
     rows = ReapableRows({"conv-old", "conv-new"})
-    assert reap_sandboxes(k, rows, 7 * day, now_ms=10 * 86_400_000) == ["conv-old"]
+    assert reap_workspaces(k, rows, 7 * day, now_ms=10 * 86_400_000) == ["conv-old"]
     assert k.deleted_trees == ["conv-old"]
     assert k.pvcs == {"scooter-rw-conv-new", "workspace-conv-new"}
     assert set(rows.cutoffs) == {3 * 86_400_000}
 
 
-def test_reap_sandboxes_spares_one_revived_since_the_batch_read():
+def test_reap_workspaces_spares_one_revived_since_the_batch_read():
     k = FakeK8s([], [], sandboxes=[_suspended("conv-old", 8)])
-    assert reap_sandboxes(k, ReapableRows({"conv-old"}, revived={"conv-old"}), 7 * 86400.0, now_ms=0) == []
+    assert reap_workspaces(k, ReapableRows({"conv-old"}, revived={"conv-old"}), 7 * 86400.0, now_ms=0) == []
     assert k.deleted_trees == []
 
 
-def test_reap_sandboxes_skips_the_pass_when_rows_are_unreadable():
+def test_reap_workspaces_skips_the_pass_when_rows_are_unreadable():
     k = FakeK8s([], [], sandboxes=[_suspended("conv-old", 30)])
-    assert reap_sandboxes(k, ReapableRows({"conv-old"}, fail=True), 7 * 86400.0, now_ms=0) == []
+    assert reap_workspaces(k, ReapableRows({"conv-old"}, fail=True), 7 * 86400.0, now_ms=0) == []
     assert k.deleted_trees == []
 
 
-def test_reap_sandboxes_caps_one_pass():
-    names = [f"conv-{i}" for i in range(loop_mod.SANDBOX_REAP_BATCH + 5)]
+def test_reap_workspaces_caps_one_pass():
+    names = [f"conv-{i}" for i in range(loop_mod.WORKSPACE_REAP_BATCH + 5)]
     k = FakeK8s([], [], sandboxes=[_suspended(n, 30) for n in names])
-    reaped = reap_sandboxes(k, ReapableRows(names), 7 * 86400.0, now_ms=0)
-    assert len(reaped) == loop_mod.SANDBOX_REAP_BATCH
+    reaped = reap_workspaces(k, ReapableRows(names), 7 * 86400.0, now_ms=0)
+    assert len(reaped) == loop_mod.WORKSPACE_REAP_BATCH
 
 
-def test_reap_sandboxes_one_failure_does_not_abort_the_pass():
+def test_reap_workspaces_one_failure_does_not_abort_the_pass():
     k = FakeK8s([], [], sandboxes=[_suspended("conv-boom", 30), _suspended("conv-ok", 30)])
     k.pvcs = {"scooter-rw-conv-boom", "scooter-rw-conv-ok"}
-    assert reap_sandboxes(k, ReapableRows({"conv-boom", "conv-ok"}), 7 * 86400.0, now_ms=0) == ["conv-ok"]
+    assert reap_workspaces(k, ReapableRows({"conv-boom", "conv-ok"}), 7 * 86400.0, now_ms=0) == ["conv-ok"]
 
 
 def test_notify_revive_presents_the_caller_token(tmp_path, monkeypatch):

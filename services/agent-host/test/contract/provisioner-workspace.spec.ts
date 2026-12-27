@@ -24,7 +24,7 @@ function fakeKc(opts: { pvc?: Obj | null; events?: Obj[] } = {}) {
   return { kc: { makeApiClient: () => api as never } as never, reads, patches };
 }
 
-const provisioner = (kc: never) => createK8sProvisioner({ namespace: "scooter", sandboxImage: "img", kubeConfig: kc });
+const provisioner = (kc: never) => createK8sProvisioner({ namespace: "scooter", workspaceImage: "img", kubeConfig: kc });
 
 const pvc = (requested: string, capacity?: string, conditions: Obj[] = []): Obj => ({
   spec: { resources: { requests: { storage: requested } } },

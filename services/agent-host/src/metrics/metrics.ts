@@ -36,7 +36,7 @@ export interface MetricsSink {
   }): void;
 
   /** Observed sandbox population (emitted from the idle sweep / provisioner). */
-  setSandboxCounts(counts: { running: number; suspended: number }): void;
+  setWorkspaceCounts(counts: { running: number; suspended: number }): void;
 
   /** A broker request passed through (provider + outcome), if wired. */
   brokerRequest?(attrs: { provider: string; outcome: "ok" | "error" }): void;
@@ -114,14 +114,14 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
   });
 
   // Sandbox population is set from outside and read by the gauge at collection time.
-  let sandboxRunning = 0;
-  let sandboxSuspended = 0;
-  const sandboxGauge: ObservableGauge = meter.createObservableGauge("agent_sandboxes", {
+  let workspaceRunning = 0;
+  let workspaceSuspended = 0;
+  const workspaceGauge: ObservableGauge = meter.createObservableGauge("agent_sandboxes", {
     description: "Sandbox population by state.",
   });
-  sandboxGauge.addCallback((obs) => {
-    obs.observe(sandboxRunning, { state: "running" });
-    obs.observe(sandboxSuspended, { state: "suspended" });
+  workspaceGauge.addCallback((obs) => {
+    obs.observe(workspaceRunning, { state: "running" });
+    obs.observe(workspaceSuspended, { state: "suspended" });
   });
 
   // Per-session usage already counted, so only the per-run delta is emitted.
@@ -199,9 +199,9 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
       void emitUsageDelta(attrs.acpSessionId, attrs.model, user);
     },
 
-    setSandboxCounts(counts) {
-      sandboxRunning = counts.running;
-      sandboxSuspended = counts.suspended;
+    setWorkspaceCounts(counts) {
+      workspaceRunning = counts.running;
+      workspaceSuspended = counts.suspended;
     },
 
     brokerRequest(attrs) {
@@ -236,7 +236,7 @@ export function noopMetrics(): MetricsSink {
   return {
     runStarted() {},
     runFinished() {},
-    setSandboxCounts() {},
+    setWorkspaceCounts() {},
     brokerRequest() {},
     persistenceError() {},
     hookRun() {},

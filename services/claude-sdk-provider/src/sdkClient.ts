@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 import type { BlockingTool, ExecBackend, ToolHooks } from "./types.js";
 import { sdkMessageToUpdates, type SdkMessage } from "./sdkAdapter.js";
-import { createSandboxMcpServer, SANDBOX_SERVER_NAME, TOOL_ALIASES } from "./sandboxMcp.js";
+import { createWorkspaceMcpServer, WORKSPACE_SERVER_NAME, TOOL_ALIASES } from "./workspaceMcp.js";
 import { decideTool } from "./toolPolicy.js";
 import { BLOCKING_TOOL_TIMEOUT_S, blockingToolHook } from "./blockingToolHook.js";
 import { debug, debugError } from "./debug.js";
@@ -184,7 +184,7 @@ function sessionMcpServers(offered: unknown[] | undefined, configured: Set<strin
 
 /** Spawn an SDK-backed AcpClient. */
 export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpClient> {
-  const { server, toolAliases, disallowedTools } = await createSandboxMcpServer(deps.exec);
+  const { server, toolAliases, disallowedTools } = await createWorkspaceMcpServer(deps.exec);
   const allowedBuiltins = [...Object.values(toolAliases), ...(deps.nativeWebSearch ? ["WebSearch"] : [])];
 
   // Lazy import so the module graph (and unit tests) load without the SDK.
@@ -228,7 +228,7 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
     pathToClaudeCodeExecutable: deps.claudeCodePath ?? process.env.CLAUDE_CODE_COMMAND ?? "claude",
     // `workspace` routes Bash/Read/Edit/Write into the pod; `scooter-env` is the platform HTTP MCP server carrying the scheduler, chat, background-job, model-switch and resize tools.
     mcpServers: {
-      [SANDBOX_SERVER_NAME]: server,
+      [WORKSPACE_SERVER_NAME]: server,
       ...(deps.mcpEndpointUrl
         ? {
             "scooter-env": {

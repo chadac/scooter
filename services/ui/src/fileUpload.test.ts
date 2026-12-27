@@ -1,7 +1,7 @@
 /**
  * The composer file-upload helpers (non-image attachments): filesFromContent and
  * filesFromMessage pull file parts out of a message, base64Bytes is the size utility,
- * and SandboxFileAttachmentAdapter turns a File into a `{type:"file"}` content part
+ * and WorkspaceFileAttachmentAdapter turns a File into a `{type:"file"}` content part
  * and enforces the client size cap.
  */
 
@@ -11,7 +11,7 @@ import {
   filesFromContent,
   filesFromMessage,
   base64Bytes,
-  SandboxFileAttachmentAdapter,
+  WorkspaceFileAttachmentAdapter,
   DEFAULT_UPLOAD_LIMITS,
   setUploadLimits,
   uploadLimits,
@@ -79,7 +79,7 @@ describe("filesFromMessage", () => {
   });
 });
 
-describe("SandboxFileAttachmentAdapter", () => {
+describe("WorkspaceFileAttachmentAdapter", () => {
   const makeFile = (name: string, type: string, size: number): File =>
     ({
       name,
@@ -89,11 +89,11 @@ describe("SandboxFileAttachmentAdapter", () => {
     }) as unknown as File;
 
   it("uses the composite wildcard accept ('*'), not '*/*'", () => {
-    expect(new SandboxFileAttachmentAdapter().accept).toBe("*");
+    expect(new WorkspaceFileAttachmentAdapter().accept).toBe("*");
   });
 
   it("add() returns a pending document attachment", async () => {
-    const a = new SandboxFileAttachmentAdapter();
+    const a = new WorkspaceFileAttachmentAdapter();
     const pending = await a.add({ file: makeFile("report.pdf", "application/pdf", 10) });
     expect(pending).toMatchObject({
       type: "document",
@@ -104,7 +104,7 @@ describe("SandboxFileAttachmentAdapter", () => {
   });
 
   it("add() rejects a file over the cap with a clear message", async () => {
-    const a = new SandboxFileAttachmentAdapter(() => ({ maxFileBytes: 100, maxFilesPerMessage: 4 }));
+    const a = new WorkspaceFileAttachmentAdapter(() => ({ maxFileBytes: 100, maxFilesPerMessage: 4 }));
     await expect(a.add({ file: makeFile("big.bin", "application/octet-stream", 101) })).rejects.toThrow(/too large/);
   });
 
@@ -123,7 +123,7 @@ describe("SandboxFileAttachmentAdapter", () => {
     // @ts-expect-error test stub
     globalThis.FileReader = FakeFileReader;
     try {
-      const a = new SandboxFileAttachmentAdapter();
+      const a = new WorkspaceFileAttachmentAdapter();
       const pending = await a.add({ file: makeFile("report.pdf", "application/pdf", 4) });
       const complete = await a.send(pending);
       expect(complete.status).toEqual({ type: "complete" });
@@ -136,7 +136,7 @@ describe("SandboxFileAttachmentAdapter", () => {
   });
 
   it("refuses a file past maxFilesPerMessage, and remove() frees a slot", async () => {
-    const a = new SandboxFileAttachmentAdapter(() => ({ maxFileBytes: 1000, maxFilesPerMessage: 2 }));
+    const a = new WorkspaceFileAttachmentAdapter(() => ({ maxFileBytes: 1000, maxFilesPerMessage: 2 }));
     const first = await a.add({ file: makeFile("a.txt", "text/plain", 1) });
     await a.add({ file: makeFile("b.txt", "text/plain", 1) });
     await expect(a.add({ file: makeFile("c.txt", "text/plain", 1) })).rejects.toThrow(/at most 2 files/);
@@ -157,7 +157,7 @@ describe("SandboxFileAttachmentAdapter", () => {
     // @ts-expect-error test stub
     globalThis.FileReader = FakeFileReader;
     try {
-      const a = new SandboxFileAttachmentAdapter(() => ({ maxFileBytes: 1000, maxFilesPerMessage: 1 }));
+      const a = new WorkspaceFileAttachmentAdapter(() => ({ maxFileBytes: 1000, maxFilesPerMessage: 1 }));
       await a.send(await a.add({ file: makeFile("a.txt", "text/plain", 1) }));
       await expect(a.add({ file: makeFile("b.txt", "text/plain", 1) })).resolves.toMatchObject({ name: "b.txt" });
     } finally {
@@ -167,14 +167,14 @@ describe("SandboxFileAttachmentAdapter", () => {
 
   it("reads the caps on each add(), so limits arriving from /whoami apply", async () => {
     let limits = { maxFileBytes: 10, maxFilesPerMessage: 4 };
-    const a = new SandboxFileAttachmentAdapter(() => limits);
+    const a = new WorkspaceFileAttachmentAdapter(() => limits);
     await expect(a.add({ file: makeFile("x.bin", "", 50) })).rejects.toThrow(/too large/);
     limits = { maxFileBytes: 100, maxFilesPerMessage: 4 };
     await expect(a.add({ file: makeFile("x.bin", "", 50) })).resolves.toMatchObject({ name: "x.bin" });
   });
 
   it("names the cap in MB", async () => {
-    const a = new SandboxFileAttachmentAdapter(() => ({ maxFileBytes: 100 * 1024 * 1024, maxFilesPerMessage: 4 }));
+    const a = new WorkspaceFileAttachmentAdapter(() => ({ maxFileBytes: 100 * 1024 * 1024, maxFilesPerMessage: 4 }));
     await expect(a.add({ file: makeFile("big.iso", "", 101 * 1024 * 1024) })).rejects.toThrow("(max 100MB)");
   });
 });

@@ -34,7 +34,7 @@ function fakeKc(opts: { sandboxCreate409?: boolean } = {}) {
 }
 
 const provisioner = (kc: never) =>
-  createK8sProvisioner({ namespace: "agent-manager", sandboxImage: "img", kubeConfig: kc });
+  createK8sProvisioner({ namespace: "agent-manager", workspaceImage: "img", kubeConfig: kc });
 
 describe("k8sProvisioner.create — 409 AlreadyExists = reuse", () => {
   it("adopts + resumes the existing Sandbox on a 409 (does NOT throw)", async () => {

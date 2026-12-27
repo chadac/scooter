@@ -17,10 +17,10 @@ __all__ = ["ForgeProxy", "ProxyAuthError", "Route", "build_routes", "start_forge
 
 
 async def _authenticate(token: str) -> Identity:
-    from ..core.auth import sandbox_identity
+    from ..core.auth import workspace_identity
 
     try:
-        return await sandbox_identity(token)
+        return await workspace_identity(token)
     except HTTPException as e:
         # A 401 from TokenReview is the proxy's 407; anything else stays as it is.
         raise ProxyAuthError(407 if e.status_code == 401 else e.status_code, str(e.detail)) from e

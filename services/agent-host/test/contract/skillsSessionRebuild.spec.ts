@@ -15,7 +15,7 @@ import type { AcpProvider } from "../../src/acp/provider.js";
 import type { Skill } from "../../src/agent/skills.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 type Payload = { name: string; content: string };
@@ -31,7 +31,7 @@ const writeSkill = (name: string, body: string) =>
   writeFileSync(join(skillsDir, `${name}.md`), `---\ndescription: ${name}\n---\n\n${body}\n`, "utf8");
 
 /** A BYO-shaped provider recording the skills each newSession carried, with a fresh fake agent per client. */
-function recordingProvider(exec: ReturnType<typeof createSandboxExecBackend>) {
+function recordingProvider(exec: ReturnType<typeof createWorkspaceExecBackend>) {
   const sessions: Payload[][] = [];
   let clients = 0;
   const provider: AcpProvider = {
@@ -65,7 +65,7 @@ function recordingProvider(exec: ReturnType<typeof createSandboxExecBackend>) {
   return { provider, sessions: () => sessions, clients: () => clients };
 }
 
-const bridgeFor = (provider: AcpProvider, exec: ReturnType<typeof createSandboxExecBackend>, personal?: () => Promise<Skill[]>) =>
+const bridgeFor = (provider: AcpProvider, exec: ReturnType<typeof createWorkspaceExecBackend>, personal?: () => Promise<Skill[]>) =>
   createSessionBridge({
     config: { cwd: "/workspace", skillsDir, agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
     exec,
@@ -75,7 +75,7 @@ const bridgeFor = (provider: AcpProvider, exec: ReturnType<typeof createSandboxE
 
 describe("bridge — skills change under a live conversation", () => {
   it("rebuilds the session with the new set when a deploy edits the skills", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     writeSkill("alpha", "v1");
     const bridge = bridgeFor(rec.provider, exec);
@@ -94,7 +94,7 @@ describe("bridge — skills change under a live conversation", () => {
   });
 
   it("rebuilds when the owner's personal skills change", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     let personal: Skill[] = [];
     const bridge = bridgeFor(rec.provider, exec, async () => personal);
@@ -110,7 +110,7 @@ describe("bridge — skills change under a live conversation", () => {
   });
 
   it("builds the first turn's session once, even if skills arrive during start", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     let reads = 0;
     // The second read (the run's own check) sees a late provider's skill.
@@ -128,7 +128,7 @@ describe("bridge — skills change under a live conversation", () => {
   });
 
   it("does NOT rebuild when the skills are unchanged", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     writeSkill("alpha", "v1");
     const bridge = bridgeFor(rec.provider, exec);
@@ -142,7 +142,7 @@ describe("bridge — skills change under a live conversation", () => {
   });
 
   it("keeps the current session when the skills cannot be read", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     let fail = false;
     const bridge = bridgeFor(rec.provider, exec, async () => {

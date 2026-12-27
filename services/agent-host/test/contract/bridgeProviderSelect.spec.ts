@@ -10,7 +10,7 @@ import { createSessionBridge } from "../../src/bridge.js";
 import type { AcpProvider } from "../../src/acp/provider.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const BRIDGE_CONFIG = {
@@ -21,7 +21,7 @@ const BRIDGE_CONFIG = {
 };
 
 /** A fake ACP agent that counts the prompts it received and emits a one-chunk turn. */
-function makeCountingAgent(exec: ReturnType<typeof createSandboxExecBackend>) {
+function makeCountingAgent(exec: ReturnType<typeof createWorkspaceExecBackend>) {
   const agent = createFakeAcpAgent();
   agent.setScript([
     { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } },
@@ -45,7 +45,7 @@ function makeCountingAgent(exec: ReturnType<typeof createSandboxExecBackend>) {
 
 describe("bridge — per-run provider selection", () => {
   it("routes each run to the provider eligible for that run's source", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const humanAgent = makeCountingAgent(exec);
     const floorAgent = makeCountingAgent(exec);
 

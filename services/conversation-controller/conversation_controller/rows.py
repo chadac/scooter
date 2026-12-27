@@ -103,7 +103,7 @@ class ConversationRows:
             logger.warning("conversations live-row read failed", extra={**_C, "error": str(err)})
             return None
 
-    def referenced_sandboxes(self) -> set[str] | None:
+    def referenced_workspaces(self) -> set[str] | None:
         """Every sandbox_ref any row holds, or None when unreadable (the reaper must then skip)."""
         try:
             with self._cursor() as cur:
@@ -114,7 +114,7 @@ class ConversationRows:
             logger.warning("conversations sandbox_ref read failed", extra={**_C, "error": str(err)})
             return None
 
-    def reapable_sandboxes(self, idle_before_ms: int, only: str | None = None) -> set[str] | None:
+    def reapable_workspaces(self, idle_before_ms: int, only: str | None = None) -> set[str] | None:
         """Sandbox refs whose every row is Suspended, unhosted, unstarred and idle, or None when unreadable."""
         # bool_and skips NULLs, so every term must be NULL-safe.
         try:

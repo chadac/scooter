@@ -15,7 +15,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { handleShowVideo, videoMimeType, type VideoToolsWiring } from "../../src/agent/videoTools.js";
 import { buildServer } from "../../src/agent/mcpServer.js";
 import { createPvcAssetStore } from "../../src/session/assetStore.js";
-import type { SandboxApiClient } from "../../src/exec/sandboxExec.js";
+import type { SandboxApiClient } from "../../src/exec/workspaceExec.js";
 import type { ExecRequest } from "../../src/types.js";
 
 const CLIP = Buffer.from("\x00\x00\x00\x18ftypmp42 not really a video", "binary");

@@ -16,11 +16,11 @@ let server: Server | undefined;
 afterEach(() => server?.close());
 
 /** A real HTTP server with only the ACP socket on it; the caller is `x-test-user`. */
-async function serve(opts: { visibility: "shared" | "private"; sandboxDomain?: string; parentId?: string }) {
+async function serve(opts: { visibility: "shared" | "private"; workspaceDomain?: string; parentId?: string }) {
   const conv = { id: ID, threadId: ID, owner: OWNER.id, visibility: opts.visibility, parentId: opts.parentId };
   const sessions = {
     get: (id: string) => (id === ID ? conv : undefined),
-    getBySandboxKey: async () => undefined,
+    getByWorkspaceKey: async () => undefined,
     ensureReadable: async () => false,
   } as unknown as SessionManager;
   const users: Record<string, UserContext> = { owner: OWNER, stranger: STRANGER };
@@ -30,7 +30,7 @@ async function serve(opts: { visibility: "shared" | "private"; sandboxDomain?: s
     resolveUser: (req: IncomingMessage) => users[String(req.headers["x-test-user"])] ?? { id: "anonymous", anonymous: true },
     accessCheck: createAccessCheck({ memory: (id) => (id === ID ? { owner: conv.owner, visibility: conv.visibility } : undefined) }),
     answerInterrupt: async () => ({ ok: true }),
-    sandboxDomain: opts.sandboxDomain,
+    workspaceDomain: opts.workspaceDomain,
   });
   server = createServer();
   server.on("upgrade", (req, socket, head) => {
@@ -76,7 +76,7 @@ describe("ACP socket access", () => {
   });
 
   it("with sandbox hosts on, serves only the conversation's own host", async () => {
-    const port = await serve({ visibility: "private", sandboxDomain: "sbx.test" });
+    const port = await serve({ visibility: "private", workspaceDomain: "sbx.test" });
     const host = { host: "5a515e73.sbx.test", origin: "https://5a515e73.sbx.test", "x-test-user": "owner" };
     expect(await connect(port, { ...sameSite, "x-test-user": "owner" })).toBe(404);
     expect(await connect(port, { ...host, "x-scooter-sandbox-host": "5a515e73" })).toBe("ok");

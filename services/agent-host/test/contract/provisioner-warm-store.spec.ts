@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 
-import { createK8sProvisioner, parseVolumeClaims, sandboxManifest, RELEASE_LABEL } from "../../src/session/k8sProvisioner.js";
+import { createK8sProvisioner, parseVolumeClaims, workspaceManifest, RELEASE_LABEL } from "../../src/session/k8sProvisioner.js";
 import { createWarmStoreReserver, type ReserveFn } from "../../src/session/warmStore.js";
 
 type Call = [string, ...unknown[]];
@@ -51,7 +51,7 @@ function setup(o: Parameters<typeof fakeKc>[0] = {}, reserve?: ReserveFn) {
     });
   const p = createK8sProvisioner({
     namespace: "ns",
-    sandboxImage: "reg/img:t1",
+    workspaceImage: "reg/img:t1",
     overlayStore: true,
     kubeConfig: kc,
     reconcileRetryDelaysMs: [],
@@ -118,7 +118,7 @@ describe("warm overlay pool: release on suspend", () => {
 
   it("without a warm store, suspend leaves the PVC alone", async () => {
     const { kc, calls } = fakeKc();
-    await createK8sProvisioner({ namespace: "ns", sandboxImage: "img", kubeConfig: kc }).suspend({ name: "conv-abc", namespace: "ns" });
+    await createK8sProvisioner({ namespace: "ns", workspaceImage: "img", kubeConfig: kc }).suspend({ name: "conv-abc", namespace: "ns" });
     expect(names(calls)).toEqual(["mode"]);
   });
 });
@@ -126,7 +126,7 @@ describe("warm overlay pool: release on suspend", () => {
 describe("overlay PVC storage class", () => {
   type M = { spec: { volumeClaimTemplates: Array<{ metadata: { name: string }; spec: { storageClassName?: string } }> } };
   const vct = (deploy: Record<string, unknown>) =>
-    (sandboxManifest("abc", "conv-abc", "sa", "img:t", "ns", "aud", "10Gi", true, { overlayStore: true, ...deploy }) as M).spec
+    (workspaceManifest("abc", "conv-abc", "sa", "img:t", "ns", "aud", "10Gi", true, { overlayStore: true, ...deploy }) as M).spec
       .volumeClaimTemplates;
 
   it("puts only the overlay claim on the pool class", () => {
@@ -144,7 +144,7 @@ describe("overlay PVC storage class", () => {
 describe("volumeClaims (WORKSPACE_VOLUME_CLAIMS)", () => {
   type Claim = { metadata: { name: string; labels?: Record<string, string> }; spec: Record<string, unknown> };
   const vct = (deploy: Record<string, unknown>) =>
-    (sandboxManifest("abc", "conv-abc", "sa", "img:t", "ns", "aud", "10Gi", true, { overlayStore: true, ...deploy }) as {
+    (workspaceManifest("abc", "conv-abc", "sa", "img:t", "ns", "aud", "10Gi", true, { overlayStore: true, ...deploy }) as {
       spec: { volumeClaimTemplates: Claim[] };
     }).spec.volumeClaimTemplates;
   const named = (t: Claim[], n: string) => t.find((v) => v.metadata.name === n);

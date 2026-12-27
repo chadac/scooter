@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-type sandboxProjection struct {
+type workspaceProjection struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
 }
@@ -33,7 +33,7 @@ type listRow struct {
 	ParentID       *string           `json:"parentId,omitempty"`
 	UserTitled     bool              `json:"userTitled"`
 	Starred        bool              `json:"starred"`
-	Sandbox        sandboxProjection `json:"sandbox"`
+	Sandbox        workspaceProjection `json:"sandbox"`
 	Sources        []string          `json:"sources"`
 	Links          []Link            `json:"links"`
 	// Set while a run is in flight (ms epoch); the sidebar shows it as "active".
@@ -108,7 +108,7 @@ func makeListRow(m ConversationRow, ls []Link, now int64) listRow {
 		Oneshot:        m.Oneshot,
 		UserTitled:     deref(m.UserTitled),
 		// The UI list ignores sandbox; the owner pod's GET /conversations/:id carries the live detail.
-		Sandbox:         sandboxProjection{Name: derefStr(m.SandboxRef), Namespace: ""},
+		Sandbox:         workspaceProjection{Name: derefStr(m.SandboxRef), Namespace: ""},
 		Sources:         sourcesOf(ls),
 		Links:           ls,
 		RunStartedAt:    m.RunStartedAt,

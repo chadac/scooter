@@ -21,7 +21,7 @@ import {
 import type * as schema from "@zed-industries/agent-client-protocol";
 
 import type { ExecBackend } from "../types.js";
-import { createSandboxClientHandlers } from "./sandboxHandlers.js";
+import { createWorkspaceClientHandlers } from "./workspaceHandlers.js";
 import { renameGooseSession } from "./gooseSessionDb.js";
 import {
   contextUsageFromUsageUpdate,
@@ -159,7 +159,7 @@ export interface AcpClientDeps {
   /** Services Goose's fs/* and terminal/* client-method calls. */
   exec: ExecBackend;
   /** goose's shell and file tools, an MCP server that runs them in the sandbox. */
-  sandboxTools?: { server: OfferedMcpServer; timeoutS: number };
+  workspaceTools?: { server: OfferedMcpServer; timeoutS: number };
   /** Back-pressure: when set, goose runs with GOOSE_MODE=approve and each per-tool permission request is auto-answered, allowed normally but rejected when this returns true so goose ends the turn and the queued item injects. */
   shouldYield?: () => boolean;
   /** PreToolUse hooks at the tool gate; a returned reason rejects. */
@@ -275,7 +275,7 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
 
   // fs/* and terminal/* handlers come from a standalone factory; terminal-create is
   // forwarded to subscribers so the bridge can surface the command as the tool call's args.
-  const sandbox = createSandboxClientHandlers(deps.exec, (terminalId, command, args) => {
+  const sandbox = createWorkspaceClientHandlers(deps.exec, (terminalId, command, args) => {
     for (const cb of terminalCreatedCbs) cb(terminalId, command, args);
   });
 
@@ -364,11 +364,11 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
     },
     async newSession(params) {
       const offered = (params.mcpServers ?? []) as OfferedMcpServer[];
-      const allowed = [...offered, ...(deps.sandboxTools ? [deps.sandboxTools.server] : [])];
+      const allowed = [...offered, ...(deps.workspaceTools ? [deps.workspaceTools.server] : [])];
       const res = await conn.newSession({
         cwd: params.cwd,
         mcpServers: offered as never,
-        _meta: { enabledExtensions: enabledExtensions(offered, deps.sandboxTools) },
+        _meta: { enabledExtensions: enabledExtensions(offered, deps.workspaceTools) },
       });
       try {
         assertOnlyOffered(agentInfo, res._meta, allowed);

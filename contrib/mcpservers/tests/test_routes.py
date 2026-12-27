@@ -138,7 +138,7 @@ async def test_duplicate_names_and_the_cap_are_refused(app):
     assert r.status_code == 400 and "at most" in r.json()["detail"]
 
 
-async def test_a_sandbox_reads_its_owners_enabled_servers(app):
+async def test_a_workspace_reads_its_owners_enabled_servers(app):
     on = await add(app, "alice", args=["--x"])
     off = await add(app, "alice", name="off")
     await add(app, "bob", name="bobs")
@@ -191,7 +191,7 @@ async def test_a_report_replaces_the_last_and_stays_with_its_conversation(app):
     assert (await listing(app, "alice-shared"))["servers"][0]["state"] is None
 
 
-async def test_only_a_sandbox_reports_and_only_a_wellformed_report(app):
+async def test_only_a_workspace_reports_and_only_a_wellformed_report(app):
     async with client(app, user="alice", conv="alice-private") as c:
         r = await c.post("/mcpservers/servers/status", json={"servers": []})
     assert r.status_code == 403

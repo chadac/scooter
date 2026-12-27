@@ -233,7 +233,7 @@ describe("hooks on a cold sandbox pod", () => {
     const runner = createHookRunner({
       exec,
       hooks: [hook({ id: "card", event: "SessionStart" }), hook({ id: "policy", event: "SessionStart", failClosed: true })],
-      sandboxReady: async () => false,
+      workspaceReady: async () => false,
       onRun: (r) => runs.push(`${r.id}:${r.decision}`),
     });
     const out = await runner.run("SessionStart", {});
@@ -246,8 +246,8 @@ describe("hooks on a cold sandbox pod", () => {
   it("runs every hook when the pod is Ready or the check fails", async () => {
     const { exec, calls } = fakeExec(() => ok());
     const hooks = [hook({ event: "UserPromptSubmit" })];
-    expect((await createHookRunner({ exec, hooks, sandboxReady: async () => true }).run("UserPromptSubmit", {})).skipped).toBeUndefined();
-    const failing = createHookRunner({ exec, hooks, sandboxReady: async () => Promise.reject(new Error("api down")) });
+    expect((await createHookRunner({ exec, hooks, workspaceReady: async () => true }).run("UserPromptSubmit", {})).skipped).toBeUndefined();
+    const failing = createHookRunner({ exec, hooks, workspaceReady: async () => Promise.reject(new Error("api down")) });
     expect((await failing.run("UserPromptSubmit", {})).skipped).toBeUndefined();
     expect(calls).toHaveLength(2);
   });
@@ -258,7 +258,7 @@ describe("hooks on a cold sandbox pod", () => {
     const runner = createHookRunner({
       exec,
       hooks: [hook({ event: "PreToolUse" }), hook({ event: "Stop" })],
-      sandboxReady: async () => (checks++, false),
+      workspaceReady: async () => (checks++, false),
     });
     await runner.run("PreToolUse", {});
     await runner.run("Stop", {});

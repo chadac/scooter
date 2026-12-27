@@ -266,11 +266,11 @@ describe("web-service proxy", () => {
     const ID = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff";
     const HOST = { "x-scooter-sandbox-host": "5a515e73" };
 
-    function sandboxProxy(registry: WebServiceRegistry, sandboxDomain: string | undefined = "scooter.example.com") {
+    function workspaceProxy(registry: WebServiceRegistry, workspaceDomain: string | undefined = "scooter.example.com") {
       return createWebServiceProxy({
         sessions: {
           get: (id: string) => (id === ID ? { id: ID, threadId: ID } : undefined),
-          getBySandboxKey: async () => undefined,
+          getByWorkspaceKey: async () => undefined,
           ensureReadable: async () => false,
           touchById: () => {},
         } as never,
@@ -278,12 +278,12 @@ describe("web-service proxy", () => {
         registry,
         publicHost: "scooter.example.com",
         resolveUser: () => ANON,
-        sandboxDomain,
+        workspaceDomain,
       });
     }
 
     it("forwards the browser-visible /<service>/... path, not the router's /c/<id> prefix", async () => {
-      const { status, echoPath } = await proxyGet(sandboxProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app%2Fx?x=1`, { headers: HOST });
+      const { status, echoPath } = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app%2Fx?x=1`, { headers: HOST });
       expect(status).toBe(200);
       expect(echoPath).toBe("/marimo/app%2Fx?x=1");
     });
@@ -293,7 +293,7 @@ describe("web-service proxy", () => {
       const pod = createServer((req, res) => { seen.push(req.headers); res.end("ok"); });
       await new Promise<void>((r) => pod.listen(0, "127.0.0.1", () => r()));
       try {
-        await proxyGet(sandboxProxy(fakeRegistry((pod.address() as AddressInfo).port)), `/c/${ID}/marimo/`, { headers: HOST });
+        await proxyGet(workspaceProxy(fakeRegistry((pod.address() as AddressInfo).port)), `/c/${ID}/marimo/`, { headers: HOST });
         expect(seen[0]?.["x-scooter-sandbox-host"]).toBeUndefined();
       } finally {
         pod.close();
@@ -302,7 +302,7 @@ describe("web-service proxy", () => {
 
     // code-server's WebSocket origin check compares Origin with the forwarded host, so
     // the pod must learn the browser-facing host now that Host is its own address.
-    const SANDBOX_HOST = "5a515e73.scooter.example.com";
+    const WORKSPACE_HOST = "5a515e73.scooter.example.com";
     async function podSeeing(fn: (port: number, seen: Record<string, unknown>[]) => Promise<void>) {
       const seen: Record<string, unknown>[] = [];
       const pod = createServer((req, res) => { seen.push(req.headers); res.end("ok"); });
@@ -321,17 +321,17 @@ describe("web-service proxy", () => {
 
     it("forwards the browser-facing host as x-forwarded-host, overriding a client's (HTTP)", async () => {
       await podSeeing(async (port, seen) => {
-        await proxyGet(sandboxProxy(fakeRegistry(port)), `/c/${ID}/marimo/`, {
-          headers: { ...HOST, host: SANDBOX_HOST, "x-forwarded-host": "evil.example.org" },
+        await proxyGet(workspaceProxy(fakeRegistry(port)), `/c/${ID}/marimo/`, {
+          headers: { ...HOST, host: WORKSPACE_HOST, "x-forwarded-host": "evil.example.org" },
         });
-        expect(seen[0]?.["x-forwarded-host"]).toBe(SANDBOX_HOST);
+        expect(seen[0]?.["x-forwarded-host"]).toBe(WORKSPACE_HOST);
         expect(seen[0]?.host).toBe(`127.0.0.1:${port}`);
       });
     });
 
     it("forwards the browser-facing host as x-forwarded-host on the UPGRADE handshake", async () => {
       await podSeeing(async (port, seen) => {
-        const { statusLine } = await proxyUpgrade(sandboxProxy(fakeRegistry(port)), `/c/${ID}/marimo/ws`, "ping", { headers: HOST });
+        const { statusLine } = await proxyUpgrade(workspaceProxy(fakeRegistry(port)), `/c/${ID}/marimo/ws`, "ping", { headers: HOST });
         expect(statusLine).toContain("101");
         // proxyUpgrade's handshake sends Host: x.
         expect(seen[0]?.["x-forwarded-host"]).toBe("x");
@@ -342,56 +342,56 @@ describe("web-service proxy", () => {
     it("stripBasePath still forwards only the remainder", async () => {
       const desc = { ...MARIMO, port: svc.port, stripBasePath: true };
       const registry = { ...fakeRegistry(svc.port), get: async (_id: string, n: string) => (n === "marimo" ? desc : null) } as WebServiceRegistry;
-      const { echoPath } = await proxyGet(sandboxProxy(registry), `/c/${ID}/marimo/app?x=1`, { headers: HOST });
+      const { echoPath } = await proxyGet(workspaceProxy(registry), `/c/${ID}/marimo/app?x=1`, { headers: HOST });
       expect(echoPath).toBe("/app?x=1");
     });
 
     it("the loading page polls the short base path", async () => {
-      const { body } = await proxyGet(sandboxProxy(startingRegistry(DEAD_PORT)), `/c/${ID}/marimo/`, { headers: HOST, accept: "text/html" });
+      const { body } = await proxyGet(workspaceProxy(startingRegistry(DEAD_PORT)), `/c/${ID}/marimo/`, { headers: HOST, accept: "text/html" });
       expect(body).toContain("/marimo/__scooter_status");
       expect(body).not.toContain(`/c/${ID}`);
     });
 
     it("with sandbox hosts on, the main host serves no services", async () => {
-      const { status, body } = await proxyGet(sandboxProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app`, { method: "POST" });
+      const { status, body } = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app`, { method: "POST" });
       expect(status).toBe(404);
       // Non-empty, so a browser navigation renders it rather than its own error page.
       expect(body).toBe("not found\n");
-      const status2 = await proxyGet(sandboxProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/__scooter_status`);
+      const status2 = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/__scooter_status`);
       expect(status2.status).toBe(404);
     });
 
     it("an old main-host link redirects to the conversation's host, path and query intact", async () => {
-      const { status, location, echoPath } = await proxyGet(sandboxProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app/x?file=a.py`);
+      const { status, location, echoPath } = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app/x?file=a.py`);
       expect(status).toBe(302);
       expect(location).toBe("https://5a515e73.scooter.example.com/marimo/app/x?file=a.py");
       expect(echoPath).toBe(""); // nothing reached the pod
-      const bare = await proxyGet(sandboxProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo`);
+      const bare = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo`);
       expect(bare.location).toBe("https://5a515e73.scooter.example.com/marimo/");
     });
 
     it("an old link to an unknown conversation is a 404, not a redirect", async () => {
-      const { status, location } = await proxyGet(sandboxProxy(fakeRegistry(svc.port)), `/c/ffffffff-0000-0000-0000-000000000000/marimo/`);
+      const { status, location } = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/ffffffff-0000-0000-0000-000000000000/marimo/`);
       expect(status).toBe(404);
       expect(location).toBe("");
     });
 
     it("with sandbox hosts off, a host-routed request is refused", async () => {
-      const { status } = await proxyGet(sandboxProxy(fakeRegistry(svc.port), ""), `/c/${ID}/marimo/app`, { headers: HOST });
+      const { status } = await proxyGet(workspaceProxy(fakeRegistry(svc.port), ""), `/c/${ID}/marimo/app`, { headers: HOST });
       expect(status).toBe(404);
     });
 
     it("a label that is not the conversation's prefix is refused", async () => {
-      const { status } = await proxyGet(sandboxProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app`, { headers: { "x-scooter-sandbox-host": "deadbeef" } });
+      const { status } = await proxyGet(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/app`, { headers: { "x-scooter-sandbox-host": "deadbeef" } });
       expect(status).toBe(404);
     });
 
     // --- the router's direct path: GET /internal/web-services/target ---------------
 
     const target = (q: string, headers: Record<string, string> = {}) =>
-      proxyGet(sandboxProxyAs(fakeRegistry(svc.port)), `/internal/web-services/target?${q}`, { headers });
+      proxyGet(workspaceProxyAs(fakeRegistry(svc.port)), `/internal/web-services/target?${q}`, { headers });
 
-    function sandboxProxyAs(registry: WebServiceRegistry, opts: { user?: { id: string; email?: string; anonymous: boolean }; touched?: string[]; podDown?: boolean; sandboxDomain?: string; conv?: { status?: string; parentId?: string }; recordVisitor?: WebServiceProxyDeps["recordVisitor"] } = {}) {
+    function workspaceProxyAs(registry: WebServiceRegistry, opts: { user?: { id: string; email?: string; anonymous: boolean }; touched?: string[]; podDown?: boolean; workspaceDomain?: string; conv?: { status?: string; parentId?: string }; recordVisitor?: WebServiceProxyDeps["recordVisitor"] } = {}) {
       return createWebServiceProxy({
         sessions: { get: () => ({ id: ID, threadId: ID, ...opts.conv }), touchById: (id: string) => opts.touched?.push(id) } as never,
         resolvePodTarget: (async () => {
@@ -401,14 +401,14 @@ describe("web-service proxy", () => {
         registry,
         publicHost: "scooter.example.com",
         resolveUser: () => opts.user ?? ANON,
-        sandboxDomain: opts.sandboxDomain ?? "scooter.example.com",
+        workspaceDomain: opts.workspaceDomain ?? "scooter.example.com",
         recordVisitor: opts.recordVisitor,
       });
     }
 
     it("target: answers the pod address, port, caller and what to strip", async () => {
       const touched: string[] = [];
-      const proxy = sandboxProxyAs(fakeRegistry(svc.port), { user: { id: "alice", email: "a@x", anonymous: false }, touched });
+      const proxy = workspaceProxyAs(fakeRegistry(svc.port), { user: { id: "alice", email: "a@x", anonymous: false }, touched });
       const { status, body } = await proxyGet(proxy, `/internal/web-services/target?conversation=${ID}&service=marimo&label=5a515e73`);
       expect(status).toBe(200);
       const t = JSON.parse(body);
@@ -422,11 +422,11 @@ describe("web-service proxy", () => {
 
     it("target: records the caller as a visitor, and refuses when that fails", async () => {
       const seen: string[] = [];
-      const proxy = sandboxProxyAs(fakeRegistry(svc.port), { user: { id: "bob", anonymous: false }, recordVisitor: async (id, user) => void seen.push(`${id}:${user?.id}`) });
+      const proxy = workspaceProxyAs(fakeRegistry(svc.port), { user: { id: "bob", anonymous: false }, recordVisitor: async (id, user) => void seen.push(`${id}:${user?.id}`) });
       expect((await proxyGet(proxy, `/internal/web-services/target?conversation=${ID}&service=marimo&label=5a515e73`)).status).toBe(200);
       expect(seen).toEqual([`${ID}:bob`]);
 
-      const failing = sandboxProxyAs(fakeRegistry(svc.port), { user: { id: "bob", anonymous: false }, recordVisitor: async () => { throw new Error("db down"); } });
+      const failing = workspaceProxyAs(fakeRegistry(svc.port), { user: { id: "bob", anonymous: false }, recordVisitor: async () => { throw new Error("db down"); } });
       const { status, body } = await proxyGet(failing, `/internal/web-services/target?conversation=${ID}&service=marimo&label=5a515e73`);
       expect(status).toBe(503);
       expect(JSON.parse(body).podIP).toBeUndefined();
@@ -438,21 +438,21 @@ describe("web-service proxy", () => {
     });
 
     it("target: a pod that is down is 503, so the router sends the request here to wake it", async () => {
-      const proxy = sandboxProxyAs(fakeRegistry(svc.port), { podDown: true });
+      const proxy = workspaceProxyAs(fakeRegistry(svc.port), { podDown: true });
       const { status, body } = await proxyGet(proxy, `/internal/web-services/target?conversation=${ID}&service=marimo&label=5a515e73`);
       expect(status).toBe(503);
       expect(JSON.parse(body).reason).toBe("asleep");
     });
 
     it("target: a suspended conversation is asleep even while its old pod still answers", async () => {
-      const proxy = sandboxProxyAs(fakeRegistry(svc.port), { conv: { status: "suspended" } });
+      const proxy = workspaceProxyAs(fakeRegistry(svc.port), { conv: { status: "suspended" } });
       const { status, body } = await proxyGet(proxy, `/internal/web-services/target?conversation=${ID}&service=marimo&label=5a515e73`);
       expect(status).toBe(503);
       expect(JSON.parse(body).reason).toBe("asleep");
     });
 
     it("target: a suspended subagent still answers, since the pod is its parent's", async () => {
-      const proxy = sandboxProxyAs(fakeRegistry(svc.port), { conv: { status: "suspended", parentId: "parent-1" } });
+      const proxy = workspaceProxyAs(fakeRegistry(svc.port), { conv: { status: "suspended", parentId: "parent-1" } });
       const { status } = await proxyGet(proxy, `/internal/web-services/target?conversation=${ID}&service=marimo&label=5a515e73`);
       expect(status).toBe(200);
     });
@@ -461,13 +461,13 @@ describe("web-service proxy", () => {
       expect((await target(`conversation=${ID}&service=marimo&label=deadbeef`)).status).toBe(404);
       expect((await target(`conversation=${ID}&service=nope&label=5a515e73`)).status).toBe(404);
       expect((await target(`conversation=${ID}&service=marimo`)).status).toBe(404);
-      const off = sandboxProxyAs(fakeRegistry(svc.port), { sandboxDomain: "" });
+      const off = workspaceProxyAs(fakeRegistry(svc.port), { workspaceDomain: "" });
       expect((await proxyGet(off, `/internal/web-services/target?conversation=${ID}&service=marimo&label=5a515e73`)).status).toBe(404);
     });
 
     it("touch: marks the conversation active", async () => {
       const touched: string[] = [];
-      const proxy = sandboxProxyAs(fakeRegistry(svc.port), { touched });
+      const proxy = workspaceProxyAs(fakeRegistry(svc.port), { touched });
       const status = await new Promise<number>((resolve, reject) => {
         void withFront(proxy, (port) => new Promise<void>((done) => {
           const req = request({ host: "127.0.0.1", port, path: `/internal/web-services/touch?conversation=${ID}`, method: "POST" }, (res) => {
@@ -483,7 +483,7 @@ describe("web-service proxy", () => {
     });
 
     it("WebSockets forward the short path", async () => {
-      const { statusLine } = await proxyUpgrade(sandboxProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/ws`, "ping", { headers: HOST });
+      const { statusLine } = await proxyUpgrade(workspaceProxy(fakeRegistry(svc.port)), `/c/${ID}/marimo/ws`, "ping", { headers: HOST });
       expect(statusLine).toContain("101");
     });
   });
@@ -686,7 +686,7 @@ describe("web-service proxy", () => {
     const proxy = createWebServiceProxy({
       sessions: {
         get: () => (loaded ? { id: "conv-1", threadId: "conv-1" } : undefined),
-        getBySandboxKey: async () => undefined,
+        getByWorkspaceKey: async () => undefined,
         ensureReadable: async () => { loaded = true; return true; },
         touchById: () => {},
       } as never,
@@ -1141,17 +1141,17 @@ describe("web-service proxy on a private conversation", () => {
   const ID = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff";
 
   /** A proxy over a private conversation owned by alice, with the caller named by x-auth-user. */
-  function privateProxy(registry: WebServiceRegistry, sandboxDomain?: string, failCheck = false) {
+  function privateProxy(registry: WebServiceRegistry, workspaceDomain?: string, failCheck = false) {
     return createWebServiceProxy({
       sessions: {
         get: (id: string) => (id === "conv-1" || id === ID ? { id, threadId: id, owner: "alice", visibility: "private" } : undefined),
         touchById: () => {},
-        refreshSandbox: async () => {},
+        refreshWorkspace: async () => {},
       } as never,
       resolvePodTarget: (async () => ({ name: "pod", podIP: "127.0.0.1" })) as never,
       registry,
       publicHost: "scooter.example.com",
-      sandboxDomain,
+      workspaceDomain,
       resolveUser: (req) => {
         const id = req.headers["x-auth-user"];
         return typeof id === "string" ? { id, anonymous: false } : { id: "anonymous", anonymous: true };

@@ -11,7 +11,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 import { createK8sProvisioner } from "../../services/agent-host/src/session/k8sProvisioner.js";
-import type { SandboxProvisioner } from "../../services/agent-host/src/session/manager.js";
+import type { WorkspaceProvisioner } from "../../services/agent-host/src/session/manager.js";
 import type { SandboxRef } from "../../services/agent-host/src/types.js";
 
 const enabled = clusterTestsEnabled() && process.env.RUN_BROKER_TESTS === "1";
@@ -25,13 +25,13 @@ const ready = (s: { status?: { conditions?: Array<{ type: string; status: string
 
 maybe("broker credential flow (IRSA)", () => {
   let cluster: Cluster;
-  let provisioner: SandboxProvisioner;
+  let provisioner: WorkspaceProvisioner;
   let ref: SandboxRef;
   const id = "brkr01";
 
   beforeAll(async () => {
     cluster = await withCluster({ namespace: NS });
-    provisioner = createK8sProvisioner({ namespace: NS, sandboxImage: IMAGE });
+    provisioner = createK8sProvisioner({ namespace: NS, workspaceImage: IMAGE });
     ref = await provisioner.create(id);
     await cluster.waitFor("Sandbox", `conv-${id}`, ready, 180_000, NS);
   }, 240_000);

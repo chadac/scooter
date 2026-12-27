@@ -48,7 +48,7 @@ export interface MetaStore {
   /** One row by id; throws on a failed read. */
   readMeta(id: SessionId): Promise<ConversationMeta | undefined>;
   /** Top-level rows whose sandbox_ref is `name`. */
-  listBySandboxRef(name: string): Promise<ConversationMeta[]>;
+  listByWorkspaceRef(name: string): Promise<ConversationMeta[]>;
   /** Top-level rows with no sandbox_ref. */
   listUnrecorded(): Promise<ConversationMeta[]>;
   removeConversation(id: SessionId): Promise<void>;
@@ -344,7 +344,7 @@ export function createPgMetaStore(config: PgMetaStoreConfig): MetaStore {
       return rows.length ? rowToMeta(rows[0] as MetaRow) : undefined;
     },
 
-    async listBySandboxRef(name) {
+    async listByWorkspaceRef(name) {
       const rows = await db
         .select()
         .from(conversations)

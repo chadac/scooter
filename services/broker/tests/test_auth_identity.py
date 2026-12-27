@@ -39,7 +39,7 @@ def _as(monkeypatch):
     return _install
 
 
-async def test_a_sandbox_sa_authenticates(_as, monkeypatch):
+async def test_a_workspace_sa_authenticates(_as, monkeypatch):
     monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
     _as("system:serviceaccount:scooter:sandbox-conv-1")
     identity = await auth_mod.authenticate(_request())
@@ -93,7 +93,7 @@ async def test_a_relay_account_need_not_be_an_approver(_as, monkeypatch):
     assert not identity.is_approver
 
 
-async def test_a_sandbox_cannot_name_a_user(_as, monkeypatch):
+async def test_a_workspace_cannot_name_a_user(_as, monkeypatch):
     monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
     monkeypatch.setattr(auth_mod.settings, "user_relay_service_accounts", HOST)
     _as("system:serviceaccount:scooter:sandbox-conv-1")
@@ -133,7 +133,7 @@ async def test_the_scheduler_is_a_stranger_when_not_listed(_as, monkeypatch):
     assert e.value.status_code == 403
 
 
-async def test_a_sandbox_is_never_a_system_task(_as, monkeypatch):
+async def test_a_workspace_is_never_a_system_task(_as, monkeypatch):
     monkeypatch.setattr(auth_mod.settings, "workspace_namespace", "scooter")
     monkeypatch.setattr(auth_mod.settings, "system_task_service_accounts", SCHEDULER)
     _as("system:serviceaccount:scooter:sandbox-conv-1")

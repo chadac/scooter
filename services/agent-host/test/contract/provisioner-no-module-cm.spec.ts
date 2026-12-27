@@ -7,13 +7,13 @@
 
 import { describe, it, expect } from "vitest";
 
-import { createK8sProvisioner, sandboxManifest } from "../../src/session/k8sProvisioner.js";
+import { createK8sProvisioner, workspaceManifest } from "../../src/session/k8sProvisioner.js";
 
 /** A fake k8s API recording every ConfigMap create and read. */
 function fakeKc() {
   const createdConfigMaps: string[] = [];
   const reads: string[] = [];
-  let sandboxBody: unknown;
+  let workspaceBody: unknown;
   const api = {
     createNamespacedServiceAccount: async () => ({}),
     createNamespacedConfigMap: async (p: { body?: { metadata?: { name?: string } } }) => {
@@ -29,7 +29,7 @@ function fakeKc() {
       throw Object.assign(new Error("not found"), { code: 404 });
     },
     createNamespacedCustomObject: async (p: { body?: unknown }) => {
-      sandboxBody = p.body;
+      workspaceBody = p.body;
       return {};
     },
     readNamespacedPersistentVolumeClaim: async () => ({}),
@@ -38,12 +38,12 @@ function fakeKc() {
     kc: { makeApiClient: () => api as never } as never,
     createdConfigMaps,
     reads,
-    sandbox: () => sandboxBody as { spec: { podTemplate: { spec: Record<string, never> } } },
+    sandbox: () => workspaceBody as { spec: { podTemplate: { spec: Record<string, never> } } },
   };
 }
 
 const provisioner = (kc: never, scooterConfigMap?: string) =>
-  createK8sProvisioner({ namespace: "agent-manager", sandboxImage: "img", kubeConfig: kc, scooterConfigMap });
+  createK8sProvisioner({ namespace: "agent-manager", workspaceImage: "img", kubeConfig: kc, scooterConfigMap });
 
 describe("k8sProvisioner.create — no per-conversation module ConfigMap", () => {
   it("creates no per-conversation module ConfigMap", async () => {
@@ -71,9 +71,9 @@ describe("k8sProvisioner.create — no per-conversation module ConfigMap", () =>
   });
 });
 
-describe("sandboxManifest — the deployment .scooter mount", () => {
-  const render = (deploy: Parameters<typeof sandboxManifest>[8]) =>
-    sandboxManifest("id", "conv-id", "sa", "img", "ns", "aud", "10Gi", true, deploy) as {
+describe("workspaceManifest — the deployment .scooter mount", () => {
+  const render = (deploy: Parameters<typeof workspaceManifest>[8]) =>
+    workspaceManifest("id", "conv-id", "sa", "img", "ns", "aud", "10Gi", true, deploy) as {
       spec: { podTemplate: { spec: { volumes?: Array<{ name: string; configMap?: { name: string } }>; containers: Array<{ volumeMounts?: Array<{ name: string; mountPath: string }> }> } } };
     };
 

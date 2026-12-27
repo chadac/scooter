@@ -21,7 +21,7 @@ export const MCP_MANIFEST_PATH = "/run/scooter/mcp-servers.json";
 export const MCP_RUNTIME_MANIFEST_PATH = "/run/scooter/mcp-servers.runtime.json";
 
 /** Prefix for sandbox-declared servers, so none can shadow the platform's own. */
-export const SANDBOX_PREFIX = "workspace-";
+export const WORKSPACE_PREFIX = "workspace-";
 
 /** Server names model APIs accept inside a tool name (`mcp__<server>__<tool>`). */
 export const MCP_NAME_RE = /^[A-Za-z0-9_-]+$/;
@@ -57,7 +57,7 @@ export interface ExecLike {
 }
 
 export interface McpServerRegistryDeps {
-  sandboxFor(conversationId: string): SandboxRef | undefined;
+  workspaceFor(conversationId: string): SandboxRef | undefined;
   connect(ref: SandboxRef): Promise<ExecLike>;
 }
 
@@ -125,7 +125,7 @@ export function offeredMcpServers(
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((d) => ({
       type: "http" as const,
-      name: `${SANDBOX_PREFIX}${d.name}`,
+      name: `${WORKSPACE_PREFIX}${d.name}`,
       url: urlFor(d),
       headers,
     }));
@@ -155,7 +155,7 @@ export function createMcpServerRegistry(
   const cache = new Map<string, { descriptors: McpServerDescriptor[]; at: number }>();
 
   async function execFor(conversationId: string): Promise<ExecLike> {
-    const ref = deps.sandboxFor(conversationId);
+    const ref = deps.workspaceFor(conversationId);
     if (!ref) throw new Error(`no sandbox for conversation ${conversationId}`);
     return deps.connect(ref);
   }

@@ -51,7 +51,7 @@ export function safeUploadName(name: string): string {
 }
 
 /** Write a base64 file to `dir`/<sanitized name> in the sandbox; returns the path. */
-export async function writeSandboxFile(exec: ExecBackend, dir: string, file: { name: string; data: string }): Promise<string> {
+export async function writeWorkspaceFile(exec: ExecBackend, dir: string, file: { name: string; data: string }): Promise<string> {
   const path = `${dir}/${safeUploadName(file.name)}`;
   await exec.writeBinaryFile(path, file.data);
   return path;
@@ -250,10 +250,10 @@ class SetupAbandonedError extends Error {
 }
 
 // The sandbox never came up; retrying cannot help.
-class SandboxUnavailableError extends Error {
+class WorkspaceUnavailableError extends Error {
   constructor(cause: unknown) {
     super(`The workspace could not be started: ${errorText(cause)}`);
-    this.name = "SandboxUnavailableError";
+    this.name = "WorkspaceUnavailableError";
   }
 }
 
@@ -486,11 +486,11 @@ export interface BridgeDeps {
    *  means every provider gets the conversation model as-is. */
   modelCatalog?: ModelCatalog;
   /** Gates start() on provisioning; a rejection fails the run. */
-  sandboxReady?: () => Promise<void>;
+  workspaceReady?: () => Promise<void>;
   /** Why the pod wait failed; retries can't help while set. */
-  sandboxNotReady?: () => string | undefined;
+  workspaceNotReady?: () => string | undefined;
   /** The pod wait in progress, e.g. "the sandbox pod has not been Ready for 5m (…)". */
-  sandboxWaiting?: () => string | undefined;
+  workspaceWaiting?: () => string | undefined;
   /** The ACP client, or an async factory that creates one on first start(), wrapped into a
    *  one-entry provider registry; mutually exclusive with `acpProviders`. */
   acpClient?: AcpClient | (() => Promise<AcpClient>);
@@ -1298,7 +1298,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           waited_ms: setupTimeoutMs,
           retryable: true,
         });
-        const waiting = deps.sandboxWaiting?.();
+        const waiting = deps.workspaceWaiting?.();
         emit({
           type: "RUN_ERROR",
           message:
@@ -1507,7 +1507,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           continue;
         }
         try {
-          savedFilePaths.push(await writeSandboxFile(deps.exec, UPLOADS_DIR, f));
+          savedFilePaths.push(await writeWorkspaceFile(deps.exec, UPLOADS_DIR, f));
         } catch (err) {
           debug("[bridge] failed to write uploaded file %s (continuing): %s", f.name, err);
         }
@@ -1658,29 +1658,29 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           const raw = errorText(err);
           // Replaying a turn that already ran tools re-sends the user's message on top of work it
           // may have finished (a commit, a PR edit), so only a turn that never started is retried.
-          const noSandbox = err instanceof SandboxUnavailableError;
+          const noWorkspace = err instanceof WorkspaceUnavailableError;
           const lostContainer = /unknown session|not connected|disconnected/i.test(raw);
           const badHistory = rejectsSessionHistory(raw);
           // Retry rejected history once, on a session rebuilt from log.
-          const replaySafe = !st.sawActivity && !noSandbox && !(badHistory && resetInputs.has(input));
+          const replaySafe = !st.sawActivity && !noWorkspace && !(badHistory && resetInputs.has(input));
           if (badHistory) resetInputs.add(input);
           // One resume per turn; a waiting message continues instead.
           const willResume =
-            (lostContainer || badHistory) && st.sawActivity === true && !noSandbox && !resumeInputs.has(input) && queue.length === 0;
+            (lostContainer || badHistory) && st.sawActivity === true && !noWorkspace && !resumeInputs.has(input) && queue.length === 0;
           log.warn("acp prompt rejected", { run_id: runId, error: { message: raw, code: errorCode(err) }, saw_activity: st.sawActivity === true, retry: replaySafe, reset_session: badHistory });
           const reason = badHistory ? providerRejectionReason(raw) : undefined;
           const shown = reason ? `The model provider rejected the request: ${reason.replace(/[.\s]*$/, "")}.` : clarifyRunError(raw);
           const reset = badHistory ? " The agent's session was rebuilt from the conversation log, dropping the history the provider rejected." : "";
           emit({
             type: "RUN_ERROR",
-            message: noSandbox
+            message: noWorkspace
               ? `${raw} Nothing was sent to the agent; send the message again to retry.`
               : replaySafe
                 ? `${shown}${reset}`
                 : willResume
                   ? `${shown}${reset} The turn was interrupted after it had started working; the agent will be asked to check its work and continue${badHistory ? "" : " once it reconnects"}.`
                   : `${shown}${reset} The turn was ${st.sawActivity ? "interrupted after it had started working" : "already retried once"}, so it was not retried automatically; send a message to continue.`,
-            ...(noSandbox ? { code: "sandbox_unavailable" } : {}),
+            ...(noWorkspace ? { code: "sandbox_unavailable" } : {}),
           });
           st.resume = willResume ? (badHistory ? RESUME_AFTER_SESSION_RESET : RESUME_AFTER_DISCONNECT) : undefined;
           st.retryable = replaySafe; // the ACP call threw (init/session/stream) before any work — transient; pump retries
@@ -1779,7 +1779,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     let notReady: string | undefined;
     for (let attempt = 1; res.retryable && attempt <= RETRY_MAX; attempt++) {
       // Each retry would wait out the same pod deadline.
-      notReady = deps.sandboxNotReady?.();
+      notReady = deps.workspaceNotReady?.();
       if (notReady) break;
       const delayMs = Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), RETRY_CAP_MS);
       // Logged so a run that fails and then succeeds on retry leaves a trace.
@@ -2170,8 +2170,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       if (started) return;
       starting ??= (async () => {
         // Nothing may touch the pod before it is provisioned.
-        await deps.sandboxReady?.().catch((err: unknown) => {
-          throw new SandboxUnavailableError(err);
+        await deps.workspaceReady?.().catch((err: unknown) => {
+          throw new WorkspaceUnavailableError(err);
         });
         // Establish the first session for a default (interactive) context; the run loop
         // re-resolves per run.

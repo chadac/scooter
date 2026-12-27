@@ -3,7 +3,7 @@
  * so an agent can look at a screenshot it took.
  */
 
-import type { SandboxApiClient } from "../exec/sandboxExec.js";
+import type { SandboxApiClient } from "../exec/workspaceExec.js";
 
 /** What buildServer needs to reach a conversation's sandbox. */
 export interface ImageToolsWiring {
@@ -41,7 +41,7 @@ export function imageMimeType(path: string): string | undefined {
 const err = (text: string): ImageToolResult => ({ content: [{ type: "text", text }], isError: true });
 
 /** Read a sandbox file as base64; size is checked in the pod. */
-export async function readSandboxFileBase64(
+export async function readWorkspaceFileBase64(
   client: SandboxApiClient,
   path: string,
   maxBytes: number,
@@ -79,7 +79,7 @@ export async function handleViewImage(
   }
   try {
     const client = await wiring.client(conversationId);
-    const result = await readSandboxFileBase64(client, path, IMAGE_MAX_BYTES);
+    const result = await readWorkspaceFileBase64(client, path, IMAGE_MAX_BYTES);
     if ("error" in result) {
       return err(
         result.tooBig

@@ -6,7 +6,7 @@ import { createSessionBridge, providerRejectionReason, rejectsSessionHistory, RE
 import type { AguiEvent } from "../../src/bridge.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const BRIDGE_CONFIG = {
@@ -32,7 +32,7 @@ type Behaviour = "ok" | "reject" | "work-then-reject";
 
 /** One client per session; `behave` picks its prompt outcome. */
 function makeAgents(behave: (generation: number, error: string) => Behaviour, error = REJECTED) {
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   let instances = 0;
   let closed = 0;
   const prompts: Array<{ generation: number; text: string }> = [];

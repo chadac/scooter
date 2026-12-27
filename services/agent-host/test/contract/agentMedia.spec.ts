@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { createSessionBridge } from "../../src/bridge.js";
 import type { AcpClient } from "../../src/acp/client.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { createPvcAssetStore, withStaging, assetIdFor, type StagingAssetStore } from "../../src/session/assetStore.js";
 import { replaceInlineImages } from "../../src/session/mediaRefs.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
@@ -41,7 +41,7 @@ function scriptedAcp(updates: unknown[]): AcpClient {
 
 const baseCfg = () => ({
   config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-  exec: createSandboxExecBackend(createFakeSandboxApi()),
+  exec: createWorkspaceExecBackend(createFakeSandboxApi()),
 });
 
 describe("agent-produced media", () => {

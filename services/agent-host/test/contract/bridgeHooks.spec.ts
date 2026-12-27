@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { createSessionBridge, type AguiEvent } from "../../src/bridge.js";
 import type { AcpClient, PromptParams, SessionUpdate } from "../../src/acp/client.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import type { HookEvent, HookFolder, HookOutcome, HookRunner } from "../../src/hooks/types.js";
 
 type Turn = { text?: string; updates?: SessionUpdate[] };
@@ -72,7 +72,7 @@ function makeBridge(
     deathRetryBaseMs?: number;
   } = {},
 ) {
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   const bridge = createSessionBridge({
     config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
     exec,

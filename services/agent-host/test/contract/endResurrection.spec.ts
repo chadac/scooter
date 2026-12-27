@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createSessionManager, type SandboxProvisioner, type SandboxRef } from "../../src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner, type SandboxRef } from "../../src/session/manager.js";
 import { createFileConversationStore } from "../../src/session/fileStore.js";
 import type { AguiEvent } from "../../src/bridge.js";
 
@@ -35,7 +35,7 @@ function gatedProvisioner() {
     open = r;
   });
   const live = new Set<string>();
-  const provisioner: SandboxProvisioner = {
+  const provisioner: WorkspaceProvisioner = {
     create: vi.fn(async (id: string) => {
       const ref = { name: `conv-${id}`, namespace: "ns" };
       live.add(ref.name);
@@ -54,7 +54,7 @@ function gatedProvisioner() {
   return { provisioner, open, live };
 }
 
-const harness = (root: string, provisioner: SandboxProvisioner) =>
+const harness = (root: string, provisioner: WorkspaceProvisioner) =>
   createSessionManager({
     provisioner,
     store: createFileConversationStore(root) as never,

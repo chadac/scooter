@@ -23,9 +23,9 @@ const sb = {
 };
 const panel = {
   root: '[data-testid="right-panel"]',
-  sandboxTab: '[data-testid="right-panel-tab-session"]',
-  sandboxPanel: '[data-testid="sandbox-panel"]',
-  sandboxState: '[data-testid="sandbox-state"]',
+  workspaceTab: '[data-testid="right-panel-tab-session"]',
+  workspacePanel: '[data-testid="sandbox-panel"]',
+  workspaceState: '[data-testid="sandbox-state"]',
 };
 
 test.describe("sidebar / session components", () => {
@@ -178,9 +178,9 @@ test.describe("right panel: tabs + sandbox surface", () => {
     const before = await snapshot(page);
 
     // Session tab.
-    await page.locator(panel.sandboxTab).click();
-    await expect(page.locator(panel.sandboxTab)).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator(panel.sandboxPanel)).toBeVisible({ timeout: 20_000 });
+    await page.locator(panel.workspaceTab).click();
+    await expect(page.locator(panel.workspaceTab)).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(panel.workspacePanel)).toBeVisible({ timeout: 20_000 });
     assertConsistent(await snapshot(page), "session tab selected");
 
     // There is no Queue tab: queued messages render inline in the thread, and nothing
@@ -195,10 +195,10 @@ test.describe("right panel: tabs + sandbox surface", () => {
   test("the sandbox panel reports a live conversation's sandbox as running", async ({ chat, page }) => {
     await chat.open();
     await chat.sendTurn("!echo sandbox state");
-    await page.locator(panel.sandboxTab).click();
-    await expect(page.locator(panel.sandboxPanel)).toBeVisible({ timeout: 20_000 });
+    await page.locator(panel.workspaceTab).click();
+    await expect(page.locator(panel.workspacePanel)).toBeVisible({ timeout: 20_000 });
     // A turn ran, so the sandbox is up: never stuck on "starting".
-    await expect(page.locator(panel.sandboxState)).toHaveAttribute("data-state", "running", { timeout: 60_000 });
+    await expect(page.locator(panel.workspaceState)).toHaveAttribute("data-state", "running", { timeout: 60_000 });
     assertConsistent(await snapshot(page), "sandbox panel shown");
   });
 });

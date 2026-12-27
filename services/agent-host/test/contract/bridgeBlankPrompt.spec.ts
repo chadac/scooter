@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { ATTACHMENTS_ONLY_TEXT, createSessionBridge, type AguiEvent } from "../../src/bridge.js";
 import type { AcpClient, ContentBlock, PromptParams } from "../../src/acp/client.js";
 import type { HookEvent, HookOutcome, HookRunner } from "../../src/hooks/types.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
 
 /** Records every prompt's blocks and answers each with "ok". */
@@ -58,7 +58,7 @@ const image = { assetId: "img1.png", mimeType: "image/png" };
 function makeBridge(agent: AcpClient, extra: Partial<Parameters<typeof createSessionBridge>[0]> = {}) {
   return createSessionBridge({
     config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
-    exec: createSandboxExecBackend(createFakeSandboxApi()),
+    exec: createWorkspaceExecBackend(createFakeSandboxApi()),
     acpClient: agent,
     readAsset: async () => ({ data: Buffer.from([1, 2, 3]), mimeType: "image/png" }),
     firstActivityTimeoutMs: 0,

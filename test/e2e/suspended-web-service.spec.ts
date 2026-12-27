@@ -29,7 +29,7 @@ fullOnly("needs a real sandbox pod to suspend and a real web service to auto-sta
   "opening a web service on a suspended sandbox",
   () => {
     // Service links point at the conversation's own host, so that is the address under test.
-    test.skip(!WORKSPACE_DOMAIN, "the platform has no ingress.sandboxDomain");
+    test.skip(!WORKSPACE_DOMAIN, "the platform has no ingress.workspaceDomain");
 
     test("the files viewer wakes the sandbox, auto-starts and shows the workspace", async ({
       chat,

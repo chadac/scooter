@@ -145,17 +145,17 @@ describe("scooter-broker — the contrib provider tools", () => {
 describe("workspace-<name> — the pod's own MCP servers", () => {
   // conv-a's pod declares jupyter; conv-b's declares fetch.
   const declared: Record<string, string[]> = { "conv-a": ["jupyter"], "conv-b": ["fetch"] };
-  const withSandbox = {
+  const withWorkspace = {
     ...deps,
     mcpHeadersFor: (conv: string) => [{ name: "Authorization", value: `Bearer token-for-${conv}` }],
-    sandboxMcpUrlFor: (name: string) => `http://127.0.0.1:8080/workspace-mcp/${name}`,
-    sandboxServerDeclared: async (conv: string, name: string) => (declared[conv] ?? []).includes(name),
+    workspaceMcpUrlFor: (name: string) => `http://127.0.0.1:8080/workspace-mcp/${name}`,
+    workspaceServerDeclared: async (conv: string, name: string) => (declared[conv] ?? []).includes(name),
   };
   const running = (...names: string[]): OfferedMcpServer[] =>
     names.map((n) => ({ type: "http", name: `workspace-${n}`, url: `http://127.0.0.1:8080/workspace-mcp/${n}`, headers: [{ name: "Authorization", value: "Bearer x" }] }));
 
   it("resolves a declared server to the sandbox-MCP proxy, with THIS conversation's token", async () => {
-    const r = await resolveTunnelTarget("workspace-jupyter", "conv-a", withSandbox);
+    const r = await resolveTunnelTarget("workspace-jupyter", "conv-a", withWorkspace);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.target.url).toBe("http://127.0.0.1:8080/workspace-mcp/jupyter");
@@ -164,25 +164,25 @@ describe("workspace-<name> — the pod's own MCP servers", () => {
   });
 
   it("REFUSES an unknown workspace-x", async () => {
-    const r = await resolveTunnelTarget("workspace-x", "conv-a", withSandbox);
+    const r = await resolveTunnelTarget("workspace-x", "conv-a", withWorkspace);
     expect(r.ok).toBe(false);
     expect(r.ok === false && r.reason).toMatch(/no MCP server named "x"/);
   });
 
   it("REFUSES another conversation's server", async () => {
-    const r = await resolveTunnelTarget("workspace-fetch", "conv-a", withSandbox);
+    const r = await resolveTunnelTarget("workspace-fetch", "conv-a", withWorkspace);
     expect(r.ok).toBe(false);
   });
 
   it("REFUSES a name that is not a bare server name", async () => {
     for (const bad of ["workspace-", "workspace-../mcp", "workspace-10.0.0.1:9700", "workspace-a/b"]) {
-      const r = await resolveTunnelTarget(bad, "conv-a", { ...withSandbox, sandboxServerDeclared: async () => true });
+      const r = await resolveTunnelTarget(bad, "conv-a", { ...withWorkspace, workspaceServerDeclared: async () => true });
       expect(r.ok, `${bad} must not resolve`).toBe(false);
     }
   });
 
   it("offers each running sandbox server by name, never its URL or token", () => {
-    const offered = offeredTunnelServers(withSandbox, [
+    const offered = offeredTunnelServers(withWorkspace, [
       { type: "http", name: "scooter-env", url: "http://127.0.0.1:8080/mcp", headers: [] },
       ...running("fetch", "jupyter"),
     ]);

@@ -12,7 +12,7 @@ import { createSessionBridge } from "../../src/bridge.js";
 import type { AcpProvider, RunContext } from "../../src/acp/provider.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
 const CONVERSATION = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff";
@@ -24,7 +24,7 @@ const BRIDGE_CONFIG = {
   sandbox: { name: "s", namespace: "ns" },
 };
 
-function oneTurnClient(exec: ReturnType<typeof createSandboxExecBackend>) {
+function oneTurnClient(exec: ReturnType<typeof createWorkspaceExecBackend>) {
   const agent = createFakeAcpAgent();
   agent.setScript([
     { emit: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } },
@@ -35,7 +35,7 @@ function oneTurnClient(exec: ReturnType<typeof createSandboxExecBackend>) {
 
 describe("bridge — the conversation id it hands providers", () => {
   it("gives a remote provider the real conversation id, not the bridge's sess- id", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const contexts: RunContext[] = [];
     const mcpFor: string[] = [];
     const remote: AcpProvider = {
@@ -59,7 +59,7 @@ describe("bridge — the conversation id it hands providers", () => {
   });
 
   it("resolves the sandbox's MCP servers for the real conversation id", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const resolvedFor: string[] = [];
     const bridge = createSessionBridge({
       conversationId: CONVERSATION,

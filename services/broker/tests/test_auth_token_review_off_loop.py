@@ -12,7 +12,7 @@ from fastapi import Depends
 from broker.core import auth as auth_mod
 from broker.core.app import create_app
 
-SANDBOX_SA = "system:serviceaccount:scooter:sandbox-abc"
+WORKSPACE_SA = "system:serviceaccount:scooter:sandbox-abc"
 
 
 class _User:
@@ -37,7 +37,7 @@ class _SlowApi:
     def create_token_review(self, _review, **kwargs):
         self.kwargs = kwargs
         time.sleep(self.delay)
-        return _Result(SANDBOX_SA)
+        return _Result(WORKSPACE_SA)
 
 
 @pytest.fixture
