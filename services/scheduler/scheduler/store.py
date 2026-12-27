@@ -312,6 +312,8 @@ class Store:
         now = now or _utcnow()
         stale_before = now - timedelta(seconds=(task.timeout_seconds or 0) + 60)
         async with self._session() as s:
+            # Serialises fires: FOR UPDATE on zero running runs locks nothing.
+            await s.execute(select(TaskRow.id).where(TaskRow.id == task.id).with_for_update())
             live = (await s.scalars(
                 select(RunRow).where(RunRow.task_id == task.id, RunRow.status == "running").with_for_update()
             )).all()

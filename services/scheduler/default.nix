@@ -1,4 +1,4 @@
-{ lib, python3Packages, scooter-lib, ... }:
+{ lib, python3Packages, postgresql_16, scooter-lib, ... }:
 
 # Scheduler service (Python/FastAPI): fires cron-scheduled tasks by spawning a
 # fresh conversation per run, with a REST API to manage tasks.
@@ -30,7 +30,7 @@ python3Packages.buildPythonApplication {
   nativeCheckInputs = with python3Packages; [
     pytestCheckHook
     pytest-asyncio
-  ];
+  ] ++ [ postgresql_16 ];
   pythonImportsCheck = [ "scheduler.app" ];
 
   meta.description = "Scheduled Scooter tasks — cron-spawn conversations";
