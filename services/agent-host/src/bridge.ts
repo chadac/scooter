@@ -321,6 +321,8 @@ export interface PromptFile {
 export interface PromptInput {
   threadId: ThreadId;
   text: string;
+  /** Logged as the messageId, so a replay can tell it ran. */
+  id?: string;
   /** Images the user attached: ACP image blocks, also written to /workspace/uploads/<assetId>. */
   images?: PromptImage[];
   /** Binary file attachments, written to /workspace/uploads/<name> in the workspace when the run prompts. */
@@ -347,6 +349,20 @@ export interface PromptOptions {
   /** How a priority prompt preempts the running turn (default "thinking"). */
   interrupt?: InterruptPolicy;
 }
+
+/** A queued prompt saved for replay on a later bridge. */
+export interface SavedPrompt {
+  /** Message id; absent on items saved before ids existed. */
+  id?: string;
+  text: string;
+  priority: number;
+  source?: string;
+  sender?: MessageSender;
+  humanInitiated?: boolean;
+}
+
+/** A fresh message id; a sourced prompt logs as a SYSTEM_MESSAGE. */
+export const newMessageId = (source?: string): string => `${source ? "sys" : "user"}-${randomUUID()}`;
 
 /** Normal (waits its turn) vs. priority (may force-interrupt) prompt levels. */
 export const PRIORITY_NORMAL = 0;
@@ -408,7 +424,7 @@ export interface SessionBridge {
 
   /** Remove every queued item and return it for persistence across a bridge teardown,
    *  rejecting each drained prompt() and emitting a clearing QUEUE_UPDATED. */
-  drainQueue(): Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
+  drainQueue(): SavedPrompt[];
 
   /** Log a visible system message now and prepend it to the agent's next prompt. */
   addNote?(source: string, text: string): void;
@@ -1367,7 +1383,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     for (const b of alreadyPersisted ? [] : batch) {
       // A platform-injected message persists as a SYSTEM_MESSAGE rather than a role:user turn.
       if (b.source) {
-        const sysId = nextId("sys");
+        const sysId = b.id ?? nextId("sys");
         thisTurnIds.add(sysId);
         persist({
           type: "SYSTEM_MESSAGE",
@@ -1378,7 +1394,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         });
         continue;
       }
-      const userMsgId = nextId("user");
+      const userMsgId = b.id ?? nextId("user");
       thisTurnIds.add(userMsgId);
       persist({ type: "TEXT_MESSAGE_START", messageId: userMsgId, role: "user" });
       persist({ type: "TEXT_MESSAGE_CONTENT", messageId: userMsgId, delta: b.text });
@@ -2189,8 +2205,10 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       // interrupt policy.
       const priority = opts?.priority ?? PRIORITY_NORMAL;
       const interrupt: InterruptPolicy = opts?.interrupt ?? "thinking";
+      // A message id lets a replay match the prompt against the log.
+      const queued = input.id ? input : { ...input, id: newMessageId(input.source) };
       const p = new Promise<RunId>((resolve, reject) => {
-        queue.push({ id: nextId("queue"), input, priority, interrupt, enqueuedAt: Date.now(), resolve, reject });
+        queue.push({ id: nextId("queue"), input: queued, priority, interrupt, enqueuedAt: Date.now(), resolve, reject });
       });
       // Surface the longer queue so a waiting message shows up durably; with nothing
       // running, pump() drains it immediately.
@@ -2285,6 +2303,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       // Preserve both for replay; the in-flight item is re-enqueued on revive, so a completed
       // turn simply re-asks.
       return [...inFlight, ...waiting].map((q) => ({
+        id: q.input.id,
         text: q.input.text,
         priority: q.priority,
         source: q.input.source,
