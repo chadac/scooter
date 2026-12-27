@@ -147,14 +147,13 @@ import { CONV_TOKEN_HEADER, createBrokerMcpProxy } from "./agent/brokerMcpProxy.
 import { createWorkspaceMcpProxy } from "./agent/workspaceMcpProxy.js";
 import { createMcpServerRegistry, offeredMcpServers, type OfferedMcpServer } from "./agent/mcpServerRegistry.js";
 import {
-  lastAssistantText,
-  subagentDoneNotice,
   type SubagentManager,
   type SubagentStatus,
 } from "./agent/subagentTools.js";
-import { createSubagentManager, DEFAULT_SUBAGENT_LIMITS, subagentIsBusy } from "./session/subagentManager.js";
+import { createSubagentManager, DEFAULT_SUBAGENT_LIMITS } from "./session/subagentManager.js";
+import { createSubagentReporter } from "./session/subagentCompletion.js";
 import { createRouterSubagentCreator } from "./session/routerSubagents.js";
-import { lastRunCompleted, unansweredInterrupt } from "./session/danglingRun.js";
+import { unansweredInterrupt } from "./session/danglingRun.js";
 import { orphanedAnswerPrompt, orphanedChoicePrompt } from "./session/orphanedAnswer.js";
 import { answerApprovalFromLog, loggedApproval } from "./session/approvalAnswer.js";
 import { randomUUID } from "node:crypto";
@@ -1035,10 +1034,10 @@ export async function main(
     // pod instead of replaying the local store.
     selfPod: podName,
     handoffGraceMs: Number(process.env.HANDOFF_GRACE_MS ?? 5_000),
-    bridgeFactory: ({ conversationId, sandbox, model, pickedProvider, owner, workspaceReady }) => {
+    bridgeFactory: ({ conversationId, sandbox, model, pickedProvider, owner, workspaceReady, runGate }) => {
       // Exec + ACP client are connected lazily/asynchronously; the bridge is
       // created synchronously and starts the connection in start().
-      const bridge = makeBridge(conversationId, sandbox, config, model, metrics, owner, pickedProvider, workspaceReady);
+      const bridge = makeBridge(conversationId, sandbox, config, model, metrics, owner, pickedProvider, workspaceReady, runGate);
       // The agent names the conversation with a <title>…</title> marker; a later one renames.
       bridge.onTitle((title, rename) => sessions.setTitle(conversationId, title, { rename }));
       return bridge;
@@ -2642,55 +2641,17 @@ export async function main(
   // trigger and the poll backstop (SUBAGENT_WATCH=0 disables both).
   let subagentWatchTimer: ReturnType<typeof setInterval> | undefined;
   if (process.env.SUBAGENT_WATCH !== "0") {
-    const notified = new Set<SessionId>(); // subagents already reported + cleaned up
-    const reportCompletion = async (subagentId: SessionId, parentId: SessionId): Promise<void> => {
-      if (notified.has(subagentId)) return;
-      notified.add(subagentId); // notify-once (mark before the async work)
-      // Flush the subagent's pending appends first, since the store write is fire-and-forget
-      // and the read below could otherwise miss the just-emitted RUN_FINISHED.
-      await store.flush?.(subagentId).catch(() => {});
-      // The backstop re-reads idle subagents each sweep; tail suffices.
-      let events = store.readEventsTail
-        ? await store.readEventsTail(subagentId, 1).catch(() => [])
-        : await collectEventsSafe(store.readEvents(subagentId));
-      const child = sessions.get(subagentId);
-      // A busy child was preempted, not finished; its real end notifies later.
-      if (!lastRunCompleted(events) || (child && subagentIsBusy(child))) {
-        notified.delete(subagentId);
-        return;
-      }
-      // A reply-less last run reports an earlier reply.
-      if (!lastAssistantText(events)) events = await collectEventsSafe(store.readEvents(subagentId));
-      if (sessions.get(parentId)) {
-        await bus
-          .publish({
-            topic: "subagent.finished",
-            source: "subagent",
-            resource: `subagent:${subagentId}`,
-            conversationId: parentId,
-            title: child?.title ? `Subagent "${child.title}" finished` : `Subagent ${subagentId} finished`,
-            body: subagentDoneNotice(subagentId, child?.title, lastAssistantText(events)),
-            data: { subagent_id: subagentId },
-          })
-          .catch((e) => hostLog.errorWith("subagent-completion publish failed", e, { parent_id: parentId }));
-      }
-      // End the finished subagent (a child shares the parent's pod, so end() does not tear
-      // the pod down).
-      await sessions
-        .end(subagentId)
-        .catch((e) => hostLog.errorWith("subagent cleanup (end) failed", e, { subagent_id: subagentId }));
-    };
-
+    const reporter = createSubagentReporter({ sessions, store, bus });
     // Primary: fire the moment a subagent's run terminates.
-    sessions.onSubagentComplete((subagentId, parentId) => void reportCompletion(subagentId, parentId));
+    sessions.onSubagentComplete((subagentId, parentId) => void reporter.report(subagentId, parentId));
 
     // Backstop: sweep for an idle, completed subagent whose event was missed.
     subagentWatchTimer = setInterval(() => {
       for (const c of sessions.list()) {
         if (c.kind !== "subagent" || c.parentId === undefined) continue; // sessions are never ended here
-        if (notified.has(c.id as SessionId)) continue;
+        if (reporter.reported(c.id as SessionId)) continue;
         if (c.bridge?.queueState().running) continue; // still working
-        void reportCompletion(c.id as SessionId, c.parentId as SessionId);
+        void reporter.report(c.id as SessionId, c.parentId as SessionId);
       }
     }, config.idleSweepIntervalMs);
     subagentWatchTimer.unref?.();
@@ -2719,6 +2680,7 @@ export async function main(
     owner?: string,
     pickedProvider?: string,
     workspaceReady?: () => Promise<void>,
+    runGate?: () => Promise<void>,
   ) {
     // Tool calls run as local subprocesses in fake mode and exec into the workspace pod via
     // the K8s exec API otherwise.
@@ -2990,6 +2952,7 @@ export async function main(
     const bridge = createSessionBridge({
       conversationId,
       workspaceReady,
+      runGate,
       workspaceNotReady: () => failedPodWait(sandbox),
       workspaceWaiting: () => {
         const w = podWaitStatus(sandbox);

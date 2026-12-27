@@ -340,6 +340,14 @@ export class HostedElsewhereError extends Error {
   }
 }
 
+/** The reaper is ending this subagent; it takes no prompts. */
+export class SubagentFinishingError extends Error {
+  constructor(readonly conversationId: string) {
+    super(`subagent ${conversationId} has finished and takes no more messages`);
+    this.name = "SubagentFinishingError";
+  }
+}
+
 export type ConversationStatus = "running" | "suspended" | "ended";
 
 export interface Conversation {
@@ -373,6 +381,10 @@ export interface Conversation {
   readonly starred?: boolean;
   /** shared (default) or private; a subagent always has its root's. */
   readonly visibility?: Visibility;
+  /** Prompts accepted but not yet in the bridge's queue. */
+  readonly acceptedPrompts?: number;
+  /** The reaper is ending it; it takes no new prompts. */
+  readonly finishing?: boolean;
 }
 
 export interface SessionManager {
@@ -456,6 +468,8 @@ export interface SessionManager {
   /** A workspace call resumed the pod; cancel deferred stops. */
   noteWorkspaceResumed?(id: SessionId): void;
   suspend(id: SessionId): Promise<void>;
+  /** Closes an idle subagent to prompts; false while it's busy. */
+  beginFinishing(id: SessionId): boolean;
   /** Delete a conversation and its subtree; `volumes` also deletes its PVCs now. */
   end(id: SessionId, opts?: { volumes?: boolean }): Promise<void>;
 
@@ -516,6 +530,8 @@ export type BridgeFactory = (args: {
   owner?: string;
   /** Settles once the Sandbox is provisioned; start() awaits it. */
   workspaceReady?: () => Promise<void>;
+  /** Settles once no restart, stop or suspend holds the workspace. */
+  runGate?: () => Promise<void>;
 }) => SessionBridge | undefined;
 
 export interface SessionManagerDeps {
@@ -577,7 +593,21 @@ interface Entry {
   neverProvisioned?: boolean;
   /** The title the agent last set (in memory), which a later marker may replace. */
   agentTitle?: string;
+  /** Prompts in prompt()'s awaits, not yet queued (in memory). */
+  accepted?: number;
+  /** The reaper is ending it (in memory). */
+  finishing?: boolean;
 }
+
+/** A restart, stop or suspend holding a root's Sandbox. */
+interface WorkspaceHold {
+  kind: "restart" | "stop" | "suspend";
+  /** The conversation whose runs may continue; none for a suspend. */
+  by?: SessionId;
+  released: Promise<void>;
+}
+
+const HOLD_VERBS: Record<WorkspaceHold["kind"], string> = { restart: "restarted", stop: "stopped", suspend: "suspended" };
 
 // Runs searched for a trigger before reading the whole log.
 const TRIGGER_TAIL_RUNS = 4;
@@ -669,6 +699,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     userTitled: e.userTitled,
     starred: e.starred,
     visibility: e.visibility,
+    acceptedPrompts: e.accepted,
+    finishing: e.finishing,
   });
 
   // Mark the conversation active now; fire-and-forget because it runs on the prompt path and proxy
@@ -1204,6 +1236,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     provider?: string,
     sender?: MessageSender,
   ): Promise<{ run?: Promise<unknown> }> {
+    const known = [...entries.values()].find((e) => e.threadId === threadId);
+    const accepted = known ? accept(known) : () => {};
     return inArrivalOrder(threadId, async () => {
       // Find the conversation for this thread: in memory (revive if no live bridge), persisted
       // but not in memory (hydrate on demand and revive so a follow-up continues the existing
@@ -1227,7 +1261,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       return {
         run: bridge?.prompt(input, priority ? { priority, interrupt: "thinking" } : undefined),
       };
-    });
+    }).finally(accepted);
   }
 
   // Each thread's last queueing step; prompts queue strictly behind it.
@@ -1348,6 +1382,48 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return undefined;
   };
 
+  // Root id -> the operation cycling its Sandbox.
+  const holds = new Map<SessionId, WorkspaceHold>();
+  /** Holds `root`'s Sandbox until the returned release is called. */
+  const holdWorkspace = (root: Entry, kind: WorkspaceHold["kind"], by?: SessionId): (() => void) => {
+    let release!: () => void;
+    const h: WorkspaceHold = { kind, by, released: new Promise<void>((r) => (release = r)) };
+    holds.set(root.id, h);
+    return () => {
+      if (holds.get(root.id) === h) holds.delete(root.id);
+      release();
+    };
+  };
+  /** The hold `id`'s runs must wait out, if any. */
+  const holdAgainst = (id: SessionId): WorkspaceHold | undefined => {
+    const e = entries.get(id);
+    if (!e) return undefined;
+    let root: Entry;
+    try {
+      root = rootEntry(e);
+    } catch {
+      return undefined;
+    }
+    const h = holds.get(root.id);
+    return h && h.by !== id ? h : undefined;
+  };
+  /** Settles once no hold stands against `id`'s runs. */
+  const workspaceFree = async (id: SessionId): Promise<void> => {
+    for (let h = holdAgainst(id); h; h = holdAgainst(id)) await h.released;
+  };
+
+  /** Counts a prompt as busy until the bridge has queued it. */
+  const accept = (e: Entry): (() => void) => {
+    if (e.finishing) throw new SubagentFinishingError(e.id);
+    e.accepted = (e.accepted ?? 0) + 1;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      e.accepted = Math.max(0, (e.accepted ?? 1) - 1);
+    };
+  };
+
   const clearDeferredStops = (root: Entry): void => {
     for (const c of entries.values()) {
       if (!c.stopAfterRun) continue;
@@ -1373,7 +1449,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       return;
     }
     // The pod is still in use; leave it running.
-    if (root.status !== "running" || otherBusyOnWorkspace(root, "" as SessionId)) return;
+    if (root.status !== "running" || holds.has(root.id) || otherBusyOnWorkspace(root, "" as SessionId)) return;
     try {
       await api.suspend(root.id);
       log.info("deferred stop_workspace: conversation suspended after its run", { conversation_id: e.id });
@@ -1441,7 +1517,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (!predicted) {
         const { fresh: _new, ...created } = await provisioner.create(key, threadId);
         entry.sandbox = created;
-        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner });
+        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: () => workspaceFree(id) });
         wireEventLog(entry); // after the bridge exists
         // Re-persist with the real workspace ref so a crash mid-provision leaves a resumable entry.
         await saveMeta(entry);
@@ -1451,7 +1527,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       entry.sandbox = predicted;
       const provisioning = provisioner.create(key, threadId);
       const early = bridgeFactory?.({
-        conversationId: id, sandbox: predicted, model, owner: entry.owner,
+        conversationId: id, sandbox: predicted, model, owner: entry.owner, runGate: () => workspaceFree(id),
         workspaceReady: async () => {
           const ref = await provisioning;
           if (!sameRef(ref, predicted)) throw new Error(`workspace created as ${ref.namespace}/${ref.name}, not ${predicted.namespace}/${predicted.name}`);
@@ -1509,7 +1585,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         creatorPod: deps.selfPod, // placement hint for the controller
       });
 
-      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner });
+      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: () => workspaceFree(id) });
       wireEventLog(entry);
       // A session waits for its first message, reporting nowhere.
       if (args.kind === "session") return toConversation(entry);
@@ -1557,7 +1633,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const buildBridge = (workspaceReady?: () => Promise<void>): SessionBridge | undefined => {
           entry.bridge = bridgeFactory?.({
             conversationId: id, sandbox: entry.sandbox, model: entry.model, pickedProvider: entry.pickedProvider,
-            owner: entry.owner, workspaceReady,
+            owner: entry.owner, workspaceReady, runGate: () => workspaceFree(id),
           }) ?? entry.bridge;
           wireEventLog(entry);
           return entry.bridge;
@@ -1586,6 +1662,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           if (!root || root.parentId) {
             throw new Error(`subagent ${id} has no root conversation on this pod; refusing to provision a workspace for it`);
           }
+          // A suspending root still looks running, so wait it out.
+          await workspaceFree(id);
           if (root.status !== "running") await this.revive(root.id);
           entry.sandbox = root.sandbox;
         } else {
@@ -1869,18 +1947,24 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     async prompt(id, text, model, priority, interrupt, images, files, source, notificationIds) {
       const entry = entries.get(id);
       if (!entry) throw new Error(`unknown conversation: ${id}`);
-      emitMessage(id, source);
-      touch(entry);
-      const { run } = await inArrivalOrder(entry.threadId, async () => {
-        await applyModelSwitch(entry, model, undefined, "user", { deferWhileBusy: true });
-        // Revive whenever there is no live bridge, since a hydrated conversation can be "running"
-        // with no bridge in this process.
-        const bridge = await bridgeFor(entry);
-        const opts = priority || interrupt ? { priority, interrupt } : undefined;
-        const humanInitiated = source !== undefined && DERIVED_SOURCES.has(source) ? await inheritedHumanTrigger(entry) : undefined;
-        const input = await acceptPrompt(entry, { threadId: entry.threadId, text, images, files, source, humanInitiated, notificationIds }, priority);
-        return { run: bridge?.prompt(input, opts) };
-      });
+      const accepted = accept(entry);
+      let run: Promise<unknown> | undefined;
+      try {
+        emitMessage(id, source);
+        touch(entry);
+        ({ run } = await inArrivalOrder(entry.threadId, async () => {
+          await applyModelSwitch(entry, model, undefined, "user", { deferWhileBusy: true });
+          // Revive whenever there is no live bridge, since a hydrated conversation can be "running"
+          // with no bridge in this process.
+          const bridge = await bridgeFor(entry);
+          const opts = priority || interrupt ? { priority, interrupt } : undefined;
+          const humanInitiated = source !== undefined && DERIVED_SOURCES.has(source) ? await inheritedHumanTrigger(entry) : undefined;
+          const input = await acceptPrompt(entry, { threadId: entry.threadId, text, images, files, source, humanInitiated, notificationIds }, priority);
+          return { run: bridge?.prompt(input, opts) };
+        }));
+      } finally {
+        accepted();
+      }
       await run;
     },
 
@@ -1937,19 +2021,28 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (other) {
         throw Object.assign(new Error(`conversation ${other.id} is running in this workspace; restart after it finishes`), { code: 409 });
       }
-      touch(root);
-      clearDeferredStops(root);
-      const wasSuspended = root.status === "suspended";
-      const result = await provisioner.restart(root.sandbox, {
-        // Claim the row first, or the controller re-suspends it.
-        onRunning: () => {
-          if (!wasSuspended || !ownershipGuard.canWrite(root.id)) return;
-          void (async () => {
-            await conversationRegistry.register(root.id, { sandboxRef: root.sandbox.name, creatorPod: deps.selfPod });
-            await conversationRegistry.setPhase(root.id, "Assigned");
-          })().catch((err) => log.errorWith("restart: publishing the phase failed", err, { conversation_id: root.id }));
-        },
-      });
+      const held = holds.get(root.id);
+      if (held) throw Object.assign(new Error(`this workspace is already being ${HOLD_VERBS[held.kind]}`), { code: 409 });
+      // Held from the check to the cycle against other runs.
+      const release = holdWorkspace(root, "restart", id);
+      let result: WorkspaceRestartResult;
+      try {
+        touch(root);
+        clearDeferredStops(root);
+        const wasSuspended = root.status === "suspended";
+        result = await provisioner.restart(root.sandbox, {
+          // Claim the row first, or the controller re-suspends it.
+          onRunning: () => {
+            if (!wasSuspended || !ownershipGuard.canWrite(root.id)) return;
+            void (async () => {
+              await conversationRegistry.register(root.id, { sandboxRef: root.sandbox.name, creatorPod: deps.selfPod });
+              await conversationRegistry.setPhase(root.id, "Assigned");
+            })().catch((err) => log.errorWith("restart: publishing the phase failed", err, { conversation_id: root.id }));
+          },
+        });
+      } finally {
+        release();
+      }
       deps.onWorkspaceCycled?.(root.sandbox);
       // Revive, not just flip status, so a bridge gets built.
       if (root.status === "suspended") await this.revive(root.id);
@@ -1965,15 +2058,24 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (other) {
         throw Object.assign(new Error(`conversation ${other.id} is running in this workspace; stop after it finishes`), { code: 409 });
       }
-      const pending = root.sandbox.namespace ? await provisioner.pendingRestart?.(root.sandbox).catch(() => undefined) : undefined;
-      if (root.status !== "running") return { deferred: false, pending };
-      if (!busy(entry)) {
-        await api.suspend(root.id);
-        deps.onWorkspaceCycled?.(root.sandbox);
-        return { deferred: false, pending };
+      const held = holds.get(root.id);
+      if (held) throw Object.assign(new Error(`this workspace is already being ${HOLD_VERBS[held.kind]}`), { code: 409 });
+      // Held from the check to the stop against other runs.
+      const release = holdWorkspace(root, "stop", id);
+      let pending: PendingRestart | undefined;
+      try {
+        pending = root.sandbox.namespace ? await provisioner.pendingRestart?.(root.sandbox).catch(() => undefined) : undefined;
+        if (root.status !== "running") return { deferred: false, pending };
+        if (!busy(entry)) {
+          await api.suspend(root.id);
+          deps.onWorkspaceCycled?.(root.sandbox);
+          return { deferred: false, pending };
+        }
+        // Mid-run: stop the pod; suspend when the run ends.
+        await provisioner.suspend(root.sandbox);
+      } finally {
+        release();
       }
-      // Mid-run: stop the pod; suspend when the run ends.
-      await provisioner.suspend(root.sandbox);
       deps.onWorkspaceCycled?.(root.sandbox);
       entry.stopAfterRun = true;
       log.info("stop_workspace: workspace stopped mid-run; suspending the conversation when the run ends", {
@@ -2002,19 +2104,35 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         // already-sent messages survive; the optional call keeps a bridge without drainQueue from
         // failing the suspend.
         // Re-drain: stop() discards prompts that land during the save.
-        const bridge = entry.bridge;
-        for (let drained = bridge?.drainQueue?.() ?? []; drained.length > 0; drained = bridge?.drainQueue?.() ?? []) {
-          addPending(entry, drained);
-          await saveMeta(entry); // durable before the teardown
+        // Holds the shared workspace unless a stop already holds it.
+        const release = !entry.parentId && !holds.has(entry.id) ? holdWorkspace(entry, "suspend") : undefined;
+        try {
+          const bridge = entry.bridge;
+          for (let drained = bridge?.drainQueue?.() ?? []; drained.length > 0; drained = bridge?.drainQueue?.() ?? []) {
+            addPending(entry, drained);
+            await saveMeta(entry); // durable before the teardown
+          }
+          await bridge?.stop();
+          // A subagent's workspace is its parent's, which keeps running.
+          if (!entry.parentId) await provisioner.suspend(entry.sandbox);
+          entry.bridge = undefined;
+          entry.status = "suspended";
+        } finally {
+          release?.();
         }
-        await bridge?.stop();
-        // A subagent's Sandbox is its parent's, which keeps running.
-        if (!entry.parentId) await provisioner.suspend(entry.sandbox);
-        entry.bridge = undefined;
-        entry.status = "suspended";
         // Publish phase to the row; owner-fenced, fire-and-forget.
         if (ownershipGuard.canWrite(id)) void conversationRegistry.setPhase(id, "Suspended");
       });
+    },
+
+    beginFinishing(id) {
+      const e = entries.get(id);
+      if (!e) return true;
+      if ((e.accepted ?? 0) > 0 || reviving.has(id)) return false;
+      // A running child without a bridge is still being spawned.
+      if (e.status === "running" && (!e.bridge || busy(e))) return false;
+      e.finishing = true;
+      return true;
     },
 
     async end(id, opts) {
@@ -2396,7 +2514,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const hasLiveDescendant = (id: SessionId): boolean => {
         for (const c of entries.values()) {
           if (c.parentId !== id) continue;
-          if (c.status === "running") return true; // a live child
+          if (c.status === "running" || reviving.has(c.id)) return true; // a live child
           if (hasLiveDescendant(c.id)) return true; // ...or a live grandchild
         }
         return false;
@@ -2436,6 +2554,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         }
         // Activity during the awaits above means it is not idle.
         if (entry.status !== "running" || entry.lastActivityAt !== seenActivity || busy(entry)) continue;
+        // A child revived during the awaits pins the pod.
+        if (hasLiveDescendant(entry.id) || holds.has(entry.id)) continue;
         try {
           await this.suspend(entry.id);
           suspended.push(entry.id);

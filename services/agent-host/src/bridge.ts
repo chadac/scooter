@@ -529,6 +529,8 @@ export interface BridgeDeps {
   modelCatalog?: ModelCatalog;
   /** Gates start() on provisioning; a rejection fails the run. */
   workspaceReady?: () => Promise<void>;
+  /** Awaited before each run; holds runs while the workspace cycles. */
+  runGate?: () => Promise<void>;
   /** Why the pod wait failed; retries can't help while set. */
   workspaceNotReady?: () => string | undefined;
   /** The pod wait in progress, e.g. "the workspace pod has not been Ready for 5m (…)". */
@@ -1866,6 +1868,9 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     pumping = true;
     try {
       while (queue.length > 0 && !held) {
+        // Items stay queued while waiting, so they count as busy.
+        if (deps.runGate) await deps.runGate().catch(() => {});
+        if (queue.length === 0 || held) break;
         const item = topPriorityItem()!;
         // Coalesce every other queued item of the same priority tier into this run in FIFO
         // order, so a burst is read as one turn; a priority item never merges with normal
