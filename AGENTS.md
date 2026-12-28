@@ -539,6 +539,9 @@ min total. Add it when the flake needs contention to fire, not by default.
   before a change to ownership, identity, credentials, contribs, schema or
   authorization; a PR that must break one once says so with an
   `invariants-waive:` line and a reason.
+- **Link an invariant when you name it** in a PR, commit message, issue or
+  comment, to its heading on GitHub, so a reader can open the rule:
+  [INV-17](https://github.com/chadac-me/scooter/blob/main/.github/docs/INVARIANTS.md#inv-17--a-pr-is-a-contrib-pr-or-a-core-pr-never-both-and-a-core-pr-stands-on-its-own).
 - **Cluster-agnostic:** never hardcode minikube. Go through
   `test/support/cluster.ts` / the `CLUSTER_PROVIDER` env var.
 - **The agent runs outside the pod.** If you find yourself baking Goose or the
