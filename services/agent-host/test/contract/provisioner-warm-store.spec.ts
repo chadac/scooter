@@ -7,8 +7,9 @@ import { createWarmStoreReserver, type ReserveFn } from "../../src/session/warmS
 
 type Call = [string, ...unknown[]];
 
-function fakeKc(o: { running?: boolean; overlay?: boolean; labelError?: number; exists?: boolean } = {}) {
+function fakeKc(o: { running?: boolean; overlay?: boolean; labelError?: number; labelFails?: number; exists?: boolean } = {}) {
   const calls: Call[] = [];
+  let labelFails = o.labelFails ?? Infinity;
   const api = {
     createNamespacedServiceAccount: async () => ({}),
     readNamespacedConfigMap: async () => {
@@ -32,7 +33,7 @@ function fakeKc(o: { running?: boolean; overlay?: boolean; labelError?: number; 
     },
     patchNamespacedPersistentVolumeClaim: async (p: { name: string; body: { metadata: { labels: Record<string, unknown> } } }) => {
       calls.push(["label", p.name, p.body.metadata.labels[RELEASE_LABEL]]);
-      if (o.labelError) throw Object.assign(new Error("api"), { code: o.labelError });
+      if (o.labelError && labelFails-- > 0) throw Object.assign(new Error("api"), { code: o.labelError });
       return {};
     },
     listNamespacedPod: async () => ({ items: [] }),
@@ -41,7 +42,7 @@ function fakeKc(o: { running?: boolean; overlay?: boolean; labelError?: number; 
   return { kc: { makeApiClient: () => api as never } as never, calls };
 }
 
-function setup(o: Parameters<typeof fakeKc>[0] = {}, reserve?: ReserveFn) {
+function setup(o: Parameters<typeof fakeKc>[0] = {}, reserve?: ReserveFn, retryDelaysMs: number[] = []) {
   const { kc, calls } = fakeKc(o);
   const reserveFn: ReserveFn =
     reserve ??
@@ -54,7 +55,7 @@ function setup(o: Parameters<typeof fakeKc>[0] = {}, reserve?: ReserveFn) {
     workspaceImage: "reg/img:t1",
     overlayStore: true,
     kubeConfig: kc,
-    reconcileRetryDelaysMs: [],
+    reconcileRetryDelaysMs: retryDelaysMs,
     warmStore: { reserve: reserveFn, storageClass: "warm-store-retain" },
   });
   return { p, calls };
@@ -94,6 +95,20 @@ describe("warm overlay pool: reserve before the pod exists", () => {
     const { p, calls } = setup({}, async () => undefined);
     await p.resume({ name: "conv-abc", namespace: "ns" });
     expect(names(calls)).toContain("mode");
+  });
+
+  it("does not start the workspace while the release label is still set", async () => {
+    const { p, calls } = setup({ labelError: 500 });
+    await expect(p.resume({ name: "conv-abc", namespace: "ns" })).rejects.toThrow("api");
+    expect(names(calls)).not.toContain("reserve");
+    expect(names(calls)).not.toContain("mode");
+  });
+
+  it("retries a failed label clear before reserving and starting", async () => {
+    const { p, calls } = setup({ labelError: 500, labelFails: 1 }, undefined, [0]);
+    await p.resume({ name: "conv-abc", namespace: "ns" });
+    const order = names(calls).filter((n) => ["label", "reserve", "mode"].includes(n));
+    expect(order).toEqual(["label", "label", "reserve", "mode"]);
   });
 
   it("a missing overlay PVC does not stop the reservation", async () => {

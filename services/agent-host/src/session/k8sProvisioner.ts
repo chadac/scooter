@@ -313,13 +313,22 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       .catch(ignoreDeleteNotFound);
   };
 
-  /** Unrelease the overlay PVC and reserve a PV; best-effort. */
+  /** Unrelease the overlay PVC, then reserve a PV; only the reservation is best-effort. */
   const prepareOverlay = async (ref: SandboxRef): Promise<void> => {
     const ws = opts.warmStore;
     if (!ws) return;
-    await labelOverlay(ref, null).catch((e) =>
-      log.warn("could not clear the overlay release label", { sandbox: ref.name, error: formatError(e) }),
-    );
+    // Never start the pod while a release is still requested.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await labelOverlay(ref, null);
+        break;
+      } catch (e) {
+        const delay = retryDelays[attempt];
+        if (delay === undefined) throw e;
+        log.info("could not clear the overlay release label; retrying", { sandbox: ref.name, attempt: attempt + 1, error: formatError(e) });
+        await sleep(delay);
+      }
+    }
     await ws.reserve(ref.name, imageTagOf(opts.workspaceImage));
   };
 
