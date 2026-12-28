@@ -74,3 +74,17 @@ function limitOf(pod: V1Pod | undefined, container: string): string {
   const limit = memoryLimit(pod, container);
   return limit ? ` (limit ${limit})` : "";
 }
+
+/** Why the workspace container can't take an exec right now; undefined when it is up. */
+export function describeContainerDown(pod: V1Pod | undefined, container: string): string | undefined {
+  if (!pod) return "The workspace pod is gone.";
+  const status = pod.status?.containerStatuses?.find((c) => c.name === container);
+  if (status?.state?.running && status.ready) return undefined;
+  const oom = describeWorkspaceDown(pod, container);
+  if (oom) return oom;
+  const waiting = status?.state?.waiting?.reason;
+  const term = status?.lastState?.terminated ?? status?.state?.terminated;
+  const cause = term ? ` after it exited (reason ${term.reason ?? "unknown"}, exit code ${term.exitCode})` : "";
+  const state = waiting ? ` (${waiting})` : status?.state?.running ? " (not ready yet)" : "";
+  return `The workspace container is restarting${cause}${state}. ${KEPT}`;
+}
