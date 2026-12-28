@@ -15,6 +15,7 @@ import type {
 } from "../types.js";
 import { debugError } from "../debug.js";
 import { formatError, logger } from "../log.js";
+import { WorkspaceDownError } from "./k8sExec.js";
 
 const log = logger("exec");
 
@@ -151,7 +152,9 @@ export function createWorkspaceExecBackend(raw: SandboxApiClient, opts: Workspac
           // run), so surface it as terminal output plus a non-zero exit.
           const formatted = formatError(err);
           const detail = String(formatted.message ?? JSON.stringify(formatted));
-          log.errorWith("spawn execute failed", err);
+          // A restarting workspace is infrastructure, not a bug.
+          if (err instanceof WorkspaceDownError) log.warn("spawn execute failed: workspace container down", { error: detail });
+          else log.errorWith("spawn execute failed", err);
           const msg = `exec failed: ${detail}`;
           buffered += msg;
           for (const cb of outputCbs) cb(msg);
