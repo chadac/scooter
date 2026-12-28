@@ -114,6 +114,7 @@ conversation_map  = { writers = ["webhooks"], readers = ["agent-host"] }
 # agent-host only deletes a conversation's rows when the conversation is removed.
 conversation_vars = { writers = ["webhooks", "agent-host"], readers = [] }
 pending_messages  = { writers = ["webhooks"], readers = [] }
+processed_events  = { writers = ["webhooks"], readers = [] }
 # Webhooks OWNS this table; agent-host also WRITES it (the conversation link panel).
 # Two writers, one table — the same shape as byoc.remote_agents.
 # conversation-router READS it (SELECT-only) to enrich the conversation list with link badges.

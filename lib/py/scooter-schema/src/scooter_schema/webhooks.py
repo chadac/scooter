@@ -62,6 +62,18 @@ class PendingMessages(Base):
     sender: Mapped[Optional[dict]] = mapped_column(JSONB)
 
 
+class ProcessedEvents(Base):
+    __tablename__ = 'processed_events'
+    __table_args__ = (
+        PrimaryKeyConstraint('source', 'event_id', name='processed_events_pkey'),
+        Index('processed_events_created_at', 'created_at')
+    )
+
+    source: Mapped[str] = mapped_column(String, primary_key=True)
+    event_id: Mapped[str] = mapped_column(String, primary_key=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), nullable=False, server_default=text('now()'))
+
+
 class ResourceLinks(Base):
     __tablename__ = 'resource_links'
     __table_args__ = (

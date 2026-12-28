@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator, Protocol, runtime_checkable
 
 from sqlalchemy import delete, or_, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from . import resources
@@ -22,6 +23,7 @@ from .sender import Sender
 from scooter_schema.webhooks import (
     ConversationMap,
     PendingMessages as PendingMessage,
+    ProcessedEvents as ProcessedEvent,
     ResourceLinks as ResourceLink,
 )
 
@@ -38,6 +40,8 @@ class DatabaseConfig(Protocol):
 
 PENDING_CONVERSATION_ID = "__pending__"
 _PENDING_TIMEOUT_SECONDS = 120
+# Longer than any provider keeps retrying a delivery.
+_PROCESSED_EVENT_TTL = timedelta(days=1)
 
 _engine = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -76,6 +80,38 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
     async with _session_factory() as session:
         async with session.begin():
             yield session
+
+
+def _insert(table):
+    """An INSERT in the engine's dialect, which is what carries ON CONFLICT."""
+    assert _engine is not None, "Database not initialized. Call init_db() first."
+    dialect = postgresql if _engine.dialect.name == "postgresql" else sqlite
+    return dialect.insert(table)
+
+
+# ---------------------------------------------------------------------------
+# Processed event helpers
+# ---------------------------------------------------------------------------
+
+
+async def claim_event(source: str, event_id: str) -> bool:
+    """Record a delivery atomically across replicas; True only for its first claimant."""
+    async with get_session() as session:
+        claimed = (
+            await session.execute(
+                _insert(ProcessedEvent)
+                .values(source=source, event_id=event_id)
+                .on_conflict_do_nothing()
+                .returning(ProcessedEvent.event_id)
+            )
+        ).scalar_one_or_none() is not None
+        if claimed:
+            await session.execute(
+                delete(ProcessedEvent).where(
+                    ProcessedEvent.created_at < datetime.now(timezone.utc) - _PROCESSED_EVENT_TTL
+                )
+            )
+        return claimed
 
 
 # ---------------------------------------------------------------------------
@@ -139,26 +175,19 @@ async def store_conversation(
     source: str, resource_type: str, resource_id: str, conversation_id: str
 ) -> None:
     """Upsert the mapping from an external resource to a conversation."""
+    stmt = _insert(ConversationMap).values(
+        source=source,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        conversation_id=conversation_id,
+    )
     async with get_session() as session:
-        existing = (
-            await session.execute(
-                select(ConversationMap).where(
-                    ConversationMap.source == source,
-                    ConversationMap.resource_type == resource_type,
-                    ConversationMap.resource_id == resource_id,
-                )
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["source", "resource_type", "resource_id"],
+                set_={"conversation_id": stmt.excluded.conversation_id},
             )
-        ).scalar_one_or_none()
-
-        if existing:
-            existing.conversation_id = conversation_id
-        else:
-            session.add(ConversationMap(
-                source=source,
-                resource_type=resource_type,
-                resource_id=resource_id,
-                conversation_id=conversation_id,
-            ))
+        )
 
     logger.info(
         "stored mapping",
@@ -170,6 +199,26 @@ async def store_conversation(
             "conversation_id": conversation_id,
         },
     )
+
+
+async def claim_conversation(
+    source: str, resource_type: str, resource_id: str, conversation_id: str
+) -> bool:
+    """Map a resource only if it is unmapped; True if this call created the mapping."""
+    async with get_session() as session:
+        return (
+            await session.execute(
+                _insert(ConversationMap)
+                .values(
+                    source=source,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    conversation_id=conversation_id,
+                )
+                .on_conflict_do_nothing()
+                .returning(ConversationMap.id)
+            )
+        ).scalar_one_or_none() is not None
 
 
 async def store_slack_metadata(
@@ -247,15 +296,21 @@ async def link_resource(
             if existing:
                 return False
 
-        session.add(ResourceLink(
-            conversation_id=conversation_id,
-            source=source,
-            resource_type=rtype,
-            resource_id=rid,
-            # A URL-shaped canonical id also fills the column the UI links and the agent-host derives a ref from.
-            url=rid if rid.startswith(("http://", "https://")) else None,
-        ))
-        return True
+        return (
+            await session.execute(
+                _insert(ResourceLink)
+                .values(
+                    conversation_id=conversation_id,
+                    source=source,
+                    resource_type=rtype,
+                    resource_id=rid,
+                    # A URL-shaped canonical id also fills the column the UI links and the agent-host derives a ref from.
+                    url=rid if rid.startswith(("http://", "https://")) else None,
+                )
+                .on_conflict_do_nothing()
+                .returning(ResourceLink.id)
+            )
+        ).scalar_one_or_none() is not None
 
 
 async def get_conversation_for_resource(
@@ -365,7 +420,7 @@ async def store_pending_message(
 async def get_and_clear_pending_messages(
     source: str, resource_type: str, resource_id: str
 ) -> list[tuple[str, Sender | None]]:
-    """Get and delete all pending messages for a resource, each with its sender."""
+    """Get and delete the pending messages for a resource, each with its sender, leaving any queued meanwhile."""
     async with get_session() as session:
         rows = (
             await session.execute(
@@ -383,11 +438,7 @@ async def get_and_clear_pending_messages(
 
         if rows:
             await session.execute(
-                delete(PendingMessage).where(
-                    PendingMessage.source == source,
-                    PendingMessage.resource_type == resource_type,
-                    PendingMessage.resource_id == resource_id,
-                )
+                delete(PendingMessage).where(PendingMessage.id.in_([r.id for r in rows]))
             )
 
         return messages

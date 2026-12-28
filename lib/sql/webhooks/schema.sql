@@ -88,6 +88,17 @@ CREATE TABLE "pending_messages" (
   PRIMARY KEY ("id")
 );
 
+-- Claimed inbound deliveries, so any replica drops a retry.
+CREATE TABLE "processed_events" (
+  -- Provider and scope, e.g. "slack:event" or "slack:message".
+  "source"     character varying NOT NULL,
+  "event_id"   character varying NOT NULL,
+  "created_at" timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("source", "event_id")
+);
+-- Pruning by age.
+CREATE INDEX "processed_events_created_at" ON "processed_events" ("created_at");
+
 -- Learned sub->email identity enrichment (agent-host auth/identityStore.ts).
 CREATE TABLE "user_identity" (
   "id"         text NOT NULL,

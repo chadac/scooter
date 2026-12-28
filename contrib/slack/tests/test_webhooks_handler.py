@@ -40,9 +40,8 @@ def test_slack_webhook_rejects_all_without_a_secret(client, caplog):
         assert "SLACK_SIGNING_SECRET is not set" in caplog.text
 
 
-def test_slack_event_deduped_by_event_id(client):
+def test_slack_event_deduped_by_event_id(client, claim_event):
     """A redelivered event_id is processed exactly once."""
-    slack_h._SEEN_EVENT_IDS.clear()
     payload = {
         "type": "event_callback",
         "event_id": "Ev0DUPLICATE",
@@ -51,6 +50,7 @@ def test_slack_event_deduped_by_event_id(client):
     with (
         patch.object(slack_h, "settings") as mock_settings,
         patch.object(slack_h, "_verify_slack_signature", return_value=True),
+        patch.object(slack_h.db, "claim_event", new=claim_event),
         patch.object(slack_h, "_handle_event", new=AsyncMock()) as mock_handle,
     ):
         mock_settings.slack_enabled = True

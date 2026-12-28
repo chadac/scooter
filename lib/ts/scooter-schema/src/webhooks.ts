@@ -59,6 +59,15 @@ export const userIdentity = pgTable("user_identity", {
 	index("user_identity_email_lower").using("btree", sql`lower(email)`),
 ]);
 
+export const processedEvents = pgTable("processed_events", {
+	source: varchar().notNull(),
+	eventId: varchar("event_id").notNull(),
+	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (table) => [
+	index("processed_events_created_at").using("btree", table.createdAt.asc().nullsLast().op("timestamptz_ops")),
+	primaryKey({ columns: [table.source, table.eventId], name: "processed_events_pkey"}),
+]);
+
 export const conversationVars = pgTable("conversation_vars", {
 	conversationId: varchar("conversation_id").notNull(),
 	namespace: varchar().notNull(),

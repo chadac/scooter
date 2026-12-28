@@ -191,6 +191,7 @@ in
             conversation-router READS it (SELECT-only) to enrich the conversation list with link badges.'';
         };
         pending_messages = { writers = [ "webhooks" ]; };
+        processed_events = { writers = [ "webhooks" ]; };
         user_identity = { writers = [ "agent-host" ]; readers = [ "webhooks" ]; };
       };
     };

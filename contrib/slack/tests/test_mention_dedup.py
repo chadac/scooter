@@ -12,12 +12,13 @@ from unittest.mock import AsyncMock, patch
 from scooter_contrib_slack import webhooks_handler as slack_h
 
 
-async def test_mentioning_thread_message_is_NOT_forwarded_by_the_message_handler():
+async def test_mentioning_thread_message_is_NOT_forwarded_by_the_message_handler(claim_event):
     with (
         patch.object(slack_h, "db") as db,
         patch.object(slack_h, "send_message", new=AsyncMock(return_value=True)) as send,
         patch.object(slack_h, "_get_bot_id", new=AsyncMock(return_value="UBOT")),
     ):
+        db.claim_event = claim_event
         db.lookup_conversation = AsyncMock(return_value="conv-1")
         db.get_conversation_for_resource = AsyncMock(return_value="conv-1")
 
@@ -28,7 +29,7 @@ async def test_mentioning_thread_message_is_NOT_forwarded_by_the_message_handler
         send.assert_not_called()
 
 
-async def test_non_mention_thread_message_IS_forwarded_for_awareness():
+async def test_non_mention_thread_message_IS_forwarded_for_awareness(claim_event):
     import asyncio
 
     with (
@@ -36,6 +37,7 @@ async def test_non_mention_thread_message_IS_forwarded_for_awareness():
         patch.object(slack_h, "send_message", new=AsyncMock(return_value=True)) as send,
         patch.object(slack_h, "_get_bot_id", new=AsyncMock(return_value="UBOT")),
     ):
+        db.claim_event = claim_event
         db.lookup_conversation = AsyncMock(return_value="conv-1")
         db.get_conversation_for_resource = AsyncMock(return_value="conv-1")
 
@@ -48,7 +50,7 @@ async def test_non_mention_thread_message_IS_forwarded_for_awareness():
         send.assert_awaited_once()
 
 
-async def test_mention_is_rewritten_to_readable_pattern_not_stripped():
+async def test_mention_is_rewritten_to_readable_pattern_not_stripped(claim_event):
     import asyncio
 
     captured = {}
@@ -58,6 +60,7 @@ async def test_mention_is_rewritten_to_readable_pattern_not_stripped():
         patch.object(slack_h, "_get_bot_id", new=AsyncMock(return_value="UBOT")),
         patch.object(slack_h, "add_slack_reaction", new=AsyncMock()),
     ):
+        db.claim_event = claim_event
         db.lookup_conversation = AsyncMock(return_value="conv-1")
         db.get_conversation_for_resource = AsyncMock(return_value="conv-1")
 

@@ -50,43 +50,12 @@ router = APIRouter()
 
 _bot_user_id: str | None = None
 
-# Bounded in-process guard against Slack's retried deliveries, keyed on the stable `event_id`; the webhooks service runs a single replica.
-from collections import OrderedDict
 
-_SEEN_EVENT_IDS: "OrderedDict[str, None]" = OrderedDict()
-_SEEN_EVENT_IDS_MAX = 4096
-
-# Messages already dispatched to the agent, keyed on channel:ts, because one mention arrives as both an `app_mention` and a `message` event with different event_ids; both handlers record here only at the point of dispatch.
-_DISPATCHED_MESSAGES: "OrderedDict[str, None]" = OrderedDict()
-_DISPATCHED_MESSAGES_MAX = 4096
-
-
-def _already_handled(event_id: str) -> bool:
-    """True if this Slack event_id was seen before."""
-    if not event_id:
-        return False
-    if event_id in _SEEN_EVENT_IDS:
+async def _claim_message(channel: str, ts: str) -> bool:
+    """Claim one message for dispatch, since its `app_mention` and `message` twins carry different event_ids."""
+    if not ts:
         return True
-    _SEEN_EVENT_IDS[event_id] = None
-    while len(_SEEN_EVENT_IDS) > _SEEN_EVENT_IDS_MAX:
-        _SEEN_EVENT_IDS.popitem(last=False)
-    return False
-
-
-def _message_already_dispatched(channel: str, ts: str) -> bool:
-    """True if this message (channel:ts) was already dispatched by either handler; read-only."""
-    if not ts:
-        return False
-    return f"{channel}:{ts}" in _DISPATCHED_MESSAGES
-
-
-def _record_message_dispatched(channel: str, ts: str) -> None:
-    """Mark a message (channel:ts) as dispatched, only at the point a handler actually forwards or creates."""
-    if not ts:
-        return
-    _DISPATCHED_MESSAGES[f"{channel}:{ts}"] = None
-    while len(_DISPATCHED_MESSAGES) > _DISPATCHED_MESSAGES_MAX:
-        _DISPATCHED_MESSAGES.popitem(last=False)
+    return await db.claim_event("slack:message", f"{channel}:{ts}")
 
 
 def _verify_slack_signature(body: bytes, timestamp: str, signature: str) -> bool:
@@ -176,7 +145,7 @@ async def handle_slack_event(request: Request):
 
     if event_type == "event_callback":
         event_id = payload.get("event_id", "")
-        if _already_handled(event_id):
+        if event_id and not await db.claim_event("slack:event", event_id):
             retry = request.headers.get("x-slack-retry-num", "")
             logger.info(
                 "event already handled, dropping duplicate",
@@ -258,14 +227,6 @@ async def _handle_mention(event: dict, workspace: str = ""):
     if policy.is_ignored_user(user):
         return
 
-    # Keyed on the message `ts` the twin events share, not thread_ts.
-    if _message_already_dispatched(channel, ts):
-        logger.info(
-            "message already dispatched, dropping the twin",
-            extra={**_C, "source": "slack", "channel": channel, "message_ts": ts, "event": "app_mention"},
-        )
-        return
-
     res_id = _resource_id(channel, thread_ts)
 
     existing = (
@@ -290,15 +251,25 @@ async def _handle_mention(event: dict, workspace: str = ""):
     comment_text = _weave_attachments(comment_text, dl)
     sender = await sender_of(event, workspace)
 
+    # Keyed on the message `ts` the twin events share, not thread_ts.
+    if not await _claim_message(channel, ts):
+        logger.info(
+            "message already dispatched, dropping the twin",
+            extra={**_C, "source": "slack", "channel": channel, "message_ts": ts, "event": "app_mention"},
+        )
+        return
+
+    # A concurrent first mention may have claimed the thread.
+    if not existing and not await db.claim_conversation("slack", "thread", res_id, PENDING_CONVERSATION_ID):
+        existing = await db.lookup_conversation("slack", "thread", res_id)
+
     if is_pending(existing):
-        _record_message_dispatched(channel, ts)
         forward_msg = _format_forwarded_message(comment_text, channel, thread_ts, has_mention=True)
         await db.store_pending_message("slack", "thread", res_id, forward_msg, sender)
         return
 
     if existing:
         # Forward off the request path, since send_message blocks for the whole agent turn and Slack retries after ~3s.
-        _record_message_dispatched(channel, ts)
         forward_msg = _format_forwarded_message(comment_text, channel, thread_ts, has_mention=True)
         await add_slack_reaction(channel, ts, "eyes")
         # A mention to an active conversation is priority, so the agent-host may interrupt a stuck turn.
@@ -307,10 +278,7 @@ async def _handle_mention(event: dict, workspace: str = ""):
         )
         return
 
-    _record_message_dispatched(channel, ts)
     await add_slack_reaction(channel, ts, "eyes")
-
-    await db.store_conversation("slack", "thread", res_id, PENDING_CONVERSATION_ID)
 
     # A mention inside an existing thread carries the thread's prior history as context.
     history = ""
@@ -354,14 +322,6 @@ async def _handle_thread_message(event: dict, workspace: str = ""):
     if policy.mentions_agent(text) or (bot_id and f"<@{bot_id}>" in text):
         return
 
-    # Text-independent backstop for a twin whose mention text Slack stripped or rewrote.
-    if _message_already_dispatched(channel, ts):
-        logger.info(
-            "message already dispatched, dropping the twin",
-            extra={**_C, "source": "slack", "channel": channel, "message_ts": ts, "event": "message"},
-        )
-        return
-
     res_id = _resource_id(channel, thread_ts)
 
     existing = (
@@ -378,14 +338,20 @@ async def _handle_thread_message(event: dict, workspace: str = ""):
     comment_text = _weave_attachments(comment_text, dl)
     sender = await sender_of(event, workspace)
 
+    # Text-independent backstop for a twin whose mention text Slack stripped or rewrote.
+    if not await _claim_message(channel, ts):
+        logger.info(
+            "message already dispatched, dropping the twin",
+            extra={**_C, "source": "slack", "channel": channel, "message_ts": ts, "event": "message"},
+        )
+        return
+
     if is_pending(existing):
-        _record_message_dispatched(channel, ts)
         forward_msg = _format_forwarded_message(comment_text, channel, thread_ts, has_mention=False)
         await db.store_pending_message("slack", "thread", res_id, forward_msg, sender)
         return
 
     # Forward off the request path, since send_message blocks for the whole agent turn.
-    _record_message_dispatched(channel, ts)
     forward_msg = _format_forwarded_message(comment_text, channel, thread_ts, has_mention=False)
     asyncio.create_task(
         # Unmentioned replies interrupt too: queued until the run ends, they arrive out of order with the thread.
@@ -467,14 +433,15 @@ async def _background_create_conversation(
 
         conv_id = result.get("conversation_id", "")
 
-        messages = await db.get_and_clear_pending_messages("slack", "thread", res_id)
-        for msg, msg_sender in messages:
-            ok = await send_message(conv_id, msg, source="slack", sender=msg_sender)
-            if not ok:
-                logger.warning(
-                    "flush of pending message failed",
-                    extra={**_C, "conversation_id": conv_id, "source": "slack", "resource_id": res_id},
-                )
+        # Repeat: messages can queue while a batch is sent.
+        while messages := await db.get_and_clear_pending_messages("slack", "thread", res_id):
+            for msg, msg_sender in messages:
+                ok = await send_message(conv_id, msg, source="slack", sender=msg_sender)
+                if not ok:
+                    logger.warning(
+                        "flush of pending message failed",
+                        extra={**_C, "conversation_id": conv_id, "source": "slack", "resource_id": res_id},
+                    )
     except Exception:
         await _clear_pending(res_id)
         logger.exception(

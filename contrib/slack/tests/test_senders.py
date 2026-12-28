@@ -76,13 +76,14 @@ async def test_no_token_skips_the_lookup():
 
 
 @pytest.mark.asyncio
-async def test_a_thread_reply_queued_before_its_conversation_keeps_its_sender():
+async def test_a_thread_reply_queued_before_its_conversation_keeps_its_sender(claim_event):
     alice = Sender("slack", f"{WS}:U1", "alice", Level.MEMBER)
     store = AsyncMock()
     event = {"type": "message", "user": "U1", "text": "more", "channel": "C1", "ts": "2.0", "thread_ts": "1.0"}
     with patch.object(slack_h, "sender_of", AsyncMock(return_value=alice)) as lookup, \
          patch.object(slack_h, "_get_bot_id", AsyncMock(return_value="UBOT")), \
          patch.object(slack_h.db, "lookup_conversation", AsyncMock(return_value=slack_h.PENDING_CONVERSATION_ID)), \
+         patch.object(slack_h.db, "claim_event", claim_event), \
          patch.object(slack_h.db, "store_pending_message", store):
         await slack_h._handle_event(event, workspace=WS)
     lookup.assert_awaited_once_with(event, WS)

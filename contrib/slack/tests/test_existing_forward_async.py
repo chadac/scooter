@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 from scooter_contrib_slack import webhooks_handler as slack_h
 
 
-async def _assert_nonblocking(handler_coro):
+async def _assert_nonblocking(handler_coro, claim_event):
     """Run the handler with a send_message that blocks until released, asserting it returns promptly yet dispatched the forward."""
     started = asyncio.Event()
     release = asyncio.Event()
@@ -29,6 +29,7 @@ async def _assert_nonblocking(handler_coro):
         patch.object(slack_h, "add_slack_reaction", AsyncMock()),
         patch.object(slack_h, "_get_bot_id", AsyncMock(return_value="BOT")),
     ):
+        db.claim_event = claim_event
         db.lookup_conversation = AsyncMock(return_value="conv-existing")
         db.get_conversation_for_resource = AsyncMock(return_value="conv-existing")
 
@@ -42,17 +43,19 @@ async def _assert_nonblocking(handler_coro):
         await asyncio.sleep(0)
 
 
-async def test_mention_on_existing_conversation_forwards_in_background():
+async def test_mention_on_existing_conversation_forwards_in_background(claim_event):
     await _assert_nonblocking(
         slack_h._handle_mention(
             {"text": "<@BOT> ping", "user": "U1", "channel": "C1", "ts": "9.9", "thread_ts": "1.0"}
-        )
+        ),
+        claim_event,
     )
 
 
-async def test_thread_message_on_existing_conversation_forwards_in_background():
+async def test_thread_message_on_existing_conversation_forwards_in_background(claim_event):
     await _assert_nonblocking(
         slack_h._handle_thread_message(
             {"text": "just a follow-up", "user": "U1", "channel": "C1", "thread_ts": "1.0"}
-        )
+        ),
+        claim_event,
     )

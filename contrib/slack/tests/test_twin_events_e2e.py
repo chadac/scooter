@@ -44,7 +44,7 @@ from contextlib import contextmanager
 
 
 @contextmanager
-def _env(existing: str | None = None):
+def _env(claim_event, existing: str | None = None):
     """Drive the real app with a dispatch spy, yielding (client, dispatched); `existing` is the conversation already on the thread, if any."""
     dispatched: list[tuple] = []
 
@@ -68,9 +68,6 @@ def _env(existing: str | None = None):
             pass
         return AsyncMock()  # a stand-in task object
 
-    slack_h._SEEN_EVENT_IDS.clear()
-    slack_h._DISPATCHED_MESSAGES.clear()
-
     with (
         # The trigger pattern is bound by the conftest.
         patch.object(settings, "slack_enabled", True),
@@ -91,6 +88,8 @@ def _env(existing: str | None = None):
     ):
         app_db.init_db = AsyncMock()
         app_db.close_db = AsyncMock()
+        db.claim_event = claim_event
+        db.claim_conversation = AsyncMock(return_value=True)
         db.lookup_conversation = AsyncMock(return_value=existing)
         db.get_conversation_for_resource = AsyncMock(return_value=existing)
         db.store_conversation = AsyncMock()
@@ -101,16 +100,16 @@ def _env(existing: str | None = None):
 
 
 @pytest.fixture
-def env():
+def env(claim_event):
     """New-conversation case: a mention creates the conversation."""
-    with _env(existing=None) as e:
+    with _env(claim_event, existing=None) as e:
         yield e
 
 
 @pytest.fixture
-def env_existing():
+def env_existing(claim_event):
     """Follow-up-mention case: a conversation already exists on the thread, so a mention forwards into it."""
-    with _env(existing="conv-1") as e:
+    with _env(claim_event, existing="conv-1") as e:
         yield e
 
 
