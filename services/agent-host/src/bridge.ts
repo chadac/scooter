@@ -152,7 +152,16 @@ type AguiEventBase =
   // A platform-injected message (webhook, scheduler, background job, broker, nudge)
   // persisted instead of a role:user message so the UI can collapse it; `source`
   // tags the origin.
-  | { type: "SYSTEM_MESSAGE"; messageId: string; source: string; text: string; sender?: string; level?: number };
+  | {
+      type: "SYSTEM_MESSAGE";
+      messageId: string;
+      source: string;
+      text: string;
+      sender?: string;
+      level?: number;
+      /** Bus notifications this turn carries, acked once it persists. */
+      notificationIds?: number[];
+    };
 
 /** Who sent an inbound message: an `identities` row id, and how close they are to the
  *  conversation (0 closest, 100 unknown). */
@@ -334,6 +343,8 @@ export interface PromptInput {
   sender?: MessageSender;
   /** The inherited trigger, passed to RunContext.humanInitiated. */
   humanInitiated?: boolean;
+  /** Bus notifications this prompt carries, recorded on its SYSTEM_MESSAGE. */
+  notificationIds?: number[];
 }
 
 /** How a priority prompt preempts the running turn: "timeout" waits priorityInterruptMs
@@ -1391,6 +1402,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           source: b.source,
           text: b.text,
           ...(b.sender ? { sender: b.sender.id, level: b.sender.level } : {}),
+          ...(b.notificationIds?.length ? { notificationIds: b.notificationIds } : {}),
         });
         continue;
       }
@@ -2302,7 +2314,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       }
       // Preserve both for replay; the in-flight item is re-enqueued on revive, so a completed
       // turn simply re-asks.
-      return [...inFlight, ...waiting].map((q) => ({
+      // The bus redelivers notification turns, so they aren't saved.
+      return [...inFlight, ...waiting].filter((q) => !q.input.notificationIds?.length).map((q) => ({
         id: q.input.id,
         text: q.input.text,
         priority: q.priority,

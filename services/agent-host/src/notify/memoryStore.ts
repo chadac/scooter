@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 
 import { linkedSubscription, selectorMatches, subscriptionMatches } from "./match.js";
-import type { BusEvent, Delivery, Notification, NotificationStore, QueuedEvent, Subscription, SubscriptionInput } from "./types.js";
+import { CLAIM_LEASE_MS, type BusEvent, type Delivery, type Notification, type NotificationStore, type QueuedEvent, type Subscription, type SubscriptionInput } from "./types.js";
 
 export function newSubscriptionId(): string {
   return `sub_${randomBytes(4).toString("hex")}`;
@@ -44,6 +44,9 @@ export function createMemoryNotificationStore(): NotificationStore {
   };
 
   const forConv = (id: string) => notes.filter((n) => n.conversationId === id);
+  // Lease expiry by notification id.
+  const claims = new Map<number, number>();
+  const available = (n: Notification, now: number) => n.deliveredAt === undefined && !((claims.get(n.id) ?? 0) > now);
 
   return {
     async appendEvent(event: BusEvent, now: number) {
@@ -143,17 +146,38 @@ export function createMemoryNotificationStore(): NotificationStore {
       return insertNote(n)!;
     },
 
-    async conversationsWithPending(ids) {
+    async conversationsWithPending(ids, now) {
       const want = new Set(ids);
-      return [...new Set(notes.filter((n) => want.has(n.conversationId) && n.deliveredAt === undefined && n.delivery === "wake").map((n) => n.conversationId))];
+      return [...new Set(notes.filter((n) => want.has(n.conversationId) && available(n, now) && n.delivery === "wake").map((n) => n.conversationId))];
     },
 
     async takeUndelivered(conversationId, now, opts = {}) {
       const taken = forConv(conversationId).filter(
-        (n) => n.deliveredAt === undefined && (!opts.wakeOnly || n.delivery === "wake") && selectorMatches(opts, n),
+        (n) => available(n, now) && (!opts.wakeOnly || n.delivery === "wake") && selectorMatches(opts, n),
       );
-      for (const n of taken) n.deliveredAt = now;
+      for (const n of taken) claims.set(n.id, now + CLAIM_LEASE_MS);
       return taken.map((n) => ({ ...n }));
+    },
+
+    async ackNotifications(ids, now) {
+      for (const n of notes) {
+        if (!ids.includes(n.id)) continue;
+        n.deliveredAt ??= now;
+        claims.delete(n.id);
+      }
+    },
+
+    async releaseNotifications(ids) {
+      for (const id of ids) claims.delete(id);
+    },
+
+    async renewClaims(ids, until) {
+      for (const id of ids) if (claims.has(id)) claims.set(id, until);
+    },
+
+    // Nothing here survives a restart, so nothing redelivers.
+    async turnsCarrying() {
+      return [];
     },
 
 

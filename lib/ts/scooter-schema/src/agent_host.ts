@@ -210,6 +210,8 @@ export const conversationNotifications = pgTable("conversation_notifications", {
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdAt: bigint("created_at", { mode: "number" }).notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	claimedUntil: bigint("claimed_until", { mode: "number" }),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	deliveredAt: bigint("delivered_at", { mode: "number" }),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	seenAt: bigint("seen_at", { mode: "number" }),

@@ -103,4 +103,27 @@ describe("a crash with prompts queued", () => {
       await removeRoot(root);
     }
   });
+
+  it("leaves a queued notification turn to the bus, which redelivers it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "crash-queue-"));
+    try {
+      const thread = "thread-crash-note" as never;
+      const first = host(root);
+      const conv = await first.sessions.start(thread);
+      void first.sessions.promptByThread(thread, "slow turn", undefined).catch(() => {});
+      await vi.waitFor(() => expect(first.seen.some((t) => t.includes("slow turn"))).toBe(true));
+      void first.sessions.prompt(conv.id, "notification turn", undefined, 0, undefined, undefined, undefined, "notification", [7]).catch(() => {});
+      await first.sessions.enqueueByThread(thread, "queued behind it");
+      await first.store.flush?.(conv.id);
+
+      const second = host(root);
+      await second.sessions.hydrate();
+      await second.sessions.resumeInterrupted({ retryBaseMs: 1 });
+
+      await vi.waitFor(() => expect(second.seen.join("\n")).toContain("queued behind it"));
+      expect(second.seen.join("\n"), "the bus, not the saved queue, replays it").not.toContain("notification turn");
+    } finally {
+      await removeRoot(root);
+    }
+  });
 });

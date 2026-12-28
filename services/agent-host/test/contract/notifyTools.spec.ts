@@ -20,7 +20,7 @@ function wiring(): NotifyToolsWiring & { turns: string[] } {
   const bus = createNotificationBus({
     store,
     now: () => 1_000,
-    deliverTurn: async (_id, text) => void turns.push(text),
+    deliverTurn: async (_id, text) => (turns.push(text), true),
     ownedConversations: () => ["c1"],
   });
   const topics = createTopicRegistry([

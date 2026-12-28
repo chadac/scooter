@@ -3,7 +3,7 @@
 import { logger, formatError } from "../log.js";
 import { selectorMatches } from "./match.js";
 import { batchSource, renderBatch } from "./render.js";
-import type { AuthorRef, BusEvent, Notification, NotificationSelector, NotificationStore } from "./types.js";
+import { CLAIM_LEASE_MS, type AuthorRef, type BusEvent, type Notification, type NotificationSelector, type NotificationStore } from "./types.js";
 
 const log = logger("notify");
 
@@ -12,8 +12,8 @@ export const RETENTION_MS = 7 * 24 * 3_600_000;
 
 export interface BusDeps {
   store: NotificationStore;
-  /** Start a turn with `text`, reviving a suspended conversation. */
-  deliverTurn(conversationId: string, text: string, source: string): Promise<void>;
+  /** Start a turn carrying `ids` synchronously; resolves whether it persisted. */
+  deliverTurn(conversationId: string, text: string, source: string, ids: number[]): Promise<boolean>;
   /** Conversations this replica owns and may deliver to. */
   ownedConversations(): string[];
   /** Taint the conversation with quoted text's authors; throws on failure. */
@@ -34,8 +34,8 @@ interface Waiter {
 
 export interface NotificationBus {
   readonly store: NotificationStore;
-  /** Record quoted authors before the agent sees these notifications. */
-  admit(conversationId: string, notes: Notification[]): Promise<void>;
+  /** Claim notifications a tool result shows, held until the turn ends. */
+  takeForTurn(conversationId: string, selector: NotificationSelector): Promise<Notification[]>;
   /** Append and match an event; false when deduped. */
   publish(event: BusEvent): Promise<boolean>;
   /** Match the queue, fire deadlines, deliver pending notifications. */
@@ -44,6 +44,8 @@ export interface NotificationBus {
   wait(conversationId: string, selector: NotificationSelector, timeoutMs: number, signal?: AbortSignal): Promise<WaitResult>;
   /** A message arrived, which cancels the conversation's blocking wait. */
   messageArrived(conversationId: string): void;
+  /** Ack what the turn's tools showed if it completed, else release. */
+  turnEnded(conversationId: string, completed: boolean): Promise<void>;
   /** Pump every `intervalMs` and reap hourly; returns a stop function. */
   start(intervalMs: number): () => void;
 }
@@ -54,6 +56,10 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
   const waiters = new Map<string, Waiter>();
   // The bus's own deliveries must not cancel a wait.
   const delivering = new Set<string>();
+  // Claims this replica holds, renewed each pump.
+  const inFlight = new Set<number>();
+  // Claims a tool result showed, settled when its turn ends.
+  const held = new Map<string, number[]>();
   let pumping: Promise<void> | undefined;
   let again = false;
 
@@ -73,14 +79,60 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
     }
   };
 
-  const deliver = async (conversationId: string, notes: Notification[]): Promise<void> => {
-    if (!notes.length || !(await admitted(conversationId, notes))) return;
-    delivering.add(conversationId);
+  /** Mark delivered; on failure the lease expires instead. */
+  const ack = async (ids: number[]): Promise<void> => {
+    for (const id of ids) inFlight.delete(id);
+    await store.ackNotifications(ids, now());
+  };
+
+  /** Back to the inbox; on failure the lease expires instead. */
+  const release = async (ids: number[]): Promise<void> => {
+    for (const id of ids) inFlight.delete(id);
+    await store.releaseNotifications(ids).catch((e) => log.warn("could not release notifications", { error: formatError(e) }));
+  };
+
+  const hold = (conversationId: string, notes: Notification[]): void => {
+    for (const n of notes) inFlight.add(n.id);
+    held.set(conversationId, [...(held.get(conversationId) ?? []), ...notes.map((n) => n.id)]);
+  };
+
+  /** Turn for claimed notes: ack once persisted, else release. */
+  const deliver = async (conversationId: string, claimed: Notification[]): Promise<void> => {
+    if (!claimed.length) return;
+    for (const n of claimed) inFlight.add(n.id);
     try {
-      await deps.deliverTurn(conversationId, renderBatch(notes), batchSource(notes));
-    } finally {
-      delivering.delete(conversationId);
+      // A turn persisted before a crash lost its ack.
+      const since = Math.min(...claimed.map((n) => n.createdAt));
+      const carried = new Set(await store.turnsCarrying(conversationId, claimed.map((n) => n.id), since));
+      if (carried.size) await ack([...carried]);
+      const notes = claimed.filter((n) => !carried.has(n.id));
+      if (!notes.length) return;
+      const ids = notes.map((n) => n.id);
+      if (!(await admitted(conversationId, notes))) return void (await ack(ids));
+      delivering.add(conversationId);
+      let persisted: Promise<boolean>;
+      try {
+        persisted = deps.deliverTurn(conversationId, renderBatch(notes), batchSource(notes), ids);
+      } finally {
+        delivering.delete(conversationId);
+      }
+      // In the background: the turn may queue behind a run.
+      void persisted
+        .catch(() => false)
+        .then((ok) => (ok ? ack(ids) : release(ids)))
+        .catch((e) => log.warn("could not settle a notification turn", { conversation_id: conversationId, error: formatError(e) }));
+    } catch (e) {
+      await release(claimed.filter((n) => inFlight.has(n.id)).map((n) => n.id));
+      throw e;
     }
+  };
+
+  /** Give claimed notes to the wait, else their own turn. */
+  const settleWait = async (conversationId: string, waiter: Waiter, notes: Notification[]): Promise<void> => {
+    if (!(await admitted(conversationId, notes))) return void (await ack(notes.map((n) => n.id)));
+    if (waiters.get(conversationId) !== waiter) return deliver(conversationId, notes);
+    hold(conversationId, notes);
+    waiter.finish({ kind: "matched", notifications: notes });
   };
 
   /** Give pending notifications to the open wait, else a turn. */
@@ -88,13 +140,9 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
     const waiter = waiters.get(conversationId);
     if (waiter) {
       const taken = await store.takeUndelivered(conversationId, now(), waiter.selector);
-      if (taken.length) {
-        if (!(await admitted(conversationId, taken))) return;
-        if (!waiter.finish({ kind: "matched", notifications: taken })) await deliver(conversationId, taken);
-        return;
-      }
+      if (taken.length) return void (await settleWait(conversationId, waiter, taken));
       // An unwanted wake notification cancels the wait, becoming a turn.
-      const other = await store.conversationsWithPending([conversationId]);
+      const other = await store.conversationsWithPending([conversationId], now());
       if (!other.length) return;
       waiter.finish({ kind: "cancelled", reason: "message" });
     }
@@ -124,13 +172,14 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
   };
 
   const pumpOnce = async (): Promise<void> => {
+    if (inFlight.size) await store.renewClaims([...inFlight], now() + CLAIM_LEASE_MS);
     const fresh = await store.matchPending(now());
     const owned = new Set(deps.ownedConversations());
     await fireDeadlines(owned);
     const targets = new Set(fresh.map((n) => n.conversationId).filter((id) => owned.has(id)));
     // Waits take inbox notifications too.
     for (const id of waiters.keys()) if (fresh.some((n) => n.conversationId === id)) targets.add(id);
-    for (const id of await store.conversationsWithPending([...owned])) targets.add(id);
+    for (const id of await store.conversationsWithPending([...owned], now())) targets.add(id);
     for (const id of targets) {
       await flush(id).catch((e) => log.warn("notification delivery failed", { conversation_id: id, error: formatError(e) }));
     }
@@ -138,7 +187,19 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
 
   const bus: NotificationBus = {
     store,
-    admit,
+
+    async takeForTurn(conversationId, selector) {
+      const notes = await store.takeUndelivered(conversationId, now(), selector);
+      if (!notes.length) return notes;
+      try {
+        await admit(conversationId, notes);
+      } catch (e) {
+        await release(notes.map((n) => n.id));
+        throw e;
+      }
+      hold(conversationId, notes);
+      return notes;
+    },
 
     async publish(event) {
       const added = await store.appendEvent(event, now());
@@ -193,12 +254,7 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
         signal?.addEventListener("abort", onAbort);
         void store
           .takeUndelivered(conversationId, now(), selector)
-          .then(async (ready) => {
-            if (!ready.length) return void bus.pump();
-            if (!(await admitted(conversationId, ready))) return;
-            // The wait already ended, so deliver these as a turn.
-            if (!waiter.finish({ kind: "matched", notifications: ready })) return deliver(conversationId, ready);
-          })
+          .then((ready) => (ready.length ? settleWait(conversationId, waiter, ready) : void bus.pump()))
           .catch((e) => log.warn("wait could not read the inbox", { conversation_id: conversationId, error: formatError(e) }));
       });
     },
@@ -206,6 +262,16 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
     messageArrived(conversationId) {
       if (delivering.has(conversationId)) return;
       waiters.get(conversationId)?.finish({ kind: "cancelled", reason: "message" });
+    },
+
+    async turnEnded(conversationId, completed) {
+      const ids = held.get(conversationId);
+      if (!ids) return;
+      held.delete(conversationId);
+      // An interrupted turn may not have shown the result.
+      if (completed) return ack(ids);
+      await release(ids);
+      void bus.pump();
     },
 
     start(intervalMs) {

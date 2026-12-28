@@ -76,6 +76,9 @@ export interface NotificationSelector {
   topic?: string;
 }
 
+/** Unrenewed claims expire after this, freeing a dead replica's claims. */
+export const CLAIM_LEASE_MS = 120_000;
+
 export interface NotificationStore {
   /** Append an event; false when its dedupe key was used. */
   appendEvent(event: BusEvent, now: number): Promise<boolean>;
@@ -96,10 +99,18 @@ export interface NotificationStore {
 
   /** Insert a notification directly, e.g. timer.fired. */
   addNotification(n: Omit<Notification, "id">): Promise<Notification>;
-  /** Conversations among `ids` that have undelivered `wake` notifications. */
-  conversationsWithPending(ids: string[]): Promise<string[]>;
-  /** Mark undelivered notifications delivered and return them. */
+  /** Conversations among `ids` with unclaimed undelivered `wake` notifications. */
+  conversationsWithPending(ids: string[], now: number): Promise<string[]>;
+  /** Claim and return unclaimed undelivered notifications. */
   takeUndelivered(conversationId: string, now: number, opts?: NotificationSelector & { wakeOnly?: boolean }): Promise<Notification[]>;
+  /** Mark claimed notifications delivered. */
+  ackNotifications(ids: number[], now: number): Promise<void>;
+  /** Return undelivered claimed notifications to the inbox. */
+  releaseNotifications(ids: number[]): Promise<void>;
+  /** Extend live claims to `until`. */
+  renewClaims(ids: number[], until: number): Promise<void>;
+  /** Which of `ids` a turn persisted since `since` carried. */
+  turnsCarrying(conversationId: string, ids: number[], since: number): Promise<number[]>;
   /** Read the inbox newest first, marking it seen. */
   listNotifications(conversationId: string, now: number, opts: { unreadOnly: boolean; limit: number }): Promise<Notification[]>;
   countUnread(conversationId: string): Promise<number>;

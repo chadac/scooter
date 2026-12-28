@@ -7,13 +7,17 @@ import { agent_host } from "@scooter/schema";
 import { createPgPool } from "../db/pgPool.js";
 import { globMatch, linkedSubscription, subscriptionMatches } from "./match.js";
 import { newSubscriptionId } from "./memoryStore.js";
-import type { BusEvent, Delivery, Notification, NotificationStore, Subscription } from "./types.js";
+import { CLAIM_LEASE_MS, type BusEvent, type Delivery, type Notification, type NotificationStore, type Subscription } from "./types.js";
 
-const { eventQueue, conversationSubscriptions: subsT, conversationNotifications: notesT } = agent_host;
+const { eventQueue, conversationSubscriptions: subsT, conversationNotifications: notesT, conversationEvents } = agent_host;
 
 type SubRow = typeof subsT.$inferSelect;
 type NoteRow = typeof notesT.$inferSelect;
 type EventRow = typeof eventQueue.$inferSelect;
+
+/** Undelivered, with no live claim. */
+const unclaimed = (now: number) =>
+  and(isNull(notesT.deliveredAt), or(isNull(notesT.claimedUntil), lte(notesT.claimedUntil, now)));
 
 export interface PgNotificationStore extends NotificationStore {
   close(): Promise<void>;
@@ -262,35 +266,74 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
       return toNote(rows[0]);
     },
 
-    async conversationsWithPending(ids) {
+    async conversationsWithPending(ids, now) {
       if (!ids.length) return [];
       const rows = await db
         .selectDistinct({ id: notesT.conversationId })
         .from(notesT)
-        .where(and(inArray(notesT.conversationId, ids), isNull(notesT.deliveredAt), eq(notesT.delivery, "wake")));
+        .where(and(inArray(notesT.conversationId, ids), unclaimed(now), eq(notesT.delivery, "wake")));
       return rows.map((r) => r.id);
     },
 
     async takeUndelivered(conversationId, now, opts = {}) {
+      // A concurrent claimer re-checks after we commit: one claim each.
       const rows = await db
         .update(notesT)
-        .set({ deliveredAt: now })
+        .set({ claimedUntil: now + CLAIM_LEASE_MS })
         .where(
           and(
             eq(notesT.conversationId, conversationId),
-            isNull(notesT.deliveredAt),
+            unclaimed(now),
             opts.wakeOnly ? eq(notesT.delivery, "wake") : undefined,
             opts.subscriptionIds?.length ? inArray(notesT.subscriptionId, opts.subscriptionIds) : undefined,
           ),
         )
         .returning();
-      // Rows outside the topic glob go back to undelivered.
+      // Rows outside the topic glob go back unclaimed.
       const notes = rows.map(toNote).sort((a, b) => a.id - b.id);
       if (!opts.topic) return notes;
       const keep = notes.filter((n) => globMatch(opts.topic!, n.topic));
       const back = notes.filter((n) => !globMatch(opts.topic!, n.topic)).map((n) => n.id);
-      if (back.length) await db.update(notesT).set({ deliveredAt: null }).where(inArray(notesT.id, back));
+      if (back.length) await db.update(notesT).set({ claimedUntil: null }).where(inArray(notesT.id, back));
       return keep;
+    },
+
+    async ackNotifications(ids, now) {
+      if (!ids.length) return;
+      await db
+        .update(notesT)
+        .set({ deliveredAt: sql`coalesce(${notesT.deliveredAt}, ${now})`, claimedUntil: null })
+        .where(inArray(notesT.id, ids));
+    },
+
+    async releaseNotifications(ids) {
+      if (!ids.length) return;
+      await db.update(notesT).set({ claimedUntil: null }).where(and(inArray(notesT.id, ids), isNull(notesT.deliveredAt)));
+    },
+
+    async renewClaims(ids, until) {
+      if (!ids.length) return;
+      await db
+        .update(notesT)
+        .set({ claimedUntil: until })
+        .where(and(inArray(notesT.id, ids), isNull(notesT.deliveredAt), isNotNull(notesT.claimedUntil)));
+    },
+
+    async turnsCarrying(conversationId, ids, since) {
+      if (!ids.length) return [];
+      const rows = await db
+        .select({ ids: sql<number[]>`${conversationEvents.event} -> 'notificationIds'` })
+        .from(conversationEvents)
+        .where(
+          and(
+            eq(conversationEvents.conversationId, conversationId),
+            sql`${conversationEvents.event} ->> 'type' = 'SYSTEM_MESSAGE'`,
+            sql`${conversationEvents.event} ? 'notificationIds'`,
+            sql`${conversationEvents.createdAt} >= to_timestamp(${since} / 1000.0)`,
+          ),
+        );
+      const carried = new Set(rows.flatMap((r) => r.ids ?? []).map(Number));
+      return ids.filter((id) => carried.has(id));
     },
 
 

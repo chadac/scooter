@@ -148,11 +148,10 @@ export async function handleSubscribe(w: NotifyToolsWiring, conversationId: stri
       };
   const sub = await store.upsertSubscription(input, now);
 
-  const ready = await store.takeUndelivered(conversationId, now, { subscriptionIds: [sub.id] });
+  const ready = await w.bus.takeForTurn(conversationId, { subscriptionIds: [sub.id] });
   const verb = existing ? "Updated" : "Subscribed";
   const head = `${verb} (${describeSub(sub, now)}).`;
   if (ready.length) {
-    await w.bus.admit(conversationId, ready);
     return ok(`${head}\nAlready arrived:\n\n${renderBatch(ready)}`);
   }
   if (timeoutMs === undefined) return ok(head);

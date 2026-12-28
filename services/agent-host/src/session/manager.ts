@@ -419,7 +419,17 @@ export interface SessionManager {
   refreshWorkspace?(id: SessionId): Promise<void>;
   /** Forward a user prompt into the conversation's goose session; a differing `model` rebuilds the
    *  session on the new model, and `priority` lets an @mention interrupt a running turn. */
-  prompt(id: SessionId, text: string, model?: string, priority?: number, interrupt?: InterruptPolicy, images?: PromptImage[], files?: PromptFile[], source?: string): Promise<void>;
+  prompt(
+    id: SessionId,
+    text: string,
+    model?: string,
+    priority?: number,
+    interrupt?: InterruptPolicy,
+    images?: PromptImage[],
+    files?: PromptFile[],
+    source?: string,
+    notificationIds?: number[],
+  ): Promise<void>;
   /** Find-or-start the conversation for an AG-UI thread and prompt it, where `model` picks the
    *  conversation's model on the first prompt and switches it on a later one, `owner` stamps a
    *  conversation newly started here, and `images`/`files` are attachments the bridge resolves
@@ -1099,6 +1109,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   /** Saves a prompt before queueing it, so a crash keeps it. */
   const acceptPrompt = async (e: Entry, input: PromptInput, priority = 0): Promise<PromptInput> => {
     const accepted = { ...input, id: newMessageId(input.source) };
+    // The bus keeps notification turns durable; a saved copy would replay twice.
+    if (input.notificationIds?.length) return accepted;
     const { id, text, source, sender, humanInitiated } = accepted;
     addPending(e, [{ id, text, priority, source, sender, humanInitiated }]);
     await saveMeta(e);
@@ -1822,7 +1834,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       return entry !== undefined;
     },
 
-    async prompt(id, text, model, priority, interrupt, images, files, source) {
+    async prompt(id, text, model, priority, interrupt, images, files, source, notificationIds) {
       const entry = entries.get(id);
       if (!entry) throw new Error(`unknown conversation: ${id}`);
       emitMessage(id, source);
@@ -1834,7 +1846,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const bridge = await bridgeFor(entry);
         const opts = priority || interrupt ? { priority, interrupt } : undefined;
         const humanInitiated = source !== undefined && DERIVED_SOURCES.has(source) ? await inheritedHumanTrigger(entry) : undefined;
-        const input = await acceptPrompt(entry, { threadId: entry.threadId, text, images, files, source, humanInitiated }, priority);
+        const input = await acceptPrompt(entry, { threadId: entry.threadId, text, images, files, source, humanInitiated, notificationIds }, priority);
         return { run: bridge?.prompt(input, opts) };
       });
       await run;

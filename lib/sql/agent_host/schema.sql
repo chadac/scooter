@@ -409,7 +409,8 @@ CREATE TABLE "conversation_notifications" (
   "delivery"        text   NOT NULL CHECK ("delivery" IN ('wake', 'inbox')),
   "dedupe_key"      text   NULL,
   "created_at"      bigint NOT NULL, -- epoch ms
-  "delivered_at"    bigint NULL,     -- handed to the agent
+  "claimed_until"   bigint NULL,     -- lease while a delivery is in flight
+  "delivered_at"    bigint NULL,     -- a durable turn or a finished wait carried it
   "seen_at"         bigint NULL,     -- read through list_notifications
   PRIMARY KEY ("id")
 );

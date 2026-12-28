@@ -145,6 +145,7 @@ class ConversationNotifications(Base):
     event_id: Mapped[Optional[int]] = mapped_column(BigInteger)
     authored_by: Mapped[Optional[dict]] = mapped_column(JSONB)
     dedupe_key: Mapped[Optional[str]] = mapped_column(Text)
+    claimed_until: Mapped[Optional[int]] = mapped_column(BigInteger)
     delivered_at: Mapped[Optional[int]] = mapped_column(BigInteger)
     seen_at: Mapped[Optional[int]] = mapped_column(BigInteger)
 

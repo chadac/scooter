@@ -1812,14 +1812,31 @@ export async function main(
 
   // The notification bus that jobs, subagents and contribs publish to.
   const notifyStore = agentHostDb ? createPgNotificationStore({ db: agentHostDb }) : createMemoryNotificationStore();
+  // Notification turns awaiting their persisted SYSTEM_MESSAGE, by conversation.
+  const awaitingPersist = new Map<string, Set<(carried: number[]) => void>>();
   const bus = createNotificationBus({
     store: notifyStore,
-    // Not awaited: prompt() resolves only when the run ends.
-    deliverTurn: async (id, text, source) => {
-      void sessions
-        .prompt(id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, source)
-        .catch((e) => hostLog.errorWith("notification delivery failed", e, { conversation_id: id }));
-    },
+    deliverTurn: (id, text, source, ids) =>
+      new Promise<boolean>((resolve) => {
+        const waiting = awaitingPersist.get(id) ?? new Set();
+        awaitingPersist.set(id, waiting);
+        const settle = (ok: boolean) => {
+          waiting.delete(onCarried);
+          if (!waiting.size && awaitingPersist.get(id) === waiting) awaitingPersist.delete(id);
+          resolve(ok);
+        };
+        const onCarried = (carried: number[]) => {
+          if (ids.every((n) => carried.includes(n))) settle(true);
+        };
+        waiting.add(onCarried);
+        // By run end the turn has persisted or never will.
+        void sessions
+          .prompt(id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, source, ids)
+          .catch((e) => hostLog.errorWith("notification delivery failed", e, { conversation_id: id }))
+          .then(() => store.flush?.(id as SessionId))
+          .catch(() => {})
+          .then(() => settle(false));
+      }),
     ownedConversations: () =>
       sessions
         .list()
@@ -1834,6 +1851,18 @@ export async function main(
     },
   });
   sessions.onMessage((id) => bus.messageArrived(id));
+  store.onAppend?.((id, { event }) => {
+    if (event.type === "SYSTEM_MESSAGE" && Array.isArray(event.notificationIds)) {
+      for (const cb of [...(awaitingPersist.get(id) ?? [])]) cb(event.notificationIds as number[]);
+    }
+    // An interrupt outcome pauses for approval; the turn hasn't ended.
+    if (event.type === "RUN_FINISHED" && event.outcome?.type === "interrupt") return;
+    if (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR") {
+      void bus.turnEnded(id, event.type === "RUN_FINISHED" && !event.cancelled).catch((e) =>
+        hostLog.warn("could not settle notifications a turn showed", { conversation_id: id, error: formatError(e) }),
+      );
+    }
+  });
   // A conversation the router just gave this pod may have notifications waiting.
   onConversationGained = () => void bus.pump();
   /** An approval answer or grant change, as a notification. */
