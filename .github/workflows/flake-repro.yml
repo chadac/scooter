@@ -140,6 +140,9 @@ jobs:
         if: inputs.target == 'full'
         run: .github/scripts/pin-nixpkgs.sh
 
+      - uses: ./.github/actions/restore-agent
+        if: inputs.target == 'full'
+
       - name: bring up k3d + the platform
         if: inputs.target == 'full'
         run: .github/scripts/k3d-platform-up.sh
