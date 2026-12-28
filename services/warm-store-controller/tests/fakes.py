@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from kubernetes.client.exceptions import ApiException
 
 from warm_store_controller import janitor as j
@@ -44,6 +46,7 @@ class FakeK8s(ControllerK8s):
         self.nodes = [Node(n, {"kubernetes.io/hostname": n}) for n in nodes]
         self.calls: list[tuple] = []
         self.conflicts: set[str] = set()
+        self.markers: dict[tuple[str, str], j.MarkerStatus] = {}
 
     def list_pvs(self):
         return list(self.pvs)
@@ -64,7 +67,7 @@ class FakeK8s(ControllerK8s):
             labels = {k: v for k, v in p.labels.items() if k != key}
             if value is not None:
                 labels[key] = value
-            self.pvcs[name] = j.Pvc(p.name, p.phase, p.volume_name, p.storage_class, labels, p.terminating, p.created_at)
+            self.pvcs[name] = replace(p, labels=labels, resource_version=str(int(p.resource_version or "0") + 1))
 
     def delete_marker_jobs(self, pvc):
         self.calls.append(("delete-marker-jobs", pvc))
@@ -83,9 +86,14 @@ class FakeK8s(ControllerK8s):
     def retire_bound(self, pv_name):
         self.calls.append(("retire-bound", pv_name))
 
-    def delete_pvc(self, name):
+    def delete_pvc(self, name, resource_version=None):
+        p = self.pvcs.get(name)
+        if p is None or (resource_version and resource_version != p.resource_version):
+            self.calls.append(("delete-pvc-failed", name))
+            return False
         self.calls.append(("delete-pvc", name))
-        self.pvcs.pop(name, None)
+        del self.pvcs[name]
+        return True
 
     # --- the pass's reads and writes ---
     def list_pvcs(self):
@@ -101,7 +109,7 @@ class FakeK8s(ControllerK8s):
         return {}, []
 
     def marker_jobs(self):
-        return {}
+        return dict(self.markers)
 
     def retire(self, pv):
         self.calls.append(("retire", pv.name))
@@ -119,5 +127,10 @@ class FakeK8s(ControllerK8s):
         self.calls.append(("start-warm", tag, node))
         return "warm-store-x"
 
-    def start_marker_check(self, pvc):
-        self.calls.append(("marker-check", pvc))
+    def start_marker_check(self, pvc, version):
+        self.calls.append(("marker-check", pvc, version))
+
+
+def one_workspace(*, suspended, pvs=(), pvcs=(), fake=None):
+    """A fake holding only conv-a's Sandbox, suspended or running."""
+    return (fake or FakeK8s)(pvs, pvcs, [j.Sandbox("conv-a", "t", suspended=suspended)])

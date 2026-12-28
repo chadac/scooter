@@ -1,6 +1,10 @@
 """Reading a marker-check Job: only the command's own failure means dirty."""
 
-from warm_store_controller.k8s import marker_status
+import json
+from types import SimpleNamespace
+
+from warm_store_controller import k8s
+from warm_store_controller.k8s import ControllerK8s, marker_status
 
 
 def job(succeeded=0, failed=0, reason=None):
@@ -36,3 +40,18 @@ def test_marker_check_wipes_an_upper_over_the_pvc_size(tmp_path):
     # Markers from images without GC carry no size and stay clean.
     assert _check(tmp_path, '{"tag":"t","stoppedAt":"x"}\n') == 0
     assert _check(tmp_path, None) != 0
+
+
+def test_a_marker_job_records_the_pvc_version_it_judges(monkeypatch):
+    k = ControllerK8s(namespace="ns")
+    meta = k.marker_job_manifest("scooter-rw-conv-a", "7").metadata
+    assert meta.annotations == {"scooter.io/marker-pvc-version": "7"}
+
+    jobs = [
+        {"metadata": {"labels": {"scooter.io/marker-pvc": "scooter-rw-conv-a"},
+                      "annotations": {"scooter.io/marker-pvc-version": "7"}}, "status": {"succeeded": 1}},
+        {"metadata": {"labels": {"scooter.io/marker-pvc": "scooter-rw-conv-a"}}, "status": {}},
+    ]
+    batch = SimpleNamespace(list_namespaced_job=lambda *a, **kw: SimpleNamespace(data=json.dumps({"items": jobs})))
+    monkeypatch.setattr(k8s, "_apis", lambda: (None, None, batch, None))
+    assert k.marker_jobs() == {("scooter-rw-conv-a", "7"): "clean", ("scooter-rw-conv-a", ""): "running"}

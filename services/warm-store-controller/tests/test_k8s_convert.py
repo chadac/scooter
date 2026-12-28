@@ -47,10 +47,11 @@ def test_to_pool_pv_with_optional_fields_absent():
 
 def test_to_pvc():
     pvc = to_pvc({
-        "metadata": {"name": "c", "labels": {"a": "b"}, "creationTimestamp": "2026-10-28T00:00:00Z"},
+        "metadata": {"name": "c", "labels": {"a": "b"}, "creationTimestamp": "2026-10-28T00:00:00Z", "resourceVersion": "42"},
         "spec": {"volumeName": "pv1", "storageClassName": "pool"},
         "status": {"phase": "Bound"},
     })
     assert (pvc.volume_name, pvc.storage_class, pvc.phase, pvc.labels) == ("pv1", "pool", "Bound", {"a": "b"})
     assert pvc.created_at == 1793145600.0 and not pvc.terminating
+    assert pvc.resource_version == "42"
     assert to_pvc({"metadata": {"name": "p"}, "spec": {"volumeName": ""}}).volume_name is None

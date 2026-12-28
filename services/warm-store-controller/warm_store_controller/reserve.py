@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from kubernetes.client.exceptions import ApiException
 
 from .allocate import allowed_nodes, claim_order
-from .janitor import LBL_RELEASE, OVERLAY_PREFIX
+from .janitor import OVERLAY_PREFIX
 from .k8s import ControllerK8s, node_terms
 from .sizing import Event
 
@@ -77,11 +77,7 @@ class Reserver:
     def _reserve(self, sandbox: str, tag: str) -> tuple[Result, str | None]:
         k = self._k8s
         pvc_name = f"{OVERLAY_PREFIX}{sandbox}"
-        # A resume during the release check keeps its PVC.
-        k.set_pvc_label(pvc_name, LBL_RELEASE, None)
-        # An older marker result must not judge the next suspend.
-        k.delete_marker_jobs(pvc_name)
-
+        # Never touch the release label: late calls outlive the client.
         raw = k.list_pvs()
         pvs = k.pool_pvs(raw)
         for pv in pvs:

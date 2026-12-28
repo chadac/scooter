@@ -22,9 +22,9 @@ def run(w: j.World, attempts=None):
     return j.plan_upkeep(w, CFG, NOW, attempts or {})
 
 
-def overlay(sandbox, *, release=False, volume="pv1", sc="pool") -> j.Pvc:
+def overlay(sandbox, *, release=False, volume="pv1", sc="pool", rv="7") -> j.Pvc:
     labels = {j.LBL_RELEASE: "requested"} if release else {}
-    return j.Pvc(f"scooter-rw-{sandbox}", "Bound" if volume else "Pending", volume, sc, labels)
+    return j.Pvc(f"scooter-rw-{sandbox}", "Bound" if volume else "Pending", volume, sc, labels, resource_version=rv)
 
 
 # --- PVs ------------------------------------------------------------------------
@@ -106,23 +106,31 @@ def test_release_waits_for_the_pod_to_go():
     assert release(mounted=["scooter-rw-conv-a"]) == []
 
 
-def test_release_starts_a_marker_check():
-    assert release() == [j.StartMarkerCheck("scooter-rw-conv-a")]
+def test_release_starts_a_marker_check_for_this_pvc_version():
+    assert release() == [j.StartMarkerCheck("scooter-rw-conv-a", "7")]
 
 
 def test_marker_results_finish_the_release():
-    assert release(markers={"scooter-rw-conv-a": "running"}) == []
-    assert release(markers={"scooter-rw-conv-a": "clean"}) == [j.FinishRelease("scooter-rw-conv-a", "pv1", True, "clean")]
-    assert release(markers={"scooter-rw-conv-a": "dirty"}) == [
-        j.FinishRelease("scooter-rw-conv-a", "pv1", False, "unclean-shutdown")
-    ]
-    assert release(markers={"scooter-rw-conv-a": "unknown"}) == [j.MarkerUnknown("scooter-rw-conv-a")]
+    def at(status, version="7"):
+        return release(markers={("scooter-rw-conv-a", version): status})
+
+    assert at("running") == []
+    assert at("clean") == [j.FinishRelease("scooter-rw-conv-a", "pv1", True, "clean", "7")]
+    assert at("dirty") == [j.FinishRelease("scooter-rw-conv-a", "pv1", False, "unclean-shutdown", "7")]
+    assert at("unknown") == [j.MarkerUnknown("scooter-rw-conv-a")]
+
+
+def test_a_marker_from_an_earlier_release_request_does_not_count():
+    # Checked at version 4; label writes since moved it on.
+    assert release(markers={("scooter-rw-conv-a", "4"): "clean"}) == [j.StartMarkerCheck("scooter-rw-conv-a", "7")]
+    # An unversioned Job never counts.
+    assert release(markers={("scooter-rw-conv-a", ""): "clean"}) == [j.StartMarkerCheck("scooter-rw-conv-a", "7")]
 
 
 def test_an_unreadable_volume_is_retired_after_the_retries():
     w = world([POOL_PV], pvcs=[overlay("conv-a", release=True)], sandboxes=[SUSPENDED])
     actions, _ = j.plan_upkeep(w, CFG, NOW, {"scooter-rw-conv-a": 3})
-    assert j.FinishRelease("scooter-rw-conv-a", "pv1", False, "marker-unreadable") in actions
+    assert j.FinishRelease("scooter-rw-conv-a", "pv1", False, "marker-unreadable", "7") in actions
 
 
 def test_legacy_and_unbound_pvcs_are_just_deleted():
@@ -130,8 +138,8 @@ def test_legacy_and_unbound_pvcs_are_just_deleted():
     unbound = overlay("conv-b", release=True, volume=None)
     w = world([], pvcs=[legacy, unbound], sandboxes=[SUSPENDED, j.Sandbox("conv-b", "t", True)])
     assert run(w)[0] == [
-        j.DropRelease("scooter-rw-conv-a", "release-legacy"),
-        j.DropRelease("scooter-rw-conv-b", "release-unbound"),
+        j.DropRelease("scooter-rw-conv-a", "release-legacy", "7"),
+        j.DropRelease("scooter-rw-conv-b", "release-unbound", "7"),
     ]
 
 
