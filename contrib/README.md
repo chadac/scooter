@@ -1119,7 +1119,8 @@ ui.views.roadmap = {
   the chat view uses, so nothing is fetched twice.
   - Route: `useViewRoute()` gives `path` and `navigate(path)`.
   - Live data: `useConversations()` (from the conversation stream: status, run state, dot,
-    folder), `useFolders()`, `useOpenConversation()`.
+    folder), `useFolders()`, `useOpenConversation()`, and `useSidebarSearch()`, a test of
+    whether a conversation matches the sidebar's search box (null while it's empty).
   - Actions: `openConversation(id)`, `openInChat(id)`, `newConversation({ folderId })`,
     `send(id, text)` as the user, `createFolder`, `renameFolder`, `moveToFolder`.
   - Components: `<ChatPanel conversationId? />` (the thread, composer and pending approvals;
