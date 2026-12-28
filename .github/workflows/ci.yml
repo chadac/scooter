@@ -1254,6 +1254,8 @@ jobs:
       - name: pin nixpkgs# to the flake lock
         run: .github/scripts/pin-nixpkgs.sh
 
+      - uses: ./.github/actions/restore-agent
+
       # One script so the `flake focus full` job stands up an identical cluster.
       - name: bring up k3d + the platform
         run: .github/scripts/k3d-platform-up.sh
@@ -2292,6 +2294,8 @@ jobs:
         env:
           FLAKE_REPRO_DIR: ${{ steps.repro.outputs.dir }}
         run: .github/scripts/flake-focus-run.sh patch
+
+      - uses: ./.github/actions/restore-agent
 
       - name: bring up k3d + the platform
         run: .github/scripts/k3d-platform-up.sh

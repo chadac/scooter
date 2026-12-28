@@ -1,0 +1,19 @@
+name: restore the patched goose
+description: >-
+  Adds the patched goose (.#agent) to the store from the Actions cache, where
+  publish-images.yml's pin-agent job saves it. Cachix's CDN can serve a narinfo
+  whose NAR is gone, and building goose instead takes about an hour, longer than
+  the merge queue waits. Call it after Nix and Cachix are set up and before the
+  bring-up. A miss only warns; the bring-up still tries Cachix.
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: echo "key=$(.github/scripts/agent-nar.sh key)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/agent-nar
+        key: ${{ steps.key.outputs.key }}
+    - shell: bash
+      run: .github/scripts/agent-nar.sh restore "$RUNNER_TEMP/agent-nar"

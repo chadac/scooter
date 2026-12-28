@@ -47,6 +47,17 @@ jobs:
           out=$(nix build .#agent --no-link --print-out-paths)
           cachix push scooter "$out"
           cachix pin scooter agent-x86_64-linux "$out" --keep-revisions 3
+      # Fallback for when Cachix can't serve it; see restore-agent.
+      - name: write goose for the Actions cache
+        id: agent-nar
+        run: |
+          set -euo pipefail
+          .github/scripts/agent-nar.sh save "$RUNNER_TEMP/agent-nar"
+          echo "key=$(.github/scripts/agent-nar.sh key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/agent-nar
+          key: ${{ steps.agent-nar.outputs.key }}
 
   publish:
     name: publish ${{ matrix.image.name }} (${{ matrix.arch.nix }})
