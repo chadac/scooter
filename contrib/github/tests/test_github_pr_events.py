@@ -559,6 +559,24 @@ class TestBusEvents:
         assert "github:branch:chadac-me/scooter@main" in event.scopes
 
     @pytest.mark.asyncio
+    async def test_a_finished_run_names_who_triggered_it(self, published):
+        run = {
+            "id": 7, "name": "ci", "conclusion": "failure", "head_branch": "topic", "head_sha": "abc", "event": "pull_request",
+            "actor": {"login": "someone", "id": 77}, "triggering_actor": {"login": "other", "id": 78},
+        }
+        await gh._handle_workflow_run({"action": "completed", "workflow_run": run, "repository": _repo()})
+        completed = next(e for e in published if e.topic == "github.ci.completed")
+        assert [s.external_id for s in completed.authored_by] == ["78"]
+
+    @pytest.mark.asyncio
+    async def test_a_merge_names_who_merged(self, forwarded, published):
+        pr = {"number": 431, "state": "closed", "merged": True, "base": {"ref": "main"}, "user": {"login": "chadac", "id": 42}}
+        await gh._handle_pr_closed({"action": "closed", "pull_request": pr, "repository": _repo(), "sender": {"login": "someone", "id": 77}})
+        (event,) = published
+        assert event.topic == "github.pr.merged"
+        assert [s.external_id for s in event.authored_by] == ["77"]
+
+    @pytest.mark.asyncio
     async def test_a_push_quotes_commits_and_names_their_authors(self, published):
         payload = {
             "ref": "refs/heads/main", "after": "f" * 40, "before": "0" * 40,
