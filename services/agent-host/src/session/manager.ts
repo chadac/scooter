@@ -9,7 +9,7 @@
 
 import type { SessionId, ThreadId, SandboxRef } from "../types.js";
 import type { JobRecord } from "./jobManager.js";
-import type { SessionBridge, AguiEvent, InterruptPolicy, PromptImage, PromptFile, MessageSender } from "../bridge.js";
+import { newMessageId, type SessionBridge, type AguiEvent, type InterruptPolicy, type PromptImage, type PromptFile, type PromptInput, type MessageSender, type SavedPrompt } from "../bridge.js";
 import { danglingRunInfo, orphanRuns, RUN_MARKER_TYPES } from "./danglingRun.js";
 import { allowAllGuard, type OwnershipGuard } from "./ownershipGuard.js";
 import { noopRegistry, type ConversationRecord, type ConversationRegistry } from "./conversationRegistry.js";
@@ -191,9 +191,8 @@ export interface ConversationMeta {
   /** shared (default) or private (owner only). The Postgres store never writes it from saveMeta,
    *  only from setVisibility, so a stale full-row save cannot flip a private conversation back. */
   visibility?: Visibility;
-  /** Messages still queued in the bridge when the conversation was suspended; revive() re-enqueues
-   *  them and clears the field. */
-  pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
+  /** Accepted prompts not yet in the log, saved before acknowledging them. */
+  pendingQueue?: SavedPrompt[];
   /** The Sandbox a top-level conversation runs in; absent on older records. */
   sandboxRef?: string;
 }
@@ -550,9 +549,8 @@ interface Entry {
   userTitled?: boolean;
   starred?: boolean;
   visibility?: Visibility;
-  /** Messages still queued in the bridge when this conversation was suspended, for revive() to
-   *  re-enqueue. */
-  pendingQueue?: Array<{ text: string; priority: number; source?: string; sender?: MessageSender; humanInitiated?: boolean }>;
+  /** Accepted prompts whose message is not yet in the log (see ConversationMeta). */
+  pendingQueue?: SavedPrompt[];
   /** Last web-service traffic seen by this replica (in memory). */
   lastWeb?: WebActivity;
   /** Suspend the workspace when this run ends (in memory). */
@@ -1056,8 +1054,41 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         return;
       }
       // An unpersisted run must not keep acting unseen.
-      store.appendEvent(e.id, event).catch(() => killUnwritable(e.id, bridge, "durable append failed"));
+      store.appendEvent(e.id, event).then(
+        () => settlePending(e, event),
+        () => killUnwritable(e.id, bridge, "durable append failed"),
+      );
     });
+  };
+
+  /** Adds items to the pending queue, skipping ids it already holds. */
+  const addPending = (e: Entry, items: SavedPrompt[]): void => {
+    const held = new Set((e.pendingQueue ?? []).map((p) => p.id));
+    e.pendingQueue = [...(e.pendingQueue ?? []), ...items.filter((p) => p.id === undefined || !held.has(p.id))];
+  };
+
+  /** The message id of a logged user or sourced prompt. */
+  const loggedPromptId = (event: AguiEvent): string | undefined => {
+    if (event.type === "TEXT_MESSAGE_START" && event.role === "user") return event.messageId;
+    if (event.type === "SYSTEM_MESSAGE" && event.source !== "hook") return event.messageId;
+    return undefined;
+  };
+
+  /** Drops a pending prompt once the log holds its message. */
+  const settlePending = (e: Entry, event: AguiEvent): void => {
+    const id = loggedPromptId(event);
+    if (id === undefined || !e.pendingQueue?.some((p) => p.id === id)) return;
+    e.pendingQueue = e.pendingQueue.filter((p) => p.id !== id);
+    saveMeta(e).catch((err: unknown) => log.warn("could not save the pending queue", { conversation_id: e.id, error: formatError(err) }));
+  };
+
+  /** Saves a prompt before queueing it, so a crash keeps it. */
+  const acceptPrompt = async (e: Entry, input: PromptInput, priority = 0): Promise<PromptInput> => {
+    const accepted = { ...input, id: newMessageId(input.source) };
+    const { id, text, source, sender, humanInitiated } = accepted;
+    addPending(e, [{ id, text, priority, source, sender, humanInitiated }]);
+    await saveMeta(e);
+    return accepted;
   };
 
   /** Switch a conversation's model: update entry.model, tear down the live bridge fire-and-forget
@@ -1132,13 +1163,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await applyModelSwitch(entry, model, provider);
       const bridge = await bridgeFor(entry);
       touch(entry);
+      const input = await acceptPrompt(entry, { threadId, text, images, files, source, sender }, priority);
       // A priority prompt (a webhook @mention) preempts with the "thinking" policy, which
       // interrupts idle text generation but lets an in-flight tool call finish.
       return {
-        run: bridge?.prompt(
-          { threadId, text, images, files, source, sender },
-          priority ? { priority, interrupt: "thinking" } : undefined,
-        ),
+        run: bridge?.prompt(input, priority ? { priority, interrupt: "thinking" } : undefined),
       };
     });
   }
@@ -1193,64 +1222,42 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return bridge;
   };
 
-  /** Re-enqueue what suspend() drained, skipping messages already logged. */
+  /** Re-enqueue the accepted prompts no bridge ran, skipping ids already logged. */
   const requeuePending = async (entry: Entry): Promise<void> => {
     const id = entry.id;
-    // Clear and persist the field first so a failure cannot replay them twice.
-    let pending = entry.pendingQueue ?? [];
-    if (pending.length > 0) {
-      // Skip messages already in the durable log: runPrompt persists the user message before
-      // calling the agent, so an in-flight message would otherwise run twice.
-      try {
-        const tail = (await store.readEventsTail?.(id, 3)) ?? (await collectEvents(store.readEvents(id)));
-        // Match only user turns: TEXT_MESSAGE_CONTENT carries no role, and an assistant reply
-        // quoting the text must not suppress a replay.
-        const userMsgIds = new Set<string>();
-        const loggedUserTexts = new Set<string>();
-        for (const e of tail) {
-          const ev = e as { type?: string; delta?: string; role?: string; messageId?: string; source?: string; text?: string };
-          // Sourced prompts log as SYSTEM_MESSAGE; hook notes are output.
-          if (ev.type === "SYSTEM_MESSAGE" && ev.source !== "hook" && typeof ev.text === "string") {
-            loggedUserTexts.add(ev.text);
-          } else if (ev.type === "TEXT_MESSAGE_START" && ev.role === "user" && ev.messageId) {
-            userMsgIds.add(ev.messageId);
-          } else if (
-            ev.type === "TEXT_MESSAGE_CONTENT" &&
-            typeof ev.delta === "string" &&
-            ev.messageId !== undefined &&
-            userMsgIds.has(ev.messageId)
-          ) {
-            loggedUserTexts.add(ev.delta);
-          }
-        }
-        const before = pending.length;
-        pending = pending.filter((p) => !loggedUserTexts.has(p.text));
-        if (pending.length !== before) {
-          log.warn("revive: skipping already-logged messages (in-flight replay dedupe)", {
-            conversation_id: id,
-            skipped: before - pending.length,
-          });
-        }
-      } catch (err) {
-        // Replaying is the safer default on a read failure: a possible duplicate turn beats
-        // dropping the user's message.
-        log.errorWith("revive: replay dedupe read failed, replaying all", err, { conversation_id: id });
+    const saved = entry.pendingQueue ?? [];
+    if (saved.length === 0) return;
+    // Logged ids ran already or belong to the dangling-run resume.
+    let pending = saved;
+    try {
+      const tail = (await store.readEventsTail?.(id, 3)) ?? (await collectEvents(store.readEvents(id)));
+      const logged = new Set(tail.map((e) => loggedPromptId(e as AguiEvent)).filter((m) => m !== undefined));
+      pending = saved.filter((p) => p.id === undefined || !logged.has(p.id));
+      if (pending.length !== saved.length) {
+        log.warn("revive: skipping already-logged messages (in-flight replay dedupe)", {
+          conversation_id: id,
+          skipped: saved.length - pending.length,
+        });
       }
+    } catch (err) {
+      // Replaying is the safer default on a read failure: a possible duplicate turn beats
+      // dropping the user's message.
+      log.errorWith("revive: replay dedupe read failed, replaying all", err, { conversation_id: id });
     }
-    if (pending.length > 0 || (entry.pendingQueue?.length ?? 0) > 0) {
-      entry.pendingQueue = [];
-      await saveMeta(entry);
-      for (const item of pending) {
-        // A queued message that fails to re-run must not fail the revive.
-        void entry.bridge
-          ?.prompt(
-            { threadId: entry.threadId, text: item.text, source: item.source, sender: item.sender, humanInitiated: item.humanInitiated },
-            item.priority ? { priority: item.priority } : undefined,
-          )
-          .catch((err) => {
-            log.errorWith("re-enqueued message failed", err, { conversation_id: id });
-          });
-      }
+    // A legacy id-less item gets an id, so it replays once.
+    const replay = pending.map((p) => (p.id === undefined ? { ...p, id: newMessageId(p.source) } : p));
+    entry.pendingQueue = replay;
+    await saveMeta(entry);
+    for (const item of replay) {
+      // A queued message that fails to re-run must not fail the revive.
+      void entry.bridge
+        ?.prompt(
+          { threadId: entry.threadId, id: item.id, text: item.text, source: item.source, sender: item.sender, humanInitiated: item.humanInitiated },
+          item.priority ? { priority: item.priority } : undefined,
+        )
+        .catch((err) => {
+          log.errorWith("re-enqueued message failed", err, { conversation_id: id });
+        });
     }
   };
 
@@ -1813,7 +1820,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const bridge = await bridgeFor(entry);
         const opts = priority || interrupt ? { priority, interrupt } : undefined;
         const humanInitiated = source !== undefined && DERIVED_SOURCES.has(source) ? await inheritedHumanTrigger(entry) : undefined;
-        return { run: bridge?.prompt({ threadId: entry.threadId, text, images, files, source, humanInitiated }, opts) };
+        const input = await acceptPrompt(entry, { threadId: entry.threadId, text, images, files, source, humanInitiated }, priority);
+        return { run: bridge?.prompt(input, opts) };
       });
       await run;
     },
@@ -1930,22 +1938,25 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     async suspend(id) {
       const entry = entries.get(id);
       if (!entry) throw new Error(`unknown conversation: ${id}`);
-      // Drain the bridge's in-memory queue onto the entry before dropping the bridge so
-      // already-sent messages survive; the optional call keeps a bridge without drainQueue from
-      // failing the suspend.
-      // Re-drain: stop() discards prompts that land during the save.
-      const bridge = entry.bridge;
-      for (let drained = bridge?.drainQueue?.() ?? []; drained.length > 0; drained = bridge?.drainQueue?.() ?? []) {
-        entry.pendingQueue = [...(entry.pendingQueue ?? []), ...drained];
-        await saveMeta(entry); // durable before the teardown
-      }
-      await bridge?.stop();
-      // A subagent's Sandbox is its parent's, which keeps running.
-      if (!entry.parentId) await provisioner.suspend(entry.sandbox);
-      entry.bridge = undefined;
-      entry.status = "suspended";
-      // Publish phase to the row; owner-fenced, fire-and-forget.
-      if (ownershipGuard.canWrite(id)) void conversationRegistry.setPhase(id, "Suspended");
+      // In arrival order, so no prompt can reach the bridge while it closes.
+      await inArrivalOrder(entry.threadId, async () => {
+        // Drain the bridge's in-memory queue onto the entry before dropping the bridge so
+        // already-sent messages survive; the optional call keeps a bridge without drainQueue from
+        // failing the suspend.
+        // Re-drain: stop() discards prompts that land during the save.
+        const bridge = entry.bridge;
+        for (let drained = bridge?.drainQueue?.() ?? []; drained.length > 0; drained = bridge?.drainQueue?.() ?? []) {
+          addPending(entry, drained);
+          await saveMeta(entry); // durable before the teardown
+        }
+        await bridge?.stop();
+        // A subagent's Sandbox is its parent's, which keeps running.
+        if (!entry.parentId) await provisioner.suspend(entry.sandbox);
+        entry.bridge = undefined;
+        entry.status = "suspended";
+        // Publish phase to the row; owner-fenced, fire-and-forget.
+        if (ownershipGuard.canWrite(id)) void conversationRegistry.setPhase(id, "Suspended");
+      });
     },
 
     async end(id, opts) {
@@ -2245,6 +2256,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       };
       // Find conversations whose last run is dangling.
       const candidates: SessionId[] = [];
+      // Conversations with saved prompts and no dangling run.
+      const replays: SessionId[] = [];
       const scan = [...entries.values()];
       for (const [i, entry] of scan.entries()) {
         if (entry.status === "ended") continue;
@@ -2271,6 +2284,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           } else if (info && !(await closeIfSuspended(entry.id, info))) {
             candidates.push(entry.id);
           }
+          // Prompts accepted before the restart run without a new message.
+          if (!candidates.includes(entry.id) && entry.pendingQueue?.length) {
+            const rec = await conversationRegistry.get(entry.id).catch(() => undefined);
+            if (rec?.phase !== "Suspended") replays.push(entry.id);
+          }
         } catch (err) {
           if (isDbUnavailable(err)) {
             // The remaining reads would fail too, so log once.
@@ -2286,20 +2304,22 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           });
         }
       }
-      if (candidates.length === 0) return [];
+      if (candidates.length === 0 && replays.length === 0) return [];
       // eslint-disable-next-line no-console
-      log.info("resuming interrupted conversations after restart", { count: candidates.length });
+      log.info("resuming interrupted conversations after restart", { count: candidates.length, queued: replays.length });
 
       // Bounded concurrency so a cold start does not spawn every goose at once.
       const resumed: SessionId[] = [];
-      const queue = [...candidates];
+      const queue = [...candidates, ...replays];
       const worker = async () => {
         for (;;) {
           const id = queue.shift();
           if (!id) return;
           try {
+            // Revive replays saved prompts; only dangling runs need the nudge.
+            if (replays.includes(id)) await this.revive(id);
             // source "resume" persists as a UI-hidden SYSTEM_MESSAGE.
-            await this.prompt(id, RESUME_NUDGE, undefined, undefined, undefined, undefined, undefined, "resume");
+            else await this.prompt(id, RESUME_NUDGE, undefined, undefined, undefined, undefined, undefined, "resume");
             resumed.push(id);
           } catch (err) {
             // eslint-disable-next-line no-console

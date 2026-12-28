@@ -52,9 +52,12 @@ function makeFakeBridge(onEmit: (e: AguiEvent) => void) {
     async stop() {
       this.started = false;
     },
-    async prompt(input: { text: string }) {
+    async prompt(input: { id?: string; text: string }) {
       this.prompts.push(input.text);
-      emit({ type: "TEXT_MESSAGE_CONTENT", messageId: `u-${this.prompts.length}`, delta: input.text } as AguiEvent);
+      // Logs the user turn under the prompt's id, as the real bridge does.
+      const messageId = input.id ?? `u-${this.prompts.length}`;
+      emit({ type: "TEXT_MESSAGE_START", messageId, role: "user" } as AguiEvent);
+      emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: input.text } as AguiEvent);
     },
     /** Mirrors the real bridge's external-interrupt shape (the AWS approval). */
     raiseInterrupt(id: string, message: string) {
@@ -68,7 +71,7 @@ function makeFakeBridge(onEmit: (e: AguiEvent) => void) {
       } as unknown as AguiEvent);
     },
     /** Test-settable stand-in for the real bridge's in-memory run queue. */
-    queued: [] as Array<{ text: string; priority: number }>,
+    queued: [] as Array<{ id?: string; text: string; priority: number }>,
     drainQueue() {
       const out = this.queued;
       this.queued = [];
@@ -486,7 +489,7 @@ describe("in-flight replay is DEDUPED against the durable log", () => {
       } as AguiEvent);
       await store.flush?.(conv.id);
 
-      bridges.get(conv.id)!.queued = [{ text: "cut off mid-run", priority: 0 }];
+      bridges.get(conv.id)!.queued = [{ id: "u-inflight", text: "cut off mid-run", priority: 0 }];
       await sessions.suspend(conv.id);
       await sessions.revive(conv.id);
 
@@ -547,6 +550,96 @@ describe("in-flight replay is DEDUPED against the durable log", () => {
         bridges.get(conv.id)!.prompts.filter((p) => p === "never started"),
         "a message that never ran MUST still be replayed",
       ).toHaveLength(1);
+    } finally {
+      await removeRoot(root);
+    }
+  });
+});
+
+describe("replay dedupes by message id, not text", () => {
+  it("replays a second \"yes\" after an earlier \"yes\" already ran", async () => {
+    const root = mkdtempSync(join(tmpdir(), "susp-repeat-"));
+    try {
+      const { store, sessions, bridges } = harness(root);
+      const conv = await sessions.start("thread-repeat");
+      // The first "yes" is a finished turn in the log.
+      await store.appendEvent(conv.id as SessionId, { type: "TEXT_MESSAGE_START", messageId: "u-first", role: "user" } as unknown as AguiEvent);
+      await store.appendEvent(conv.id as SessionId, { type: "TEXT_MESSAGE_CONTENT", messageId: "u-first", delta: "yes" } as AguiEvent);
+      await store.flush?.(conv.id);
+
+      bridges.get(conv.id)!.queued = [{ id: "u-second", text: "yes", priority: 0 }];
+      await sessions.suspend(conv.id);
+      await sessions.revive(conv.id);
+
+      expect(
+        bridges.get(conv.id)!.prompts.filter((p) => p === "yes"),
+        "a repeated message is a new message and must still run",
+      ).toHaveLength(1);
+    } finally {
+      await removeRoot(root);
+    }
+  });
+});
+
+describe("a prompt that arrives while suspend() is closing the bridge", () => {
+  it("runs on the revived bridge instead of vanishing with the closing one", async () => {
+    const root = mkdtempSync(join(tmpdir(), "susp-arrival-"));
+    try {
+      const store = trackWrites(root, createFileConversationStore(root));
+      const bridges: Array<ReturnType<typeof makeFakeBridge>> = [];
+      let release!: () => void;
+      const podStopped = new Promise<void>((r) => (release = r));
+      const provisioner = fakeProvisioner();
+      let suspending = false;
+      provisioner.suspend = vi.fn(async () => {
+        if (suspending) await podStopped;
+      });
+      const sessions = createSessionManager({
+        provisioner,
+        store,
+        bridgeFactory: () => {
+          const b = makeFakeBridge(() => {});
+          bridges.push(b);
+          return b as never;
+        },
+      });
+      const conv = await sessions.start("thread-arrival");
+      const closing = bridges[0];
+
+      suspending = true;
+      const suspended = sessions.suspend(conv.id);
+      await vi.waitFor(() => expect(provisioner.suspend).toHaveBeenCalled());
+      // The bridge is stopped but still attached while the pod stops.
+      const sent = sessions.enqueueByThread("thread-arrival" as never, "sent mid-suspend");
+      release();
+      await suspended;
+      await sent;
+
+      expect(closing.prompts, "the closing bridge must not take the prompt").not.toContain("sent mid-suspend");
+      await vi.waitFor(() => expect(bridges.at(-1)!.prompts).toContain("sent mid-suspend"));
+    } finally {
+      await removeRoot(root);
+    }
+  });
+});
+
+describe("a prompt saved on arrival and drained again by suspend()", () => {
+  it("is replayed once, not once per save", async () => {
+    const root = mkdtempSync(join(tmpdir(), "susp-once-"));
+    try {
+      const { sessions, bridges } = harness(root);
+      const conv = await sessions.start("thread-once");
+      const first = bridges.get(conv.id)!;
+      // The prompt waits in the bridge's queue instead of running.
+      first.prompt = async function (input: { id?: string; text: string }) {
+        this.queued.push({ id: input.id, text: input.text, priority: 0 });
+      };
+      await sessions.enqueueByThread("thread-once" as never, "run me once");
+
+      await sessions.suspend(conv.id);
+      await sessions.revive(conv.id);
+
+      expect(bridges.get(conv.id)!.prompts.filter((p) => p === "run me once")).toHaveLength(1);
     } finally {
       await removeRoot(root);
     }
