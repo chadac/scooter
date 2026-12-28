@@ -14,7 +14,7 @@ import { createSessionManager, type WorkspaceProvisioner } from "../../src/sessi
 import { createFileConversationStore } from "../../src/session/fileStore.js";
 import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { removeRoot } from "../support/tempRoot.js";
+import { removeRoot, trackWrites } from "../support/tempRoot.js";
 
 /** One agent per bridge, logging each prompt under its model; "slow" waits for release. */
 function agents() {
@@ -61,7 +61,7 @@ describe("a prompt that switches model while a turn runs", () => {
       };
       const sessions = createSessionManager({
         provisioner,
-        store: createFileConversationStore(root),
+        store: trackWrites(root, createFileConversationStore(root)),
         bridgeFactory: ({ conversationId, workspaceReady, model, pickedProvider: _p, owner: _o, ...pod }) =>
           createSessionBridge({
             conversationId,
