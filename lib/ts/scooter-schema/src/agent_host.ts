@@ -355,7 +355,7 @@ export const agentMemoryFiles = pgTable("agent_memory_files", {
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
 }, (table) => [
-	primaryKey({ columns: [table.path, table.owner, table.agent], name: "agent_memory_files_pkey"}),
+	primaryKey({ columns: [table.agent, table.owner, table.path], name: "agent_memory_files_pkey"}),
 ]);
 
 export const userHooks = pgTable("user_hooks", {
