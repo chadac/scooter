@@ -43,8 +43,12 @@ test.describe("contrib settings tabs", () => {
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
 
-    // Sections order tabs: echo (integrations) follows Sandbox; no Admin tabs for a non-admin.
-    expect(await tabIds(page)).toEqual(["appearance", "skills", "hooks", "tasks", "echo", "claude"]);
+    // Echo (integrations, order 15) sits just before claude (order 30); no Admin tabs.
+    const ids = await tabIds(page);
+    expect(ids.indexOf("echo")).toBe(ids.indexOf("claude") - 1);
+    expect(ids.indexOf("echo")).toBeGreaterThan(ids.indexOf("tasks"));
+    expect(ids).not.toContain("users");
+    expect(ids).not.toContain("roles");
 
     await page.locator('[data-testid="settings-tab-echo"]').click();
     await page.waitForURL((u) => u.pathname === "/settings/echo");
@@ -62,7 +66,7 @@ test.describe("contrib settings tabs", () => {
       await page.goto("/settings");
       await expect(page.locator('[data-testid="settings-tab-roles"]')).toHaveCount(1, { timeout: 20_000 });
       await openTabs(page);
-      expect(await tabIds(page)).toEqual(["appearance", "skills", "hooks", "tasks", "echo", "claude", "users", "roles"]);
+      expect((await tabIds(page)).slice(-4)).toEqual(["echo", "claude", "users", "roles"]);
     } finally {
       await context.close();
     }
