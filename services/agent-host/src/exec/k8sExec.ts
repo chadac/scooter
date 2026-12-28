@@ -202,7 +202,7 @@ export interface K8sExecOptions {
   ensureRunning?: () => Promise<void>;
   /** How long to wait for a Ready pod (ms); defaults to 90s. */
   readyDeadlineMs?: number;
-  /** The sandbox's own cgroup; differs only without a private cgroup namespace. */
+  /** The workspace's own cgroup; differs only without a private cgroup namespace. */
   cgroupRoot?: string;
 }
 

@@ -1,5 +1,5 @@
 /**
- * Tier 2: an OOM kill in a real sandbox pod reaches the agent as an "OUT OF MEMORY" note.
+ * Tier 2: an OOM kill in a real workspace pod reaches the agent as an "OUT OF MEMORY" note.
  *
  * Drives the production exec client and jobManager against a memory-limited pod. With
  * memory.oom.group=0 the kernel kills only the hog, so the wrapper's cgroup counter must name
@@ -13,7 +13,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 import { createK8sSandboxApiClient } from "../../services/agent-host/src/exec/k8sExec.js";
 import { OOM_NOTE_HEAD } from "../../services/agent-host/src/exec/oomKills.js";
 import { createJobManager, type JobRecord } from "../../services/agent-host/src/session/jobManager.js";
-import type { SandboxApiClient } from "../../services/agent-host/src/exec/sandboxExec.js";
+import type { SandboxApiClient } from "../../services/agent-host/src/exec/k8sExec.js";
 import type { ExecResult } from "../../services/agent-host/src/types.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
@@ -40,7 +40,7 @@ const seen = (p: Promise<ExecResult>) =>
     (e: unknown) => ({ text: e instanceof Error ? e.message : String(e), exitCode: undefined }),
   );
 
-maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
+maybe("an OOM kill in a real workspace pod is named to the agent", () => {
   let cluster: Cluster;
   let client: SandboxApiClient;
   let cgroupRoot: string;
@@ -69,7 +69,7 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
       spec: {
         containers: [
           {
-            name: "sandbox",
+            name: "workspace",
             image: IMAGE,
             imagePullPolicy: "Never",
             securityContext: { privileged: true },
@@ -83,9 +83,9 @@ maybe("an OOM kill in a real sandbox pod is named to the agent", () => {
     });
     await running();
     const ref = { name: POD, namespace: NS };
-    cgroupRoot = (await createK8sSandboxApiClient(ref, { podName: POD }).execute(sh(OWN_CGROUP))).stdout.trim();
-    client = createK8sSandboxApiClient(ref, { podName: POD, cgroupRoot });
-    // Production sandboxes cannot swap; a swapping hog grows slowly under node pressure.
+    cgroupRoot = (await createK8sSandboxApiClient(ref, { podName: POD, container: "workspace" }).execute(sh(OWN_CGROUP))).stdout.trim();
+    client = createK8sSandboxApiClient(ref, { podName: POD, container: "workspace", cgroupRoot });
+    // Production workspaces cannot swap; a swapping hog grows slowly under node pressure.
     const swap = await client.execute(sh(`echo 0 > ${cgroupRoot}/memory.swap.max; cat ${cgroupRoot}/memory.swap.max`));
     expect(swap.stdout.trim()).toBe("0");
     // Execs run in init.scope; its default OOMPolicy=stop later kills them all after an OOM.
