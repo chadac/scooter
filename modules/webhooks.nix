@@ -192,7 +192,7 @@ in
         };
         pending_messages = { writers = [ "webhooks" ]; };
         processed_events = { writers = [ "webhooks" ]; };
-        user_identity = { writers = [ "agent-host" ]; readers = [ "webhooks" "conversation-controller" ]; };
+        user_identity = { writers = [ "agent-host" ]; readers = [ "webhooks" ]; };
       };
     };
   }

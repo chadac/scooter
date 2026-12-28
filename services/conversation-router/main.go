@@ -288,10 +288,8 @@ func newRouter(shutdownCtx context.Context, cfg config, resolver ownerResolver, 
 	var h http.HandlerFunc
 	// The first message re-enters this handler to be routed.
 	self := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h(w, r) })
-	identity := identityConfigFromEnv()
-	deliver := internalDeliver(self, identity)
-	get := internalGet(self, identity)
-	controller := controllerURLFromEnv()
+	deliver := internalDeliver(self, identityConfigFromEnv())
+	get := internalGet(self, identityConfigFromEnv())
 	h = func(w http.ResponseWriter, r *http.Request) {
 		// Only the router's workspace listener may mark a request as host-routed.
 		r.Header.Del(WorkspaceHostHeader)
@@ -319,10 +317,6 @@ func newRouter(shutdownCtx context.Context, cfg config, resolver ownerResolver, 
 		// Subagent create is served here too (see subagent.go).
 		if parentID, ok := SubagentCreate(r.Method, r.URL.Path); ok {
 			serveSubagentCreate(w, r, creator, parents, parentID, ownerFrom(r), trusted)
-			return
-		}
-		if IsControllerRoute(r.Method, r.URL.Path) {
-			serveController(w, r, controller, identity)
 			return
 		}
 		if IsOwnerEventPost(r.Method, r.URL.Path) {

@@ -166,6 +166,7 @@ import { unansweredInterrupt } from "./session/danglingRun.js";
 import { orphanedAnswerPrompt, orphanedChoicePrompt } from "./session/orphanedAnswer.js";
 import { answerApprovalFromLog, loggedApproval } from "./session/approvalAnswer.js";
 import { settleAnsweredCards, type AnsweredCardsDeps } from "./session/answeredCards.js";
+import type { InboxConversation } from "./session/approvalInbox.js";
 import { randomUUID } from "node:crypto";
 import { createHttpSchedulerClient } from "./agent/schedulerClient.js";
 import type { ConversationOwnerLookup, SchedulerToolsWiring } from "./agent/schedulerTools.js";
@@ -1153,6 +1154,25 @@ export async function main(
     }
   };
 
+  /** POST <brokerPrefix>/{requestId}/{optionId} as the approver; the optionId is the verb. */
+  const relayApproval = async (
+    contrib: string,
+    requestId: string,
+    optionId: string,
+    approver: ApproverIdentity,
+    result?: Record<string, unknown>,
+  ): Promise<Response> => {
+    const cfg = approvalContribs[contrib];
+    if (!cfg) throw new Error(`no approval routing configured for contrib '${contrib}' (APPROVAL_CONTRIBS_JSON)`);
+    const prefix = cfg.brokerPrefix.replace(/\/$/, "");
+    const relay = approverForBroker(approver, result);
+    return fetch(`${(process.env.BROKER_URL ?? "").replace(/\/$/, "")}${prefix}/${encodeURIComponent(requestId)}/${encodeURIComponent(optionId)}`, {
+      method: "POST",
+      headers: { ...(await brokerAuthHeaders()), ...relay.headers },
+      body: relay.body,
+    });
+  };
+
   /** Relay the user's answer to the contrib's broker half (POST
    *  <brokerPrefix>/{requestId}/{optionId}) with the approver's identity, throwing on a
    *  failed relay and feeding the failure, or the answer's `agent_message`, to the agent. */
@@ -1169,19 +1189,8 @@ export async function main(
       hostLog.warn("BROKER_URL unset; cannot relay approval", { contrib, request_id: requestId });
       return;
     }
-    const cfg = approvalContribs[contrib];
-    if (!cfg) {
-      // Loud, because a user's security decision just went nowhere and nothing else will say
-      // so.
-      throw new Error(`no approval routing configured for contrib '${contrib}' (APPROVAL_CONTRIBS_JSON)`);
-    }
-    // The optionId is the verb; the platform does not interpret the choice.
-    const prefix = cfg.brokerPrefix.replace(/\/$/, "");
-    const relay = approverForBroker(approver, result);
-    const res = await fetch(
-      `${brokerUrl}${prefix}/${encodeURIComponent(requestId)}/${encodeURIComponent(optionId)}`,
-      { method: "POST", headers: { ...(await brokerAuthHeaders()), ...relay.headers }, body: relay.body },
-    );
+    // Throws on an unrouted contrib: a security decision just went nowhere.
+    const res = await relayApproval(contrib, requestId, optionId, approver, result);
     // 409: the request was already decided or replaced, so the agent has nothing to fix.
     if (res.status === 409) {
       const body = await res.text().catch(() => "");
@@ -2244,6 +2253,27 @@ export async function main(
     for await (const event of store.readEvents(sessionId)) conn.send(event);
   });
 
+  /** A broker key's conversation from the store alone; a subagent is as private as its root. */
+  const inboxConversation = async (key: string): Promise<InboxConversation | undefined> => {
+    const meta =
+      (await store.readMeta?.(key as SessionId)) ??
+      (await store.listByWorkspaceRef?.(`conv-${key}`))?.find((m) => !m.parentId);
+    if (!meta) return undefined;
+    let root = meta;
+    while (root.parentId) {
+      const parent = await store.readMeta?.(root.parentId);
+      if (!parent) break;
+      root = parent;
+    }
+    const access = await store.readAccess?.(root.id);
+    return {
+      id: meta.id,
+      title: meta.title,
+      visibility: access?.visibility ?? root.visibility ?? "shared",
+      ...(meta.origin ? { origin: meta.origin } : {}),
+    };
+  };
+
   // Shared broker call setup (base URL + the agent-host SA token), null when BROKER_URL is
   // unset; ENOENT means no token, any other read error throws.
   const brokerAuth = async (): Promise<{ url: string; headers: Record<string, string> } | null> => {
@@ -2339,6 +2369,32 @@ export async function main(
         contribs: parseContribUserApi(process.env.CONTRIB_USER_API_JSON),
         brokerUrl: process.env.BROKER_URL ?? "",
         authHeaders: brokerAuthHeaders,
+      },
+      // Store reads only: any replica answers, hosting the conversation or not.
+      stateless: {
+        approvalInbox: {
+          contribs: approvalContribs,
+          fetch: async (path, approver) => {
+            const auth = await brokerAuth();
+            if (!auth) return null;
+            const relay = approverForBroker(approver);
+            const res = await fetch(`${auth.url}${path}`, {
+              method: "POST",
+              headers: { ...auth.headers, ...relay.headers },
+              body: relay.body,
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+          },
+          conversation: (key) => inboxConversation(key),
+          person: identityStore ? (id) => identityStore.get(id) : undefined,
+          warn: (msg, fields) => hostLog.warn(msg, fields),
+          relay: async (contrib, requestId, optionId, approver, result) => {
+            const res = await relayApproval(contrib, requestId, optionId, approver, result);
+            return { status: res.status, body: await res.text().catch(() => "") };
+          },
+          publish: (event) => bus.publish(event),
+        },
       },
       // Read fresh rather than cached: the ConfigMap is editable without a restart, so a
       // cached list would warn about a shadow that no longer exists.

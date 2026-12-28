@@ -2680,3 +2680,103 @@ describe("canApproveFromBroker", () => {
   });
 });
 
+
+describe("approvals inbox (stateless)", () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    request_id: "r1", message: "Read prod logs?", kind: "permissions.ask", data: {}, conversation_id: "c1",
+    owner: "priya", created_at: 2000, expires_at: null, summary: "Debugging checkout 502s.", mine: false,
+    can_decide: true, ...over,
+  });
+  const setup = (rows: unknown[] | Error, opts: { anonymous?: boolean; reply?: { status: number; body: string } } = {}) => {
+    const fetched: string[] = [];
+    const relay = vi.fn(async () => opts.reply ?? { status: 200, body: JSON.stringify({ agent_message: "Approved.\nLogs are readable for 1h." }) });
+    const publish = vi.fn(async () => true);
+    const api = createManagementApi({
+      // No conversation is hosted here: any replica answers.
+      sessions: fakeSessions(), store: fakeStore([]), server: stubServer,
+      resolveUser: () => ({ id: opts.anonymous ? "" : "boss", anonymous: !!opts.anonymous }),
+      stateless: {
+        approvalInbox: {
+          contribs: { permissions: { inboxPath: "/permissions/approvals/inbox" }, aws: { inboxPath: null } },
+          fetch: async (path, approver) => {
+            fetched.push(`${path} ${approver.id}`);
+            if (rows instanceof Error) throw rows;
+            return { requests: rows };
+          },
+          conversation: async (key) => (key === "c1" ? { id: "c1", title: "Checkout 502s", visibility: "private" } : undefined),
+          person: async (id) => (id === "priya" ? { name: "Priya Patel" } : undefined),
+          warn: () => {},
+          relay,
+          publish,
+        },
+      },
+    });
+    return { api, fetched, relay, publish };
+  };
+
+  it("lists each contrib's requests with their conversation", async () => {
+    const { api, fetched } = setup([row()]);
+    const { json } = await call(api, "GET", "/approval-inbox");
+    expect(fetched).toEqual(["/permissions/approvals/inbox boss"]);
+    expect(json).toEqual({
+      unavailable: [],
+      requests: [{
+        contrib: "permissions", requestId: "r1", message: "Read prod logs?", kind: "permissions.ask", data: {},
+        owner: "priya", ownerName: "Priya Patel", createdAt: 2000, expiresAt: null, summary: "Debugging checkout 502s.", mine: false,
+        canDecide: true, conversation: { id: "c1", title: "Checkout 502s", visibility: "private" },
+      }],
+    });
+  });
+
+  it("says which contribs it could not read", async () => {
+    const { api } = setup(new Error("down"));
+    const { json } = await call(api, "GET", "/approval-inbox");
+    expect(json).toEqual({ requests: [], unavailable: ["permissions"] });
+  });
+
+  it("relays an answer to the broker, then queues it for the owning host", async () => {
+    const { api, relay, publish } = setup([row()]);
+    const { status } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" });
+    expect(status).toBe(200);
+    expect(relay).toHaveBeenCalledWith("permissions", "r1", "approve", expect.objectContaining({ id: "boss" }), undefined);
+    expect(publish).toHaveBeenCalledWith({
+      topic: "broker.approval.answered", source: "broker", resource: "broker:c1", conversationId: "c1", linked: ["c1"],
+      title: "Approved.", body: "Logs are readable for 1h.",
+      data: { contrib: "permissions", requestId: "r1", optionId: "approve" }, dedupeKey: "approval-answered:permissions:r1",
+    });
+  });
+
+  it("refuses an option the request does not offer", async () => {
+    const { api, relay } = setup([row({ options: [{ optionId: "approve" }, { optionId: "deny" }] })]);
+    expect((await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "maybe" })).status).toBe(400);
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  it("refuses even a deny from someone who may not decide it", async () => {
+    const { api, relay } = setup([row({ mine: true, can_decide: false })]);
+    expect((await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "deny" })).status).toBe(403);
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  it("404s a request no longer in the user's inbox", async () => {
+    const { api, relay } = setup([]);
+    expect((await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" })).status).toBe(404);
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  it("queues nothing when the broker refuses or the request was already decided", async () => {
+    for (const [reply, want] of [[{ status: 500, body: '{"detail":{"errors":["db down"]}}' }, 502], [{ status: 409, body: "" }, 409]] as const) {
+      const { api, publish } = setup([row()], { reply });
+      const { status, json } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" });
+      expect(status).toBe(want);
+      if (want === 502) expect((json as { error: string }).error).toContain("db down");
+      expect(publish).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is closed to anonymous users", async () => {
+    const { api } = setup([row()], { anonymous: true });
+    expect((await call(api, "GET", "/approval-inbox")).status).toBe(403);
+    expect((await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" })).status).toBe(403);
+  });
+});

@@ -35,6 +35,7 @@ import type { NotificationBus } from "../notify/bus.js";
 import type { IdentityRegistry } from "../session/identityRegistry.js";
 import { targetError, type ConversationOwnerLookup, type SchedulerClient } from "../agent/schedulerTools.js";
 import { mountContribApi, type ContribApiDeps } from "./contribApi.js";
+import { mountStateless, type StatelessDeps } from "./stateless.js";
 import { UserSkillError, type UserSkill, type UserSkillStore } from "../session/userSkillStore.js";
 import type { WorkspaceResources } from "../session/resources.js";
 import { fitAdvice, fitSummary } from "../session/resourceFit.js";
@@ -305,6 +306,8 @@ export interface ManagementDeps {
   userThemes?: UserThemeStore;
   /** The /contrib-api relay for contrib settings tabs; absent means the routes are not mounted. */
   contribApi?: ContribApiDeps;
+  /** Routes any replica serves without the session map. */
+  stateless?: StatelessDeps;
   /** Absent builds one with the built-in `sandbox` watcher. */
   stateHub?: StateHub;
   /** The deployment skills' names, so the settings form can warn that a personal skill of the same name replaces one. */
@@ -2184,6 +2187,8 @@ export function createManagementApi(deps: ManagementDeps): Router {
     await deps.userThemes.set(owner, next);
     return { json: next };
   });
+
+  mountStateless(r, deps.stateless ?? {});
 
   // --- Contrib settings-tab API -------------------------------------------------
   // The broker keys a conversation by its workspace key.
