@@ -90,6 +90,20 @@ describe("the row-backed conversation registry: writes", () => {
     expect(stmts[0].values).toEqual(expect.arrayContaining(["Suspended", "conv-1"]));
   });
 
+  it("setPhase lands only at the epoch this pod observed, so it cannot overwrite a newer claim", async () => {
+    const { db, stmts } = fakeDb();
+    await createPgConversationRegistry({ db, fence: { pod: "pod-a", generation: () => 4 } }).setPhase("conv-1", "Suspended");
+    expect(stmts[0].text).toMatch(/where \("conversations"\."id" = \$\d+ and "conversations"\."host_generation" = \$\d+\)/i);
+    expect(stmts[0].values).toEqual(["Suspended", "conv-1", 4]);
+  });
+
+  it("setPhase with no observed epoch lands on a released row or this pod's, never another pod's", async () => {
+    const { db, stmts } = fakeDb();
+    await createPgConversationRegistry({ db, fence: { pod: "pod-a", generation: () => undefined } }).setPhase("conv-1", "Suspended");
+    expect(stmts[0].text).toMatch(/"conversations"\."host_pod" is null or "conversations"\."host_pod" = \$\d+/i);
+    expect(stmts[0].values).toEqual(["Suspended", "conv-1", "pod-a"]);
+  });
+
   it("remove deletes the row", async () => {
     const { db, stmts } = fakeDb();
     await createPgConversationRegistry({ db }).remove("conv-1");

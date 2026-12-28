@@ -133,13 +133,13 @@ class ConversationRows:
             logger.warning("conversations reapable read failed", extra={**_C, "error": str(err)})
             return None
 
-    def set_phase(self, conversation_id: str, phase: str) -> bool:
-        """Mirror a phase onto the row, returning True when a row was updated (a miss is not an error)."""
+    def set_phase(self, conversation_id: str, phase: str, generation: int) -> bool:
+        """Write a phase decided at an epoch, returning False when the row is gone or a newer claim won."""
         try:
             with self._cursor() as cur:
                 cur.execute(
-                    "UPDATE conversations SET phase = %s WHERE id = %s",
-                    (phase, conversation_id),
+                    "UPDATE conversations SET phase = %s WHERE id = %s AND host_generation = %s",
+                    (phase, conversation_id, generation),
                 )
                 return cur.rowcount > 0
         except Exception as err:  # noqa: BLE001

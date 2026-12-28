@@ -48,7 +48,7 @@ import { brokerAuthHeaders as sharedBrokerAuthHeaders } from "./session/brokerAu
 import { parseContribUserApi } from "./api/contribApi.js";
 import type { WorkspaceProvisioner } from "./session/manager.js";
 import { createFileConversationStore } from "./session/fileStore.js";
-import { createPgEventStore, withPgEvents } from "./session/eventStore.js";
+import { createPgEventStore, withPgEvents, type AppendFence } from "./session/eventStore.js";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { agentHostDsnFromEnv, agentHostListenDsnFromEnv, awaitingInputDsnFromEnv } from "./db/agentHostDsn.js";
 import { asSchemaMismatch, checkSchemaVersion, isSchemaMismatch } from "./db/schemaGate.js";
@@ -742,11 +742,14 @@ export async function main(
   // Late-bound: the tracker and session manager are built later.
   let onAppendFenced: ((id: SessionId) => void) | undefined;
   const podName = process.env.POD_NAME;
+  // Single-replica (no POD_NAME) has no second writer to fence against.
+  const rowFence: AppendFence | undefined = podName
+    ? { pod: podName, generation: (id) => observedGeneration?.(id) }
+    : undefined;
   const eventStore = agentHostResourceDsn()
     ? createPgEventStore({
         dsn: agentHostResourceDsn(),
-        // Single-replica (no POD_NAME) has no second writer to fence against.
-        fence: podName ? { pod: podName, generation: (id) => observedGeneration?.(id) } : undefined,
+        fence: rowFence,
         onFenced: (id) => onAppendFenced?.(id),
       })
     : undefined;
@@ -1024,7 +1027,7 @@ export async function main(
   // The assignment table: the agent_host.conversations row, the same store the guard and the
   // append fence read. Multi-replica without a DSN has no assignment table (see the guard above).
   const conversationRegistry =
-    podName && agentHostDsn ? createPgConversationRegistry({ db: agentHostDb }) : undefined;
+    podName && agentHostDsn ? createPgConversationRegistry({ db: agentHostDb, fence: rowFence }) : undefined;
 
   const sessions = createSessionManager({
     provisioner,

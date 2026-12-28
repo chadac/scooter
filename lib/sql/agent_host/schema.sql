@@ -82,8 +82,9 @@ CREATE TABLE "conversations" (
   -- route time. A stale name fails closed; a stale IP succeeds against the wrong pod.
   "host_pod"         text NULL,
   -- Fence epoch, bumped by the assigner on every (re)assignment. NOT NULL DEFAULT 0 is
-  -- load-bearing: the claim is `WHERE $gen > host_generation`, and `$gen > NULL` is NULL,
-  -- so a nullable column would make every claim fail and nothing could ever be assigned.
+  -- load-bearing: the router claims `WHERE host_generation = $seen`, and `NULL = $seen` is
+  -- NULL, so a nullable column would make every claim fail and nothing could be assigned.
+  -- Phase writes match their decision epoch, never a newer claim.
   "host_generation"  bigint NOT NULL DEFAULT 0,
   -- Pending | Assigned | Suspended. (The CR also declared Orphaned, never written.)
   "phase"            text NULL,

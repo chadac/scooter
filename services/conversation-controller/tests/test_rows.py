@@ -41,8 +41,10 @@ def test_set_phase_updates_the_row():
     conn = FakeConn()
     rows = ConversationRows("dsn", connect=lambda _dsn: conn)
 
-    assert rows.set_phase("conv-1", "Failed") is True
-    assert conn.executed == [("UPDATE conversations SET phase = %s WHERE id = %s", ("Failed", "conv-1"))]
+    assert rows.set_phase("conv-1", "Failed", 3) is True
+    assert conn.executed == [
+        ("UPDATE conversations SET phase = %s WHERE id = %s AND host_generation = %s", ("Failed", "conv-1", 3))
+    ]
 
 
 def test_connection_is_opened_once_and_reused():
@@ -55,8 +57,8 @@ def test_connection_is_opened_once_and_reused():
         return conn
 
     rows = ConversationRows("dsn", connect=connect)
-    rows.set_phase("conv-1", "Assigned")
-    rows.set_phase("conv-2", "Suspended")
+    rows.set_phase("conv-1", "Assigned", 3)
+    rows.set_phase("conv-2", "Suspended", 3)
     assert opens == ["dsn"]
     assert len(conn.executed) == 2
 
@@ -64,7 +66,7 @@ def test_connection_is_opened_once_and_reused():
 def test_a_write_failure_never_raises():
     """Postgres being down must not abort a reconcile pass."""
     rows = ConversationRows("dsn", connect=lambda _dsn: FakeConn(fail=True))
-    assert rows.set_phase("conv-1", "Failed") is False
+    assert rows.set_phase("conv-1", "Failed", 3) is False
 
 
 def test_a_failed_write_drops_the_connection_so_the_next_call_reconnects():
@@ -78,16 +80,16 @@ def test_a_failed_write_drops_the_connection_so_the_next_call_reconnects():
         return c
 
     rows = ConversationRows("dsn", connect=connect)
-    assert rows.set_phase("conv-1", "Failed") is False
+    assert rows.set_phase("conv-1", "Failed", 3) is False
     assert conns[0].closed, "the broken connection must be closed, not leaked"
-    assert rows.set_phase("conv-1", "Failed") is True
+    assert rows.set_phase("conv-1", "Failed", 3) is True
     assert len(opened) == 2
 
 
 def test_no_matching_row_is_false_but_not_an_error():
-    """A missing row (deleted, or not created yet) is not a failure."""
+    """A missing row, or one a newer claim moved past the epoch, is not a failure."""
     rows = ConversationRows("dsn", connect=lambda _dsn: FakeConn(rowcount=0))
-    assert rows.set_phase("gone", "Failed") is False
+    assert rows.set_phase("gone", "Failed", 3) is False
 
 
 def test_connect_failure_is_swallowed_too():
@@ -95,7 +97,7 @@ def test_connect_failure_is_swallowed_too():
         raise RuntimeError("no route to host")
 
     rows = ConversationRows("dsn", connect=connect)
-    assert rows.set_phase("conv-1", "Failed") is False
+    assert rows.set_phase("conv-1", "Failed", 3) is False
 
 
 def test_dsn_from_env_returns_none_when_unconfigured(monkeypatch):
@@ -128,8 +130,8 @@ def test_every_phase_the_controller_writes_can_be_mirrored(phase):
     """Every phase the controller writes can be mirrored."""
     conn = FakeConn()
     rows = ConversationRows("dsn", connect=lambda _dsn: conn)
-    assert rows.set_phase("conv-1", phase) is True
-    assert conn.executed[0][1] == (phase, "conv-1")
+    assert rows.set_phase("conv-1", phase, 3) is True
+    assert conn.executed[0][1] == (phase, "conv-1", 3)
 
 
 def test_the_connection_overrides_the_roles_read_only_default():

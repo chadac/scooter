@@ -6,13 +6,14 @@
  * throw so a pod that cannot read the truth does not serve a stale view.
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { agent_host } from "@scooter/schema";
 
 import { formatError, logger } from "../log.js";
 import { createPgPool } from "../db/pgPool.js";
 
+import type { AppendFence } from "./eventStore.js";
 import type {
   ConversationPhase,
   ConversationRecord,
@@ -28,6 +29,8 @@ export interface PgConversationRegistryConfig {
   dsn?: string;
   /** Override the database handle (tests). Defaults to a small pool over `dsn`. */
   db?: NodePgDatabase;
+  /** This pod's claim; phase writes land only at its epoch. */
+  fence?: AppendFence;
 }
 
 const PHASES: ReadonlySet<string> = new Set<ConversationPhase>(["Assigned", "Suspended"]);
@@ -98,6 +101,16 @@ export function createPgConversationRegistry(config: PgConversationRegistryConfi
     }
   };
 
+  /** Refuses a phase write over a claim newer than ours. */
+  const phaseFence = (id: string) => {
+    const fence = config.fence;
+    if (!fence) return undefined;
+    const gen = fence.generation(id);
+    // Unobserved: a released row or our own, never another pod's.
+    if (gen === undefined) return or(isNull(conversations.hostPod), eq(conversations.hostPod, fence.pod));
+    return eq(conversations.hostGeneration, gen);
+  };
+
   return {
     async register(id, spec) {
       // Only sandbox_ref and creator_pod, since the router's insert and saveMeta own
@@ -114,7 +127,7 @@ export function createPgConversationRegistry(config: PgConversationRegistryConfi
 
     async setPhase(id, phase) {
       await bestEffort("setPhase", id, () =>
-        db.update(conversations).set({ phase }).where(eq(conversations.id, id)),
+        db.update(conversations).set({ phase }).where(and(eq(conversations.id, id), phaseFence(id))),
       );
     },
 

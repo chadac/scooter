@@ -140,8 +140,9 @@ class FakeRows:
     def referenced_workspaces(self):
         return None if self.fail else {r["sandbox_ref"] for r in map(self._row, self._store._convs.values()) if r["sandbox_ref"]}
 
-    def set_phase(self, name, phase):
-        if self._get(name) is None:
+    def set_phase(self, name, phase, generation):
+        cr = self._get(name)
+        if cr is None or generation != self._row(cr)["host_generation"]:
             return False
         self._store._write_row(name, {"phase": phase})
         return True
@@ -674,6 +675,16 @@ def test_persistent_zombie_is_acted_on_a_bounded_number_of_times_then_terminal()
         reconcile_once(k, cap=10, rows=FakeRows(k))
     assert len(k.suspends) == at_terminal
     assert k.reclaimed == ["conv-z1"]
+
+
+def test_zombie_escalation_spares_a_pod_a_newer_claim_revived():
+    k = _zombie()
+    rows = FakeRows(k)
+    rows.set_phase = lambda *_: False  # a router claim moved the row past the read epoch
+    for _ in range(50):
+        reconcile_once(k, cap=10, rows=rows)
+    assert k.reclaimed == []
+    assert k.status("z1")["phase"] == "Suspended"
 
 
 def test_failed_conversation_is_never_reassigned():

@@ -152,9 +152,12 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
 
             # Only the pod is reclaimed; deleting the Sandbox CR would cascade the workspace PVC.
             if prog.suspends >= _ZOMBIE_MAX_SUSPENDS:
+                # Failed first, so a newer claim stops the reclaim.
+                if not rows.set_phase(c.name, "Failed", c.generation):
+                    results.append((c.name, "zombie-escalate-lost"))
+                    continue
                 if c.sandbox_ref:
                     k8s.reclaim_workspace_pod(c.sandbox_ref)
-                rows.set_phase(c.name, "Failed")
                 prog.resolved = True
                 logger.error(
                     "zombie sandbox unresolved — escalating (reclaim the leaked pod + mark conversation Failed)",
@@ -211,7 +214,10 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
                 {**_C, "conversation_id": c.name, "reason": action.reason},
                 cooldown_s=_DRIFT_WARN_COOLDOWN_S,
             )
-            rows.set_phase(c.name, "Suspended")
+            # A newer claim won since the read; retry next tick.
+            if not rows.set_phase(c.name, "Suspended", c.generation):
+                results.append((c.name, "mark-suspended-lost"))
+                continue
             rows.release_assignment(c.name, c.generation)
             hosts[c.name] = None
             results.append((c.name, "mark-suspended"))
@@ -220,7 +226,9 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
             # Write unless the row already says {phase: Pending, host_pod: null}; a row with no
             # phase is written so its phase materializes.
             if c.host_pod is not None or not c.phase_present or c.phase != "Pending":
-                rows.set_phase(c.name, "Pending")
+                if not rows.set_phase(c.name, "Pending", c.generation):
+                    results.append((c.name, "pending-lost"))
+                    continue
                 rows.release_assignment(c.name, c.generation)
             hosts[c.name] = None
             results.append((c.name, "pending"))
@@ -231,7 +239,9 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
         if not rows.set_assignment(c.name, action.host_pod, action.generation):
             results.append((c.name, "assign-lost"))
             continue
-        rows.set_phase(c.name, action.phase)
+        if not rows.set_phase(c.name, action.phase, action.generation):
+            results.append((c.name, "assign-lost"))
+            continue
         hosts[c.name] = action.host_pod
         # A subagent shares its parent's pod, so it does not count toward pod capacity.
         if c.parent_id is None:

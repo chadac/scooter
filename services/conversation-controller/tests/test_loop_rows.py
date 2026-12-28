@@ -92,6 +92,23 @@ def test_losing_to_a_router_claim_leaves_the_winner(pg, monkeypatch):
     assert k.revives == []
 
 
+def test_a_suspend_decided_before_a_router_claim_does_not_overwrite_it(pg, monkeypatch):
+    # Host gone, workspace suspended: the controller will mark it Suspended.
+    _row(pg, "c1", host="pod-gone", gen=4, phase="Assigned", sandbox_ref="conv-c1")
+    sb = SandboxRef("conv-c1", age_seconds=999, operating_mode="Suspended")
+    k = FakeK8s(PODS, [], [sb])
+    rows = ConversationRows(pg)
+    assert ("c1", "drift-grace") in reconcile_once(k, cap=10, rows=rows)
+    snapshot = rows.list_states(set(), set())
+    # The router claims between the controller's read and its write.
+    _sql(pg, "UPDATE conversations SET host_pod = 'pod-b', host_generation = host_generation + 1,"
+             " phase = 'Assigned' WHERE id = 'c1' AND host_generation = 4")
+    monkeypatch.setattr(rows, "list_states", lambda *_: snapshot)
+    results = reconcile_once(k, cap=10, rows=rows)
+    assert _placement(pg, "c1") == ("pod-b", 5, "Assigned")
+    assert ("c1", "mark-suspended-lost") in results
+
+
 def test_a_claimed_revive_gets_a_tick_to_resume_its_workspace(pg):
     # A claimed revive whose sandbox has not resumed yet.
     _row(pg, "c1", host="pod-a", gen=4, phase="Assigned", sandbox_ref="conv-c1")
