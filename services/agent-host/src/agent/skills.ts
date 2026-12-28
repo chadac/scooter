@@ -320,8 +320,12 @@ export function writeSkillDir(
   skillsDir: string,
   personal: readonly Skill[] = [],
 ): number {
+  return writeSkillsTo(join(cwd, ".claude", "skills"), skillsDir, personal);
+}
+
+/** Replace `base` with `<name>/SKILL.md` folders, returning the count. */
+export function writeSkillsTo(base: string, skillsDir: string, personal: readonly Skill[] = []): number {
   const skills = mergeSkills(loadSkills(skillsDir), personal);
-  const base = join(cwd, ".claude", "skills");
   // A retired skill must not stay discoverable.
   rmSync(base, { recursive: true, force: true });
   if (!skills.length) return 0;

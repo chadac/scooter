@@ -22,6 +22,10 @@
 owner = "agent-host"
 
 [agent_host.tables]
+# What an extra ACP agent (`scooter.agent.acpAgents`, e.g. Hermes) remembers about a
+# conversation owner, one row per file in its home. agent-host loads it before the agent
+# starts and saves it after each turn; nothing else reads it.
+agent_memory_files         = { writers = ["agent-host"], readers = [] }
 # Asset metadata (bytes on dedicated PVC). Replaces in-memory blob URLs.
 conversation_assets        = { writers = ["agent-host"], readers = [] }
 # Authors a conversation's owner vouched for, which no longer taint it. A history

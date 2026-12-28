@@ -42,7 +42,7 @@ export interface AcpProvider {
   /** Stable id for logging/metrics and the BridgeAcpManager cache key, e.g. "bedrock-goose" or "remote-personalized". */
   readonly id: string;
   /** Recording/telemetry label, the bridge's `provider`. */
-  readonly kind: "goose" | "claude";
+  readonly kind: "goose" | "claude" | "acp";
   /** Higher wins among eligible providers; the always-eligible floor is lowest. */
   readonly priority: number;
   /** Whether this provider may serve the run, possibly async since the BYOC provider asks the controller. */
