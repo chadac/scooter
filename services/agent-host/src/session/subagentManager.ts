@@ -22,6 +22,8 @@ export interface SubagentConversation {
   parentId?: string;
   kind?: ConversationKind;
   status?: string;
+  acceptedPrompts?: number;
+  finishing?: boolean;
   bridge?: {
     queueState(): { running: boolean; queued?: number };
     cancel(): void;
@@ -52,6 +54,7 @@ export function subagentStatusOf(c: SubagentConversation): SubagentStatus["statu
 export function subagentIsBusy(c: SubagentConversation): boolean {
   if (c.parentId === undefined || c.status !== "running") return false;
   if (!c.bridge) return true; // spawnChild has not wired its bridge yet
+  if ((c.acceptedPrompts ?? 0) > 0) return true; // a prompt still on its way to the queue
   const q = c.bridge.queueState();
   return q.running || (q.queued ?? 0) > 0;
 }
@@ -183,7 +186,8 @@ export function createSubagentManager(
       const c = ownChild(parentId, subagentId);
       if (!c) return { outcome: "unknown" };
       // Only a running child has a turn for a course correction to land on.
-      if (subagentStatusOf(c) !== "running") return { outcome: "not-running" };
+      // A finishing child is ended next, dropping the clarification.
+      if (c.finishing || subagentStatusOf(c) !== "running") return { outcome: "not-running" };
       // Preempt the child's current turn with the clarification, sourced as a system message from
       // the parent. Not awaited: prompt() resolves only when that run completes.
       void sessions.prompt(
