@@ -54,6 +54,7 @@ import {
   useFolders,
   useOpenConversation,
   usePendingApprovals,
+  useSidebarSearch,
   useTouchDrag,
   useViewRoute,
   type ViewConversation,
@@ -919,21 +920,25 @@ function Board({
     setForYou(!forYou);
   };
   const filtering = forYou && !editing;
+  const sidebarSearch = useSidebarSearch();
+  const search = editing ? null : sidebarSearch;
   // Each lane's cards, the most recent LANE_PAGE (or more once scrolled) shown; under the
-  // For you filter, every card waiting on the user and nothing else.
+  // For you filter or a sidebar search, every matching card and nothing else.
   const { lanes, counts } = useMemo(() => {
     const all: Record<string, ViewConversation[]> = Object.fromEntries(stages.map((s) => [s.id, []]));
-    for (const conv of conversations) if (!filtering || todosOf.has(conv.id)) all[stageOf(conv)]?.push(conv);
+    for (const conv of conversations) {
+      if ((!filtering || todosOf.has(conv.id)) && (!search || search(conv))) all[stageOf(conv)]?.push(conv);
+    }
     const recent = (c: ViewConversation) => rank.current.get(c.id) ?? c.lastActivityAt;
     const pos = (id: string) => cards[id]?.card?.position ?? 0;
     const lanes: Record<string, ViewConversation[]> = {};
     const counts: Record<string, number> = {};
     for (const [id, lane] of Object.entries(all)) {
       counts[id] = lane.length;
-      lanes[id] = pageLane(lane, filtering ? lane.length : (limits[id] ?? LANE_PAGE), recent, pos);
+      lanes[id] = pageLane(lane, filtering || search ? lane.length : (limits[id] ?? LANE_PAGE), recent, pos);
     }
     return { lanes, counts };
-  }, [stages, conversations, cards, stageOf, limits, filtering, todosOf]);
+  }, [stages, conversations, cards, stageOf, limits, filtering, search, todosOf]);
 
   // Read each shown card once, and every card short of the last stage for its to-dos;
   // pushes re-read the cards they name.
@@ -1353,6 +1358,11 @@ function Board({
       {filtering && todos.length === 0 && (
         <p data-testid="kanban-for-you-empty" className="px-4 pt-2 text-xs text-muted-foreground">
           Nothing on this board is waiting on you.
+        </p>
+      )}
+      {search && !(filtering && todos.length === 0) && Object.values(counts).every((n) => n === 0) && (
+        <p data-testid="kanban-search-empty" className="px-4 pt-2 text-xs text-muted-foreground">
+          No cards match the sidebar search.
         </p>
       )}
       {error && (
