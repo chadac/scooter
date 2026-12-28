@@ -808,24 +808,31 @@ databases.
 
 Integrations reference each other — gitlab reads Jira keys out of MR titles to
 attach an MR to the conversation that ticket already opened — so depending on
-another contrib is allowed and expected. There is no separate field for it:
-`pythonDeps` is handed a package set that already contains every contrib, so one
-option covers both "a library from nixpkgs" and "another contrib".
+another contrib is allowed and expected, as long as it is declared. Name it in
+`dependsOn`, then use it: `pythonDeps` is handed a package set holding the
+contribs you declared.
 
 ```nix
+dependsOn = [ "jira" ];
 services.webhooks.pythonDeps = ps: [ ps.scooterContrib.jira ];
 ```
+
+An undeclared dependency fails CI. `ps.scooterContrib.<x>` is a missing attribute,
+setting `contribs.<x>` from your contrib.nix fails the eval (contrib/spec.nix),
+and an `import scooter_contrib_<x>` anywhere in your Python fails the build
+(contrib/build.nix). CI also reads `dependsOn` to decide which contribs a change
+re-tests (`scripts/ci-scope.mjs`), so keep it a literal list of strings.
 
 Declaring it under `services.webhooks` is what keeps the closures apart: only
 gitlab's webhooks half needs jira, and declaring it for both halves would drag
 jira into the broker variant's closure — the surface leak the per-service split
 exists to stop.
 
-`ps` holds THIS service's variant of each contrib, so a dep cannot pull the wrong
+`ps` holds THIS service's variant of each declared contrib, so a dep cannot pull the wrong
 surface in, and a typo is an eval error rather than a `ModuleNotFoundError` at
 service startup. Contribs are prefixed nested under `scooterContrib` because a bare
 `ps.jira` would shadow nixpkgs' own `python3Packages.jira`. Only contribs that
-target the service appear, so depending on one that does not is a
+target the service appear, so depending on one that does not is also a
 missing-attribute error.
 
 Depend on the smallest thing that does the job: jira exports its issue-key
