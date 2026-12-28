@@ -332,6 +332,8 @@ export interface PromptInput {
   text: string;
   /** Logged as the messageId, so a replay can tell it ran. */
   id?: string;
+  /** The model this prompt named; unnamed follows the conversation's. */
+  model?: string;
   /** Images the user attached: ACP image blocks, also written to /workspace/uploads/<assetId>. */
   images?: PromptImage[];
   /** Binary file attachments, written to /workspace/uploads/<name> in the workspace when the run prompts. */
@@ -370,6 +372,16 @@ export interface SavedPrompt {
   source?: string;
   sender?: MessageSender;
   humanInitiated?: boolean;
+  model?: string;
+}
+
+/** A waiting prompt moved between bridges, with its caller's settlers. */
+export interface QueuedPrompt {
+  input: PromptInput;
+  priority: number;
+  interrupt: InterruptPolicy;
+  resolve: (runId: RunId) => void;
+  reject: (err: unknown) => void;
 }
 
 /** A fresh message id; a sourced prompt logs as a SYSTEM_MESSAGE. */
@@ -451,6 +463,12 @@ export interface SessionBridge {
 
   /** Remove the waiting prompts unsettled, for another bridge to run. */
   takeQueue?(): QueuedPrompt[];
+
+  /** Subscribe to the model the next prompt needs, sent while idle. */
+  onModelWanted?(cb: (model?: string) => void): () => void;
+
+  /** Read the conversation's model for prompts that name none. */
+  followModel?(current: () => string | undefined): void;
 
   /** Log a visible system message now and prepend it to the agent's next prompt. */
   addNote?(source: string, text: string): void;
@@ -804,6 +822,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   };
 
   const persistListeners = new Set<(event: AguiEvent) => void>();
+  const modelListeners = new Set<(model?: string) => void>();
+  let conversationModel = (): string | undefined => deps.model;
   // Redact before stamping so UI, store and recorder agree.
   const redactor = new SecretRedactor(deps.config.sensitiveTools ?? new Set());
   const titleListeners = new Set<(title: string, rename: boolean) => void>();
@@ -1862,6 +1882,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     return res;
   };
 
+  const modelOf = (item: QueueItem): string | undefined => item.input.model ?? conversationModel();
+
   // Drain the queue one run at a time, highest priority first, awaiting each run fully.
   const pump = async () => {
     if (pumping) return;
@@ -1872,10 +1894,14 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         if (deps.runGate) await deps.runGate().catch(() => {});
         if (queue.length === 0 || held) break;
         const item = topPriorityItem()!;
-        // Coalesce every other queued item of the same priority tier into this run in FIFO
-        // order, so a burst is read as one turn; a priority item never merges with normal
-        // messages.
-        const batch = [item, ...queue.filter((q) => q !== item && q.priority === item.priority)]
+        const model = modelOf(item);
+        // Another model's prompt waits, idle, for the manager to relaunch.
+        if (model !== deps.model && modelListeners.size > 0) {
+          for (const cb of modelListeners) cb(model);
+          break;
+        }
+        // A burst of same-tier, same-model prompts runs as one turn.
+        const batch = [item, ...queue.filter((q) => q !== item && q.priority === item.priority && modelOf(q) === model)]
           .sort((a, b) => a.enqueuedAt - b.enqueuedAt);
         for (const b of batch) queue.splice(queue.indexOf(b), 1);
         runningBatch = batch; // in-flight: not in `queue`, but must survive a suspend
@@ -2340,6 +2366,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       // The bus redelivers notification turns, so they aren't saved.
       return [...inFlight, ...waiting].filter((q) => !q.input.notificationIds?.length).map((q) => ({
         id: q.input.id,
+        model: q.input.model,
         text: q.input.text,
         priority: q.priority,
         source: q.input.source,
@@ -2387,6 +2414,13 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     onTitle(cb) {
       titleListeners.add(cb);
       return () => titleListeners.delete(cb);
+    },
+    followModel(current) {
+      conversationModel = current;
+    },
+    onModelWanted(cb) {
+      modelListeners.add(cb);
+      return () => modelListeners.delete(cb);
     },
     answerPermission(toolCallId, optionId, approver, result) {
       const pending = pendingPermissions.get(toolCallId);

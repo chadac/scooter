@@ -66,6 +66,7 @@ describe("a prompt that switches model while a turn runs", () => {
           createSessionBridge({
             conversationId,
             workspaceReady,
+            model,
             config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, ...pod },
             exec: createWorkspaceExecBackend(createFakeSandboxApi()),
             acpClient: clientFor(model),
@@ -92,6 +93,9 @@ describe("a prompt that switches model while a turn runs", () => {
       const laterText = later.map((s) => s.text).join("\n");
       expect(laterText).toContain("queued message");
       expect(laterText).toContain("on the new model");
+      // Each queued prompt runs once, not once per hand-off.
+      expect(later.filter((s) => s.text.includes("queued message"))).toHaveLength(1);
+      expect(later.filter((s) => s.text.includes("on the new model"))).toHaveLength(1);
       expect(laterText.indexOf("queued message")).toBeLessThan(laterText.indexOf("on the new model"));
     } finally {
       await removeRoot(root);

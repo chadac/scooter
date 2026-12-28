@@ -856,13 +856,14 @@ describe("system messages (platform-injected, non-human)", () => {
 });
 
 describe("bridge run queue + cancel", () => {
-  const mkBridge = (agent: ReturnType<typeof createFakeAcpAgent>, priorityInterruptMs?: number) => {
+  const mkBridge = (agent: ReturnType<typeof createFakeAcpAgent>, priorityInterruptMs?: number, model?: string) => {
     const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     return createSessionBridge({
       config,
       exec,
       acpClient: acpClientFromTransport(agent.transport, exec),
       priorityInterruptMs,
+      model,
     });
   };
   const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -1073,6 +1074,29 @@ describe("bridge run queue + cancel", () => {
 
     // Three runs: the gated first, the priority one, and the two normals batched into one.
     expect(events.filter((e) => e.type === "RUN_STARTED").length).toBe(3);
+  });
+
+  it("never batches prompts that ask for different models", async () => {
+    const agent = createFakeAcpAgent();
+    agent.setScript([{ finish: { stopReason: "end_turn" } }]);
+    agent.gate();
+    const bridge = mkBridge(agent, undefined, "opus");
+    const events = collect(bridge);
+    const wanted: string[] = [];
+    bridge.onModelWanted?.((m) => wanted.push(m));
+
+    await bridge.start();
+    void bridge.prompt({ threadId: "t1", text: "first (running)", model: "opus" });
+    await tick();
+    void bridge.prompt({ threadId: "t1", text: "for opus", model: "opus" });
+    void bridge.prompt({ threadId: "t1", text: "for sonnet", model: "sonnet" });
+    await tick();
+
+    agent.releaseGate();
+    await vi.waitFor(() => expect(wanted).toEqual(["sonnet"]));
+    // Two runs on opus; the sonnet prompt waits for a relaunch.
+    expect(events.filter((e) => e.type === "RUN_STARTED").length).toBe(2);
+    expect(bridge.queueState().queued).toBe(1);
   });
 
   it("cancel() ends the running turn as RUN_FINISHED{cancelled} and kills the active tool call", async () => {

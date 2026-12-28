@@ -9,7 +9,7 @@
 
 import type { SessionId, ThreadId, SandboxRef } from "../types.js";
 import type { JobRecord } from "./jobManager.js";
-import { newMessageId, type SessionBridge, type AguiEvent, type InterruptPolicy, type PromptImage, type PromptFile, type PromptInput, type MessageSender, type SavedPrompt } from "../bridge.js";
+import { newMessageId, type SessionBridge, type AguiEvent, type InterruptPolicy, type PromptImage, type PromptFile, type PromptInput, type MessageSender, type QueuedPrompt, type SavedPrompt } from "../bridge.js";
 import { danglingRunInfo, orphanRuns, RUN_MARKER_TYPES } from "./danglingRun.js";
 import { allowAllGuard, type OwnershipGuard } from "./ownershipGuard.js";
 import { noopRegistry, type ConversationRecord, type ConversationRegistry } from "./conversationRegistry.js";
@@ -589,6 +589,8 @@ interface Entry {
   stopAfterRun?: boolean;
   /** The live bridge runs an older model (in memory). */
   modelStale?: boolean;
+  /** The model the next revive launches with, if not `model` (in memory). */
+  launchModel?: string;
   /** No recorded Sandbox, so a fresh one is no reset. */
   neverProvisioned?: boolean;
   /** The title the agent last set (in memory), which a later marker may replace. */
@@ -1115,6 +1117,61 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         () => killUnwritable(e.id, bridge, "durable append failed"),
       );
     });
+    bridge.followModel?.(() => e.model);
+    bridge.onModelWanted?.((model) => {
+      relaunchFor(e, bridge, model).catch((err: unknown) =>
+        log.warn("relaunch on a queued prompt's model failed", { conversation_id: e.id, model, error: formatError(err) }),
+      );
+    });
+  };
+
+  // Callers still waiting on prompts a relaunch moved, by message id.
+  const movedPrompts = new Map<string, QueuedPrompt>();
+
+  /** Relaunches an idle bridge on `model`, carrying its queue across. */
+  const relaunchFor = (e: Entry, old: SessionBridge, model?: string): Promise<void> =>
+    inArrivalOrder(e.threadId, async () => {
+      // A revive in flight would hand back its own, older bridge.
+      await reviving.get(e.id)?.catch(() => {});
+      if (e.bridge !== old || !old.takeQueue || old.queueState().running) return;
+      if (model === e.model) e.modelStale = false;
+      await moveQueue(e, old, model);
+    });
+
+  /** Swaps `old` for a bridge on `model`, keeping its queue. */
+  const moveQueue = async (e: Entry, old: SessionBridge, model?: string): Promise<void> => {
+    const taken = old.takeQueue?.() ?? [];
+    // Revive replays saved prompts; prompting them here would double them.
+    const direct = taken.filter((q) => q.input.notificationIds?.length || !q.input.id);
+    const saved = taken.filter((q) => !direct.includes(q));
+    for (const q of saved) movedPrompts.set(q.input.id!, q);
+    addPending(e, saved.map(({ input, priority }) => savedPrompt(input, priority)));
+    await saveMeta(e);
+    e.bridge = undefined;
+    e.launchModel = model;
+    void old.stop().catch(() => {});
+    if (taken.length === 0) return;
+    let next: SessionBridge | undefined;
+    let failure: unknown = new Error("the conversation could not restart on its new model");
+    try {
+      next = await bridgeFor(e);
+    } catch (err) {
+      failure = err;
+    }
+    for (const q of direct) {
+      if (next) next.prompt(q.input, { priority: q.priority, interrupt: q.interrupt }).then(q.resolve, q.reject);
+      else q.reject(failure);
+    }
+    // A revive that never replayed leaves these callers waiting.
+    for (const q of saved) {
+      if (!movedPrompts.delete(q.input.id!)) continue;
+      q.reject(failure);
+    }
+  };
+
+  const savedPrompt = (input: PromptInput, priority: number): SavedPrompt => {
+    const { id, text, source, sender, humanInitiated, model } = input;
+    return { id, text, priority, source, sender, humanInitiated, model };
   };
 
   /** Adds items to the pending queue, skipping ids it already holds. */
@@ -1143,8 +1200,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const accepted = { ...input, id: newMessageId(input.source) };
     // The bus keeps notification turns durable; a saved copy would replay twice.
     if (input.notificationIds?.length) return accepted;
-    const { id, text, source, sender, humanInitiated } = accepted;
-    addPending(e, [{ id, text, priority, source, sender, humanInitiated }]);
+    addPending(e, [savedPrompt(accepted, priority)]);
     await saveMeta(e);
     return accepted;
   };
@@ -1188,23 +1244,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const rebuildBridge = async (e: Entry): Promise<void> => {
     e.modelStale = false;
     const old = e.bridge;
-    if (!old) return;
-    e.bridge = undefined;
-    const carried = old.takeQueue?.() ?? [];
-    // Fire-and-forget: don't block the next prompt on the old goose's exit.
-    void old.stop().catch(() => {});
-    if (carried.length === 0) return;
-    let next: SessionBridge | undefined;
-    let failure: unknown = new Error("the conversation could not restart on its new model");
-    try {
-      next = await bridgeFor(e);
-    } catch (err) {
-      failure = err;
-    }
-    for (const q of carried) {
-      if (next) next.prompt(q.input, { priority: q.priority, interrupt: q.interrupt }).then(q.resolve, q.reject);
-      else q.reject(failure);
-    }
+    if (old) await moveQueue(e, old);
   };
 
   /** Applies a deferred model switch once the running turn ends. */
@@ -1255,7 +1295,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await applyModelSwitch(entry, model, provider, "user", { deferWhileBusy: true });
       const bridge = await bridgeFor(entry);
       touch(entry);
-      const input = await acceptPrompt(entry, { threadId, text, images, files, source, sender }, priority);
+      const input = await acceptPrompt(entry, { threadId, text, model, images, files, source, sender }, priority);
       // A priority prompt (a webhook @mention) preempts with the "thinking" policy, which
       // interrupts idle text generation but lets an in-flight tool call finish.
       return {
@@ -1341,15 +1381,24 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     entry.pendingQueue = replay;
     await saveMeta(entry);
     for (const item of replay) {
+      // A relaunch moved this prompt; its caller still awaits the run.
+      const moved = movedPrompts.get(item.id!);
+      movedPrompts.delete(item.id!);
+      const run = moved
+        ? entry.bridge?.prompt(moved.input, { priority: moved.priority, interrupt: moved.interrupt })
+        : entry.bridge?.prompt(
+            { threadId: entry.threadId, id: item.id, text: item.text, source: item.source, sender: item.sender, humanInitiated: item.humanInitiated, model: item.model },
+            item.priority ? { priority: item.priority } : undefined,
+          );
+      if (moved) {
+        if (run) run.then(moved.resolve, moved.reject);
+        else moved.reject(new Error("the conversation could not restart for this queued message"));
+        continue;
+      }
       // A queued message that fails to re-run must not fail the revive.
-      void entry.bridge
-        ?.prompt(
-          { threadId: entry.threadId, id: item.id, text: item.text, source: item.source, sender: item.sender, humanInitiated: item.humanInitiated },
-          item.priority ? { priority: item.priority } : undefined,
-        )
-        .catch((err) => {
-          log.errorWith("re-enqueued message failed", err, { conversation_id: id });
-        });
+      run?.catch((err) => {
+        log.errorWith("re-enqueued message failed", err, { conversation_id: id });
+      });
     }
   };
 
@@ -1631,8 +1680,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         await ownershipGuard.confirmOwns?.(id);
 
         const buildBridge = (workspaceReady?: () => Promise<void>): SessionBridge | undefined => {
+          const model = entry.launchModel ?? entry.model;
+          entry.launchModel = undefined;
           entry.bridge = bridgeFactory?.({
-            conversationId: id, sandbox: entry.sandbox, model: entry.model, pickedProvider: entry.pickedProvider,
+            conversationId: id, sandbox: entry.sandbox, model, pickedProvider: entry.pickedProvider,
             owner: entry.owner, workspaceReady, runGate: () => workspaceFree(id),
           }) ?? entry.bridge;
           wireEventLog(entry);
