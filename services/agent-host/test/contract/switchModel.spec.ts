@@ -51,6 +51,7 @@ function trackingFactory() {
         log.push(`cancel#${idx}`);
       }),
       stop: vi.fn(async () => {}),
+      queueState: () => ({ running: false, queued: 0 }),
       onEvent: () => () => {},
       onPersist: () => () => {},
       onTitle: () => () => {},

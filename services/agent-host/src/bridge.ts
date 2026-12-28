@@ -375,6 +375,15 @@ export interface SavedPrompt {
 /** A fresh message id; a sourced prompt logs as a SYSTEM_MESSAGE. */
 export const newMessageId = (source?: string): string => `${source ? "sys" : "user"}-${randomUUID()}`;
 
+/** A waiting prompt moved between bridges, with its caller's settlers. */
+export interface QueuedPrompt {
+  input: PromptInput;
+  priority: number;
+  interrupt: InterruptPolicy;
+  resolve: (runId: RunId) => void;
+  reject: (err: unknown) => void;
+}
+
 /** Normal (waits its turn) vs. priority (may force-interrupt) prompt levels. */
 export const PRIORITY_NORMAL = 0;
 export const PRIORITY_INTERRUPT = 10;
@@ -436,6 +445,12 @@ export interface SessionBridge {
   /** Remove every queued item and return it for persistence across a bridge teardown,
    *  rejecting each drained prompt() and emitting a clearing QUEUE_UPDATED. */
   drainQueue(): SavedPrompt[];
+
+  /** Start no more queued runs; resolves when none is running. */
+  hold?(): Promise<void>;
+
+  /** Remove the waiting prompts unsettled, for another bridge to run. */
+  takeQueue?(): QueuedPrompt[];
 
   /** Log a visible system message now and prepend it to the agent's next prompt. */
   addNote?(source: string, text: string): void;
@@ -667,6 +682,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     emit({ type: "QUEUE_UPDATED", items });
   };
   let pumping = false;
+  let held = false;
+  const idleWaiters: Array<() => void> = [];
   // The batch the pump is currently running, which is no longer in `queue` but must still
   // survive a suspend via drainQueue().
   let runningBatch: QueueItem[] = [];
@@ -1848,7 +1865,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     if (pumping) return;
     pumping = true;
     try {
-      while (queue.length > 0) {
+      while (queue.length > 0 && !held) {
         const item = topPriorityItem()!;
         // Coalesce every other queued item of the same priority tier into this run in FIFO
         // order, so a burst is read as one turn; a priority item never merges with normal
@@ -1885,6 +1902,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     } finally {
       pumping = false;
       clearInterruptTimer();
+      for (const resolve of idleWaiters.splice(0)) resolve();
     }
   };
 
@@ -2323,6 +2341,17 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         sender: q.input.sender,
         humanInitiated: q.input.humanInitiated,
       }));
+    },
+
+    hold() {
+      held = true;
+      return pumping ? new Promise<void>((resolve) => idleWaiters.push(resolve)) : Promise.resolve();
+    },
+
+    takeQueue() {
+      const waiting = queue.splice(0, queue.length);
+      if (waiting.length > 0) emitQueueSnapshot();
+      return waiting.map(({ input, priority, interrupt, resolve, reject }) => ({ input, priority, interrupt, resolve, reject }));
     },
 
     async stop() {

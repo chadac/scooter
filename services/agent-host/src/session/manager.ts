@@ -1058,7 +1058,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       ) {
         void finishDeferredStop(e);
       }
-      if (e.modelStale && (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR")) {
+      if (e.modelStale && !bridge.hold && (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR")) {
         void finishDeferredModelSwitch(e).catch((err: unknown) =>
           log.warn("deferred model switch failed", { conversation_id: e.id, error: formatError(err) }),
         );
@@ -1138,21 +1138,53 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
     if (provider !== undefined) e.pickedProvider = provider;
     if (e.bridge && opts?.deferWhileBusy && busy(e)) {
+      const deferring = !e.modelStale;
       e.modelStale = true;
-    } else {
-      e.modelStale = false;
-      if (e.bridge) {
-        const old = e.bridge;
-        e.bridge = undefined; // the next revive rebuilds with e.model
-        // Fire-and-forget: don't block the next prompt on the old goose's exit.
-        void old.stop().catch(() => {});
+      // A holding bridge switches after this turn, keeping its queue.
+      if (deferring && e.bridge.hold) {
+        void finishDeferredModelSwitch(e).catch((err: unknown) =>
+          log.warn("deferred model switch failed", { conversation_id: e.id, error: formatError(err) }),
+        );
       }
+    } else {
+      await rebuildBridge(e);
     }
     if (changed) await saveMeta(e);
   };
 
-  /** Applies a deferred model switch once the bridge has drained. */
+  /** Replaces the live bridge, moving its waiting prompts across. */
+  const rebuildBridge = async (e: Entry): Promise<void> => {
+    e.modelStale = false;
+    const old = e.bridge;
+    if (!old) return;
+    e.bridge = undefined;
+    const carried = old.takeQueue?.() ?? [];
+    // Fire-and-forget: don't block the next prompt on the old goose's exit.
+    void old.stop().catch(() => {});
+    if (carried.length === 0) return;
+    let next: SessionBridge | undefined;
+    let failure: unknown = new Error("the conversation could not restart on its new model");
+    try {
+      next = await bridgeFor(e);
+    } catch (err) {
+      failure = err;
+    }
+    for (const q of carried) {
+      if (next) next.prompt(q.input, { priority: q.priority, interrupt: q.interrupt }).then(q.resolve, q.reject);
+      else q.reject(failure);
+    }
+  };
+
+  /** Applies a deferred model switch once the running turn ends. */
   const finishDeferredModelSwitch = async (e: Entry): Promise<void> => {
+    const bridge = e.bridge;
+    if (bridge?.hold) {
+      await bridge.hold();
+      await inArrivalOrder(e.threadId, async () => {
+        if (e.modelStale && e.bridge === bridge && entries.get(e.id) === e) await rebuildBridge(e);
+      });
+      return;
+    }
     // RUN_FINISHED lands before the bridge clears running.
     for (let i = 0; i < 50 && e.bridge?.queueState().running; i++) await new Promise((r) => setTimeout(r, 100));
     if (!e.modelStale || entries.get(e.id) !== e) return;
@@ -1186,7 +1218,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         throw new UnknownConversationError(threadId);
       }
       emitMessage(entry.id, source);
-      await applyModelSwitch(entry, model, provider);
+      await applyModelSwitch(entry, model, provider, "user", { deferWhileBusy: true });
       const bridge = await bridgeFor(entry);
       touch(entry);
       const input = await acceptPrompt(entry, { threadId, text, images, files, source, sender }, priority);
@@ -1840,7 +1872,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       emitMessage(id, source);
       touch(entry);
       const { run } = await inArrivalOrder(entry.threadId, async () => {
-        await applyModelSwitch(entry, model);
+        await applyModelSwitch(entry, model, undefined, "user", { deferWhileBusy: true });
         // Revive whenever there is no live bridge, since a hydrated conversation can be "running"
         // with no bridge in this process.
         const bridge = await bridgeFor(entry);

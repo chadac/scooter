@@ -863,6 +863,7 @@ describe("SessionManager", () => {
           stop: vi.fn(async () => {
             stops.push(1);
           }),
+          queueState: () => ({ running: false, queued: 0 }),
           onEvent: () => () => {},
           onPersist: () => () => {},
           onTitle: () => () => {},
