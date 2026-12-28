@@ -148,9 +148,9 @@ describe("answerHeld", () => {
     await hold("h1");
     const deliver = deps.deliver;
     deps.deliver = async () => {
-      throw new Error("sandbox down");
+      throw new Error("workspace down");
     };
-    await expect(answerHeld(deps, "c1", "h1", "deliver", { id: "alice" })).rejects.toThrow(/sandbox down/);
+    await expect(answerHeld(deps, "c1", "h1", "deliver", { id: "alice" })).rejects.toThrow(/workspace down/);
     expect((await held.get("h1"))?.state).toBe("approved");
     deps.deliver = deliver;
     await drainHeld(deps, "c1");
