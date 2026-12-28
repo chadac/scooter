@@ -235,9 +235,15 @@ export interface LinkClash {
   ownerConversationId?: string;
 }
 
+/** Per-append options for ConversationStore.appendEvent. */
+export interface AppendOptions {
+  /** The run's start generation, presented instead of the cached one. */
+  generation?: Promise<number | undefined>;
+}
+
 /** Durable conversation store: event-log replay plus the goose state pointer. */
 export interface ConversationStore {
-  appendEvent(id: SessionId, event: AguiEvent): Promise<void>;
+  appendEvent(id: SessionId, event: AguiEvent, opts?: AppendOptions): Promise<void>;
   /** Await every append enqueued so far for `id` to be durably written, since appendEvent is
    *  fire-and-forget; optional. */
   flush?(id: SessionId): Promise<void>;
@@ -1014,9 +1020,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       log.warn("stopping a fenced run failed", { conversation_id: id, error: formatError(err) }),
     );
   };
+  // The row's generation now, read fresh rather than from cache.
+  const runGeneration = async (id: SessionId): Promise<number | undefined> => {
+    await ownershipGuard.confirmOwns?.(id);
+    return ownershipGuard.observedGeneration?.(id);
+  };
   const wireEventLog = (e: Entry) => {
     const bridge = e.bridge;
     if (!bridge) return;
+    // Pinned per run, so a reassignment fences the run out.
+    let runGen: Promise<number | undefined> | undefined;
     // Rewired (revived) means live again.
     doomed.delete(bridge);
     const set = wired.get(e.id) ?? new Set<SessionBridge>();
@@ -1053,8 +1066,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         killUnwritable(e.id, bridge, "write fenced by the ownership cache");
         return;
       }
+      if (event.type === "RUN_STARTED") runGen = runGeneration(e.id);
       // An unpersisted run must not keep acting unseen.
-      store.appendEvent(e.id, event).then(
+      store.appendEvent(e.id, event, { generation: runGen }).then(
         () => settlePending(e, event),
         () => killUnwritable(e.id, bridge, "durable append failed"),
       );

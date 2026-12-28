@@ -341,6 +341,53 @@ describe("eventStore — the append fence", () => {
     expect(rows[8].prev_checksum).toBe(rows[7].checksum);
   });
 
+  it("a run outlived by a regain is refused: it presents its START generation, not the cache's", async () => {
+    // A -> B -> A; A's cache never shows B (BugStaleRunAfterRegain).
+    const { db, rows, assign } = fakeDb();
+    const fenced: SessionId[] = [];
+    let cached = 1;
+    const a = createPgEventStore({
+      db,
+      fence: { pod: "host-a", generation: () => cached },
+      onFenced: (id) => fenced.push(id),
+    });
+    assign(CONV, { hostPod: "host-a", hostGeneration: 1 });
+    const runGen = Promise.resolve(1);
+    for (const e of run(1).slice(0, 2)) void a.appendEvent(CONV, e, { generation: runGen });
+    await a.flush(CONV);
+
+    assign(CONV, { hostPod: "host-b", hostGeneration: 2 });
+    const b = fencedStore(db, "host-b", 2);
+    for (const e of run(2)) void b.appendEvent(CONV, e);
+    await b.flush(CONV);
+
+    assign(CONV, { hostPod: "host-a", hostGeneration: 3 });
+    cached = 3;
+    // The re-seeded retry must still present generation 1.
+    await a.appendEvent(CONV, run(1)[2], { generation: runGen });
+
+    expect(fenced, "the stale run is told it lost").toEqual([CONV]);
+    const runOf = (r: Record<string, unknown>) => {
+      const e = r.event as { runId?: string; messageId?: string };
+      return e.runId ?? e.messageId;
+    };
+    expect(rows.map(runOf), "nothing of run 1 lands after run 2").toEqual(["r1", "m1", "r2", "m2", "m2", "m2"]);
+
+    // A run started after the regain writes at the tip.
+    await a.appendEvent(CONV, run(3)[0], { generation: Promise.resolve(3) });
+    expect(rows).toHaveLength(7);
+  });
+
+  it("a run generation that resolves to undefined falls back to the fence's", async () => {
+    const { db, rows, assign } = fakeDb();
+    assign(CONV, { hostPod: "host-1", hostGeneration: 4 });
+    const s = fencedStore(db, "host-1", 4);
+    await s.appendEvent(CONV, run(1)[0], { generation: Promise.resolve(undefined) });
+    expect(rows).toHaveLength(1);
+    await s.appendEvent(CONV, run(1)[1], { generation: Promise.resolve(3) });
+    expect(rows, "a pinned generation is never widened by the cache").toHaveLength(1);
+  });
+
   it("a writer that keeps colliding still SURFACES after the one re-seed", async () => {
     const { db, rows, assign, beforeInsert } = fakeDb();
     assign(CONV, { hostPod: "host-1", hostGeneration: 1 });

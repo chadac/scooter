@@ -12,7 +12,7 @@ import { chainNext, EMPTY_CHECKSUM } from "../agui/integrity.js";
 import { formatError, logger } from "../log.js";
 import { createPgPool } from "../db/pgPool.js";
 import type { AguiEvent } from "../bridge.js";
-import type { ChecksummedEvent, EventsAfter } from "./manager.js";
+import type { AppendOptions, ChecksummedEvent, EventsAfter } from "./manager.js";
 import type { SessionId } from "../types.js";
 
 const log = logger("eventStore");
@@ -53,8 +53,9 @@ export interface PgEventStore {
    * Append one event, fire-and-forget at the call site: `seq` comes from an in-process
    * per-conversation counter, the PK (conversation_id, seq) backstops against a second
    * writer (never ON CONFLICT DO NOTHING), and a fence refusal resolves rather than throws.
+   * A resolved `opts.generation` replaces the fence's cached one.
    */
-  appendEvent(id: SessionId, event: AguiEvent): Promise<void>;
+  appendEvent(id: SessionId, event: AguiEvent, opts?: AppendOptions): Promise<void>;
 
   /**
    * Await every append enqueued so far for `id`, closing the gap between a fire-and-forget
@@ -190,21 +191,21 @@ export function createPgEventStore(config: PgEventStoreConfig): PgEventStore {
   };
 
   return {
-    appendEvent(id, raw) {
+    appendEvent(id, raw, opts) {
       const event = jsonbSafe(raw);
       const prev = chains.get(id) ?? Promise.resolve();
       const next = prev
         .catch(() => {}) // a prior failure must not break the chain (ordering)
         .then(async () => {
           try {
+            // Resolved once, so a retry cannot present a newer epoch.
+            const presented = (await opts?.generation) ?? config.fence?.generation(id);
             // One fenced retry re-seeds a head another pod outdated.
             for (let attempt = 0; ; attempt++) {
               const at = await head(id);
               const prevChecksum = at.checksum;
               const seq = at.seq + 1;
               const checksum = chainNext(prevChecksum, event);
-              // Resolved once, so the predicate and the refusal log agree on the epoch presented.
-              const presented = config.fence?.generation(id);
               // INSERT ... SELECT so the fence rides the statement. DO NOTHING makes a retry of a write
               // that committed unseen idempotent; the checksum below tells that from a second writer.
               const res = await db.execute(sql`
