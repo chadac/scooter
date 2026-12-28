@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 import httpx
@@ -60,6 +61,15 @@ def access_to_level(access: int | None) -> Level:
     return Level.CONTRIBUTOR if access > 0 else Level.GUEST
 
 
+# Project and group access tokens act as users named like this.
+_TOKEN_BOT = re.compile(r"^(project|group)_\d+_bot(_[0-9a-f]+)?$")
+
+
+def is_bot(user: dict) -> bool:
+    """Whether a payload `user` is a bot: an access-token user or one GitLab flags."""
+    return bool(user.get("bot")) or bool(_TOKEN_BOT.match(user.get("username") or ""))
+
+
 def _int_id(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
@@ -78,4 +88,5 @@ async def sender_of(payload: dict) -> Sender | None:
         handle=user.get("username") or "",
         level=access_to_level(access),
         display_name=user.get("name") or None,
+        automated=is_bot(user),
     )
