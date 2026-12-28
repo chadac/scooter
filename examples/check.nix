@@ -1597,6 +1597,25 @@ let
   handoffBrokerEnv =
     let ctrs = builtins.attrValues (handoffEval.config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers or { });
     in builtins.concatMap (c: c.env or [ ]) ctrs;
+  # acpAgents: an extra ACP agent renders into ACP_AGENTS_JSON, its Secret files mounted.
+  acpEval = sysEval {
+    scooter.agent.acpAgents.echo = {
+      command = "echo-acp";
+      args = [ "acp" ];
+      home = {
+        env = "ECHO_HOME";
+        files."config.yaml".text = "x: 1";
+        files.".env".secret = { secret = "echo-env"; key = "env"; };
+      };
+    };
+  };
+  agentHostPodOf = e: e.config.kubernetes.resources.deployments.agent-host.spec.template.spec;
+  agentHostEnvOf = e: builtins.concatMap (c: c.env or [ ]) (builtins.attrValues ((agentHostPodOf e).containers or { }));
+  acpAgentsOf = e:
+    let v = builtins.filter (x: x.name == "ACP_AGENTS_JSON") (agentHostEnvOf e);
+    in if v == [ ] then null else builtins.fromJSON (builtins.head v).value;
+  acpVolumesOf = e: let v = (agentHostPodOf e).volumes or [ ]; in if builtins.isList v then v else builtins.attrValues v;
+  echoAgent = (acpAgentsOf acpEval).echo or { };
   # k8s: cluster env, kubeconfig secretKeyRefs and broker role bindings render.
   k8sEval = sysEval {
     contribs.k8s.enable = nixpkgsLib.mkForce true;
@@ -2117,6 +2136,14 @@ let
         else [ "handoff spawns did not default to needing approval (HANDOFF_REQUIRE_APPROVAL)" ])
     ++ (if builtins.any (e: e.name == "CONVERSATION_READER_SERVICE_ACCOUNTS" && nixpkgsLib.hasSuffix ":agent-broker" e.value) handoffRouterEnv then [ ]
         else [ "enabling handoff did not add the broker to conversationController.readers" ])
+    ++ (if acpAgentsOf platform == null then [ ]
+        else [ "no acpAgents are declared but agent-host got ACP_AGENTS_JSON" ])
+    ++ (if (echoAgent.command or null) == "echo-acp" && (echoAgent.args or [ ]) == [ "acp" ] && (echoAgent.home.env or null) == "ECHO_HOME"
+          && (echoAgent.home.files."config.yaml".content or null) == "x: 1" then [ ]
+        else [ "a declared acpAgent did not render its command, args and home into ACP_AGENTS_JSON" ])
+    ++ (if (echoAgent.home.files.".env".path or null) == "/var/run/secrets/acp-agents/echo/files-.env"
+          && builtins.any (v: v.name == "acp-echo-files" && builtins.any (s: (s.secret.name or null) == "echo-env") (v.projected.sources or [ ])) (acpVolumesOf acpEval) then [ ]
+        else [ "an acpAgent home file from a Secret is not mounted into agent-host" ])
     # Its private reads ship as a rule a deployment can tighten.
     ++ (if (builtins.fromJSON (handoffEval.config.kubernetes.resources.configMaps.scooter-permissions-handoff.data."handoff.json" or "{}")).rules.read-private or null
            == { effect = "allow"; requires = [ "untainted" ]; } then [ ]
