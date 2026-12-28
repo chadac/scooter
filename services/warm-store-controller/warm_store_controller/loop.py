@@ -151,7 +151,7 @@ def _apply(k8s: ControllerK8s, a: j.Action, lock: threading.Lock, state: PassSta
     elif isinstance(a, j.DropRelease):
         _drop_release(k8s, a, lock)
     elif isinstance(a, j.StartMarkerCheck):
-        k8s.start_marker_check(a.pvc)
+        k8s.start_marker_check(a.pvc, a.version)
         state.marker_attempts[a.pvc] = state.marker_attempts.get(a.pvc, 0) + 1
         logger.info("checking the clean-shutdown marker", extra={"pvc": a.pvc, "attempt": state.marker_attempts[a.pvc]})
     elif isinstance(a, j.MarkerUnknown):
@@ -184,7 +184,10 @@ def _drop_release(k8s: ControllerK8s, a: j.DropRelease, lock: threading.Lock) ->
     with lock:
         if _still_released(k8s, a.pvc) is None:
             return
-        k8s.delete_pvc(a.pvc)
+        # A label write since the plan fails the delete.
+        if not k8s.delete_pvc(a.pvc, a.version):
+            logger.info("release raced a label write; replanning", extra={"pvc": a.pvc})
+            return
     logger.info("deleted a PVC", extra={"pvc": a.pvc, "reason": a.reason})
 
 
@@ -194,11 +197,14 @@ def _finish_release(k8s: ControllerK8s, a: j.FinishRelease, lock: threading.Lock
         pvc = _still_released(k8s, a.pvc)
         if pvc is None or pvc.volume_name != a.pv:
             return
+        # Fails on any label write since the plan; mark after.
+        if not k8s.delete_pvc(a.pvc, a.version):
+            logger.info("release raced a label write; replanning", extra={"pvc": a.pvc, "pv": a.pv})
+            return
         if a.clean:
             k8s.mark_clean(a.pv)
         else:
             k8s.retire_bound(a.pv)
-        k8s.delete_pvc(a.pvc)
     k8s.delete_marker_jobs(a.pvc)
     logger.info("released a PV", extra={"pvc": a.pvc, "pv": a.pv, "clean": a.clean, "reason": a.reason})
 
