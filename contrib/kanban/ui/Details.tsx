@@ -318,6 +318,9 @@ export function CardDetails({
   tagField,
   board,
   move,
+  boards,
+  boardId,
+  moveToBoard,
   open,
   changed,
 }: {
@@ -331,6 +334,10 @@ export function CardDetails({
   /** This board's cards. */
   board: ViewConversation[];
   move(column: string): void;
+  /** The user's boards, this one (`boardId`) among them, and a move to another. */
+  boards: Array<{ id: string; name: string }>;
+  boardId: string;
+  moveToBoard(board: string): void;
   open(id: string): void;
   /** Called after an edit the card on the board shows: priority and blockers. */
   changed(): void;
@@ -407,19 +414,37 @@ export function CardDetails({
         </p>
       )}
       <Section title="Status" testId="kanban-details-status">
-        <select
-          aria-label="Stage"
-          data-testid="kanban-details-stage"
-          className={cn(inputClass, "self-start")}
-          value={stage}
-          onChange={(e) => move(e.currentTarget.value)}
-        >
-          {stages.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap gap-2">
+          <select
+            aria-label="Stage"
+            data-testid="kanban-details-stage"
+            className={inputClass}
+            value={stage}
+            onChange={(e) => move(e.currentTarget.value)}
+          >
+            {stages.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          {boards.length > 1 && (
+            <select
+              aria-label="Move to board"
+              data-testid="kanban-details-board"
+              title="Move the card to another board's first stage; its tags and blockers stay behind"
+              className={inputClass}
+              value={boardId}
+              onChange={(e) => moveToBoard(e.currentTarget.value)}
+            >
+              {boards.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.id === boardId ? `On ${b.name}` : `Move to ${b.name}`}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
         {note && <p className="text-sm">{note}</p>}
         <p className="text-[11px] text-muted-foreground">{updated}</p>
       </Section>

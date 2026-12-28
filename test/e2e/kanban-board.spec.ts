@@ -1244,6 +1244,35 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await expect(side.getByText(/schema work/).first()).toBeVisible();
   });
 
+  test("the Details tab moves a card to another board's first stage", async ({ chat, page, request, baseURL }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const kanban = await serveKanban(page, request, base);
+    const board = await kanban.board(`e2e-board-from-${Date.now()}`);
+    const other = await kanban.board(`e2e-board-to-${Date.now()}`);
+    await chat.open();
+    await page.locator('[data-testid="new-session"]').click();
+    await chat.send("move me");
+    await chat.waitForReply(/dummy agent/i);
+    const id = threadId(page)!;
+    await request.put(`${base}/conversations/${id}/folder`, { data: { folderId: board.stages[1].id } });
+    const card = page.locator(`[data-testid="kanban-card"][data-conversation-id="${id}"]`);
+
+    await page.goto(`/boards/${board.folder}`);
+    await card.getByRole("button").first().click();
+    const side = page.getByTestId("kanban-chat");
+    await side.getByTestId("kanban-tab-details").click();
+    const picker = side.getByTestId("kanban-details-board");
+    await expect(picker).toHaveValue(board.folder);
+    await picker.selectOption(other.folder);
+
+    // Filed in the other board's first stage, recorded there, and gone from this board.
+    await expect.poll(() => filedIn(request, base, id)).toBe(other.stages[0].id);
+    await expect.poll(() => kanban.puts.at(-1)).toEqual({ id, body: { column: other.stages[0].id } });
+    await expect(card).toHaveCount(0);
+    await page.goto(`/boards/${other.folder}`);
+    await expect(lane(page, other.stages[0].id).locator(`[data-conversation-id="${id}"]`)).toBeVisible();
+  });
+
   // A user's move past prompt gates asks whether the card's agent should make it, so the
   // agent carries them out: Ask the agent messages it (here stubbed) and leaves the card be.
   const promptGate = (stage: string, direction: Gate["direction"] = "leave"): Gate => ({

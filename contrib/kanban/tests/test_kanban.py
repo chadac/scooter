@@ -112,6 +112,9 @@ class FakeFolders:
     async def filed(self, owner: str) -> dict[str, str]:
         return {c: f for (o, c), f in self.placements.items() if o == owner}
 
+    async def folder_names(self, owner: str) -> dict[str, str]:
+        return {k: f.name for k, f in self.by_owner.get(owner, {}).items()}
+
     async def file(self, owner: str, conversation: str, folder: str) -> None:
         self._get(owner, folder)
         self.placements[(owner, conversation)] = folder
@@ -691,6 +694,61 @@ async def test_the_users_move_to_the_last_stage_releases_too(app, boards, folder
         assert (await c.put("/kanban/conversation/key-schema/card", json={"column": done, "position": 2.0})).status_code == 200
     assert [c for c, _ in sent.messages] == ["conv-api"]
 
+
+
+async def test_the_agent_moves_its_card_to_another_board(app, boards, folders, store):
+    board = await _cards(app, boards, folders, "api", "schema")
+    ids = await _tags(app, board, "bug")
+    home = await _board(app, name="Home")
+    async with as_(app, user="alice") as c:
+        await c.put("/kanban/conversation/key-api/card/tags", json={"tags": [ids["bug"]]})
+    await mcp_tools.kanban_set_blockers(blocked_by=["conv-schema"], ctx=_ctx("thread-api"))
+    await mcp_tools.kanban_set_blockers(blocked_by=["conv-api"], card="conv-schema", ctx=_ctx("thread-schema"))
+    listed = json.loads((await mcp_tools.kanban_list_boards(ctx=_ctx("thread-api"))).text)["boards"]
+    assert [(b["name"], b["this"]) for b in listed] == [("Infra", True), ("Home", False)]
+    assert listed[1]["stages"] == STAGES
+    out = await mcp_tools.kanban_move_to_board(board="home", note="belongs at home", ctx=_ctx("thread-api"))
+    assert not out.is_error and out.text == 'This card is now on the "Home" board, in "Design".'
+    assert folders.placements[("alice", "conv-api")] == _stage(home, "Design")
+    card = await store.card("key-api")
+    assert (card.column, card.note, card.updated_by) == (_stage(home, "Design"), "belongs at home", "agent")
+    # The old board's tags and blockers, both ways, stay behind.
+    assert await store.card_tags("key-api") == []
+    assert await store.blockers("key-api") == [] and await store.blockers("key-schema") == []
+    got = await mcp_tools.kanban_get_status(ctx=_ctx("thread-api"))
+    assert '"Design"' in got.text and "Blocked" not in got.text
+
+
+async def test_the_agent_moves_another_card_to_a_named_stage(app, boards, folders):
+    await _cards(app, boards, folders, "api", "schema")
+    home = await _board(app, name="Home")
+    out = await mcp_tools.kanban_move_to_board(
+        board=home["folder"], column="review", card="conv-schema", ctx=_ctx("thread-api")
+    )
+    assert not out.is_error and out.text == '"Schema" is now on the "Home" board, in "Review".'
+    assert folders.placements[("alice", "conv-schema")] == _stage(home, "Review")
+    for kwargs, want in [
+        ({"board": "Nowhere"}, "kanban_list_boards"),
+        ({"board": "Infra"}, "already on this board"),
+        ({"board": "Home", "column": "Shipping"}, "not a stage"),
+        ({"board": "Home", "card": "conv-schema"}, "not a card on this board"),
+    ]:
+        out = await mcp_tools.kanban_move_to_board(**kwargs, ctx=_ctx("thread-api"))
+        assert out.is_error and want in out.text, (kwargs, out.text)
+
+
+async def test_the_users_move_to_another_board_leaves_tags_and_blockers_behind(app, boards, folders, store):
+    board = await _cards(app, boards, folders, "api", "schema")
+    ids = await _tags(app, board, "bug")
+    home = await _board(app, name="Home")
+    await mcp_tools.kanban_set_blockers(blocked_by=["conv-schema"], ctx=_ctx("thread-api"))
+    async with as_(app, user="alice") as c:
+        await c.put("/kanban/conversation/key-api/card/tags", json={"tags": [ids["bug"]]})
+        assert (await c.put("/kanban/conversation/key-api/card", json={"column": _stage(board, "Review")})).status_code == 200
+        assert await store.card_tags("key-api") == [ids["bug"]]
+        r = await c.put("/kanban/conversation/key-api/card", json={"column": _stage(home, "Design")})
+    assert r.status_code == 200
+    assert await store.card_tags("key-api") == [] and await store.blockers("key-api") == []
 
 async def test_the_user_drags_a_blocked_card_anywhere(app, boards, folders):
     board = await _cards(app, boards, folders, "api", "schema")

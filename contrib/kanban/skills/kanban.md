@@ -47,6 +47,9 @@ telling the truth.
 - **When planning work as several cards**, start each one (e.g. with `handoff_spawn`),
   put it on the board with `kanban_add_card(conversation, blocked_by)`, and order the
   cards with `kanban_set_blockers`. `kanban_list_cards` shows the cards and their ids.
+- **When a card belongs on another board** (the user asks, or the work turns out to be
+  another board's), move it with `kanban_move_to_board(board, column)`; `kanban_list_boards`
+  lists the user's boards. Its tags and blockers don't carry over, so set the new board's.
 - **Tag the card once its kind of work is clear**, usually during design, with
   `kanban_set_tags(tags)`. Use only the board's tags, which the user defines and the hook
   or `kanban_get_status` lists; you can't add new ones. A board with no tags needs none.

@@ -283,6 +283,51 @@ async def kanban_add_card(
 
 
 @mcp.tool
+async def kanban_list_boards(ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """List the user's kanban boards, each with its name, id and stages, for
+    kanban_move_to_board.
+    """
+    key = await _key(ctx)
+    if isinstance(key, ToolResult):
+        return key
+    assert _boards is not None
+    try:
+        where = await _boards.locate(key)
+        boards = await _boards.named_boards(where.conversation.owner)
+    except BoardError as e:
+        return ToolResult.error(f"{e.detail}.")
+    return ToolResult.ok(json.dumps({"boards": [
+        {"name": n, "board_id": b, "stages": [s.name for s in stages], "this": b == where.place.board}
+        for b, n, stages in boards
+    ]}))
+
+
+@mcp.tool
+async def kanban_move_to_board(
+    board: str, column: str = "", card: str = "", note: str = "", ctx: ToolContext = ToolContextDep
+) -> ToolResult:
+    """Move a card to another of the user's kanban boards, e.g. when the user asks or the
+    work belongs on that board.
+
+    `board` is a board's name or id from kanban_list_boards; the card lands in `column`,
+    a stage name on that board, or its first stage. `card` is a conversation id from
+    kanban_list_cards, or empty for this conversation's own card. The card keeps its
+    description and priority, but not its tags, blockers or gate answers, which
+    were the old board's. No gate holds the move.
+    """
+    key = await _key(ctx)
+    if isinstance(key, ToolResult):
+        return key
+    assert _boards is not None
+    try:
+        conv, name, stage = await _boards.move_to_board(key, card, board, column, note=note.strip() or None)
+    except BoardError as e:
+        return ToolResult.error(f"{e.detail}.")
+    who = "This card" if not card.strip() else f'"{conv.title or conv.id}"'
+    return ToolResult.ok(f'{who} is now on the "{name}" board, in "{stage.name}".')
+
+
+@mcp.tool
 async def kanban_set_tags(tags: list[str], ctx: ToolContext = ToolContextDep) -> ToolResult:
     """Replace this conversation's card's tags on its kanban board.
 

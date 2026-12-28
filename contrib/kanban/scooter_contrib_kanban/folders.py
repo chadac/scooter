@@ -47,6 +47,7 @@ class Folders(Protocol):
     async def conversation(self, key: str) -> Conversation | None: ...
     async def placement(self, owner: str, conversation: str) -> str | None: ...
     async def filed(self, owner: str) -> dict[str, str]: ...
+    async def folder_names(self, owner: str) -> dict[str, str]: ...
     async def file(self, owner: str, conversation: str, folder: str) -> None: ...
     async def changed(self, owner: str, conversations: list[str]) -> None: ...
 
@@ -124,6 +125,11 @@ class RouterFolders:
 
     async def placement(self, owner: str, conversation: str) -> str | None:
         return (await self.filed(owner)).get(conversation)
+
+    async def folder_names(self, owner: str) -> dict[str, str]:
+        """Folder id -> name, for every folder `owner` has."""
+        res = await self._call(owner, "GET", "/folders")
+        return {str(f["id"]): str(f.get("name") or "") for f in res.json().get("folders") or []}
 
     async def file(self, owner: str, conversation: str, folder: str) -> None:
         await self._call(owner, "PUT", f"/conversations/{quote(conversation, safe='')}/folder", {"folderId": folder})

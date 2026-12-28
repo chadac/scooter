@@ -517,6 +517,9 @@ class Boards:
         if place is None or place.stage is None or place.owner != owner:
             raise BoardError(400, "column must be one of your boards' stage ids")
         before = await self.store.card(key)
+        left = await self.store.place(before.column) if before else None
+        if left is not None and left.board != place.board:
+            await self._leave(key, left.board, by="user")
         card = await self.store.put(key, column=column, by="user", position=position)
         if before is None or before.column != column:
             # The user's move is never gated, and the stage it left is met afresh; with no
@@ -531,6 +534,57 @@ class Boards:
             await self.release(key, owner, place.board)
         await self.changed_card(key, owner)
         return card
+
+    async def named_boards(self, owner: str) -> list[tuple[str, str, list[Stage]]]:
+        """`owner`'s boards as (folder id, name, stages), oldest first."""
+        try:
+            names = await self.folders.folder_names(owner)
+        except FolderError as e:
+            raise _refused(e) from None
+        return [
+            (b, names.get(b, ""), stages or await self.stages(b, owner))
+            for b, stages, _, _ in await self.store.layout(owner)
+        ]
+
+    async def move_to_board(
+        self, key: str, ref: str, board: str, stage: str = "", *, note: str | None = None
+    ) -> tuple[Conversation, str, Stage]:
+        """The agent moves `ref` (its own card when empty, else a card on its board) to another of the
+        owner's boards, named by name or id, in `stage` or the first one; no gate holds it."""
+        where = await self.locate(key)
+        owner, here = where.conversation.owner, where.place.board
+        conv = await self.card_on(owner, here, ref) if ref.strip() else where.conversation
+        want = board.strip().casefold()
+        found = next(
+            ((b, n, s) for b, n, s in await self.named_boards(owner) if want in (b.casefold(), n.casefold())), None
+        )
+        if found is None:
+            raise BoardError(404, f"`{board}` is not one of the user's boards; kanban_list_boards lists them")
+        to_board, name, stages = found
+        if to_board == here:
+            raise BoardError(400, "the card is already on this board; use kanban_set_status to change its stage")
+        pick = stage.strip().casefold()
+        to = next((s for s in stages if pick in (s.name.casefold(), s.folder.casefold())), None) if pick else stages[0]
+        if to is None:
+            raise BoardError(400, f'`{stage}` is not a stage on "{name}"')
+        try:
+            await self.folders.file(owner, conv.id, to.folder)
+        except FolderError as e:
+            raise _refused(e) from None
+        await self._leave(conv.key, here, by="agent")
+        await self.store.put(conv.key, column=to.folder, by="agent", note=note)
+        if to == stages[-1]:
+            await self.release(conv.key, owner, to_board)
+        await self.changed(owner, conv.id)
+        return conv, name, to
+
+    async def _leave(self, key: str, board: str, *, by: str) -> None:
+        """Forget what a card had on the board it moved off: its tags, blockers both ways, and gate results."""
+        await self.store.set_card_tags(key, [])
+        await self.store.set_blockers(key, [], by=by)
+        for dep in await self.store.dependents(key):
+            await self.store.set_blockers(dep, [b for b in await self.store.blockers(dep) if b != key], by=by)
+        await self.store.clear_results(key, [g.id for g in await self.store.gates(board)])
 
     async def user_request_move(self, key: str, owner: str, column: str) -> Stage:
         """The user asks the card's agent to move it to `column`, so its gates run on the way.
