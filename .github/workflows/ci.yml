@@ -143,6 +143,8 @@ jobs:
         env:
           CI: "1"
           SHARD: ${{ matrix.shard }}
+          # check-retired-terms compares against it.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: nix develop --command just "ci-$SHARD"
 
       # Each Python service's nix build runs its pytest suite (keep the list in sync
