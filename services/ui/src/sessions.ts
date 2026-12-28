@@ -820,7 +820,7 @@ function matchesProviders(s: Session, providers: LinkProvider[]): boolean {
 }
 
 /** Whether the title or any linked resource's name or url contains the query, case-insensitively. */
-function matchesQuery(s: Session, q: string): boolean {
+export function matchesQuery(s: Pick<Session, "title" | "links">, q: string): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
   if (s.title.toLowerCase().includes(needle)) return true;

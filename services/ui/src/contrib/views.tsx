@@ -4,13 +4,13 @@
  * anything twice. Re-exported from ./sdk, the only module a contrib may import.
  */
 
-import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 
 import { createConversation, promptConversation } from "../client.js";
 import { contribEvents } from "../contribEvents.js";
 import { agentHostConfig } from "../config.js";
 import { folderStore, moveTo, STARRED, useFolders as useFolderState } from "../folders.js";
-import { sessionStore, turnDot, useSessions, type SessionLink, type TurnDot } from "../sessions.js";
+import { matchesQuery, sessionStore, turnDot, useSessions, type SessionLink, type TurnDot } from "../sessions.js";
 import { useRoute, viewStore } from "../view.js";
 
 import { ChatPanel as Panel, chatListStatus } from "../ChatPage.js";
@@ -122,6 +122,14 @@ export function useConversations(): ViewConversation[] {
         }),
     [sessions, placements],
   );
+}
+
+/** The sidebar search as a conversation test; null while the box is empty. */
+export function useSidebarSearch(): ((conv: ViewConversation) => boolean) | null {
+  const get = () => sessionStore.get().query.trim();
+  const query = useSyncExternalStore(sessionStore.subscribe, get, get);
+  const test = useCallback((conv: ViewConversation) => matchesQuery(conv, query), [query]);
+  return query ? test : null;
 }
 
 /** True once the server's conversation list has arrived, so an empty `useConversations()` means none. */
