@@ -321,3 +321,51 @@ describe("a prompt misrouted to a pod that does not host the conversation", () =
     expect(factory).toHaveBeenCalled();
   });
 });
+
+describe("a hand-off carries the old owner's queued messages to the new owner", () => {
+  it("the new owner replays a message the old owner queued but never ran @proves", async () => {
+    const metas = new Map<string, unknown>();
+    const { store: base } = memStore();
+    const store = {
+      ...base,
+      saveMeta: async (m: { id: string }) => void metas.set(m.id, structuredClone(m)),
+      readMeta: async (id: string) => metas.get(id),
+    } as never as ConversationStore;
+
+    // A run that never ends keeps the message queued.
+    const oldGuard = new OwnershipTracker("old-pod");
+    oldGuard.observe("t1", { hostPod: "old-pod", generation: 5 });
+    const oldBridge = { ...fakeBridge(), prompt: vi.fn(() => new Promise(() => {})) };
+    const oldPod = createSessionManager({
+      provisioner: fakeProvisioner(),
+      store,
+      selfPod: "old-pod",
+      ownershipGuard: oldGuard,
+      bridgeFactory: () => oldBridge as never,
+    } as never);
+    const id = (await oldPod.start("t1" as never)).id as SessionId;
+    void oldPod.prompt(id, "sent while the run was stuck").catch(() => {});
+    await vi.waitFor(() => expect(oldBridge.prompt).toHaveBeenCalled());
+    oldGuard.observe("t1", { hostPod: "new-pod", generation: 6 });
+    await oldPod.relinquish(id);
+
+    const newGuard = new OwnershipTracker("new-pod");
+    newGuard.observe("t1", { hostPod: "new-pod", generation: 6 });
+    const newBridge = fakeBridge();
+    const newPod = createSessionManager({
+      provisioner: fakeProvisioner(),
+      store,
+      selfPod: "new-pod",
+      ownershipGuard: newGuard,
+      bridgeFactory: () => newBridge as never,
+    } as never);
+    await newPod.ensureReadable(id);
+
+    await vi.waitFor(() =>
+      expect(newBridge.prompt, "the saved message must run without the user resending it").toHaveBeenCalledWith(
+        expect.objectContaining({ text: "sent while the run was stuck" }),
+        undefined,
+      ),
+    );
+  });
+});

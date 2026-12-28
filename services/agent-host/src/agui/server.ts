@@ -568,7 +568,18 @@ export function createAguiServer(): AguiServer {
         // An unknown id is a caller bug rather than a run failure, but the SSE head is
         // already committed so it cannot be a real 404.
         const unknown = err instanceof Error && err.name === "UnknownConversationError";
-        // eslint-disable-next-line no-console
+        // A deferred prompt replays later, so it is no failure.
+        const deferred = err instanceof Error && err.name === "QueuedPromptDeferredError";
+        if (deferred) {
+          withConversation(sessionId, () => log.info("queued prompt deferred to the next bridge; closing its stream"));
+          try {
+            write(res, { type: "RUN_ERROR", message: `${message[0]!.toUpperCase()}${message.slice(1)}.`, code: "QUEUED_PROMPT_DEFERRED" });
+          } catch {
+            /* stream already torn down */
+          }
+          res.end();
+          return;
+        }
         withConversation(sessionId, () =>
           log.errorWith("prompt failed; surfacing RUN_ERROR to the client", err, {
             unknown_conversation: unknown,

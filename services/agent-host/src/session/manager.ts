@@ -1464,6 +1464,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  /** Runs prompts a previous owner accepted but never ran. */
+  const replayCarriedQueue = async (id: SessionId): Promise<void> => {
+    const entry = entries.get(id);
+    // A live or reviving bridge replays the saved queue itself.
+    if (!entry?.pendingQueue?.length || entry.bridge || reviving.has(id) || entry.status === "ended") return;
+    if (!ownershipGuard.canWrite(id)) return;
+    const rec = await conversationRegistry.get(id).catch(() => undefined);
+    if (rec?.phase === "Suspended") return;
+    log.info("replaying messages queued on the previous owner", { conversation_id: id, queued: entry.pendingQueue.length });
+    await api.revive(id);
+  };
+
   /** The entry owning `e`'s workspace: itself or its root. */
   const rootEntry = (e: Entry): Entry => {
     let cur = e;
@@ -1961,6 +1973,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             conversation_id: id,
             markers_seen: markers.length,
           });
+          await replayCarriedQueue(id);
         }
         if (dangling?.cancelRequested) {
           // The user stopped this run before the old host died, so end it rather than resume it.
@@ -1975,6 +1988,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             cancelled: true,
             ts: Date.now(),
           });
+          await replayCarriedQueue(id);
         } else if (dangling && !entries.get(id)?.bridge && (await closeIfSuspended(id, dangling))) {
           // Closed above; a live bridge means it was just revived.
         } else if (
