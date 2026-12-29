@@ -92,3 +92,19 @@ describe("OwnershipTracker.onLost — stops the run, not just the writes", () =>
     expect(lost).toEqual(["c", "d"]);
   });
 });
+
+describe("OwnershipTracker.onRegained — a move away and back unseen", () => {
+  it("fires when this pod stays host at a newer generation, not on an echo", () => {
+    const t = new OwnershipTracker("host-a");
+    const regained: Array<[string, number]> = [];
+    t.onRegained = (id, gen) => regained.push([id, gen]);
+    t.observe("c", { hostPod: "host-a", generation: 1 });
+    t.observe("c", { hostPod: "host-a", generation: 1 });
+    expect(regained).toEqual([]);
+    t.observe("c", { hostPod: "host-a", generation: 3 });
+    expect(regained).toEqual([["c", 3]]);
+    t.observe("c", { hostPod: "host-b", generation: 4 });
+    t.observe("c", { hostPod: "host-a", generation: 5 });
+    expect(regained, "a seen loss then gain is onGained's job").toEqual([["c", 3]]);
+  });
+});

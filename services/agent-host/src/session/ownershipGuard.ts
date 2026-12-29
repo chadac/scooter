@@ -57,6 +57,8 @@ export class OwnershipTracker implements OwnershipGuard {
   onGained?: (id: string, generation: number) => void;
   /** Fired when a held conversation moves away, unassigns or is deleted. */
   onLost?: (id: string) => void;
+  /** Fired when this pod stays host at a newer generation. */
+  onRegained?: (id: string, generation: number) => void;
 
   constructor(private readonly selfPod: string) {}
 
@@ -77,6 +79,10 @@ export class OwnershipTracker implements OwnershipGuard {
     // Gain = we are the host now and were not before.
     if (a.hostPod === this.selfPod && prev?.hostPod !== this.selfPod) {
       this.onGained?.(id, a.generation);
+    }
+    // Another pod may have hosted it in between without us seeing.
+    if (a.hostPod === this.selfPod && prev?.hostPod === this.selfPod && a.generation > prev.generation) {
+      this.onRegained?.(id, a.generation);
     }
     if (a.hostPod !== this.selfPod && prev?.hostPod === this.selfPod) this.onLost?.(id);
   }

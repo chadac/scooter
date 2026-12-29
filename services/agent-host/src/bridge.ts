@@ -392,6 +392,14 @@ export class QueuedPromptDeferredError extends Error {
   }
 }
 
+/** A queued prompt another pod ran while this one held it. */
+export class QueuedPromptRanElsewhereError extends Error {
+  constructor() {
+    super("another agent host already ran this queued message");
+    this.name = "QueuedPromptRanElsewhereError";
+  }
+}
+
 /** A fresh message id; a sourced prompt logs as a SYSTEM_MESSAGE. */
 export const newMessageId = (source?: string): string => `${source ? "sys" : "user"}-${randomUUID()}`;
 

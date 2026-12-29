@@ -251,6 +251,12 @@ function toBaseEvent(event: AguiEvent): BaseEvent {
   return event as unknown as BaseEvent;
 }
 
+/** RUN_ERROR codes for queued prompts another bridge handles. */
+const QUEUED_ELSEWHERE: Record<string, string> = {
+  QueuedPromptDeferredError: "QUEUED_PROMPT_DEFERRED",
+  QueuedPromptRanElsewhereError: "QUEUED_PROMPT_RAN_ELSEWHERE",
+};
+
 export function createAguiServer(): AguiServer {
   const encoder = new EventEncoder();
   const connections = new Map<SessionId, Set<ServerResponse>>();
@@ -568,12 +574,12 @@ export function createAguiServer(): AguiServer {
         // An unknown id is a caller bug rather than a run failure, but the SSE head is
         // already committed so it cannot be a real 404.
         const unknown = err instanceof Error && err.name === "UnknownConversationError";
-        // A deferred prompt replays later, so it is no failure.
-        const deferred = err instanceof Error && err.name === "QueuedPromptDeferredError";
-        if (deferred) {
-          withConversation(sessionId, () => log.info("queued prompt deferred to the next bridge; closing its stream"));
+        // These replay later or already ran, so neither failed.
+        const settled = err instanceof Error ? QUEUED_ELSEWHERE[err.name] : undefined;
+        if (settled) {
+          withConversation(sessionId, () => log.info("queued prompt handled by another bridge; closing its stream", { code: settled }));
           try {
-            write(res, { type: "RUN_ERROR", message: `${message[0]!.toUpperCase()}${message.slice(1)}.`, code: "QUEUED_PROMPT_DEFERRED" });
+            write(res, { type: "RUN_ERROR", message: `${message[0]!.toUpperCase()}${message.slice(1)}.`, code: settled });
           } catch {
             /* stream already torn down */
           }

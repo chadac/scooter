@@ -1099,6 +1099,12 @@ export async function main(
         .catch((err) => hostLog.errorWith("ownership-gain settlement failed", err, { conversation_id: id }));
     };
     // The fence only stops writes; this stops the run itself.
+    // Another pod may have queued or run messages meanwhile.
+    ownership.guard.onRegained = (id) => {
+      void sessions
+        .resyncQueue(id as SessionId)
+        .catch((err) => hostLog.errorWith("ownership-regain resync failed", err, { conversation_id: id }));
+    };
     ownership.guard.onLost = (id) => {
       void sessions
         .relinquish(id as SessionId)
