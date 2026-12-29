@@ -28,6 +28,13 @@ const RESUME_NUDGE =
   "repeat a message/comment you already posted. If you had already finished, a brief " +
   "status is fine.]";
 
+/** The resume nudge, naming the commands a takeover stopped. */
+const resumeNudge = (killed: string[]): string =>
+  killed.length === 0
+    ? RESUME_NUDGE
+    : `${RESUME_NUDGE}\n[System: the previous host was stopped mid-command; these did not finish: ` +
+      `${killed.map((k) => "`" + k + "`").join(", ")}. Re-run any you still need.]`;
+
 /** Shown to the user and the agent when a revive had to build a new Sandbox. */
 export const WORKSPACE_RESET_NOTE =
   "This conversation's workspace was deleted, most likely reclaimed after sitting idle, and " +
@@ -418,6 +425,8 @@ export interface SessionManager {
   reconcileDanglingRun(id: SessionId, expectedGen?: number): Promise<void>;
   /** Whether the row confirms another pod hosts `id`. */
   hostedElsewhere(id: SessionId): Promise<boolean>;
+  /** The generation this pod took the workspace over at, if any. */
+  workspaceGeneration(id: SessionId): number | undefined;
   /** Cancel and drop this pod's bridge for a conversation it lost. */
   relinquish(id: SessionId): Promise<void>;
   /** After a regain, adopts the stored pendingQueue and replays it. */
@@ -560,6 +569,8 @@ export interface SessionManagerDeps {
   onWorkspaceCycled?: (ref: SandboxRef) => void;
   /** Wait before resuming another pod's run; default 0. */
   handoffGraceMs?: number;
+  /** Raises the workspace mark to `gen`; returns the older commands it killed. */
+  workspaceTakeover?: (id: SessionId, workspace: SandboxRef, gen: number) => Promise<string[]>;
 }
 
 interface Entry {
@@ -880,7 +891,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } catch {
       /* treat as suspended */
     }
-    // Publish sandboxRef early so the router can route by it.
+    // Publish the workspace ref early so the router can route by it.
     if (unrecorded) {
       void conversationRegistry.register(unrecorded.id, {
         model: unrecorded.spec.model,
@@ -1000,6 +1011,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const doomed = new WeakSet<SessionBridge>();
   /** Dangling-run reconciliations in flight, so racing callers settle each conversation once. */
   const danglingReconciles = new Set<SessionId>();
+  // Kept after a loss, so a stale run still presents its old generation.
+  const takenGen = new Map<SessionId, number>();
 
   /** Close a suspended conversation's dangling run instead of re-driving it. */
   const closeIfSuspended = async (
@@ -1543,6 +1556,27 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     for (let h = holdAgainst(id); h; h = holdAgainst(id)) await h.released;
   };
 
+  /** Takes the workspace over at the row's generation, once per generation. */
+  const takeOver = async (id: SessionId): Promise<string[]> => {
+    const e = entries.get(id);
+    const ref = e?.sandbox;
+    // A subagent shares its parent's workspace, so only roots take over.
+    if (!deps.workspaceTakeover || !ref || e.parentId) return [];
+    const gen = await runGeneration(id);
+    if (gen === undefined || gen <= (takenGen.get(id) ?? 0)) return [];
+    const killed = await deps.workspaceTakeover(id, ref, gen);
+    takenGen.set(id, gen);
+    if (killed.length > 0) log.warn("took the workspace over from an older host", { conversation_id: id, generation: gen, killed });
+    return killed;
+  };
+
+  const runGate = (id: SessionId) => async (): Promise<void> => {
+    await workspaceFree(id);
+    await takeOver(id).catch((err: unknown) =>
+      log.warn("workspace takeover failed", { conversation_id: id, error: formatError(err) }),
+    );
+  };
+
   /** Counts a prompt as busy until the bridge has queued it. */
   const accept = (e: Entry): (() => void) => {
     if (e.finishing) throw new SubagentFinishingError(e.id);
@@ -1648,7 +1682,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (!predicted) {
         const { fresh: _new, ...created } = await provisioner.create(key, threadId);
         entry.sandbox = created;
-        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: () => workspaceFree(id) });
+        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: runGate(id) });
         wireEventLog(entry); // after the bridge exists
         // Re-persist with the real workspace ref so a crash mid-provision leaves a resumable entry.
         await saveMeta(entry);
@@ -1658,7 +1692,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       entry.sandbox = predicted;
       const provisioning = provisioner.create(key, threadId);
       const early = bridgeFactory?.({
-        conversationId: id, sandbox: predicted, model, owner: entry.owner, runGate: () => workspaceFree(id),
+        conversationId: id, sandbox: predicted, model, owner: entry.owner, runGate: runGate(id),
         workspaceReady: async () => {
           const ref = await provisioning;
           if (!sameRef(ref, predicted)) throw new Error(`workspace created as ${ref.namespace}/${ref.name}, not ${predicted.namespace}/${predicted.name}`);
@@ -1716,7 +1750,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         creatorPod: deps.selfPod, // placement hint for the controller
       });
 
-      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: () => workspaceFree(id) });
+      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: runGate(id) });
       wireEventLog(entry);
       // A session waits for its first message, reporting nowhere.
       if (args.kind === "session") return toConversation(entry);
@@ -1766,7 +1800,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           entry.launchModel = undefined;
           entry.bridge = bridgeFactory?.({
             conversationId: id, sandbox: entry.sandbox, model, pickedProvider: entry.pickedProvider,
-            owner: entry.owner, workspaceReady, runGate: () => workspaceFree(id),
+            owner: entry.owner, workspaceReady, runGate: runGate(id),
           }) ?? entry.bridge;
           wireEventLog(entry);
           return entry.bridge;
@@ -2010,7 +2044,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             run_id: dangling.runId,
           });
         } else if (dangling) {
-          const grace = deps.handoffGraceMs ?? 0;
+          // A takeover kills the old host's commands, so no grace is needed.
+          const killed = await takeOver(id).catch((err: unknown) => {
+            log.warn("workspace takeover failed", { conversation_id: id, error: formatError(err) });
+            return [] as string[];
+          });
+          const grace = deps.workspaceTakeover ? 0 : (deps.handoffGraceMs ?? 0);
           if (grace > 0 && dangling.host !== undefined && dangling.host !== deps.selfPod) {
             // The previous owner may still be executing it.
             await new Promise((r) => setTimeout(r, grace));
@@ -2026,7 +2065,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           }
           log.info("resuming a dangling run", { conversation_id: id, previous_host: dangling.host });
           // source "resume" persists as a UI-hidden SYSTEM_MESSAGE.
-          void this.prompt(id, RESUME_NUDGE, undefined, undefined, undefined, undefined, undefined, "resume").catch((err) =>
+          void this.prompt(id, resumeNudge(killed), undefined, undefined, undefined, undefined, undefined, "resume").catch((err) =>
             log.errorWith("dangling-run resume failed", err, { conversation_id: id }),
           );
         }
@@ -2038,6 +2077,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
 
     hostedElsewhere,
+
+    workspaceGeneration: (id) => takenGen.get(id),
 
     async relinquish(id) {
       await reviving.get(id)?.catch(() => {});
