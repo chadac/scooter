@@ -1023,8 +1023,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // refreshWorkspace throttle: conversation -> last cluster read.
   const REFRESH_WORKSPACE_MS = 5_000;
   const lastWorkspaceRefresh = new Map<SessionId, number>();
-  // Cancel and drop every bridge this pod has for `id`.
-  const stopLocalRun = async (id: SessionId, why: string): Promise<void> => {
+  // Conversations a failed append already re-queued; cleared by the next durable run terminal.
+  const appendRequeued = new Set<SessionId>();
+  // Cancel and drop every bridge this pod has for `id`; `requeue` recovers run `runId`.
+  const stopLocalRun = async (id: SessionId, why: string, opts?: { requeue?: boolean; runId?: string }): Promise<void> => {
     // An in-flight revive would rebuild the bridge after teardown.
     await reviving.get(id)?.catch(() => {});
     const entry = entries.get(id);
@@ -1044,6 +1046,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       running: qs.some((q) => q?.running),
       queued: qs.reduce((n, q) => n + (q?.queued ?? 0), 0),
     });
+    // Before cancel(), which ends the run and releases its in-flight prompt unsent.
+    const held = opts?.requeue ? [...bridges].flatMap((b) => b.drainQueue?.() ?? []) : [];
+    // Decided now: a revive during the awaits below may log a saved item, which its replay already ran.
+    const saved = new Set((entry?.pendingQueue ?? []).map((p) => p.id));
+    const resend = held.filter((p) => !saved.has(p.id));
     for (const bridge of bridges) {
       doomed.add(bridge);
       // cancel() kills workspace execs; stop() alone leaves them running.
@@ -1054,13 +1061,60 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         log.warn("bridge stop of a fenced run failed", { conversation_id: id, error: formatError(err) }),
       );
     }
+    if (opts?.requeue) await recoverStoppedRun(id, held, resend, opts.runId);
+  };
+  /**
+   * Settle run `runId`, which a failed append stopped: close it and re-run its prompts once (#1581).
+   * Saved prompts go through revive's replay; `resend` holds the ones the log already has.
+   */
+  const recoverStoppedRun = async (id: SessionId, held: SavedPrompt[], resend: SavedPrompt[], runId?: string): Promise<void> => {
+    // The new owner's dangling-run reconcile resumes the open run.
+    if (await hostedElsewhere(id)) {
+      log.warn("a failed append stopped a run another pod now hosts; leaving it to that pod", {
+        conversation_id: id,
+        prompts: held.length,
+      });
+      return;
+    }
+    // Clears run_started_at. Only this run: a prompt during the awaits may have started another.
+    const open = runId === undefined ? undefined : orphanRuns(await runMarkers(id)).find((o) => o.runId === runId);
+    if (open) {
+      await store
+        .appendEvent(id, { type: "RUN_FINISHED", threadId: open.threadId as never, runId: open.runId as never, interrupted: true, ts: Date.now() })
+        .catch((err: unknown) => log.warn("closing a run a failed append stopped failed", { conversation_id: id, error: formatError(err) }));
+    }
+    const entry = entries.get(id);
+    // A prompt accepted into the detached bridge is saved but queued nowhere.
+    if (!entry || (held.length === 0 && !entry.pendingQueue?.length)) return;
+    if (appendRequeued.has(id)) {
+      // The next revive replays them.
+      log.error("a failed append stopped a re-queued run again; keeping its prompts for the next message", {
+        conversation_id: id,
+        prompts: held.length,
+      });
+      addPending(entry, held);
+      await saveMeta(entry);
+      return;
+    }
+    appendRequeued.add(id);
+    log.warn("re-queueing the prompts of a run a failed append stopped", { conversation_id: id, prompts: held.length });
+    const bridge = await bridgeFor(entry);
+    for (const item of resend) {
+      // Not through requeuePending: its dedupe would skip a message logged before the failure.
+      void bridge
+        ?.prompt(
+          { id: item.id, threadId: entry.threadId, text: item.text, source: item.source, sender: item.sender, humanInitiated: item.humanInitiated },
+          item.priority ? { priority: item.priority } : undefined,
+        )
+        .catch((err: unknown) => log.errorWith("re-queued message failed", err, { conversation_id: id }));
+    }
   };
   // A failed write means this pod is not the writer.
-  const killUnwritable = (id: SessionId, bridge: SessionBridge, why: string) => {
+  const killUnwritable = (id: SessionId, bridge: SessionBridge, why: string, opts?: { requeue?: boolean; runId?: string }) => {
     if (doomed.has(bridge)) return;
     doomed.add(bridge);
     // Caught: an unhandled rejection would kill the process.
-    stopLocalRun(id, why).catch((err: unknown) =>
+    stopLocalRun(id, why, opts).catch((err: unknown) =>
       log.warn("stopping a fenced run failed", { conversation_id: id, error: formatError(err) }),
     );
   };
@@ -1074,6 +1128,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (!bridge) return;
     // Pinned per run, so a reassignment fences the run out.
     let runGen: Promise<number | undefined> | undefined;
+    let runId: string | undefined;
     // Rewired (revived) means live again.
     doomed.delete(bridge);
     const set = wired.get(e.id) ?? new Set<SessionBridge>();
@@ -1110,11 +1165,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         killUnwritable(e.id, bridge, "write fenced by the ownership cache");
         return;
       }
-      if (event.type === "RUN_STARTED") runGen = runGeneration(e.id);
+      if (event.type === "RUN_STARTED") {
+        runGen = runGeneration(e.id);
+        runId = event.runId;
+      }
       // An unpersisted run must not keep acting unseen.
+      const failedRun = runId;
       store.appendEvent(e.id, event, { generation: runGen }).then(
-        () => settlePending(e, event),
-        () => killUnwritable(e.id, bridge, "durable append failed"),
+        () => {
+          if (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR") appendRequeued.delete(e.id);
+          settlePending(e, event);
+        },
+        () => killUnwritable(e.id, bridge, "durable append failed", { requeue: true, runId: failedRun }),
       );
     });
     bridge.followModel?.(() => e.model);
