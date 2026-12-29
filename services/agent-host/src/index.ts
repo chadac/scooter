@@ -76,6 +76,7 @@ import {
 import { createAcpClient, type AcpClient, type BlockingTool } from "./acp/client.js";
 import { createRecorder } from "./transcript/recorder.js";
 import { createWorkspaceExecBackend, connectWorkspace } from "./exec/workspaceExec.js";
+import { parseTakeover, takeoverScript } from "./exec/hostGen.js";
 import { bumpWorkspaceEpoch, createEpochConnector, workspaceEpoch } from "./exec/deferredConnect.js";
 import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
@@ -1048,6 +1049,15 @@ export async function main(
     // pod instead of replaying the local store.
     selfPod: podName,
     handoffGraceMs: Number(process.env.HANDOFF_GRACE_MS ?? 5_000),
+    // Ungated itself, so it can run below a stale mark.
+    workspaceTakeover:
+      ownership && !config.fakeWorkspace
+        ? async (_id, ref, gen) => {
+            const res = await deferredSandboxApi(ref, podWaitMs).execute({ command: "sh", args: ["-c", takeoverScript(gen)] });
+            if (res.exitCode !== 0) throw new Error(`workspace takeover exited ${res.exitCode}: ${res.stderr.trim()}`);
+            return parseTakeover(res.stdout);
+          }
+        : undefined,
     bridgeFactory: ({ conversationId, sandbox, model, pickedProvider, owner, workspaceReady, runGate }) => {
       // Exec + ACP client are connected lazily/asynchronously; the bridge is
       // created synchronously and starts the connection in start().
@@ -1433,7 +1443,7 @@ export async function main(
   // A conversation's pod-exec client, resuming a suspended workspace on first use.
   const workspaceClientFor = (id: string) => {
     const sb = sessions.get(id as SessionId)!.sandbox;
-    return deferredSandboxApi(sb, podWaitMs, healingResume(id as SessionId, sb));
+    return deferredSandboxApi(sb, podWaitMs, healingResume(id as SessionId, sb), () => sessions.workspaceGeneration(id as SessionId));
   };
   const jobsEnabled = process.env.AGENT_BACKGROUND_JOBS !== "0" && !config.fakeWorkspace && !!jobRegistry;
   const jobManager = jobsEnabled
@@ -2749,7 +2759,9 @@ export async function main(
     const exec = createWorkspaceExecBackend(
       config.fakeWorkspace
         ? createLocalSandboxApiClient()
-        : deferredSandboxApi(sandbox, podWaitMs, healingResume(conversationId as SessionId, sandbox)),
+        : deferredSandboxApi(sandbox, podWaitMs, healingResume(conversationId as SessionId, sandbox), () =>
+            sessions.workspaceGeneration(conversationId as SessionId),
+          ),
       { commandTimeoutMs: config.commandTimeoutMs },
     );
     const hookRunner = hookRunnerFor(conversationId, exec, sandbox, owner);
@@ -3159,10 +3171,15 @@ export async function main(
 
 /** A SandboxApiClient that resolves the real pod-exec client on first use, since
  *  connectWorkspace is async and the ExecBackend is sync-constructed. */
-function deferredSandboxApi(sandbox: SandboxRef, readyDeadlineMs: number, ensureRunning?: () => Promise<void>) {
+function deferredSandboxApi(
+  sandbox: SandboxRef,
+  readyDeadlineMs: number,
+  ensureRunning?: () => Promise<void>,
+  generation?: () => number | undefined,
+) {
   // Concurrent first tool calls share one connect, and ensureRunning resumes a workspace
   // idle-suspended out from under a live bridge when connect finds no pod.
-  const ensure = createEpochConnector(() => connectWorkspace(sandbox, { ensureRunning, readyDeadlineMs }), () => workspaceEpoch(sandbox));
+  const ensure = createEpochConnector(() => connectWorkspace(sandbox, { ensureRunning, readyDeadlineMs, generation }), () => workspaceEpoch(sandbox));
   return {
     mode: "k8s-exec" as const,
     // Set only while a readiness poll is waiting on this workspace's pod.

@@ -23,6 +23,7 @@ import { describeContainerDown, describeWorkspaceDisruption, describeWorkspaceDo
 import { CGROUP_ROOT, OOM_NOTE_HEAD, OOM_NOTE_SH, oomKillsFn, oomLimitFn } from "./oomKills.js";
 import { podWaitStatus, setPodWaitStatus } from "./podReadiness.js";
 import { diagnosePodWait } from "./podDiagnosis.js";
+import { gateCheck, gatedTag, GATE_SH, GATE_TAIL } from "./hostGen.js";
 
 const log = logger("k8sExec");
 
@@ -260,6 +261,8 @@ export interface K8sExecOptions {
   readyDeadlineMs?: number;
   /** The workspace's own cgroup; differs only without a private cgroup namespace. */
   cgroupRoot?: string;
+  /** The generation commands present to the workspace gate; none skips it. */
+  generation?: () => number | undefined;
 }
 
 /** Resolves a SandboxRef to a connected pod-exec client. */
@@ -758,38 +761,45 @@ export function createK8sSandboxApiClient(
     return note ? new K8sExecError(`${err.message}. ${note}`, err.status, err.wsClose, { cause: err.cause }) : err;
   };
 
+  const gatePrefix = (): string => {
+    const gen = opts.generation?.();
+    return gen === undefined ? "" : gateCheck(gen);
+  };
+
   return {
     mode: "k8s-exec",
 
     execute(req: ExecRequest, signal?: AbortSignal): Promise<ExecResult> {
-      const tag = `scooter-exec-${randomUUID()}`;
+      const gen = opts.generation?.();
+      const tag = gen === undefined ? `scooter-exec-${randomUUID()}` : gatedTag(gen, randomUUID());
       const stdin = req.stdin === undefined ? undefined : Readable.from([req.stdin]);
-      return execRaw(wrapCommand(req, tag, opts.cgroupRoot), stdin, signal, tag, `sh -c ${commandLine(req)}`);
+      return execRaw(wrapCommand(req, tag, opts.cgroupRoot, gen !== undefined), stdin, signal, tag, `sh -c ${commandLine(req)}`);
     },
 
     async download(path: string): Promise<string> {
-      const res = await execRaw(["cat", path]);
+      const gen = opts.generation?.();
+      const res = await execRaw(gen === undefined ? ["cat", path] : ["sh", "-c", `${gateCheck(gen)}cat ${shellQuote(path)}`]);
       if (res.exitCode !== 0) throw new Error(`download ${path}: ${res.stderr}`);
       return res.stdout;
     },
 
     async upload(path: string, content: string): Promise<void> {
-      const res = await execRaw(writeStdinCommand(path), Readable.from([content]));
+      const res = await execRaw(writeStdinCommand(path, "cat", gatePrefix()), Readable.from([content]));
       if (res.exitCode !== 0) throw new Error(`upload ${path}: ${res.stderr}`);
     },
 
     async uploadBinary(path: string, base64: string): Promise<void> {
       // Stream the base64 over stdin, since a single argv string is capped at MAX_ARG_STRLEN.
-      const res = await execRaw(writeStdinCommand(path, "base64 -d"), Readable.from([base64]));
+      const res = await execRaw(writeStdinCommand(path, "base64 -d", gatePrefix()), Readable.from([base64]));
       if (res.exitCode !== 0) throw new Error(`uploadBinary ${path}: ${res.stderr}`);
     },
   };
 }
 
 /** argv piping stdin through `filter` into `path`, creating missing parent directories. */
-export function writeStdinCommand(path: string, filter = "cat"): string[] {
+export function writeStdinCommand(path: string, filter = "cat", prefix = ""): string[] {
   const dir = posixDirname(path);
-  return ["sh", "-c", `mkdir -p ${shellQuote(dir)} && ${filter} > ${shellQuote(path)}`];
+  return ["sh", "-c", `${prefix}mkdir -p ${shellQuote(dir)} && ${filter} > ${shellQuote(path)}`];
 }
 
 /** POSIX dirname for workspace-absolute paths. */
@@ -811,12 +821,12 @@ function commandLine(req: ExecRequest): string {
 }
 
 /** argv running `req` under `timeout`, tagged with `tag`, flagging OOM kills. */
-export function wrapCommand(req: ExecRequest, tag: string, cgroupRoot = CGROUP_ROOT): string[] {
+export function wrapCommand(req: ExecRequest, tag: string, cgroupRoot = CGROUP_ROOT, gated = false): string[] {
   const env = Object.entries(req.env ?? {}).map(([k, v]) => `${k}=${shellQuote(v)}`);
   const envPrefix = env.length ? `env ${env.join(" ")} ` : "";
   const secs = req.timeoutMs && req.timeoutMs > 0 ? Math.ceil(req.timeoutMs / 1000) + POD_DEADLINE_GRACE_S : 0;
   // `tag` is the inner shell's $0, so pkill -f finds it.
-  const run = `sh -c ${shellQuote(commandLine(req))} ${tag}`;
+  const run = `sh -c ${shellQuote(gated ? GATE_SH + commandLine(req) + GATE_TAIL : commandLine(req))} ${tag}`;
   return [
     "sh",
     "-c",
