@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator, Protocol, runtime_checkable
 
-from sqlalchemy import delete, insert, literal, or_, select, update
+from sqlalchemy import and_, delete, insert, literal, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -331,6 +331,61 @@ async def get_conversation_for_resource(
             if row:
                 return row.conversation_id
         return None
+
+async def conversations_for(refs: list[tuple[str, str, str]]) -> list[str | None]:
+    """Each ref's conversation, as lookup_conversation then get_conversation_for_resource find it, in two queries."""
+    if not refs:
+        return []
+    variants = {
+        ref: [(ref[0], vtype, vid) for vtype, vid in resources.link_variants(*ref)] for ref in refs
+    }
+    async with get_session() as session:
+        mapped = {
+            (r.source, r.resource_type, r.resource_id): r.conversation_id
+            for r in (
+                await session.execute(
+                    select(ConversationMap).where(
+                        or_(*(
+                            and_(
+                                ConversationMap.source == s,
+                                ConversationMap.resource_type == t,
+                                ConversationMap.resource_id == i,
+                            )
+                            for s, t, i in refs
+                        ))
+                    )
+                )
+            ).scalars()
+        }
+        linked = {
+            (r.source, r.resource_type, r.resource_id): r.conversation_id
+            for r in (
+                await session.execute(
+                    select(ResourceLink).where(
+                        or_(*(
+                            and_(
+                                ResourceLink.source == s,
+                                ResourceLink.resource_type == t,
+                                ResourceLink.resource_id == i,
+                            )
+                            for vs in variants.values()
+                            for s, t, i in vs
+                        ))
+                    )
+                )
+            ).scalars()
+        }
+    out: list[str | None] = []
+    for ref in refs:
+        conv_id = mapped.get(ref)
+        # Only lookup_conversation clears a stale pending entry.
+        if conv_id == PENDING_CONVERSATION_ID:
+            conv_id = await lookup_conversation(*ref)
+        if not conv_id:
+            conv_id = next((linked[v] for v in variants[ref] if v in linked), None)
+        out.append(conv_id)
+    return out
+
 
 async def unsettled_resource_ids(source: str, resource_type: str) -> list[str]:
     """Ids of this kind's links whose state may still change: unknown, open or draft."""
