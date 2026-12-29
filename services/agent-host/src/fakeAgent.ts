@@ -7,8 +7,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Readable, Writable } from "node:stream";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -67,7 +68,7 @@ const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** One ACP session update, as the connection takes it. */
 type SessionUpdate = Parameters<AgentSideConnection["sessionUpdate"]>[0]["update"];
 
-class FakeAgent implements Agent {
+export class FakeAgent implements Agent {
   constructor(private conn: AgentSideConnection) {}
 
   /** Sessions that have already received their first prompt, so the <title> marker is emitted only on the first reply. */
@@ -190,6 +191,7 @@ class FakeAgent implements Agent {
       } as never)) as { outcome: { outcome: string }; _meta?: Record<string, unknown> };
       const result = res._meta?.[ACP_INTERRUPT_RESULT_META] as { answers?: Record<string, string> } | undefined;
       const answers = result?.answers;
+      await this.emitTitleOnce(sessionId, userText, u);
       const reply =
         res.outcome.outcome === "selected" && answers
           ? `🤖 (dummy agent) you answered: ${answers[question] ?? "(missing)"}`
@@ -216,6 +218,7 @@ class FakeAgent implements Agent {
       } as never)) as { outcome: { outcome: string; optionId?: string } };
       const picked =
         res.outcome.outcome === "selected" ? res.outcome.optionId : "(cancelled)";
+      await this.emitTitleOnce(sessionId, userText, u);
       const reply = `🤖 (dummy agent) you picked: ${picked}`;
       for (const word of reply.split(" ")) {
         await u({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: word + " " } });
@@ -449,6 +452,9 @@ class FakeAgent implements Agent {
   }
 }
 
-const input = Writable.toWeb(process.stdout) as WritableStream<Uint8Array>;
-const output = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>;
-new AgentSideConnection((conn) => new FakeAgent(conn), ndJsonStream(input, output));
+// Serve ACP only when run directly, not when imported.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const input = Writable.toWeb(process.stdout) as WritableStream<Uint8Array>;
+  const output = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>;
+  new AgentSideConnection((conn) => new FakeAgent(conn), ndJsonStream(input, output));
+}
