@@ -5,17 +5,10 @@ and `app.py` hands the settings object to the lib's store and agent-host client 
 startup, so the lib never imports this module.
 """
 
-import hmac
-
-from fastapi import HTTPException, Security
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 from scooter_lib.settings import ScooterBaseSettings
-
-_bearer_scheme = HTTPBearer(auto_error=False)
-
 
 class DatabaseSettings(BaseSettings):
     """Conversation-mapping store settings: SQLite by default, or a Postgres DSN given directly or assembled from DB_PASSWORD plus the DB_* components so the password can come from a secretKeyRef."""
@@ -68,9 +61,6 @@ class WebhooksSettings(ScooterBaseSettings):
     # Bring-your-own-Claude: the HS256 signing key for join tokens, shared with the agent-host; empty disables the bridge.
     remote_agent_join_secret: str = ""
 
-    # Shared API key for internal relay endpoints.
-    relay_api_key: str = ""
-
     # The /webhooks/test endpoint for e2e, off in prod.
     test_webhook_enabled: bool = False
 
@@ -104,15 +94,3 @@ class WebhooksSettings(ScooterBaseSettings):
 
 settings = WebhooksSettings()
 db_settings = DatabaseSettings()
-
-
-
-def require_relay_key(
-    credentials: HTTPAuthorizationCredentials | None = Security(_bearer_scheme),
-) -> None:
-    """FastAPI dependency that enforces Bearer token auth on internal endpoints."""
-    key = settings.relay_api_key
-    if not key:
-        return
-    if credentials is None or not hmac.compare_digest(credentials.credentials, key):
-        raise HTTPException(status_code=401, detail="Invalid or missing relay API key")
