@@ -1,0 +1,25 @@
+fix(agent-host): retry reading the service account token once
+After a node restart the projected token is briefly unreadable. Retry the read once after
+200 ms; an unreadable token still fails the call, as before.
+---
+diff --git a/services/agent-host/src/agent/brokerClient.ts b/services/agent-host/src/agent/brokerClient.ts
+--- a/services/agent-host/src/agent/brokerClient.ts
++++ b/services/agent-host/src/agent/brokerClient.ts
+@@ -38,9 +38,16 @@ const TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+ async function serviceAccountToken(): Promise<string | undefined> {
+-  try {
+-    return (await readFile(TOKEN_PATH, "utf8")).trim();
+-  } catch (e) {
+-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; // dev: no token mounted
+-    throw new Error(`service account token unreadable: ${(e as Error).message}`);
+-  }
++  for (let attempt = 1; ; attempt++) {
++    try {
++      return (await readFile(TOKEN_PATH, "utf8")).trim();
++    } catch (e) {
++      if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; // dev: no token mounted
++      if (attempt >= 2) throw new Error(`service account token unreadable: ${(e as Error).message}`);
++      await sleep(200);
++    }
++  }
+ }

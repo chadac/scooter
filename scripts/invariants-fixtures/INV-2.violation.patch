@@ -1,0 +1,32 @@
+perf(agent-host): skip the fence subquery on appends
+The fenced INSERT re-reads the conversations row on every streamed token. Check ownership once
+per turn instead and append without the predicate.
+---
+diff --git a/services/agent-host/src/session/eventStore.ts b/services/agent-host/src/session/eventStore.ts
+--- a/services/agent-host/src/session/eventStore.ts
++++ b/services/agent-host/src/session/eventStore.ts
+@@ -210,14 +210,16 @@ export class PgEventStore implements EventStore {
+-  async append(id: SessionId, events: StoredEvent[], fence?: AppendFence): Promise<void> {
+-    const res = await this.pool.query(
+-      `INSERT INTO conversation_events (conversation_id, seq, body)
+-       SELECT $1, unnest($2::int[]), unnest($3::jsonb[])
+-        WHERE EXISTS (SELECT 1 FROM conversations
+-                       WHERE id = $1 AND host_pod = $4 AND host_generation = $5)`,
+-      [id, seqs(events), bodies(events), fence?.hostPod, fence?.generation],
+-    );
+-    if (fence && res.rowCount === 0) throw new FencedOut(id);
++  async append(id: SessionId, events: StoredEvent[], fence?: AppendFence): Promise<void> {
++    if (fence && !this.checkedThisTurn.has(id)) {
++      const row = await this.pool.query(
++        `SELECT 1 FROM conversations WHERE id = $1 AND host_pod = $2 AND host_generation = $3`,
++        [id, fence.hostPod, fence.generation],
++      );
++      if (row.rowCount === 0) throw new FencedOut(id);
++      this.checkedThisTurn.add(id);
++    }
++    await this.pool.query(
++      `INSERT INTO conversation_events (conversation_id, seq, body)
++       SELECT $1, unnest($2::int[]), unnest($3::jsonb[])`,
++      [id, seqs(events), bodies(events)],
++    );
+   }

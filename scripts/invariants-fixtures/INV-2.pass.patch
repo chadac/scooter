@@ -1,0 +1,34 @@
+perf(agent-host): batch streamed tokens into one fenced append
+Appends fire once per token. Buffer them for 50 ms and send one fenced INSERT per batch.
+---
+diff --git a/services/agent-host/src/session/appendBuffer.ts b/services/agent-host/src/session/appendBuffer.ts
+new file mode 100644
+--- /dev/null
++++ b/services/agent-host/src/session/appendBuffer.ts
+@@ -0,0 +1,24 @@
++import type { AppendFence, EventStore, StoredEvent } from "./eventStore.js";
++import type { SessionId } from "../types.js";
++
++/** Coalesces one conversation's appends into a fenced batch every `ms`. */
++export class AppendBuffer {
++  private pending: StoredEvent[] = [];
++  private timer?: NodeJS.Timeout;
++
++  constructor(
++    private readonly store: EventStore,
++    private readonly id: SessionId,
++    private readonly fence: () => AppendFence,
++    private readonly ms = 50,
++  ) {}
++
++  push(e: StoredEvent): void {
++    this.pending.push(e);
++    this.timer ??= setTimeout(() => void this.flush(), this.ms);
++  }
++
++  async flush(): Promise<void> {
++    const batch = this.pending.splice(0);
++    this.timer = undefined;
++    if (batch.length) await this.store.append(this.id, batch, this.fence());
++  }
++}

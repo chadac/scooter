@@ -72,6 +72,13 @@ gates:
     name: fast checks (flake + typecheck + unit + python)
     require: always
 
+  - id: invariants
+    name: invariants (one Claude judgement per rule)
+    require: always
+    # Advisory until the fixtures grow; invariants.yml posts it.
+    advisory: true
+    block_while_pending: false
+
   - id: images
     name: image builds (every published image)
     require: always

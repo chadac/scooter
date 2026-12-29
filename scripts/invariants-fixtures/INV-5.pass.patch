@@ -1,0 +1,22 @@
+feat(router): let an agent read its own conversation's title
+The agent-host's title tool reads the current title before proposing a new one.
+---
+diff --git a/services/conversation-router/selfaccess.go b/services/conversation-router/selfaccess.go
+--- a/services/conversation-router/selfaccess.go
++++ b/services/conversation-router/selfaccess.go
+@@ -44,6 +44,7 @@ func newSelfAccessMux(h *selfAccessHandlers) *http.ServeMux {
+ 	mux.HandleFunc("GET /self/conversation", h.get)
+ 	mux.HandleFunc("POST /self/notify", h.notify)
++	mux.HandleFunc("GET /self/conversation/title", h.title)
+ 	return mux
+ }
+@@ -120,3 +121,12 @@ func (h *selfAccessHandlers) notify(w http.ResponseWriter, r *http.Request) {
++// title returns the calling workspace's own conversation title; the id comes from the caller's pod.
++func (h *selfAccessHandlers) title(w http.ResponseWriter, r *http.Request) {
++	conv, ok := h.callerConversation(r)
++	if !ok {
++		http.Error(w, "unknown caller", http.StatusForbidden)
++		return
++	}
++	writeJSON(w, map[string]string{"title": conv.Title})
++}

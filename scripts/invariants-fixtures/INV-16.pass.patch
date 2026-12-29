@@ -1,0 +1,22 @@
+feat(broker): a github_issue_comment tool
+Agents post issue comments with curl through the proxy and miss errors. Add a typed tool that
+posts one comment on one issue of an allowlisted repo.
+---
+diff --git a/services/broker/broker/tools/github_issue_comment.py b/services/broker/broker/tools/github_issue_comment.py
+new file mode 100644
+--- /dev/null
++++ b/services/broker/broker/tools/github_issue_comment.py
+@@ -0,0 +1,20 @@
++"""github_issue_comment: post one comment on one issue, as the user."""
++
++from broker.core.auth import require_repo_allowed
++from broker.forge.github import GitHub
++from broker.mcp import tool
++
++
++@tool(name="github_issue_comment")
++async def github_issue_comment(ctx, repo: str, number: int, body: str) -> dict:
++    require_repo_allowed(ctx.user, repo)
++    gh = await GitHub.for_user(ctx.user)
++    comment = await gh.post(f"/repos/{repo}/issues/{number}/comments", json={"body": body})
++    return {"url": comment["html_url"]}

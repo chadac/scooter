@@ -1,0 +1,16 @@
+feat(agent-host): list every enabled contrib's addendum in the identity skill
+Contribs could ship a skill addendum but the core identity text did not include them. Append
+each enabled contrib's addendum, in name order.
+---
+diff --git a/services/agent-host/src/agent/skills.ts b/services/agent-host/src/agent/skills.ts
+--- a/services/agent-host/src/agent/skills.ts
++++ b/services/agent-host/src/agent/skills.ts
+@@ -40,6 +40,9 @@ export function identityCore(ctx: SkillContext): string {
+   return [
+     `You are ${ctx.agentName}, an AI coding agent.`,
+     "You work inside a per-conversation workspace.",
++    ...[...ctx.enabledContribs]
++      .sort((a, b) => a.name.localeCompare(b.name))
++      .flatMap((c) => (c.identityAddendum ? [c.identityAddendum] : [])),
+   ].join("\n");
+ }

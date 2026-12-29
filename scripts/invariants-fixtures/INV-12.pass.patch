@@ -1,0 +1,30 @@
+feat(db): add conversations.archived_at
+Archiving a conversation records when it happened, for the archive view's sort.
+---
+diff --git a/lib/sql/agent_host/schema.sql b/lib/sql/agent_host/schema.sql
+--- a/lib/sql/agent_host/schema.sql
++++ b/lib/sql/agent_host/schema.sql
+@@ -31,6 +31,7 @@ CREATE TABLE conversations (
+   title           text,
++  archived_at     timestamptz,
+   host_pod        text,
+diff --git a/lib/sql/agent_host/migrations/20261228120000_archived_at.sql b/lib/sql/agent_host/migrations/20261228120000_archived_at.sql
+new file mode 100644
+--- /dev/null
++++ b/lib/sql/agent_host/migrations/20261228120000_archived_at.sql
+@@ -0,0 +1 @@
++ALTER TABLE "conversations" ADD COLUMN "archived_at" timestamptz NULL;
+diff --git a/lib/sql/agent_host/migrations/atlas.sum b/lib/sql/agent_host/migrations/atlas.sum
+--- a/lib/sql/agent_host/migrations/atlas.sum
++++ b/lib/sql/agent_host/migrations/atlas.sum
+@@ -1,2 +1,3 @@
+-h1:Qm3l8pN0a1wE7xYc2v9JkqzT4bVf6sRr0dHnLgUoMiA=
++h1:Zr8tK1cP5mN2oQ7sV4wXy0aB3dE6fG9hJ2kL5nO8pRs=
+ 20261201090000_init.sql h1:abc=
++20261228120000_archived_at.sql h1:def=
+diff --git a/modules/schema-gate.nix b/modules/schema-gate.nix
+--- a/modules/schema-gate.nix
++++ b/modules/schema-gate.nix
+@@ -9,1 +9,1 @@
+-  agentHostSchemaVersion = "20261201090000";
++  agentHostSchemaVersion = "20261228120000";

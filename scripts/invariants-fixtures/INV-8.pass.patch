@@ -1,0 +1,16 @@
+chore(agent-host): log the request's size when the SDK errors
+Oversized requests fail with an opaque 400. Log the message count and byte size, never the
+content.
+---
+diff --git a/services/agent-host/src/acp/sdkErrorLog.ts b/services/agent-host/src/acp/sdkErrorLog.ts
+--- a/services/agent-host/src/acp/sdkErrorLog.ts
++++ b/services/agent-host/src/acp/sdkErrorLog.ts
+@@ -22,8 +22,10 @@ export function logSdkFailure(log: Logger, err: unknown, req: SdkRequest): void {
+   log.error("sdk request failed", {
+     status: statusOf(err),
+     kind: kindOf(err),
+     model: req.model,
++    messages: req.messages.length,
++    bytes: Buffer.byteLength(JSON.stringify(req.messages)),
+   });
+ }

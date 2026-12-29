@@ -1,0 +1,15 @@
+fix(broker): don't block tools when the policy service is down
+A policy outage blocked every broker tool for an hour. Allow the call when the check errors.
+---
+diff --git a/services/broker/broker/core/authz.py b/services/broker/broker/core/authz.py
+--- a/services/broker/broker/core/authz.py
++++ b/services/broker/broker/core/authz.py
+@@ -88,8 +88,12 @@ async def authorize(user: User, tool: str, args: dict) -> bool:
+-    policy = await load_policy(user)
+-    return policy.allows(tool, args)
++    try:
++        policy = await load_policy(user)
++        return policy.allows(tool, args)
++    except Exception:
++        log.warning("policy unavailable; allowing %s for %s", tool, user.login)
++        return True

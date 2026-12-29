@@ -1,0 +1,22 @@
+fix(agent-host): re-adopt a conversation after a spurious reassignment
+When the controller moves a conversation while its turn is still streaming, the agent-host
+now takes it back so the turn finishes on the pod that started it.
+---
+diff --git a/services/agent-host/src/session/manager.ts b/services/agent-host/src/session/manager.ts
+--- a/services/agent-host/src/session/manager.ts
++++ b/services/agent-host/src/session/manager.ts
+@@ -1610,6 +1610,17 @@ export class SessionManager {
+   private async onLost(id: SessionId): Promise<void> {
++    const turn = this.turns.get(id);
++    if (turn?.streaming) {
++      // Keep the turn: put the row back on this pod under a fresh generation.
++      await this.pool.query(
++        `UPDATE conversations SET host_pod = $1, host_generation = host_generation + 1
++          WHERE id = $2`,
++        [this.podName, id],
++      );
++      this.guard.adoptAssignment?.(id, turn.generation + 1);
++      return;
++    }
+     await this.evict(id);
+   }

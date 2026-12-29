@@ -1,0 +1,85 @@
+name: invariants
+
+# Judges a PR against .github/docs/INVARIANTS.md, one Claude request per rule,
+# and posts the `invariants` section of the CI comment. Advisory for now.
+#
+# Safe with a secret: pull_request_target runs this file as it is on main, the
+# script comes from main, and the PR's commits are fetched only to be diffed and
+# read with `git show`, never checked out or run. The PR's title and body reach
+# the script as env, never as shell. ANTHROPIC_API_KEY and CHADAC_BOT_TOKEN live
+# in the `chadac-bot` environment, which only main may deploy to.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invariants-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  judge:
+    # Drafts are still changing; judge once ready.
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    environment: chadac-bot
+    timeout-minutes: 30
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: fetch the PR's commits as data
+        run: git fetch --no-tags origin "+refs/pull/$PR/head:refs/remotes/pr/head"
+      # Keyed by patch-id, so a pure rebase reuses verdicts.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/invariants-cache
+          key: invariants-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          restore-keys: invariants-${{ github.event.pull_request.number }}-
+      - name: judge
+        id: judge
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY is not set in the chadac-bot environment; not judging"
+            exit 0
+          fi
+          node scripts/invariants-check.mjs \
+            --body-out "$RUNNER_TEMP/invariants.md" \
+            --json-out "$RUNNER_TEMP/invariants-verdicts.json" \
+            --cache-dir "$RUNNER_TEMP/invariants-cache"
+      - name: post the invariants section
+        if: steps.judge.outputs.status != ''
+        env:
+          GH_TOKEN: ${{ secrets.CHADAC_BOT_TOKEN }}
+          STATUS: ${{ steps.judge.outputs.status }}
+          SUMMARY: ${{ steps.judge.outputs.summary }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          node scripts/ci-report.mjs post --section invariants \
+            --status "$STATUS" --summary "$SUMMARY" \
+            --body "$RUNNER_TEMP/invariants.md" --labels "$LABELS"
+      - uses: actions/upload-artifact@v4
+        if: steps.judge.outputs.status != ''
+        with:
+          name: ci-section-invariants
+          path: ${{ runner.temp }}/ci-sections/invariants.json
+      # Full verdicts, for growing the fixtures from real PRs.
+      - uses: actions/upload-artifact@v4
+        if: steps.judge.outputs.status != ''
+        with:
+          name: invariants-verdicts
+          path: ${{ runner.temp }}/invariants-verdicts.json
+          if-no-files-found: ignore

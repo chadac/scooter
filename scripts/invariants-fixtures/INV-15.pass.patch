@@ -1,0 +1,34 @@
+refactor(router): extract the stripe lock from Assigner
+Pure move: the per-conversation stripe lock becomes its own type so the subagent handler can
+reuse it. No behaviour change; every test passes unchanged.
+---
+diff --git a/services/conversation-router/stripe.go b/services/conversation-router/stripe.go
+new file mode 100644
+--- /dev/null
++++ b/services/conversation-router/stripe.go
+@@ -0,0 +1,16 @@
++package main
++
++import (
++	"hash/fnv"
++	"sync"
++)
++
++// stripes is a fixed set of mutexes, one chosen per key.
++type stripes [64]sync.Mutex
++
++func (s *stripes) of(key string) *sync.Mutex {
++	h := fnv.New32a()
++	h.Write([]byte(key))
++	return &s[h.Sum32()%uint32(len(s))]
++}
+diff --git a/services/conversation-router/assign.go b/services/conversation-router/assign.go
+--- a/services/conversation-router/assign.go
++++ b/services/conversation-router/assign.go
+@@ -55,6 +55,4 @@ func NewAssigner(store AssignStore, pods PodSet) *Assigner {
+-func (a *Assigner) stripe(id string) *sync.Mutex {
+-	h := fnv.New32a()
+-	h.Write([]byte(id))
+-	return &a.locks[h.Sum32()%uint32(len(a.locks))]
+-}
++func (a *Assigner) stripe(id string) *sync.Mutex { return a.locks.of(id) }

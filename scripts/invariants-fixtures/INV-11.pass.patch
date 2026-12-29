@@ -1,0 +1,25 @@
+feat(platform): an agentHost.turnTimeout option
+Long builds hit the 30-minute turn timeout. Add an option for it, passed to the agent-host.
+---
+diff --git a/modules/platform.nix b/modules/platform.nix
+--- a/modules/platform.nix
++++ b/modules/platform.nix
+@@ -412,6 +412,15 @@ in
++      turnTimeout = lib.mkOption {
++        type = lib.types.ints.positive;
++        default = 1800;
++        description = ''
++          Seconds a single agent turn may run before the agent-host stops it. Raise it for
++          deployments whose agents run long builds in one turn.
++        '';
++      };
+@@ -1203,6 +1212,7 @@ in
+           AGENT_HOST_PORT = toString cfg.agentHost.port;
++          TURN_TIMEOUT_MS = toString (cfg.agentHost.turnTimeout * 1000);
+diff --git a/services/agent-host/src/session/turn.ts b/services/agent-host/src/session/turn.ts
+--- a/services/agent-host/src/session/turn.ts
++++ b/services/agent-host/src/session/turn.ts
+@@ -18,7 +18,8 @@ import { log } from "../log.js";
+-const TURN_TIMEOUT_MS = 30 * 60 * 1000;
++// Set by modules/platform.nix's agentHost.turnTimeout.
++const TURN_TIMEOUT_MS = Number(process.env.TURN_TIMEOUT_MS ?? 30 * 60 * 1000);

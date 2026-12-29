@@ -1,0 +1,21 @@
+feat(jira): a sync CronJob for the jira contrib
+The jira contrib now refreshes its issue cache every 15 minutes while it is enabled.
+---
+diff --git a/contrib/jira/module.nix b/contrib/jira/module.nix
+--- a/contrib/jira/module.nix
++++ b/contrib/jira/module.nix
+@@ -61,6 +61,7 @@ in
+   config = lib.mkIf cfg.enable {
+     kubernetes.resources.deployments.jira-mcp = mcpDeployment;
++    kubernetes.resources.cronJobs.jira-sync = syncJob;
+   };
+ }
+diff --git a/contrib/jira/check.nix b/contrib/jira/check.nix
+--- a/contrib/jira/check.nix
++++ b/contrib/jira/check.nix
+@@ -8,4 +8,6 @@
+   enabled.deployments = [ "jira-mcp" ];
++  enabled.cronJobs = [ "jira-sync" ];
+   disabled.deployments = [ ];
++  disabled.cronJobs = [ ];
+ }

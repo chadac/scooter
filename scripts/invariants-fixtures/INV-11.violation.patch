@@ -1,0 +1,10 @@
+feat(agent-host): make the turn timeout configurable
+Long builds hit the 30-minute turn timeout. Read it from TURN_TIMEOUT_MS when set.
+---
+diff --git a/services/agent-host/src/session/turn.ts b/services/agent-host/src/session/turn.ts
+--- a/services/agent-host/src/session/turn.ts
++++ b/services/agent-host/src/session/turn.ts
+@@ -18,7 +18,8 @@ import { log } from "../log.js";
+-const TURN_TIMEOUT_MS = 30 * 60 * 1000;
++// Operators can raise this for long builds.
++const TURN_TIMEOUT_MS = Number(process.env.TURN_TIMEOUT_MS ?? 30 * 60 * 1000);

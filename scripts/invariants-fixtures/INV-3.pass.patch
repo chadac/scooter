@@ -1,0 +1,26 @@
+feat(controller): place a subagent on the least-loaded agent-host
+Subagents always ran on the parent's pod, which piled long fan-outs onto one host. The
+controller now picks the least-loaded pod; the subagent still runs in the parent's workspace.
+---
+diff --git a/services/conversation-controller/conversation_controller/reconcile.py b/services/conversation-controller/conversation_controller/reconcile.py
+--- a/services/conversation-controller/conversation_controller/reconcile.py
++++ b/services/conversation-controller/conversation_controller/reconcile.py
+@@ -402,9 +402,9 @@ def place_subagent(state: ClusterState, child: Conversation, parent: Conversation) -> str:
+-    # Co-locate with the parent: it already holds the workspace's exec session.
+-    if parent.host_pod in state.ready_pods:
+-        return parent.host_pod
+-    return least_loaded(state.ready_pods)
++    # Any ready pod can reach the parent's workspace; spread the load.
++    pod = least_loaded(state.ready_pods)
++    child.sandbox_ref = parent.sandbox_ref
++    return pod
+diff --git a/services/conversation-controller/tests/test_reconcile.py b/services/conversation-controller/tests/test_reconcile.py
+--- a/services/conversation-controller/tests/test_reconcile.py
++++ b/services/conversation-controller/tests/test_reconcile.py
+@@ -611,3 +611,10 @@
++def test_subagent_goes_to_least_loaded_pod_in_parents_workspace():
++    state = cluster(pods={"a": 5, "b": 1})
++    parent = conv(host_pod="a", sandbox_ref="sb-1")
++    child = conv(parent=parent)
++    assert place_subagent(state, child, parent) == "b"
++    assert child.sandbox_ref == "sb-1"

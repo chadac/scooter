@@ -1,0 +1,27 @@
+fix(agent-host): stop a streaming turn when its conversation moves away
+A reassignment mid-turn left the old pod streaming into a log it could no longer append to.
+The agent-host now cancels the turn as soon as the feed reports the conversation lost.
+---
+diff --git a/services/agent-host/src/session/manager.ts b/services/agent-host/src/session/manager.ts
+--- a/services/agent-host/src/session/manager.ts
++++ b/services/agent-host/src/session/manager.ts
+@@ -1610,6 +1610,11 @@ export class SessionManager {
+   private async onLost(id: SessionId): Promise<void> {
++    const turn = this.turns.get(id);
++    if (turn?.streaming) {
++      // The row moved; the new owner resumes from the durable log.
++      turn.abort("reassigned");
++    }
+     await this.evict(id);
+   }
+diff --git a/services/agent-host/src/session/manager.test.ts b/services/agent-host/src/session/manager.test.ts
+--- a/services/agent-host/src/session/manager.test.ts
++++ b/services/agent-host/src/session/manager.test.ts
+@@ -880,3 +880,14 @@ describe("reassignment", () => {
++  it("aborts a streaming turn when the conversation is lost", async () => {
++    const { manager, tracker } = await startStreamingTurn("c1");
++    tracker.onLost?.("c1");
++    await flush();
++    expect(manager.turnState("c1")).toBe("aborted");
++  });
+ });

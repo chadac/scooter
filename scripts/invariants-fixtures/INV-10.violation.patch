@@ -1,0 +1,14 @@
+feat(agent-host): mention Jira in the core identity skill
+Agents in Jira deployments forget they can file tickets. Tell them in the core identity text.
+---
+diff --git a/services/agent-host/src/agent/skills.ts b/services/agent-host/src/agent/skills.ts
+--- a/services/agent-host/src/agent/skills.ts
++++ b/services/agent-host/src/agent/skills.ts
+@@ -40,6 +40,8 @@ export function identityCore(ctx: SkillContext): string {
+   return [
+     `You are ${ctx.agentName}, an AI coding agent.`,
+     "You work inside a per-conversation workspace.",
++    // Jira deployments: remind the agent about the ticket tools.
++    "File follow-up work as a Jira ticket with jira_create_issue.",
+   ].join("\n");
+ }

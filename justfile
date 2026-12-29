@@ -544,6 +544,15 @@ check-user-grants:
 check-pr-split:
     @node scripts/ci-scope.mjs split
 
+# INV-*: judge this branch against INVARIANTS.md, one Claude request per rule.
+# Needs ANTHROPIC_API_KEY; CI runs it from .github/workflows/invariants.yml.
+check-invariants:
+    @node scripts/invariants-check.mjs
+
+# Judge the checker's fixtures, after changing a rule or the prompt.
+check-invariants-fixtures *args:
+    @node scripts/invariants-check.mjs fixtures {{args}}
+
 # --- Database schema (Atlas) ------------------------------------------------
 # The shared Postgres schema is declared in lib/sql/<db>/schema.sql, with Atlas
 # owning the migrations under lib/sql/<db>/migrations and each recipe spinning its

@@ -1,0 +1,25 @@
+feat(jira): post the turn summary to the linked Jira issue
+The jira contrib now comments on the linked issue when a turn finishes. The agent-host gains
+an onTurnEnd hook so the jira contrib can do this.
+---
+diff --git a/services/agent-host/src/session/hooks.ts b/services/agent-host/src/session/hooks.ts
+--- a/services/agent-host/src/session/hooks.ts
++++ b/services/agent-host/src/session/hooks.ts
+@@ -12,4 +12,7 @@ export interface SessionHooks {
+   onCreated?(conv: Conversation): Promise<void>;
++  /** Called when a turn ends, so the jira contrib can post the summary. */
++  onTurnEnd?(conv: Conversation, summary: string): Promise<void>;
+ }
+diff --git a/contrib/jira/agent-host/turnSummary.ts b/contrib/jira/agent-host/turnSummary.ts
+new file mode 100644
+--- /dev/null
++++ b/contrib/jira/agent-host/turnSummary.ts
+@@ -0,0 +1,8 @@
++import type { SessionHooks } from "../../../services/agent-host/src/session/hooks.js";
++
++export const jiraHooks: SessionHooks = {
++  async onTurnEnd(conv, summary) {
++    const issue = conv.links.find((l) => l.kind === "jira");
++    if (issue) await postComment(issue.key, summary);
++  },
++};

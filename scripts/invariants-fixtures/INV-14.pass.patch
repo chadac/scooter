@@ -1,0 +1,23 @@
+fix(broker): say why a tool was denied when the policy service is down
+A policy outage denied every tool with a bare "forbidden". Keep denying, but tell the agent
+the policy could not be loaded so it reports an outage rather than a permission problem.
+---
+diff --git a/services/broker/broker/core/authz.py b/services/broker/broker/core/authz.py
+--- a/services/broker/broker/core/authz.py
++++ b/services/broker/broker/core/authz.py
+@@ -88,8 +88,12 @@ async def authorize(user: User, tool: str, args: dict) -> bool:
+-    policy = await load_policy(user)
+-    return policy.allows(tool, args)
++    try:
++        policy = await load_policy(user)
++    except PolicyUnavailable as e:
++        raise Denied(f"{tool}: the permission policy could not be loaded ({e}); denied") from e
++    return policy.allows(tool, args)
+diff --git a/services/broker/tests/test_authz.py b/services/broker/tests/test_authz.py
+--- a/services/broker/tests/test_authz.py
++++ b/services/broker/tests/test_authz.py
+@@ -150,3 +150,8 @@
++async def test_policy_outage_denies_with_reason(monkeypatch):
++    monkeypatch.setattr(authz, "load_policy", raising(PolicyUnavailable("timeout")))
++    with pytest.raises(Denied, match="could not be loaded"):
++        await authz.authorize(user("alice"), "github_pr_summary", {})

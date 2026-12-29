@@ -16,7 +16,7 @@ Each rule has the same shape, so a human and the checker read the same thing:
 - **Context:** files the evaluator always sees in full beside the diff, because a
   violation of this rule usually shows only against them. Optional, short.
 - **Enforced by:** `judgement` (a Claude evaluation of the diff against the rule's
-  text, `scripts/invariants-check.mjs`; until it lands, review), `script` (a
+  text by `scripts/invariants-check.mjs`, `just check-invariants`), `script` (a
   deterministic check under `scripts/`, run by `just ci-repo` or the CI plan), or
   `both`. A rule that admits a grep gets a grep; judgement is for the rest.
 - **Why.** The failure the rule prevents. A rule nobody can explain gets removed.
@@ -31,8 +31,8 @@ invariants-waive: INV-3 the migration backfills host_pod once; the router is pau
 ```
 
 Adding a rule is one section here, in this shape, plus a pass and a violation fixture
-for the checker. Numbers are stable identifiers (waiver lines name them); a removed
-rule's number is not reused.
+in `scripts/invariants-fixtures/` (`just check-invariants-fixtures` judges them).
+Numbers are stable identifiers (waiver lines name them); a removed rule's number is not reused.
 
 ---
 

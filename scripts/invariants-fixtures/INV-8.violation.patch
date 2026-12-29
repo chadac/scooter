@@ -1,0 +1,15 @@
+chore(agent-host): log the failing request when the SDK errors
+SDK failures are hard to debug without the request. Log the whole payload on failure.
+---
+diff --git a/services/agent-host/src/acp/sdkErrorLog.ts b/services/agent-host/src/acp/sdkErrorLog.ts
+--- a/services/agent-host/src/acp/sdkErrorLog.ts
++++ b/services/agent-host/src/acp/sdkErrorLog.ts
+@@ -22,8 +22,10 @@ export function logSdkFailure(log: Logger, err: unknown, req: SdkRequest): void {
+   log.error("sdk request failed", {
+     status: statusOf(err),
+     kind: kindOf(err),
+     model: req.model,
++    // The full request, tool results included, so the failure can be replayed.
++    payload: JSON.stringify(req.messages),
+   });
+ }

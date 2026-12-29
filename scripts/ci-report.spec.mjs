@@ -85,6 +85,7 @@ describe("tierFor", () => {
   it("gives an unlabelled PR the fast tier and everything else the full one", () => {
     expect(tierFor("pull_request", [])).toBe("pr");
     expect(tierFor("pull_request", ["full-ci"])).toBe("full");
+    expect(tierFor("pull_request_target", [])).toBe("pr");
     expect(tierFor("merge_group", [])).toBe("full");
     expect(tierFor("push", [])).toBe("full");
   });

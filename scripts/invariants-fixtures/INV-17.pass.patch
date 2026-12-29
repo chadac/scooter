@@ -1,0 +1,36 @@
+feat(agent-host): an onTurnEnd session hook
+Session hooks could react to a conversation's creation but not to a turn ending, so the
+built-in notifier polled for idle conversations. Add onTurnEnd, called once per finished turn
+with its summary, and move the notifier onto it.
+---
+diff --git a/services/agent-host/src/session/hooks.ts b/services/agent-host/src/session/hooks.ts
+--- a/services/agent-host/src/session/hooks.ts
++++ b/services/agent-host/src/session/hooks.ts
+@@ -12,4 +12,7 @@ export interface SessionHooks {
+   onCreated?(conv: Conversation): Promise<void>;
++  /** Called once when a turn finishes, with the turn's summary. */
++  onTurnEnd?(conv: Conversation, summary: string): Promise<void>;
+ }
+diff --git a/services/agent-host/src/session/notifier.ts b/services/agent-host/src/session/notifier.ts
+--- a/services/agent-host/src/session/notifier.ts
++++ b/services/agent-host/src/session/notifier.ts
+@@ -30,12 +30,8 @@ export function notifierHooks(push: PushClient): SessionHooks {
+   return {
+-    async onCreated(conv) {
+-      pollIdle(conv, (summary) => push.send(conv.owner, summary));
+-    },
++    async onTurnEnd(conv, summary) {
++      await push.send(conv.owner, summary);
++    },
+   };
+ }
+diff --git a/services/agent-host/src/session/hooks.test.ts b/services/agent-host/src/session/hooks.test.ts
+--- a/services/agent-host/src/session/hooks.test.ts
++++ b/services/agent-host/src/session/hooks.test.ts
+@@ -44,3 +44,10 @@
++it("calls onTurnEnd once per finished turn", async () => {
++  const seen: string[] = [];
++  const s = await startSession({ hooks: [{ onTurnEnd: async (_c, sum) => void seen.push(sum) }] });
++  await s.runTurn("hi");
++  expect(seen).toHaveLength(1);
++});

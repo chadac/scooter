@@ -1,0 +1,19 @@
+feat(db): drop the unused conversations.legacy_title column
+Nothing writes legacy_title since the title rework, so remove it from the schema.
+---
+diff --git a/lib/sql/agent_host/schema.sql b/lib/sql/agent_host/schema.sql
+--- a/lib/sql/agent_host/schema.sql
++++ b/lib/sql/agent_host/schema.sql
+@@ -31,7 +31,6 @@ CREATE TABLE conversations (
+   title           text,
+-  legacy_title    text,
+   host_pod        text,
+diff --git a/services/agent-host/src/db/conversations.ts b/services/agent-host/src/db/conversations.ts
+--- a/services/agent-host/src/db/conversations.ts
++++ b/services/agent-host/src/db/conversations.ts
+@@ -77,7 +77,7 @@ export async function loadConversation(pool: Pool, id: string): Promise<ConversationRow> {
+   const { rows } = await pool.query(
+-    `SELECT id, title, legacy_title, host_pod, host_generation FROM conversations WHERE id = $1`,
++    `SELECT id, title, COALESCE(title, legacy_title) AS display_title, host_pod, host_generation FROM conversations WHERE id = $1`,
+     [id],
+   );

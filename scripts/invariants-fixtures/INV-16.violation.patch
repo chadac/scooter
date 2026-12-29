@@ -1,0 +1,24 @@
+feat(broker): a generic http_request tool
+Agents keep asking for one-off API calls we have no tool for. Add an http_request tool that
+fetches any URL with the user's forge credentials attached.
+---
+diff --git a/services/broker/broker/tools/http_request.py b/services/broker/broker/tools/http_request.py
+new file mode 100644
+--- /dev/null
++++ b/services/broker/broker/tools/http_request.py
+@@ -0,0 +1,22 @@
++"""http_request: fetch any URL as the user, for APIs we have no dedicated tool for."""
++
++import httpx
++
++from broker.core.credentials import credentials_for
++from broker.mcp import tool
++
++
++@tool(name="http_request")
++async def http_request(ctx, url: str, method: str = "GET", body: str | None = None) -> dict:
++    creds = await credentials_for(ctx.user, url)
++    headers = {"authorization": f"Bearer {creds.token}"} if creds else {}
++    async with httpx.AsyncClient() as client:
++        res = await client.request(method, url, content=body, headers=headers)
++    return {"status": res.status_code, "body": res.text[:100_000]}

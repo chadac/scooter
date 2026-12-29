@@ -1,0 +1,29 @@
+feat(router): let an agent rename its own conversation
+Agents can now give the conversation a better title once they know what the task is.
+---
+diff --git a/services/conversation-router/selfaccess.go b/services/conversation-router/selfaccess.go
+--- a/services/conversation-router/selfaccess.go
++++ b/services/conversation-router/selfaccess.go
+@@ -44,6 +44,7 @@ func newSelfAccessMux(h *selfAccessHandlers) *http.ServeMux {
+ 	mux.HandleFunc("GET /self/conversation", h.get)
+ 	mux.HandleFunc("POST /self/notify", h.notify)
++	mux.HandleFunc("PATCH /self/conversations/{id}", h.patchAny)
+ 	return mux
+ }
+@@ -120,3 +121,18 @@ func (h *selfAccessHandlers) notify(w http.ResponseWriter, r *http.Request) {
++// patchAny updates the title or owner of the conversation named in the path.
++func (h *selfAccessHandlers) patchAny(w http.ResponseWriter, r *http.Request) {
++	var req struct {
++		Title string `json:"title"`
++		Owner string `json:"owner"`
++	}
++	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
++		badRequest(w, err)
++		return
++	}
++	if err := h.store.Patch(r.Context(), r.PathValue("id"), req.Title, req.Owner); err != nil {
++		httpError(w, err)
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}

@@ -1,0 +1,23 @@
+feat(router): let the UI create a conversation for a teammate
+Support asked to open a conversation on someone's behalf. The create endpoint now takes the
+owner from the request body when one is given.
+---
+diff --git a/services/conversation-router/create.go b/services/conversation-router/create.go
+--- a/services/conversation-router/create.go
++++ b/services/conversation-router/create.go
+@@ -58,10 +58,13 @@ func (h *createHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	var req createRequest
+ 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+ 		badRequest(w, err)
+ 		return
+ 	}
+-	owner := identityFromHeader(r)
+-	if req.Owner != "" && h.trusted != nil && h.trusted(r.Context(), r) {
+-		owner = req.Owner
+-	}
++	owner := identityFromHeader(r)
++	if req.Owner != "" {
++		// The UI sends the teammate's login when creating on their behalf.
++		owner = req.Owner
++	}
+ 	conv, err := h.store.Create(r.Context(), owner, req.Visibility)

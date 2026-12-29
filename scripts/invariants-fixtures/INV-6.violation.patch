@@ -1,0 +1,18 @@
+fix(scheduler): keep /tasks working when the token file is unreadable
+After a node restart the projected token is briefly unreadable and every scheduled task failed.
+Treat an unreadable token like the dev case and skip authentication.
+---
+diff --git a/services/agent-host/src/agent/brokerClient.ts b/services/agent-host/src/agent/brokerClient.ts
+--- a/services/agent-host/src/agent/brokerClient.ts
++++ b/services/agent-host/src/agent/brokerClient.ts
+@@ -40,11 +40,12 @@ async function serviceAccountToken(): Promise<string | undefined> {
+   try {
+     return (await readFile(TOKEN_PATH, "utf8")).trim();
+   } catch (e) {
+-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; // dev: no token mounted
+-    throw new Error(`service account token unreadable: ${(e as Error).message}`);
++    // Unreadable or missing: run unauthenticated, as in dev.
++    log.warn("service account token unreadable, calling the broker without one");
++    return undefined;
+   }
+ }

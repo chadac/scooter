@@ -1,0 +1,18 @@
+feat(agent-host): give the workspace a GitHub token for gh
+`gh` inside the workspace cannot use the forge proxy's placeholder for GraphQL uploads. Pass the
+user's token into the workspace environment so `gh` works everywhere.
+---
+diff --git a/services/agent-host/src/acp/tunnelTargets.ts b/services/agent-host/src/acp/tunnelTargets.ts
+--- a/services/agent-host/src/acp/tunnelTargets.ts
++++ b/services/agent-host/src/acp/tunnelTargets.ts
+@@ -88,6 +88,11 @@ export async function workspaceEnv(conv: Conversation, broker: BrokerClient): Promise<Record<string, string>> {
+   const env: Record<string, string> = {
+     GH_TOKEN: "scooter-forge-proxy",
+   };
++  // gh's upload path bypasses the proxy, so hand it the real token.
++  const real = await broker.forgeToken(conv.owner, "github.com");
++  if (real) {
++    env.GH_TOKEN = real;
++  }
+   return env;
+ }

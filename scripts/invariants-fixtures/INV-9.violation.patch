@@ -1,0 +1,15 @@
+feat(platform): always schedule the jira sync CronJob
+The jira sync job is cheap, so ship it unconditionally and let it exit early when no Jira
+site is configured.
+---
+diff --git a/contrib/jira/module.nix b/contrib/jira/module.nix
+--- a/contrib/jira/module.nix
++++ b/contrib/jira/module.nix
+@@ -61,9 +61,9 @@ in
+-  config = lib.mkIf cfg.enable {
+-    kubernetes.resources.cronJobs.jira-sync = syncJob;
+-  };
++  # Unconditional: the job exits when no site is configured.
++  config.kubernetes.resources.cronJobs.jira-sync = syncJob;
++  config.scooter.agentHost.extraEnv.JIRA_SYNC = "1";
+ }

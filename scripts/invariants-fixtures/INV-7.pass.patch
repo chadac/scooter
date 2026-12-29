@@ -1,0 +1,21 @@
+feat(broker): proxy gh's upload host through the forge proxy
+`gh` uploads release assets to uploads.github.com, which the forge proxy did not intercept, so
+the placeholder token reached GitHub and failed. Add the host to the allowlist.
+---
+diff --git a/lib/py/scooter-broker-lib/scooter_broker_lib/forge/hosts.py b/lib/py/scooter-broker-lib/scooter_broker_lib/forge/hosts.py
+--- a/lib/py/scooter-broker-lib/scooter_broker_lib/forge/hosts.py
++++ b/lib/py/scooter-broker-lib/scooter_broker_lib/forge/hosts.py
+@@ -12,6 +12,7 @@ GITHUB_HOSTS = frozenset(
+     {
+         "api.github.com",
+         "github.com",
++        "uploads.github.com",
+         "codeload.github.com",
+     }
+ )
+diff --git a/lib/py/scooter-broker-lib/tests/test_forge_hosts.py b/lib/py/scooter-broker-lib/tests/test_forge_hosts.py
+--- a/lib/py/scooter-broker-lib/tests/test_forge_hosts.py
++++ b/lib/py/scooter-broker-lib/tests/test_forge_hosts.py
+@@ -20,3 +20,6 @@
++def test_uploads_host_gets_the_github_token():
++    assert forge_for_host("uploads.github.com") == "github"

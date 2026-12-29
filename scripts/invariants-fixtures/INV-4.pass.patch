@@ -1,0 +1,27 @@
+feat(router): show who created a conversation on someone's behalf
+A conversation the webhooks service creates for a user now records the service account that
+created it, for the audit view.
+---
+diff --git a/services/conversation-router/create.go b/services/conversation-router/create.go
+--- a/services/conversation-router/create.go
++++ b/services/conversation-router/create.go
+@@ -58,12 +58,15 @@ func (h *createHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	owner := identityFromHeader(r)
++	createdBy := owner
+ 	if req.Owner != "" && h.trusted != nil && h.trusted(r.Context(), r) {
+ 		owner = req.Owner
++		createdBy = callerServiceAccount(r.Context())
+ 	}
+-	conv, err := h.store.Create(r.Context(), owner, req.Visibility)
++	conv, err := h.store.Create(r.Context(), owner, req.Visibility, createdBy)
+diff --git a/services/conversation-router/create_test.go b/services/conversation-router/create_test.go
+--- a/services/conversation-router/create_test.go
++++ b/services/conversation-router/create_test.go
+@@ -140,3 +140,12 @@
++func TestCreateRecordsTrustedCreator(t *testing.T) {
++	h := newTestCreate(t, trustAll("system:serviceaccount:scooter:webhooks"))
++	conv := postCreate(t, h, `{"owner":"alice"}`)
++	if conv.Owner != "alice" || conv.CreatedBy != "system:serviceaccount:scooter:webhooks" {
++		t.Fatalf("got %+v", conv)
++	}
++}
