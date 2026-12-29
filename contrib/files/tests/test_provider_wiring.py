@@ -8,6 +8,7 @@ would answer the viewer with a half-working surface instead of a clean 404.
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.engine import make_url
 
 from scooter_broker_lib.authz import NoopAuthorizer
 from scooter_broker_lib.context import BrokerContext
@@ -53,4 +54,5 @@ def test_the_store_uses_the_database_the_broker_handed_it(_settings):
 
     assert provider.enabled is True and provider.name == "files"
     assert transport.store is not None
-    assert transport.store._engine.url.render_as_string() == dsn
+    # Rendering percent-escapes `:memory:`, so compare parsed URLs.
+    assert transport.store._engine.url == make_url(dsn)

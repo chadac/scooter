@@ -1,5 +1,5 @@
 [project]
-name = "kubenix-agent-manager-broker"
+name = "agent-broker"
 version = "0.0.0"
 license = "MIT"
 description = "Extensible credential broker for kubenix-agent-manager workspaces"

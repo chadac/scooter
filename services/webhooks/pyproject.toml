@@ -1,5 +1,5 @@
 [project]
-name = "kubenix-agent-manager-webhooks"
+name = "agent-webhooks"
 version = "0.0.0"
 license = "MIT"
 description = "Spawn agent conversations from GitHub/GitLab/Jira/Slack threads"

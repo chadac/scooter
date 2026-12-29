@@ -2,19 +2,19 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796840808,
-      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
+      "lastModified": 1798133650,
+      "narHash": "sha256-2rvXFYkA23euPm2t5DRYd3QPDFRqZ29gRciOCJCUpuU=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev": "cdaea047fcab9e534ffff5011e32872ec500665d",
       "type": "github"
     },
     "uv-nix": {
-      "lastModified": 1796997956,
-      "narHash": "sha256-m8RJnzVyOJDW7jkro3KP+4w/qJjBgxeJRTU1mhw5uxY=",
+      "lastModified": 1797554860,
+      "narHash": "sha256-oRCTg51RDpVJwfcObW+m63DJQneVx83Ffh8geHVYLio=",
       "owner": "chadac",
       "repo": "uv-nix",
-      "rev": "8f27443c0dcd16dc65f8cf67a29f749ac5373eea",
+      "rev": "2bb523cb151e7df02e89ecc898b6f8f44bd7d940",
       "type": "github"
     }
   },
@@ -22,18 +22,18 @@
     "aarch64-darwin": {
       "scooter-node": {
         "attr": "scooter-node",
-        "drv": "/nix/store/yb6r8x713fkab3a7can0bn4i6xzqw2ph-nodejs-24.22.3.drv",
+        "drv": "/nix/store/q29kyj7s8dywckzr9ffgj97s1nnwv7ka-nodejs-26.15.1.drv",
         "output": "out",
         "bins": [
           "node",
           "npm",
           "npx"
         ],
-        "name": "nodejs-24.22.3"
+        "name": "nodejs-26.15.1"
       },
       "tree": {
         "attr": "tree",
-        "drv": "/nix/store/f809rwil4dd9ms4xqms6qbsva0nz1cnm-tree-2.3.2.drv",
+        "drv": "/nix/store/q6bidhn4pgsan50pgl97b5sd0h725xxw-tree-2.3.2.drv",
         "output": "out",
         "bins": [
           "tree"
@@ -42,7 +42,7 @@
       },
       "ttyd": {
         "attr": "ttyd",
-        "drv": "/nix/store/rrh28dpsya7iaxz794a3z7cs1f7p77lq-ttyd-1.7.7.drv",
+        "drv": "/nix/store/3h88pk0178jlci86kmq37z0ymys4s4ll-ttyd-1.7.7.drv",
         "output": "out",
         "bins": [
           "ttyd"
@@ -51,39 +51,39 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/k3385cd0bbd9n01n9v7harmjdccv9sms-uv-nix-bin-0.13.14-nix.1.drv",
+        "drv": "/nix/store/5vh1xf3x05ibkzb8mpsybv1samnk19my-uv-nix-bin-0.13.17-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.14-nix.1"
+        "name": "uv-nix-bin-0.13.17-nix.1"
       }
     },
     "aarch64-linux": {
       "kubectl": {
         "attr": "kubectl",
-        "drv": "/nix/store/8v10ikgmf450mwy5n7kbsji48y1v197h-kubectl-1.37.3.drv",
+        "drv": "/nix/store/bcwakafg8ljns468fg8g8wl7w7xn280c-kubectl-1.37.4.drv",
         "output": "out",
         "bins": [
           "kubectl"
         ],
-        "name": "kubectl-1.37.3"
+        "name": "kubectl-1.37.4"
       },
       "scooter-node": {
         "attr": "scooter-node",
-        "drv": "/nix/store/z5bq2i4n0lqr9kmqrrpisgzi4p08z4gi-nodejs-24.22.3.drv",
+        "drv": "/nix/store/k9daxr56x5h5wxchadxxl10xlivczy92-nodejs-26.15.1.drv",
         "output": "out",
         "bins": [
           "node",
           "npm",
           "npx"
         ],
-        "name": "nodejs-24.22.3"
+        "name": "nodejs-26.15.1"
       },
       "tree": {
         "attr": "tree",
-        "drv": "/nix/store/hg217nh8c40cqmafs0mw2lb811gk4558-tree-2.3.2.drv",
+        "drv": "/nix/store/iw8p6hqq5j4d3pd9jymk1cywn7vqlyff-tree-2.3.2.drv",
         "output": "out",
         "bins": [
           "tree"
@@ -92,7 +92,7 @@
       },
       "ttyd": {
         "attr": "ttyd",
-        "drv": "/nix/store/xy6pa8gx8qdsd9ba4vb0jlal1ciliyjc-ttyd-1.7.7.drv",
+        "drv": "/nix/store/mb37g949sasn9xdp07z6q36zf49khf9p-ttyd-1.7.7.drv",
         "output": "out",
         "bins": [
           "ttyd"
@@ -101,39 +101,39 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/mc47b7hky76pgi7r30y34xnwikkzhsmj-uv-nix-bin-0.13.14-nix.1.drv",
+        "drv": "/nix/store/hk90acmvcn8qwb6ykahmccamyd9fkv0d-uv-nix-bin-0.13.17-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.14-nix.1"
+        "name": "uv-nix-bin-0.13.17-nix.1"
       }
     },
     "x86_64-linux": {
       "kubectl": {
         "attr": "kubectl",
-        "drv": "/nix/store/xb947dqbzk8hmlngswngi1ffibiald7j-kubectl-1.37.3.drv",
+        "drv": "/nix/store/k7pbj70132dpb2kpnbxsv85nfn2lvcgv-kubectl-1.37.4.drv",
         "output": "out",
         "bins": [
           "kubectl"
         ],
-        "name": "kubectl-1.37.3"
+        "name": "kubectl-1.37.4"
       },
       "scooter-node": {
         "attr": "scooter-node",
-        "drv": "/nix/store/0v5x3r2a8a2pr4g125v6wli5mkn03pri-nodejs-24.22.3.drv",
+        "drv": "/nix/store/d35mw315igin66fa660blf04mm8rjf6j-nodejs-26.15.1.drv",
         "output": "out",
         "bins": [
           "node",
           "npm",
           "npx"
         ],
-        "name": "nodejs-24.22.3"
+        "name": "nodejs-26.15.1"
       },
       "tree": {
         "attr": "tree",
-        "drv": "/nix/store/rm2hhq6p2wwivx1wbiky2bs62z57gqnn-tree-2.3.2.drv",
+        "drv": "/nix/store/dww415y715dg44drgmjf79h3253dsqj3-tree-2.3.2.drv",
         "output": "out",
         "bins": [
           "tree"
@@ -142,7 +142,7 @@
       },
       "ttyd": {
         "attr": "ttyd",
-        "drv": "/nix/store/m9yxnr4brihw1s85mivl74kh72bkj8d7-ttyd-1.7.7.drv",
+        "drv": "/nix/store/zv2g5fvb4f6gqz3qy5g24psccxsrg3rr-ttyd-1.7.7.drv",
         "output": "out",
         "bins": [
           "ttyd"
@@ -151,13 +151,13 @@
       },
       "uv": {
         "attr": "uv",
-        "drv": "/nix/store/7zslbvn1bi1hc226mg94gyda0mnzxh34-uv-nix-bin-0.13.14-nix.1.drv",
+        "drv": "/nix/store/y2j3r20nxz142bpfkdgml1q2jcn8pr0m-uv-nix-bin-0.13.17-nix.1.drv",
         "output": "out",
         "bins": [
           "uv",
           "uvx"
         ],
-        "name": "uv-nix-bin-0.13.14-nix.1"
+        "name": "uv-nix-bin-0.13.17-nix.1"
       }
     }
   }

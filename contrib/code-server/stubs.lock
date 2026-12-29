@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796840808,
-      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
+      "lastModified": 1798133650,
+      "narHash": "sha256-2rvXFYkA23euPm2t5DRYd3QPDFRqZ29gRciOCJCUpuU=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev": "cdaea047fcab9e534ffff5011e32872ec500665d",
       "type": "github"
     }
   },
@@ -14,7 +14,7 @@
     "aarch64-darwin": {
       "code-server": {
         "attr": "code-server",
-        "drv": "/nix/store/askj3g3vivsagpj2f3gcqir3q7vra53j-code-server-4.141.0.drv",
+        "drv": "/nix/store/3dj14ns4qvgzjxjymivqrpkjf95x99y6-code-server-4.141.0.drv",
         "output": "out",
         "bins": [
           "code-server"
@@ -23,7 +23,7 @@
       },
       "scooter-vscode-ahp": {
         "attr": "scooter-vscode-ahp",
-        "drv": "/nix/store/mwzn2x6gfqwp4ia6px061yx5nx0f5dwk-scooter-vscode-ahp-0.0.0.drv",
+        "drv": "/nix/store/w44qp1kdjig2r8zlsjjxky57ns2rsq2m-scooter-vscode-ahp-0.0.0.drv",
         "output": "out",
         "bins": [
           "scooter-vscode-ahp"
@@ -34,7 +34,7 @@
     "aarch64-linux": {
       "code-server": {
         "attr": "code-server",
-        "drv": "/nix/store/nz5hm9vhksp81yqw1hznkq6qiwxh3afz-code-server-4.141.0.drv",
+        "drv": "/nix/store/5qf639g7lva0scdsyjz2hy33dyps6qq2-code-server-4.141.0.drv",
         "output": "out",
         "bins": [
           "code-server"
@@ -43,7 +43,7 @@
       },
       "scooter-vscode-ahp": {
         "attr": "scooter-vscode-ahp",
-        "drv": "/nix/store/0pq3zqg0a9ifr812icqc1b60d9js2qnh-scooter-vscode-ahp-0.0.0.drv",
+        "drv": "/nix/store/135xbqb5vpfp7cph69iyxkwc4zz3qsfa-scooter-vscode-ahp-0.0.0.drv",
         "output": "out",
         "bins": [
           "scooter-vscode-ahp"
@@ -54,7 +54,7 @@
     "x86_64-linux": {
       "code-server": {
         "attr": "code-server",
-        "drv": "/nix/store/a8czqrdifgdhzf3a78f2rh5x1x20lir4-code-server-4.141.0.drv",
+        "drv": "/nix/store/q2jdmpb9i72f3sbw2avaajkqibqgy79i-code-server-4.141.0.drv",
         "output": "out",
         "bins": [
           "code-server"
@@ -63,7 +63,7 @@
       },
       "scooter-vscode-ahp": {
         "attr": "scooter-vscode-ahp",
-        "drv": "/nix/store/aldkdl3nfzc5aqqkzl71a6jrxd4d6n83-scooter-vscode-ahp-0.0.0.drv",
+        "drv": "/nix/store/gsxlv0dngy01rlc1ffkvqp9rli08nla2-scooter-vscode-ahp-0.0.0.drv",
         "output": "out",
         "bins": [
           "scooter-vscode-ahp"

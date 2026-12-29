@@ -15,7 +15,13 @@ let
 
   # fastmcp 3.4.x is marked broken against mcp>=2; pin mcp_1 until fastmcp supports it (PR #906).
   mcpOverlay = _: prev: {
-    pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [ (pf: _: { mcp = pf.mcp_1; }) ];
+    pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [ (pf: pp: {
+      mcp = pf.mcp_1;
+      # mcp_1 sends an `issuer` field this test does not expect.
+      fastmcp = pp.fastmcp.overridePythonAttrs (o: {
+        disabledTests = (o.disabledTests or [ ]) ++ [ "test_storage_data_structure" ];
+      });
+    }) ];
   };
 
   # lib.cleanPackageSource, for every package's src.

@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796840808,
-      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
+      "lastModified": 1798133650,
+      "narHash": "sha256-2rvXFYkA23euPm2t5DRYd3QPDFRqZ29gRciOCJCUpuU=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev": "cdaea047fcab9e534ffff5011e32872ec500665d",
       "type": "github"
     }
   },
@@ -15,7 +15,7 @@
     "aarch64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/9qxsfzahb511f5a70msi923l9y85zyhp-crun-1.31.drv",
+        "drv": "/nix/store/r6cbq9w7y2qyk8yyzjaf3n5qfwb3r9jq-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
@@ -24,17 +24,17 @@
       },
       "docker": {
         "attr": "docker",
-        "drv": "/nix/store/6966b82ibvn80r3w336wnbhs2q21a2f8-docker-29.10.1.drv",
+        "drv": "/nix/store/ms83nwf5claglgkdivamfg4dwwwrp3xx-docker-29.10.2.drv",
         "output": "out",
         "bins": [
           "docker",
           "dockerd"
         ],
-        "name": "docker-29.10.1"
+        "name": "docker-29.10.2"
       },
       "k3d": {
         "attr": "k3d",
-        "drv": "/nix/store/ir32fjfjji4vrplzv8a0d5x5wpr8k856-k3d-5.9.0.drv",
+        "drv": "/nix/store/7i692ygzh8rpwra4pp2yxaglfl3h75d6-k3d-5.9.0.drv",
         "output": "out",
         "bins": [
           "k3d"
@@ -45,7 +45,7 @@
     "x86_64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/dn45550xjg8rfz32fq6q3bppcfdwv4rf-crun-1.31.drv",
+        "drv": "/nix/store/gdv2mmh5vx520698mn0hyf6if997vf1q-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
@@ -54,17 +54,17 @@
       },
       "docker": {
         "attr": "docker",
-        "drv": "/nix/store/zjbi70iksqbd9jgzpbzw91r7whrbzk0r-docker-29.10.1.drv",
+        "drv": "/nix/store/4bk0a776qkgjf02y8iac3znbg0ff2c0f-docker-29.10.2.drv",
         "output": "out",
         "bins": [
           "docker",
           "dockerd"
         ],
-        "name": "docker-29.10.1"
+        "name": "docker-29.10.2"
       },
       "k3d": {
         "attr": "k3d",
-        "drv": "/nix/store/k2738gk97bslnjvvcw9ghiwq9v018nr6-k3d-5.9.0.drv",
+        "drv": "/nix/store/g2wh62as40cycqp8axhb57apb6xc2396-k3d-5.9.0.drv",
         "output": "out",
         "bins": [
           "k3d"
