@@ -1616,6 +1616,15 @@ let
     in if v == [ ] then null else builtins.fromJSON (builtins.head v).value;
   acpVolumesOf = e: let v = (agentHostPodOf e).volumes or [ ]; in if builtins.isList v then v else builtins.attrValues v;
   echoAgent = (acpAgentsOf acpEval).echo or { };
+  # hermes: `hermes acp` and its Secret-backed home files render.
+  hermesEval = sysEval {
+    contribs.hermes.enable = nixpkgsLib.mkForce true;
+    contribs.hermes.environmentFile = { secret = "hermes-env"; key = "env"; };
+    scooter.agent.availableModels.hermes."openrouter:anthropic/claude-sonnet-4.5" = { };
+  };
+  hermesAgent = (acpAgentsOf hermesEval).hermes or { };
+  hermesConfig = builtins.fromJSON (hermesAgent.home.files."config.yaml".content or "{}");
+  hermesSharedConfig = builtins.fromJSON (hermesAgent.home.sharedFiles."config.yaml".content or "{}");
   # k8s: cluster env, kubeconfig secretKeyRefs and broker role bindings render.
   k8sEval = sysEval {
     contribs.k8s.enable = nixpkgsLib.mkForce true;
@@ -2144,6 +2153,16 @@ let
     ++ (if (echoAgent.home.files.".env".path or null) == "/var/run/secrets/acp-agents/echo/files-.env"
           && builtins.any (v: v.name == "acp-echo-files" && builtins.any (s: (s.secret.name or null) == "echo-env") (v.projected.sources or [ ])) (acpVolumesOf acpEval) then [ ]
         else [ "an acpAgent home file from a Secret is not mounted into agent-host" ])
+    ++ (if (hermesAgent.command or null) == "hermes" && (hermesAgent.args or [ ]) == [ "acp" ] && (hermesAgent.home.env or null) == "HERMES_HOME" then [ ]
+        else [ "enabling hermes did not declare `hermes acp` with a HERMES_HOME in ACP_AGENTS_JSON" ])
+    # Local tools stay off whatever the settings say.
+    ++ (if builtins.all (t: builtins.elem t (hermesConfig.agent.disabled_toolsets or [ ])) [ "terminal" "file" "code_execution" "browser" ] then [ ]
+        else [ "hermes config.yaml does not disable its terminal, file, code and browser tools" ])
+    ++ (if builtins.elem "memory" (hermesSharedConfig.agent.disabled_toolsets or [ ]) && !(builtins.elem "memory" (hermesConfig.agent.disabled_toolsets or [ ])) then [ ]
+        else [ "hermes memory is not on in private conversations and off in shared ones" ])
+    ++ (if (hermesAgent.home.files.".env".path or null) == "/var/run/secrets/acp-agents/hermes/files-.env"
+          && builtins.any (v: v.name == "acp-hermes-files" && builtins.any (s: (s.secret.name or null) == "hermes-env") (v.projected.sources or [ ])) (acpVolumesOf hermesEval) then [ ]
+        else [ "hermes environmentFile is not mounted from its Secret as the home .env" ])
     # Its private reads ship as a rule a deployment can tighten.
     ++ (if (builtins.fromJSON (handoffEval.config.kubernetes.resources.configMaps.scooter-permissions-handoff.data."handoff.json" or "{}")).rules.read-private or null
            == { effect = "allow"; requires = [ "untainted" ]; } then [ ]
