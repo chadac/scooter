@@ -25,9 +25,9 @@ from .config import settings
 from scooter_webhooks_lib.agent_host_client import (
     SendOutcome, conversation_url, create_conversation, deliver_message, push_link, send_message,
 )
-from scooter_contrib_jira.issue_keys import extract_issue_keys
 from scooter_webhooks_lib import policy
 from scooter_webhooks_lib.identity import resolve_owner
+from scooter_webhooks_lib.issue_trackers import IssueRef, issue_refs
 from scooter_webhooks_lib.reply_workflow import reply_workflow
 from scooter_webhooks_lib.events import Event, publish_event
 from scooter_webhooks_lib.sender import Sender
@@ -56,25 +56,26 @@ def _resource_id(repo: str, resource_type: str, iid: int) -> str:
     return f"{repo}{sep}{iid}"
 
 
-async def _infer_conversation_from_jira(
-    jira_keys: list[str], gitlab_resource_type: str, gitlab_resource_id: str,
+async def _infer_conversation_from_tickets(
+    tickets: list[IssueRef], gitlab_resource_type: str, gitlab_resource_id: str,
 ) -> str | None:
-    for key in jira_keys:
+    for t in tickets:
         conv_id = (
-            await db.lookup_conversation("jira", "issue", key)
-            or await db.get_conversation_for_resource("jira", "issue", key)
+            await db.lookup_conversation(t.source, t.resource_type, t.key)
+            or await db.get_conversation_for_resource(t.source, t.resource_type, t.key)
         )
         if conv_id:
             await db.link_resource(conv_id, "gitlab", gitlab_resource_type, gitlab_resource_id)
             logger.info(
-                "auto-linked gitlab resource to conversation via jira",
+                "auto-linked gitlab resource to conversation via a ticket",
                 extra={
                     **_C,
                     "conversation_id": conv_id,
                     "source": "gitlab",
                     "resource_type": gitlab_resource_type,
                     "resource_id": gitlab_resource_id,
-                    "jira_key": key,
+                    "ticket_source": t.source,
+                    "ticket_key": t.key,
                 },
             )
             return conv_id
@@ -241,14 +242,14 @@ async def _handle_note(payload: dict):
 
     if not existing and noteable_type == "MergeRequest":
         mr_desc = mr.get("description", "")
-        jira_keys = extract_issue_keys(mr_title, source_branch, mr_desc)
-        if jira_keys:
-            existing = await _infer_conversation_from_jira(jira_keys, res_type, res_id)
+        tickets = issue_refs(mr_title, source_branch, mr_desc)
+        if tickets:
+            existing = await _infer_conversation_from_tickets(tickets, res_type, res_id)
     elif not existing and noteable_type == "Issue":
         issue_desc = issue.get("description", "")
-        jira_keys = extract_issue_keys(issue_title, issue_desc)
-        if jira_keys:
-            existing = await _infer_conversation_from_jira(jira_keys, res_type, res_id)
+        tickets = issue_refs(issue_title, issue_desc)
+        if tickets:
+            existing = await _infer_conversation_from_tickets(tickets, res_type, res_id)
 
     if not has_mention and not existing:
         logger.info(
@@ -351,9 +352,9 @@ async def _handle_issue(payload: dict):
     project_id = payload.get("project", {}).get("id")
     res_id = _resource_id(repo, "issue", issue_iid)
 
-    jira_keys = extract_issue_keys(issue_title, issue_desc)
-    if jira_keys:
-        await _infer_conversation_from_jira(jira_keys, "issue", res_id)
+    tickets = issue_refs(issue_title, issue_desc)
+    if tickets:
+        await _infer_conversation_from_tickets(tickets, "issue", res_id)
 
     await db.store_conversation("gitlab", "issue", res_id, PENDING_CONVERSATION_ID)
 
@@ -391,9 +392,9 @@ async def _handle_merge_request(payload: dict):
     project_id = payload.get("project", {}).get("id")
     res_id = _resource_id(repo, "merge_request", mr_iid)
 
-    jira_keys = extract_issue_keys(mr_title, source_branch, mr_desc)
-    if jira_keys:
-        await _infer_conversation_from_jira(jira_keys, "merge_request", res_id)
+    tickets = issue_refs(mr_title, source_branch, mr_desc)
+    if tickets:
+        await _infer_conversation_from_tickets(tickets, "merge_request", res_id)
 
     await db.store_conversation("gitlab", "merge_request", res_id, PENDING_CONVERSATION_ID)
 

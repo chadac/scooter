@@ -70,7 +70,6 @@ in
 
     config = {
       src = ./.;
-      dependsOn = [ "jira" ];
       # Machine events; a linked MR gets them by default.
       agent.topics = let
         mr = [ "gitlab:merge_request:" "gitlab:repo:" "gitlab:branch:" ];
@@ -141,8 +140,6 @@ in
           GITLAB_ENABLED = lib.boolToString config.webhooksEnabled;
           GITLAB_TOKEN = config.tokenSecret;
         };
-        # Only this half reads Jira keys, and the grammar is jira's.
-        pythonDeps = ps: [ ps.scooterContrib.jira ];
       };
       # Opt in with `contribs.gitlab.permissions.profile`; forgePolicy still applies.
       permissions = import ./permissions.nix { inherit lib; };

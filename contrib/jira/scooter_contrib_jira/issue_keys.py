@@ -1,8 +1,8 @@
 """Jira's issue-key grammar: finding `ENG-42` in free text.
 
-Pure text handling with no settings, store or FastAPI, so another integration
-(gitlab reads keys out of MR titles and branches) can depend on it without
-dragging a route in.
+Pure text handling with no settings, store or FastAPI. The webhooks handler
+registers it with scooter_webhooks_lib.issue_trackers, so forges find keys
+without importing jira.
 """
 
 from __future__ import annotations

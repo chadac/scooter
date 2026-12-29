@@ -28,3 +28,10 @@ def test_handles_none_ish_text_without_raising():
 
 def test_project_keys_may_contain_digits():
     assert extract_issue_keys("A1B2-3 is the ticket") == ["A1B2-3"]
+
+
+def test_the_webhooks_handler_registers_the_grammar():
+    from scooter_contrib_jira import webhooks_handler  # noqa: F401
+    from scooter_webhooks_lib.issue_trackers import IssueRef, issue_refs
+
+    assert IssueRef("jira", "issue", "ENG-42") in issue_refs("ENG-42: fix it")

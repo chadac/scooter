@@ -462,6 +462,13 @@ async def _clear_pending(issue_key: str) -> None:
 
 # Discovered and mounted by the webhooks service via the entry-point registry; the handler self-gates in-route.
 from scooter_webhooks_lib.registry import WebhookHandler, register_webhook
+from scooter_webhooks_lib.issue_trackers import register_issue_tracker
+
+from . import resources  # noqa: F401
+from .issue_keys import extract_issue_keys
+
+# A forge finds the tickets an MR names through this, never importing jira.
+register_issue_tracker("jira", "issue", extract_issue_keys)
 
 
 @register_webhook
