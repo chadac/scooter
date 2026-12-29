@@ -119,6 +119,11 @@ describe("split (INV-17)", () => {
       expect(split(["contrib/jira/contrib.nix", f], names, owners)?.core, f).toEqual([f]);
   });
 
+  it("passes a flake.lock bump with the fixes it forces", () => {
+    const files = ["flake.lock", "contrib/jira/stubs.lock", "contrib/kanban/tests/t.py", "modules/platform.nix"];
+    expect(split(files, names, owners)).toBeNull();
+  });
+
   it("names both halves in the failure", () => {
     const text = renderSplit({ contrib: ["contrib/jira/a.py"], core: ["flake.nix"] });
     expect(text).toContain("INV-17");

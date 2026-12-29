@@ -13,7 +13,7 @@
 //
 // The same ownership decides INV-17 (.github/docs/INVARIANTS.md): a change is a
 // contrib change or a core change, never both. The files that register a contrib
-// (REGISTRATION below) count as neither.
+// (REGISTRATION below) count as neither, and a flake.lock bump is exempt.
 //
 // Usage:
 //   ci-scope.mjs scope            # writes contribs=<names, space-separated> to $GITHUB_OUTPUT;
@@ -122,6 +122,8 @@ export const REGISTRATION = [/^contrib\/all-modules\.nix$/, /^examples\//, /^\.g
 
 /** INV-17: the contrib and core files of a change when it has both, else null. */
 export function split(files, names, owners) {
+  // A flake.lock bump must land with every fix it forces.
+  if (files.includes("flake.lock")) return null;
   const contrib = [];
   const core = [];
   for (const f of files) {

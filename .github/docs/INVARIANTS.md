@@ -315,7 +315,8 @@ contrib (`contrib/all-modules.nix`, `examples/**`, `.github/deployment/**`,
 `docs/**`), or none of them are. A core change is motivated in platform terms: it
 adds nothing whose only user is one contrib or one deployment's use case. A contrib
 that needs a core change makes two PRs, the core one first, justified without naming
-the contrib.
+the contrib. A `flake.lock` bump is the exception: it lands with every fix it
+forces, contrib or core.
 
 **Why.** A mixed PR hides a core change behind a feature, so the core change is
 reviewed as "what the contrib needs" rather than as platform behaviour, and INV-10
