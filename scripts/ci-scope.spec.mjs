@@ -140,10 +140,9 @@ describe("this repo", () => {
     for (const f of tests) expect(ownersOf(`nixos-tests/${f}`, names, new Map()), f).not.toBeNull();
   });
 
-  it("reads jira's users from their dependsOn", () => {
+  it("reads atlassian's dependsOn on jira", () => {
     const graph = contribGraph(ROOT, names);
     expect([...graph.get("atlassian")]).toEqual(["jira"]);
-    expect([...graph.get("gitlab")]).toEqual(["jira"]);
   });
 });
 

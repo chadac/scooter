@@ -806,15 +806,14 @@ databases.
 
 ### Depending on another contrib
 
-Integrations reference each other — gitlab reads Jira keys out of MR titles to
-attach an MR to the conversation that ticket already opened — so depending on
-another contrib is allowed and expected, as long as it is declared. Name it in
-`dependsOn`, then use it: `pythonDeps` is handed a package set holding the
-contribs you declared.
+Integrations reference each other, so depending on another contrib is allowed,
+as long as it is declared. Name it in `dependsOn`, then use it: `pythonDeps` is
+handed a package set holding the contribs you declared. atlassian builds
+Confluence on jira's OAuth source:
 
 ```nix
 dependsOn = [ "jira" ];
-services.webhooks.pythonDeps = ps: [ ps.scooterContrib.jira ];
+services.broker.pythonDeps = ps: [ ps.scooterContrib.jira ];
 ```
 
 An undeclared dependency fails CI. `ps.scooterContrib.<x>` is a missing attribute,
@@ -823,10 +822,9 @@ and an `import scooter_contrib_<x>` anywhere in your Python fails the build
 (contrib/build.nix). CI also reads `dependsOn` to decide which contribs a change
 re-tests (`scripts/ci-scope.mjs`), so keep it a literal list of strings.
 
-Declaring it under `services.webhooks` is what keeps the closures apart: only
-gitlab's webhooks half needs jira, and declaring it for both halves would drag
-jira into the broker variant's closure — the surface leak the per-service split
-exists to stop.
+Declare it under the service that imports it. Declaring it for every service
+would drag the dependency into closures that never use it, the surface leak the
+per-service split exists to stop.
 
 `ps` holds THIS service's variant of each declared contrib, so a dep cannot pull the wrong
 surface in, and a typo is an eval error rather than a `ModuleNotFoundError` at
@@ -835,15 +833,34 @@ service startup. Contribs are prefixed nested under `scooterContrib` because a b
 target the service appear, so depending on one that does not is also a
 missing-attribute error.
 
-Depend on the smallest thing that does the job: jira exports its issue-key
-grammar as a pure-text module (no settings, no store, no routes), so the
-dependency costs a regex. Note that installing a contrib makes its ENTRY POINTS
-discoverable, so a service that ships gitlab also mounts jira's route — inert
-unless jira is enabled, but present.
+Installing a contrib makes its ENTRY POINTS discoverable, so a broker that
+ships atlassian also loads jira's provider: inert unless jira is enabled, but
+present.
 
 A dependency CYCLE is an eval-time infinite recursion, not a runtime bug. If two
 contribs genuinely need each other, move the shared part into a third package
 rather than breaking the cycle with a late import.
+
+### Using another contrib only when it is enabled
+
+When a feature should light up only if another contrib is installed, don't
+depend on it: meet through a registry in a shared lib instead. gitlab attaches an
+MR to the conversation a ticket opened when the MR's title or branch names that
+ticket. It never imports jira. jira's webhooks handler registers its key grammar
+with `scooter_webhooks_lib.issue_trackers`, and gitlab asks for every ticket the
+registered trackers find:
+
+```python
+# jira, in the module its entry point loads
+register_issue_tracker("jira", "issue", extract_issue_keys)
+
+# gitlab
+for ref in issue_refs(mr_title, source_branch, mr_desc):
+    ...  # ref.source, ref.resource_type, ref.key
+```
+
+With jira absent nothing registers and gitlab finds no tickets. Another tracker
+joins by registering its own grammar, with no change to gitlab.
 
 ### Contributing UI (`ui`)
 
