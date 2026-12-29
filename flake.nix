@@ -20,10 +20,7 @@
     };
     # uv patched to work under Nix
     # CI pipelines as Nix modules (flakeModules.ci-deploy, .github/workflows).
-    first-ci-kit = {
-      url = "github:chadac-me/first-ci-kit";
-      inputs.upstream.inputs.flake-parts.follows = "flake-parts";
-    };
+    first-ci-kit.url = "github:chadac-me/first-ci-kit";
     uv-nix = {
       url = "github:chadac/uv-nix/bin";
       inputs.nixpkgs.follows = "nixpkgs";
