@@ -21,6 +21,29 @@
         "type": "github"
       }
     },
+    "first-ci-kit": {
+      "inputs": {
+        "flake-parts": [
+          "first-ci-kit",
+          "upstream",
+          "flake-parts"
+        ],
+        "upstream": "upstream"
+      },
+      "locked": {
+        "lastModified": 1798585882,
+        "narHash": "sha256-A55H903wdsyqrvm6jyN39flSIuDqcQ5nsQRen72NATo=",
+        "owner": "chadac-me",
+        "repo": "first-ci-kit",
+        "rev": "4fb6d4b209ab456d630f2732601fb7129e780a7b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "chadac-me",
+        "repo": "first-ci-kit",
+        "type": "github"
+      }
+    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -202,6 +225,7 @@
     },
     "root": {
       "inputs": {
+        "first-ci-kit": "first-ci-kit",
         "flake-parts": "flake-parts",
         "kubenix": "kubenix",
         "nix-stubs": "nix-stubs",
@@ -243,6 +267,26 @@
       "original": {
         "owner": "numtide",
         "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "upstream": {
+      "inputs": {
+        "flake-parts": [
+          "flake-parts"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798468699,
+        "narHash": "sha256-7KM87FkRVmeXx7fKxe2Bckkb+aGvilXqNcwvw9K1yyw=",
+        "owner": "terlar",
+        "repo": "first-ci-kit",
+        "rev": "584fbe22503ba69c2b5966a59d06448ad6dd8855",
+        "type": "github"
+      },
+      "original": {
+        "owner": "terlar",
+        "repo": "first-ci-kit",
         "type": "github"
       }
     },
