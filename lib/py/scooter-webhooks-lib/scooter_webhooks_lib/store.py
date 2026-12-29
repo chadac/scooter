@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator, Protocol, runtime_checkable
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, insert, literal, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -396,18 +396,30 @@ def is_pending(conversation_id: str | None) -> bool:
 
 async def store_pending_message(
     source: str, resource_type: str, resource_id: str, message: str, sender: Sender | None = None
-) -> None:
-    """Queue a message for a resource whose conversation is still being created."""
+) -> bool:
+    """Queue a message only while still PENDING; True if queued."""
     async with get_session() as session:
-        session.add(PendingMessage(
-            source=source,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            message=message,
-            sender=sender.to_payload() if sender is not None else None,
-        ))
+        pending_row = (
+            select(
+                literal(source), literal(resource_type), literal(resource_id), literal(message),
+                literal(sender.to_payload() if sender is not None else None, PendingMessage.sender.type),
+            )
+            .where(
+                ConversationMap.source == source,
+                ConversationMap.resource_type == resource_type,
+                ConversationMap.resource_id == resource_id,
+                ConversationMap.conversation_id == PENDING_CONVERSATION_ID,
+            )
+            .with_for_update(read=True)
+        )
+        stmt = (
+            insert(PendingMessage)
+            .from_select(["source", "resource_type", "resource_id", "message", "sender"], pending_row)
+            .returning(PendingMessage.id)
+        )
+        queued = (await session.execute(stmt)).first() is not None
     logger.info(
-        "queued pending message",
+        "queued pending message" if queued else "conversation no longer pending, not queued",
         extra={
             **_C,
             "source": source,
@@ -415,6 +427,7 @@ async def store_pending_message(
             "resource_id": resource_id,
         },
     )
+    return queued
 
 
 async def get_and_clear_pending_messages(

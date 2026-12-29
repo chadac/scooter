@@ -97,3 +97,13 @@ async def test_claim_conversation_only_maps_an_unmapped_resource():
 async def test_concurrent_links_insert_one_row():
     results = await asyncio.gather(*(store.link_resource("conv-1", "jira", "issue", "ENG-1") for _ in range(3)))
     assert sorted(results) == [False, False, True]
+
+
+async def test_a_pending_message_is_queued_only_while_the_resource_is_pending():
+    res = ("forge", "issue", "acme/repo#1")
+    assert await store.store_pending_message(*res, "unmapped") is False
+    await store.claim_conversation(*res, store.PENDING_CONVERSATION_ID)
+    assert await store.store_pending_message(*res, "early") is True
+    await store.store_conversation(*res, "conv-1")
+    assert await store.store_pending_message(*res, "late") is False
+    assert [m for m, _ in await store.get_and_clear_pending_messages(*res)] == ["early"]

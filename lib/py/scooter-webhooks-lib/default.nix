@@ -1,4 +1,4 @@
-{ lib, python3Packages, scooter-lib, scooter-schema, ... }:
+{ lib, python3Packages, postgresql_16, scooter-lib, scooter-schema, ... }:
 
 # scooter_webhooks_lib: the webhooks extension surface (handler contract and the
 # spawn/identity/store building blocks) that a handler build-depends on instead of
@@ -27,7 +27,7 @@ python3Packages.buildPythonPackage {
   nativeCheckInputs = with python3Packages; [
     pytestCheckHook
     pytest-asyncio
-  ];
+  ] ++ [ postgresql_16 ];
   pythonImportsCheck = [
     "scooter_webhooks_lib.registry"
     "scooter_webhooks_lib.store"
