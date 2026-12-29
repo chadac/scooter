@@ -8,7 +8,7 @@ Paths mirror agent-host's, so a client only swaps its base URL and auth header.
 Only the routes below exist, only on conversations the key's user owns, and a key
 may answer `ask_user` questions but never an approval. Kanban is the same: a key reads
 boards and files, moves and describes its own cards, but never decides a gate or
-edits a board.
+edits a board: a move that would pass an approval gate is refused.
 """
 
 from __future__ import annotations
@@ -210,6 +210,32 @@ async def _question_ids(gw: Gateway, caller: Caller, conv_id: str) -> set[str]:
     return {i for i, intr in open_.items() if (intr.get("metadata") or {}).get("kind") == QUESTIONS_KIND}
 
 
+async def _approval_owed(gw: Gateway, caller: Caller, conv_id: str, column: str) -> bool:
+    """Whether moving the card forward to `column` passes an approval gate, as kanban counts them:
+    leaving each stage it leaves and entering each it enters, the stages it jumps over included."""
+    boards, card = await asyncio.gather(
+        gw.upstream.get(f"{KANBAN}/boards", headers=gw.headers(caller)),
+        gw.upstream.get(f"/conversations/{conv_id}{KANBAN}/card", headers=gw.headers(caller)),
+    )
+    found = boards.json().get("boards") if boards.status_code == 200 else None
+    if not isinstance(found, list) or card.status_code != 200:
+        raise HTTPException(status_code=502, detail="could not read the board")
+    at = (card.json().get("card") or {}).get("column")
+    for board in found:
+        stages = [s.get("id") for s in board.get("stages") or [] if isinstance(s, dict)]
+        if column not in stages:
+            continue
+        # A card new to this board moves from its first stage.
+        i, j = stages.index(at) if at in stages else 0, stages.index(column)
+        left, entered = set(stages[i:j]), set(stages[i + 1 : j + 1])
+        return any(
+            isinstance(g, dict) and g.get("kind") == "approval"
+            and g.get("stage") in (entered if g.get("direction") == "enter" else left)
+            for g in board.get("gates") or []
+        )
+    return False
+
+
 router = APIRouter(prefix=PREFIX)
 
 
@@ -364,6 +390,9 @@ async def place(conv_id: str, request: Request, caller: Caller = write, gw: Gate
     if position is not None and (isinstance(position, bool) or not isinstance(position, (int, float))):
         raise HTTPException(status_code=400, detail="position must be a number")
     await _owned(gw, caller, conv_id)
+    if await _approval_owed(gw, caller, conv_id, column):
+        logger.warning("api key tried to move a card past an approval gate", extra={"key_id": caller.key_id, "conversation_id": conv_id})
+        raise HTTPException(status_code=403, detail="an API key can't pass an approval gate; move the card in the web UI")
     return _relay(await gw.upstream.put(f"/conversations/{conv_id}{KANBAN}/card",
                                         json={"column": column, "position": position}, headers=gw.headers(caller)))
 
