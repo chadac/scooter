@@ -9,7 +9,7 @@
 
 import type { SessionId, ThreadId, SandboxRef } from "../types.js";
 import type { JobRecord } from "./jobManager.js";
-import { newMessageId, type SessionBridge, type AguiEvent, type InterruptPolicy, type PromptImage, type PromptFile, type PromptInput, type MessageSender, type QueuedPrompt, type SavedPrompt } from "../bridge.js";
+import { newMessageId, type SessionBridge, type AguiEvent, type InterruptPolicy, type PromptImage, type PromptFile, type PromptInput, type MessageSender, type QueuedPrompt, type SavedPrompt, QueuedPromptRanElsewhereError } from "../bridge.js";
 import { danglingRunInfo, orphanRuns, RUN_MARKER_TYPES } from "./danglingRun.js";
 import { allowAllGuard, type OwnershipGuard } from "./ownershipGuard.js";
 import { noopRegistry, type ConversationRecord, type ConversationRegistry } from "./conversationRegistry.js";
@@ -420,6 +420,8 @@ export interface SessionManager {
   hostedElsewhere(id: SessionId): Promise<boolean>;
   /** Cancel and drop this pod's bridge for a conversation it lost. */
   relinquish(id: SessionId): Promise<void>;
+  /** After a regain, adopts the stored pendingQueue and replays it. */
+  resyncQueue(id: SessionId): Promise<void>;
   /** A write was fenced: cancel and drop this pod's bridge, whatever the cache says. */
   stopFencedRun(id: SessionId): Promise<void>;
   /** Make a conversation's history readable on this pod without starting its workspace or bridge;
@@ -1417,27 +1419,33 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /** Re-enqueue the accepted prompts no bridge ran, skipping ids already logged. */
-  const requeuePending = async (entry: Entry): Promise<void> => {
-    const id = entry.id;
-    const saved = entry.pendingQueue ?? [];
-    if (saved.length === 0) return;
+  /** Drops saved prompts the log shows already ran or started. */
+  const unlogged = async (id: SessionId, saved: SavedPrompt[]): Promise<SavedPrompt[]> => {
     // Logged ids ran already or belong to the dangling-run resume.
-    let pending = saved;
     try {
       const tail = (await store.readEventsTail?.(id, 3)) ?? (await collectEvents(store.readEvents(id)));
       const logged = new Set(tail.map((e) => loggedPromptId(e as AguiEvent)).filter((m) => m !== undefined));
-      pending = saved.filter((p) => p.id === undefined || !logged.has(p.id));
+      const pending = saved.filter((p) => p.id === undefined || !logged.has(p.id));
       if (pending.length !== saved.length) {
         log.warn("revive: skipping already-logged messages (in-flight replay dedupe)", {
           conversation_id: id,
           skipped: saved.length - pending.length,
         });
       }
+      return pending;
     } catch (err) {
       // Replaying is the safer default on a read failure: a possible duplicate turn beats
       // dropping the user's message.
       log.errorWith("revive: replay dedupe read failed, replaying all", err, { conversation_id: id });
+      return saved;
     }
+  };
+
+  const requeuePending = async (entry: Entry): Promise<void> => {
+    const id = entry.id;
+    const saved = entry.pendingQueue ?? [];
+    if (saved.length === 0) return;
+    const pending = await unlogged(id, saved);
     // A legacy id-less item gets an id, so it replays once.
     const replay = pending.map((p) => (p.id === undefined ? { ...p, id: newMessageId(p.source) } : p));
     entry.pendingQueue = replay;
@@ -1462,6 +1470,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         log.errorWith("re-enqueued message failed", err, { conversation_id: id });
       });
     }
+  };
+
+  /** Runs prompts a previous owner accepted but never ran. */
+  const replayCarriedQueue = async (id: SessionId): Promise<void> => {
+    const entry = entries.get(id);
+    // A live or reviving bridge replays the saved queue itself.
+    if (!entry?.pendingQueue?.length || entry.bridge || reviving.has(id) || entry.status === "ended") return;
+    if (!ownershipGuard.canWrite(id)) return;
+    const rec = await conversationRegistry.get(id).catch(() => undefined);
+    if (rec?.phase === "Suspended") return;
+    log.info("replaying messages queued on the previous owner", { conversation_id: id, queued: entry.pendingQueue.length });
+    await api.revive(id);
   };
 
   /** The entry owning `e`'s workspace: itself or its root. */
@@ -1961,6 +1981,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             conversation_id: id,
             markers_seen: markers.length,
           });
+          await replayCarriedQueue(id);
         }
         if (dangling?.cancelRequested) {
           // The user stopped this run before the old host died, so end it rather than resume it.
@@ -1975,6 +1996,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             cancelled: true,
             ts: Date.now(),
           });
+          await replayCarriedQueue(id);
         } else if (dangling && !entries.get(id)?.bridge && (await closeIfSuspended(id, dangling))) {
           // Closed above; a live bridge means it was just revived.
         } else if (
@@ -2021,6 +2043,51 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await reviving.get(id)?.catch(() => {});
       if (ownershipGuard.owns?.(id)) return; // reassigned back meanwhile
       await stopLocalRun(id, "ownership lost");
+    },
+
+    async resyncQueue(id) {
+      const entry = entries.get(id);
+      if (!entry || entry.status === "ended" || !store.readMeta) return;
+      await reviving.get(id)?.catch(() => {});
+      const ids = (q?: SavedPrompt[]) => (q ?? []).map((p) => p.id).join("\n");
+      const before = new Set((entry.pendingQueue ?? []).map((p) => p.id));
+      await metaWrites.get(id);
+      const stored = (await store.readMeta(id).catch(() => undefined))?.pendingQueue ?? [];
+      // Keep what this pod accepted while the read was in flight.
+      const local = (entry.pendingQueue ?? []).filter((p) => !before.has(p.id));
+      const next = [...stored, ...local];
+      if (ids(next) === ids(entry.pendingQueue)) return;
+      log.info("regained: adopting the stored message queue", {
+        conversation_id: id,
+        stored: stored.length,
+        held: before.size,
+      });
+      entry.pendingQueue = next;
+      await saveMeta(entry);
+      const bridge = entry.bridge;
+      if (!bridge) return replayCarriedQueue(id);
+      // Requeue in stored order, keeping each waiting caller.
+      const waiting = new Map((bridge.takeQueue?.() ?? []).map((q) => [q.input.id, q]));
+      const arrived = await unlogged(id, next.filter((p) => !before.has(p.id)));
+      for (const item of next) {
+        const held = waiting.get(item.id);
+        waiting.delete(item.id);
+        if (held) {
+          bridge.prompt(held.input, { priority: held.priority, interrupt: held.interrupt }).then(held.resolve, held.reject);
+        } else if (arrived.includes(item)) {
+          bridge
+            .prompt(
+              { threadId: entry.threadId, id: item.id, text: item.text, source: item.source, sender: item.sender, humanInitiated: item.humanInitiated, model: item.model },
+              item.priority ? { priority: item.priority } : undefined,
+            )
+            .catch((err) => log.errorWith("re-enqueued message failed", err, { conversation_id: id }));
+        }
+      }
+      for (const q of waiting.values()) {
+        // Saved here but gone from the stored queue: another pod ran it.
+        if (before.has(q.input.id)) q.reject(new QueuedPromptRanElsewhereError());
+        else bridge.prompt(q.input, { priority: q.priority, interrupt: q.interrupt }).then(q.resolve, q.reject);
+      }
     },
 
     async stopFencedRun(id) {

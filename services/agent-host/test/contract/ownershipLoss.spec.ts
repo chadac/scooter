@@ -321,3 +321,106 @@ describe("a prompt misrouted to a pod that does not host the conversation", () =
     expect(factory).toHaveBeenCalled();
   });
 });
+
+describe("a hand-off carries the old owner's queued messages to the new owner", () => {
+  it("the new owner replays a message the old owner queued but never ran @proves", async () => {
+    const metas = new Map<string, unknown>();
+    const { store: base } = memStore();
+    const store = {
+      ...base,
+      saveMeta: async (m: { id: string }) => void metas.set(m.id, structuredClone(m)),
+      readMeta: async (id: string) => metas.get(id),
+    } as never as ConversationStore;
+
+    // A run that never ends keeps the message queued.
+    const oldGuard = new OwnershipTracker("old-pod");
+    oldGuard.observe("t1", { hostPod: "old-pod", generation: 5 });
+    const oldBridge = { ...fakeBridge(), prompt: vi.fn(() => new Promise(() => {})) };
+    const oldPod = createSessionManager({
+      provisioner: fakeProvisioner(),
+      store,
+      selfPod: "old-pod",
+      ownershipGuard: oldGuard,
+      bridgeFactory: () => oldBridge as never,
+    } as never);
+    const id = (await oldPod.start("t1" as never)).id as SessionId;
+    void oldPod.prompt(id, "sent while the run was stuck").catch(() => {});
+    await vi.waitFor(() => expect(oldBridge.prompt).toHaveBeenCalled());
+    oldGuard.observe("t1", { hostPod: "new-pod", generation: 6 });
+    await oldPod.relinquish(id);
+
+    const newGuard = new OwnershipTracker("new-pod");
+    newGuard.observe("t1", { hostPod: "new-pod", generation: 6 });
+    const newBridge = fakeBridge();
+    const newPod = createSessionManager({
+      provisioner: fakeProvisioner(),
+      store,
+      selfPod: "new-pod",
+      ownershipGuard: newGuard,
+      bridgeFactory: () => newBridge as never,
+    } as never);
+    await newPod.ensureReadable(id);
+
+    await vi.waitFor(() =>
+      expect(newBridge.prompt, "the saved message must run without the user resending it").toHaveBeenCalledWith(
+        expect.objectContaining({ text: "sent while the run was stuck" }),
+        undefined,
+      ),
+    );
+  });
+});
+
+describe("a pod regains a conversation it never saw move away", () => {
+  const setup = async () => {
+    const metas = new Map<string, { id: string; pendingQueue?: Array<{ id?: string; text: string }> }>();
+    const { store: base } = memStore();
+    const store = {
+      ...base,
+      saveMeta: async (m: { id: string }) => void metas.set(m.id, structuredClone(m) as never),
+      readMeta: async (id: string) => structuredClone(metas.get(id)),
+    } as never as ConversationStore;
+    const guard = new OwnershipTracker("pod-a");
+    guard.observe("t1", { hostPod: "pod-a", generation: 5 });
+    const taken: unknown[] = [];
+    // A run that never ends keeps prompts queued.
+    const bridge = { ...fakeBridge(), prompt: vi.fn(() => new Promise(() => {})), takeQueue: () => taken.splice(0) };
+    const pod = createSessionManager({
+      provisioner: fakeProvisioner(),
+      store,
+      selfPod: "pod-a",
+      ownershipGuard: guard,
+      bridgeFactory: () => bridge as never,
+    } as never);
+    const id = (await pod.start("t1" as never)).id as SessionId;
+    return { pod, id, metas, bridge, taken };
+  };
+
+  it("runs a message another pod accepted in between @proves", async () => {
+    const { pod, id, metas, bridge } = await setup();
+    await vi.waitFor(() => expect(metas.get(id)).toBeDefined());
+    metas.set(id, { ...metas.get(id)!, pendingQueue: [{ id: "user-from-b", text: "sent while pod b hosted it" }] });
+
+    await pod.resyncQueue(id);
+
+    expect(bridge.prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "user-from-b", text: "sent while pod b hosted it" }),
+      undefined,
+    );
+  });
+
+  it("drops a queued message another pod already ran", async () => {
+    const { pod, id, metas, bridge, taken } = await setup();
+    void pod.prompt(id, "ran on pod b").catch(() => {});
+    await vi.waitFor(() => expect(metas.get(id)?.pendingQueue?.length).toBe(1));
+    const queued = metas.get(id)!.pendingQueue![0]!;
+    const held = { input: { id: queued.id, text: queued.text }, priority: 0, interrupt: "never", resolve: vi.fn(), reject: vi.fn() };
+    taken.push(held);
+    metas.set(id, { ...metas.get(id)!, pendingQueue: [] });
+    bridge.prompt.mockClear();
+
+    await pod.resyncQueue(id);
+
+    expect(held.reject).toHaveBeenCalledWith(expect.objectContaining({ name: "QueuedPromptRanElsewhereError" }));
+    expect(bridge.prompt, "it must not run twice").not.toHaveBeenCalled();
+  });
+});

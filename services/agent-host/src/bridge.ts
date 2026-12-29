@@ -384,6 +384,22 @@ export interface QueuedPrompt {
   reject: (err: unknown) => void;
 }
 
+/** A queued prompt never run here; it replays on resume. */
+export class QueuedPromptDeferredError extends Error {
+  constructor() {
+    super("the conversation was suspended before this queued message could run; it will run when the conversation resumes");
+    this.name = "QueuedPromptDeferredError";
+  }
+}
+
+/** A queued prompt another pod ran while this one held it. */
+export class QueuedPromptRanElsewhereError extends Error {
+  constructor() {
+    super("another agent host already ran this queued message");
+    this.name = "QueuedPromptRanElsewhereError";
+  }
+}
+
 /** A fresh message id; a sourced prompt logs as a SYSTEM_MESSAGE. */
 export const newMessageId = (source?: string): string => `${source ? "sys" : "user"}-${randomUUID()}`;
 
@@ -2357,9 +2373,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       // Reject only the items that never started; an in-flight item settles through the
       // pump's own resolve/reject.
       for (const item of waiting) {
-        item.reject(
-          new Error("the conversation was suspended before this queued message could run"),
-        );
+        item.reject(new QueuedPromptDeferredError());
       }
       // Preserve both for replay; the in-flight item is re-enqueued on revive, so a completed
       // turn simply re-asks.

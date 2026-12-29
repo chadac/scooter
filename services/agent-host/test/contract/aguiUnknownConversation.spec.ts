@@ -9,6 +9,7 @@ import { describe, it, expect } from "vitest";
 
 import { createAguiServer } from "../../src/agui/server.js";
 import { UnknownConversationError } from "../../src/session/manager.js";
+import { QueuedPromptDeferredError } from "../../src/bridge.js";
 
 async function runErrors(server: ReturnType<typeof createAguiServer>): Promise<Array<Record<string, unknown>>> {
   const resp = await fetch(`http://127.0.0.1:${server.port()}/agui`, {
@@ -51,6 +52,22 @@ describe("POST /agui RUN_ERROR codes", () => {
       const errors = await runErrors(server);
       expect(errors).toHaveLength(1);
       expect(errors[0].code).toBeUndefined();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("tags a deferred queued prompt with QUEUED_PROMPT_DEFERRED, saying it will still run", async () => {
+    const server = createAguiServer();
+    server.onPrompt(async () => {
+      throw new QueuedPromptDeferredError();
+    });
+    await server.listen(0);
+    try {
+      const errors = await runErrors(server);
+      expect(errors).toHaveLength(1);
+      expect(errors[0].code).toBe("QUEUED_PROMPT_DEFERRED");
+      expect(errors[0].message).toMatch(/will run when the conversation resumes/);
     } finally {
       await server.close();
     }
