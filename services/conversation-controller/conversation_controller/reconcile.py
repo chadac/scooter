@@ -36,6 +36,7 @@ class ConversationState:
     phase_present: bool = True  # False when the row carries no phase yet
     sandbox_mode: str | None = None  # the backing Sandbox's spec.operatingMode, or None when it does not exist
     sandbox_ref: str | None = None  # sandbox_ref, the Sandbox object SuspendSandbox patches
+    mode_generation: int | None = None  # the Sandbox's mode-generation stamp, None when unstamped
 
 
 # --- Actions the shell will apply -----------------------------------------
@@ -88,6 +89,14 @@ def pick_host(pods: list[Pod], load: dict[str, int], cap: int) -> str | None:
     return min(candidates, key=lambda p: (load.get(p.name, 0), p.name)).name
 
 
+def _stale_stamp(conv: ConversationState) -> bool:
+    """Whether the Sandbox was last moved by an older claim, so it says nothing about this one."""
+    # A subagent's Sandbox carries its root's generation.
+    if conv.parent_id is not None or conv.mode_generation is None:
+        return False
+    return conv.mode_generation != conv.generation
+
+
 def reconcile(
     conv: ConversationState,
     pods: list[Pod],
@@ -105,7 +114,7 @@ def reconcile(
         return NoOp(reason="failed — terminal, no action")
 
     # Drift repair fires only on an existing suspended Sandbox; an absent one may be being born.
-    if conv.phase != "Suspended" and conv.sandbox_mode == "Suspended":
+    if conv.phase != "Suspended" and conv.sandbox_mode == "Suspended" and not _stale_stamp(conv):
         return MarkSuspended(
             reason=f"phase={conv.phase} but sandbox is Suspended — reconciling phase to the sandbox"
         )
@@ -204,6 +213,8 @@ class SandboxRef:
     age_seconds: float   # now - metadata.creationTimestamp
     operating_mode: str | None = None  # spec.operatingMode, which the reaper decision ignores
     suspended_seconds: float | None = None  # time since the Suspended condition became True
+    mode_generation: int | None = None  # host_generation that last set operatingMode, None when unstamped
+    resource_version: str | None = None  # metadata.resourceVersion, the zombie patch's precondition
 
 
 def find_expired_overlays(

@@ -659,12 +659,15 @@ export async function main(
       serverVersion: () => defaultKubeConfig().makeApiClient(VersionApi).getCode(),
     });
   }
+  // Claim source for the append fence and mode stamp, bound later.
+  let observedGeneration: ((id: SessionId) => number | undefined) | undefined;
   // The provisioner: noop for a fake workspace (which has no CR to size), else the k8s
   // provisioner, kept typed because it also exposes the size ops.
   const k8sProvisioner: K8sProvisioner | null = config.fakeWorkspace
     ? null
     : createK8sProvisioner({
         namespace: config.namespace,
+        modeGeneration: (id) => observedGeneration?.(id as SessionId),
         workspaceImage: config.workspaceImage,
         // imagePullPolicy for the workspace pod; WORKSPACE_PULL_POLICY=IfNotPresent on a
         // side-loaded local cluster.
@@ -746,9 +749,6 @@ export async function main(
   // volume (assets, goose state); without a DSN the event log is unavailable rather than
   // silently written to an emptyDir.
   const localStore = createFileConversationStore(config.localStatePath);
-  // The append fence's claim source, late-bound because the ownership tracker is built
-  // further down and nothing appends before boot finishes.
-  let observedGeneration: ((id: SessionId) => number | undefined) | undefined;
   // Late-bound: the tracker and session manager are built later.
   let onAppendFenced: ((id: SessionId) => void) | undefined;
   const podName = process.env.POD_NAME;

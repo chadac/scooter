@@ -39,6 +39,8 @@ AGENT_HOST_DEPLOYMENT = "agent-host"  # the Deployment the controller autoscales
 SANDBOX_GROUP = "agents.x-k8s.io"
 SANDBOX_VERSION = "v1beta1"
 SANDBOX_PLURAL = "sandboxes"
+# host_generation of the last operatingMode write, set by agent-host.
+MODE_GENERATION_ANNOTATION = "scooter.io/mode-generation"
 
 # Per-conversation object names derived from the Sandbox name, matching saName/moduleCmName in
 # k8sProvisioner.ts.
@@ -168,17 +170,24 @@ class ControllerK8s:
         threading.Thread(target=_push, name=f"revive-{conv_name}", daemon=True).start()
 
     # --- orphaned-Sandbox reaper -------------------------------------------
-    def suspend_sandbox(self, name: str) -> None:
-        """Merge-patch the Sandbox's spec.operatingMode to Suspended, tolerating a 404."""
+    def suspend_sandbox(self, name: str, resource_version: str | None = None) -> bool:
+        """Merge-patch spec.operatingMode to Suspended, tolerating a 404; False when `resource_version` is stale."""
         _, custom, _ = _apis()
+        body: dict = {"spec": {"operatingMode": "Suspended"}}
+        if resource_version is not None:
+            # A Sandbox changed since the read 409s the patch.
+            body["metadata"] = {"resourceVersion": resource_version}
         try:
             custom.patch_namespaced_custom_object(
                 group=SANDBOX_GROUP, version=SANDBOX_VERSION, plural=SANDBOX_PLURAL,
                 namespace=self.namespace, name=name,
-                body={"spec": {"operatingMode": "Suspended"}},
+                body=body,
             )
         except client.ApiException as e:
+            if e.status == 409:
+                return False
             _ignore_404(e)
+        return True
 
     def reclaim_workspace_pod(self, name: str) -> None:
         """Suspend the Sandbox and delete its leaked pod, never the Sandbox CR itself (that would cascade the workspace PVC)."""
@@ -207,7 +216,14 @@ class ControllerK8s:
             for c in (cr.get("status") or {}).get("conditions") or []:
                 if c.get("type") == "Suspended" and c.get("status") == "True" and c.get("lastTransitionTime"):
                     suspended = (now - _parse_ts(c["lastTransitionTime"])).total_seconds()
-            out.append(SandboxRef(name=name, age_seconds=age, operating_mode=mode, suspended_seconds=suspended))
+            out.append(SandboxRef(
+                name=name,
+                age_seconds=age,
+                operating_mode=mode,
+                suspended_seconds=suspended,
+                mode_generation=_int_or_none((cr["metadata"].get("annotations") or {}).get(MODE_GENERATION_ANNOTATION)),
+                resource_version=cr["metadata"].get("resourceVersion"),
+            ))
         return out
 
     def list_pvc_names(self) -> set[str]:
@@ -252,6 +268,13 @@ class ControllerK8s:
         _apps_api().patch_namespaced_deployment_scale(
             AGENT_HOST_DEPLOYMENT, self.namespace, {"spec": {"replicas": replicas}}
         )
+
+
+def _int_or_none(raw: str | None) -> int | None:
+    try:
+        return int(raw) if raw is not None else None
+    except ValueError:
+        return None
 
 
 def _pod_ready(pod) -> bool:

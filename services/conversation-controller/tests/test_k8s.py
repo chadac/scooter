@@ -40,15 +40,15 @@ def _merge(dst: dict, patch: dict) -> None:
 class FakeCustomObjects:
     """Version-aware CustomObjectsApi over the in-memory Sandboxes."""
 
-    def __init__(self, sandboxes=None):
-        self.sandboxes = {cr["metadata"]["name"]: cr for cr in (sandboxes or [])}
+    def __init__(self, crs=None):
+        self.crs = {cr["metadata"]["name"]: cr for cr in (crs or [])}
         self.requests: list[tuple[str, str, str, str]] = []  # (verb, group, version, plural)
 
     def _store(self, group, version, plural, verb):
         self.requests.append((verb, group, version, plural))
         if (group, version, plural) not in SERVED:
             raise _not_found(f"{group}/{version} {plural}")
-        return self.sandboxes
+        return self.crs
 
     def patch_namespaced_custom_object(
         self, group=None, version=None, namespace=None, plural=None, name=None, body=None, **_kw
@@ -56,7 +56,12 @@ class FakeCustomObjects:
         store = self._store(group, version, plural, "patch")
         if name not in store:
             raise _not_found(name)
+        meta = store[name]["metadata"]
+        want = (body.get("metadata") or {}).get("resourceVersion")
+        if want is not None and want != meta.get("resourceVersion"):
+            raise client.ApiException(status=409, reason="Conflict")
         _merge(store[name], body)
+        meta["resourceVersion"] = str(int(meta.get("resourceVersion") or 0) + 1)
 
     def delete_namespaced_custom_object(self, group, version, namespace, plural, name, **_kw):
         store = self._store(group, version, plural, "delete")
@@ -109,11 +114,11 @@ def _ready_pod(name="agent-host-0", ip="10.0.0.1"):
     )
 
 
-def _sandbox_cr(name, mode="Running", age="2026-10-05T01:00:00Z"):
-    return {
-        "metadata": {"name": name, "creationTimestamp": age},
-        "spec": {"operatingMode": mode},
-    }
+def _cr(name, mode="Running", age="2026-10-05T01:00:00Z", mode_gen=None):
+    meta = {"name": name, "creationTimestamp": age, "resourceVersion": "1"}
+    if mode_gen is not None:
+        meta["annotations"] = {k8s_mod.MODE_GENERATION_ANNOTATION: str(mode_gen)}
+    return {"metadata": meta, "spec": {"operatingMode": mode}}
 
 
 def _conversation_row(name, sandbox_ref, phase="Suspended", gen=2):
@@ -127,7 +132,7 @@ def _conversation_row(name, sandbox_ref, phase="Suspended", gen=2):
 @pytest.fixture
 def cluster(monkeypatch):
     """A ControllerK8s wired to the fake apiserver, plus handles on it and on the rows."""
-    custom = FakeCustomObjects(sandboxes=[_sandbox_cr("conv-fv25vg")])
+    custom = FakeCustomObjects(crs=[_cr("conv-fv25vg")])
     core = FakeCore(host_pods=[_ready_pod()], workspace_pods=["conv-fv25vg"])
     monkeypatch.setattr(k8s_mod, "_apis", lambda: (core, custom, None))
     rows = FakeRows(RowStore([_conversation_row("fv25vg", "conv-fv25vg")]))
@@ -139,7 +144,7 @@ def cluster(monkeypatch):
 def test_suspend_workspace_patches_the_api_version_the_cluster_serves(cluster):
     k8s, _core, custom, _rows = cluster
     k8s.suspend_sandbox("conv-fv25vg")
-    assert custom.sandboxes["conv-fv25vg"]["spec"]["operatingMode"] == "Suspended", (
+    assert custom.crs["conv-fv25vg"]["spec"]["operatingMode"] == "Suspended", (
         "the suspend never landed — it was addressed to an API version the cluster does not serve"
     )
 
@@ -155,6 +160,43 @@ def test_every_workspace_call_uses_one_api_version(cluster):
     assert versions == {k8s_mod.SANDBOX_VERSION}, f"mixed Sandbox API versions: {versions}"
 
 
+def test_listing_reads_the_mode_generation_and_resource_version(monkeypatch):
+    custom = FakeCustomObjects(crs=[_cr("conv-a", mode_gen=7), _cr("conv-b")])
+    monkeypatch.setattr(k8s_mod, "_apis", lambda: (FakeCore(), custom, None))
+    got = {s.name: s for s in ControllerK8s(namespace=NS).list_sandboxes()}
+    assert (got["conv-a"].mode_generation, got["conv-a"].resource_version) == (7, "1")
+    assert got["conv-b"].mode_generation is None
+
+
+def test_suspend_with_a_stale_resource_version_changes_nothing(cluster):
+    k8s, _core, custom, _rows = cluster
+    custom.patch_namespaced_custom_object(
+        group="agents.x-k8s.io", version="v1beta1", plural="sandboxes", name="conv-fv25vg",
+        body={"spec": {"operatingMode": "Running"}},
+    )  # a resume lands after the read at resourceVersion 1
+    assert k8s.suspend_sandbox("conv-fv25vg", resource_version="1") is False
+    assert custom.crs["conv-fv25vg"]["spec"]["operatingMode"] == "Running"
+
+
+def test_a_zombie_resumed_after_the_read_is_not_suspended(cluster, monkeypatch):
+    # The resume lands between this tick's Sandbox read and its zombie patch.
+    k8s, _core, custom, rows = cluster
+    reconcile_once(k8s, cap=10, rows=rows)  # suspect
+    real_list = k8s.list_sandboxes
+
+    def list_then_resume():
+        out = real_list()
+        custom.patch_namespaced_custom_object(
+            group="agents.x-k8s.io", version="v1beta1", plural="sandboxes", name="conv-fv25vg",
+            body={"spec": {"operatingMode": "Running"}},
+        )
+        return out
+
+    monkeypatch.setattr(k8s, "list_sandboxes", list_then_resume)
+    assert ("fv25vg", "suspend-sandbox-conflict") in reconcile_once(k8s, cap=10, rows=rows)
+    assert custom.crs["conv-fv25vg"]["spec"]["operatingMode"] == "Running"
+
+
 # --- the escalation must never destroy the workspace -----------------------------------
 
 def test_a_zombie_is_repaired_by_the_suspend_and_never_escalates(cluster):
@@ -162,7 +204,7 @@ def test_a_zombie_is_repaired_by_the_suspend_and_never_escalates(cluster):
     k8s, core, custom, rows = cluster
     for _ in range(50):
         reconcile_once(k8s, cap=10, rows=rows)
-    assert custom.sandboxes["conv-fv25vg"]["spec"]["operatingMode"] == "Suspended"
+    assert custom.crs["conv-fv25vg"]["spec"]["operatingMode"] == "Suspended"
     assert core.deleted_pods == [], "a sandbox that suspended cleanly needs no pod reclaim"
 
 
@@ -173,10 +215,10 @@ def test_zombie_escalation_reclaims_the_pod_but_keeps_the_workspace_pvc(cluster)
     for _ in range(50):
         reconcile_once(k8s, cap=10, rows=rows)
         # The resume race, re-armed each tick only while the Sandbox still exists.
-        if "conv-fv25vg" in custom.sandboxes:
-            custom.sandboxes["conv-fv25vg"]["spec"] = {"operatingMode": "Running"}
+        if "conv-fv25vg" in custom.crs:
+            custom.crs["conv-fv25vg"]["spec"] = {"operatingMode": "Running"}
 
-    assert "conv-fv25vg" in custom.sandboxes, (
+    assert "conv-fv25vg" in custom.crs, (
         "the repair deleted the Sandbox CR — its workspace PVC cascades with it (#709)"
     )
     assert ("delete", "agents.x-k8s.io", "v1beta1", "sandboxes") not in custom.requests
@@ -193,7 +235,7 @@ def test_reclaim_workspace_pod_is_tolerant_of_an_already_gone_pod(cluster):
 def test_delete_workspace_tree_removes_the_sa_and_module_configmap(cluster):
     k8s, core, custom, rows = cluster
     k8s.delete_workspace_tree("conv-fv25vg")
-    assert "conv-fv25vg" not in custom.sandboxes
+    assert "conv-fv25vg" not in custom.crs
     assert core.deleted_sas == ["sandbox-fv25vg"]
     assert core.deleted_cms == ["conv-fv25vg-module"]
 
@@ -202,13 +244,13 @@ def test_delete_workspace_tree_removes_the_sa_and_module_configmap(cluster):
 
 
 def test_suspended_seconds_comes_from_the_suspended_condition(monkeypatch):
-    sb = _sandbox_cr("conv-old", mode="Suspended")
+    sb = _cr("conv-old", mode="Suspended")
     sb["status"] = {"conditions": [
         {"type": "Ready", "status": "False", "lastTransitionTime": "2026-01-01T00:00:00Z"},
         {"type": "Suspended", "status": "True", "lastTransitionTime": "2026-10-01T00:00:00Z"},
     ]}
-    running = _sandbox_cr("conv-live")
-    custom = FakeCustomObjects(sandboxes=[sb, running])
+    running = _cr("conv-live")
+    custom = FakeCustomObjects(crs=[sb, running])
     monkeypatch.setattr(k8s_mod, "_apis", lambda: (FakeCore(), custom, None))
     got = {s.name: s.suspended_seconds for s in ControllerK8s(namespace=NS).list_sandboxes()}
     assert got["conv-live"] is None
@@ -220,5 +262,5 @@ def test_delete_pvc_tolerates_one_already_gone(monkeypatch):
         def delete_namespaced_persistent_volume_claim(self, name, namespace, **_kw):
             raise _not_found(name)
 
-    monkeypatch.setattr(k8s_mod, "_apis", lambda: (Core(), FakeCustomObjects(sandboxes=[]), None))
+    monkeypatch.setattr(k8s_mod, "_apis", lambda: (Core(), FakeCustomObjects(crs=[]), None))
     ControllerK8s(namespace=NS).delete_pvc("scooter-rw-conv-gone")  # must not raise

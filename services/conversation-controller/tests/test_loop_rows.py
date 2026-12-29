@@ -206,3 +206,29 @@ def test_the_reaper_skips_when_postgres_is_down(pg):
     rows = ConversationRows("host=/nonexistent user=postgres dbname=postgres connect_timeout=1")
     assert reap_orphans(k, grace_seconds=600, rows=rows) == []
     assert k.deleted_trees == []
+
+
+def test_a_workspace_suspended_at_this_generation_is_still_repaired(pg, monkeypatch):
+    import conversation_controller.loop as loop_mod
+
+    monkeypatch.setattr(loop_mod, "_DRIFT_REVIVE_GRACE_S", 0.0)
+    _row(pg, "c1", host="pod-a", gen=4, phase="Assigned", sandbox_ref="conv-c1")
+    k = FakeK8s(PODS, [], [SandboxRef("conv-c1", age_seconds=999, operating_mode="Suspended", mode_generation=4)])
+    rows = ConversationRows(pg)
+    reconcile_once(k, cap=10, rows=rows)
+    assert ("c1", "mark-suspended") in reconcile_once(k, cap=10, rows=rows)
+    assert _placement(pg, "c1") == (None, 4, "Suspended")
+
+
+def test_a_claim_whose_workspace_has_not_resumed_is_never_marked_suspended(pg, monkeypatch):
+    # Claimed at 5; the Sandbox is still Suspended from generation 4.
+    import conversation_controller.loop as loop_mod
+
+    monkeypatch.setattr(loop_mod, "_DRIFT_REVIVE_GRACE_S", 0.0)
+    _row(pg, "c1", host="pod-a", gen=5, phase="Assigned", sandbox_ref="conv-c1")
+    k = FakeK8s(PODS, [], [SandboxRef("conv-c1", age_seconds=999, operating_mode="Suspended", mode_generation=4)])
+    rows = ConversationRows(pg)
+    for _ in range(5):
+        assert ("c1", "noop") in reconcile_once(k, cap=10, rows=rows)
+    assert _placement(pg, "c1") == ("pod-a", 5, "Assigned")
+

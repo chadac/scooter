@@ -57,6 +57,8 @@ const PLURAL = "sandboxes";
 const SANDBOX_NAME_LABEL = "agents.x-k8s.io/sandbox-name";
 /** On a suspended overlay PVC: the controller may reclaim its PV. */
 export const RELEASE_LABEL = "scooter.io/release";
+/** host_generation of the last operatingMode write, for drift repair. */
+export const MODE_GENERATION_ANNOTATION = "scooter.io/mode-generation";
 /** The ConfigMap key holding the consumer manifest-overlay payload. */
 const OVERLAY_KEY = "overlay.yaml";
 /** The enabled contribs' workspace-pod parts, in the same ConfigMap and overlay shape, merged under
@@ -161,6 +163,8 @@ export function sameResources(a: RenderedResources | undefined, b: RenderedResou
 
 export interface K8sProvisionerOptions {
   namespace: string;
+  /** A conversation's host_generation, stamped on operatingMode writes. */
+  modeGeneration?: (conversationId: string) => number | undefined;
   /** Generic Nix workspace image ref. */
   workspaceImage: string;
   /** Workspace PVC size, e.g. "10Gi". */
@@ -270,6 +274,11 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   const workspaceName = (id: string) => `conv-${id}`;
   /** Inverse of workspaceName: recover the conversation id from a Sandbox name. */
   const convIdOf = (name: string) => (name.startsWith("conv-") ? name.slice("conv-".length) : name);
+  /** The mode-generation annotation, undefined without a known generation. */
+  const modeStamp = (id: string): Record<string, string> | undefined => {
+    const gen = opts.modeGeneration?.(id);
+    return gen === undefined ? undefined : { [MODE_GENERATION_ANNOTATION]: String(gen) };
+  };
   const saName = (id: string) => `sandbox-${id}`;
   // Reap-only: destroy() deletes this ConfigMap where a cluster still carries one.
   const moduleCmName = (id: string) => `conv-${id}-module`;
@@ -288,6 +297,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
   // operatingMode "Suspended" drops the pod and keeps the PVCs; a plain-object body negotiates
   // application/merge-patch+json.
   const setOperatingMode = async (ref: SandboxRef, operatingMode: "Running" | "Suspended") => {
+    const stamp = modeStamp(convIdOf(ref.name));
     await custom.patchNamespacedCustomObject(
       {
         group: GROUP,
@@ -295,7 +305,7 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
         namespace: refNs(ref),
         plural: PLURAL,
         name: ref.name,
-        body: { spec: { operatingMode } },
+        body: stamp ? { metadata: { annotations: stamp }, spec: { operatingMode } } : { spec: { operatingMode } },
       },
       setHeaderOptions("Content-Type", PatchStrategy.MergePatch),
     );
@@ -677,7 +687,11 @@ export function createK8sProvisioner(opts: K8sProvisionerOptions): K8sProvisione
       },
     ) as Record<string, any>;
     if (operatingMode !== "Running") m.spec.operatingMode = operatingMode;
-    m.metadata.annotations = { ...m.metadata.annotations, [TEMPLATE_HASH_ANNOTATION]: templateHash(m.spec.podTemplate) };
+    m.metadata.annotations = {
+      ...m.metadata.annotations,
+      ...modeStamp(id),
+      [TEMPLATE_HASH_ANNOTATION]: templateHash(m.spec.podTemplate),
+    };
     return m;
   };
 

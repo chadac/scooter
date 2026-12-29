@@ -66,8 +66,15 @@ class FakeK8s(RowStore):
     def set_pod_deletion_cost(self, name, cost):
         self.cost_calls.append((name, cost))
 
-    def suspend_sandbox(self, name):
+    def _precondition_holds(self, name, resource_version):
+        sb = self._workspaces.get(name)
+        return resource_version is None or sb is None or sb.resource_version == resource_version
+
+    def suspend_sandbox(self, name, resource_version=None):
+        if not self._precondition_holds(name, resource_version):
+            return False
         self.suspends.append(name)
+        return True
 
     def reclaim_workspace_pod(self, name):
         # Like the real reclaim, this re-asserts Suspended and leaves the Sandbox CR in place.
@@ -815,10 +822,12 @@ class OscillatingK8s(FakeK8s):
         self._resume_after = resume_after
         self._pending_resume = 0
 
-    def suspend_sandbox(self, name):
-        super().suspend_sandbox(name)
+    def suspend_sandbox(self, name, resource_version=None):
+        if not super().suspend_sandbox(name, resource_version):
+            return False
         self._workspaces[name] = SandboxRef(name, age_seconds=1000, operating_mode="Suspended")
         self._pending_resume = self._resume_after
+        return True
 
     def list_sandboxes(self):
         if self._pending_resume:

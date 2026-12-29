@@ -119,10 +119,10 @@ def test_no_workspaces_no_orphans():
     assert find_orphans([], referenced=set(), grace_seconds=600) == []
 
 
-def conv(host=None, phase="Pending", gen=0, host_ip=None, sandbox_mode=None, creator=None) -> ConversationState:
+def conv(host=None, phase="Pending", gen=0, host_ip=None, mode=None, creator=None) -> ConversationState:
     return ConversationState(
         name="c1", host_pod=host, phase=phase, generation=gen, host_ip=host_ip,
-        sandbox_mode=sandbox_mode, creator_pod=creator,
+        sandbox_mode=mode, creator_pod=creator,
     )
 
 
@@ -243,7 +243,7 @@ from conversation_controller.reconcile import MarkSuspended
 
 def test_assigned_but_workspace_suspended_is_marked_suspended():
     a = reconcile(
-        conv(host="a", phase="Assigned", gen=1, sandbox_mode="Suspended"),
+        conv(host="a", phase="Assigned", gen=1, mode="Suspended"),
         [Pod("a", True)], {"a": 1}, cap=10,
     )
     assert isinstance(a, MarkSuspended)
@@ -251,7 +251,7 @@ def test_assigned_but_workspace_suspended_is_marked_suspended():
 
 def test_pending_but_workspace_suspended_is_marked_suspended():
     a = reconcile(
-        conv(phase="Pending", sandbox_mode="Suspended"),
+        conv(phase="Pending", mode="Suspended"),
         [Pod("a", True)], {}, cap=10,
     )
     assert isinstance(a, MarkSuspended)
@@ -259,16 +259,46 @@ def test_pending_but_workspace_suspended_is_marked_suspended():
 
 def test_assigned_with_running_workspace_is_untouched():
     a = reconcile(
-        conv(host="a", phase="Assigned", gen=1, sandbox_mode="Running"),
+        conv(host="a", phase="Assigned", gen=1, mode="Running"),
         [Pod("a", True)], {"a": 1}, cap=10,
     )
     assert isinstance(a, NoOp)
 
 
+def _stamped(stamp, gen=5, host="a", parent=None):
+    return ConversationState(
+        name="c1", host_pod=host, phase="Assigned", generation=gen, sandbox_mode="Suspended",
+        mode_generation=stamp, parent_id=parent,
+    )
+
+
+def test_a_workspace_suspended_at_this_generation_is_drift():
+    assert isinstance(reconcile(_stamped(5), [Pod("a", True)], {"a": 1}, cap=10), MarkSuspended)
+
+
+def test_a_workspace_last_moved_by_an_older_claim_is_not_drift():
+    # Claimed at 5, the pod has not resumed the Sandbox yet.
+    assert isinstance(reconcile(_stamped(4), [Pod("a", True)], {"a": 1}, cap=10), NoOp)
+
+
+def test_an_older_stamp_on_a_dead_host_is_reassigned_not_marked():
+    a = reconcile(_stamped(4), [Pod("a", False), Pod("b", True)], {}, cap=10)
+    assert a == Assign(host_pod="b", generation=6)
+
+
+def test_an_unstamped_workspace_keeps_the_drift_repair():
+    assert isinstance(reconcile(_stamped(None), [Pod("a", True)], {"a": 1}, cap=10), MarkSuspended)
+
+
+def test_a_subagent_ignores_its_roots_stamp():
+    a = reconcile(_stamped(1, parent="p"), [Pod("a", True)], {"a": 1}, cap=10, hosts={"p": "a"})
+    assert isinstance(a, MarkSuspended)
+
+
 def test_absent_workspace_is_NOT_marked_suspended():
     # The CR is registered before the Sandbox exists, so absence is not evidence of suspension.
     a = reconcile(
-        conv(host="a", phase="Assigned", gen=1, sandbox_mode=None),
+        conv(host="a", phase="Assigned", gen=1, mode=None),
         [Pod("a", True)], {"a": 1}, cap=10,
     )
     assert isinstance(a, NoOp)
@@ -276,14 +306,14 @@ def test_absent_workspace_is_NOT_marked_suspended():
 
 def test_already_suspended_keeps_the_detach_path():
     a = reconcile(
-        conv(host="a", phase="Suspended", gen=1, sandbox_mode="Suspended"),
+        conv(host="a", phase="Suspended", gen=1, mode="Suspended"),
         [Pod("a", True)], {"a": 1}, cap=10,
     )
     assert isinstance(a, Detach)
 
 
 def test_mark_suspended_takes_a_phantom_out_of_demand():
-    phantom = conv(host="a", phase="Assigned", gen=1, sandbox_mode="Suspended")
+    phantom = conv(host="a", phase="Assigned", gen=1, mode="Suspended")
     assert demand_of([phantom]) == 1
     healed = ConversationState(
         name="c1", host_pod=None, phase="Suspended", generation=1
@@ -297,23 +327,23 @@ def test_mark_suspended_takes_a_phantom_out_of_demand():
 # again, so the controller is the only actor left.
 
 def test_suspended_unhosted_running_workspace_is_a_zombie():
-    a = reconcile(conv(host=None, phase="Suspended", gen=1, sandbox_mode="Running"),
+    a = reconcile(conv(host=None, phase="Suspended", gen=1, mode="Running"),
                   [Pod("a", True)], {}, cap=10)
     assert isinstance(a, SuspendSandbox)
 
 
 def test_suspended_with_host_detaches_first_even_if_workspace_runs():
     # Placement release comes first; the zombie check fires next tick once unhosted.
-    a = reconcile(conv(host="a", phase="Suspended", gen=1, sandbox_mode="Running"),
+    a = reconcile(conv(host="a", phase="Suspended", gen=1, mode="Running"),
                   [Pod("a", True)], {"a": 1}, cap=10)
     assert isinstance(a, Detach)
 
 
 def test_suspended_with_suspended_or_absent_workspace_stays_noop():
     for mode in ("Suspended", None):
-        a = reconcile(conv(host=None, phase="Suspended", gen=1, sandbox_mode=mode),
+        a = reconcile(conv(host=None, phase="Suspended", gen=1, mode=mode),
                       [Pod("a", True)], {}, cap=10)
-        assert isinstance(a, NoOp), f"sandbox_mode={mode}"
+        assert isinstance(a, NoOp), f"mode={mode}"
 
 # --- creator-pod placement hint ---------------------------------------------
 #

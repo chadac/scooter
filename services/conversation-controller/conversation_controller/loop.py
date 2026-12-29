@@ -28,20 +28,23 @@ from .reconcile import (
     deletion_costs,
     demand_of,
     SuspendSandbox,
+    SandboxRef,
 )
 
 logger = logging.getLogger(__name__)
 _C = {"component": "loop"}
 
 
-def _row_state(row: dict, sandbox_modes: dict[str, str | None], ip_of: dict[str, str]) -> ConversationState:
+def _row_state(row: dict, sandboxes: dict[str, SandboxRef], ip_of: dict[str, str]) -> ConversationState:
     ref = row.get("sandbox_ref")
     host = row.get("host_pod")
+    sb = sandboxes.get(ref) if ref else None
     return ConversationState(
         name=row["id"],
         host_pod=host,
-        sandbox_mode=sandbox_modes.get(ref) if ref else None,
+        sandbox_mode=sb.operating_mode if sb else None,
         sandbox_ref=ref,
+        mode_generation=sb.mode_generation if sb else None,
         creator_pod=row.get("creator_pod"),
         phase=row.get("phase") or "Pending",
         phase_present=row.get("phase") is not None,
@@ -92,20 +95,21 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
     # A terminating pod still reports Ready through its grace period, so exclude it here.
     ready_names = {p.name for p in pods if p.ready and not p.terminating}
     # Sandbox listing is best-effort: without it there is no evidence and no drift repair this tick.
+    # Read before rows: an older stamp means an unresumed claim.
     try:
-        sandbox_modes = {sb.name: sb.operating_mode for sb in k8s.list_sandboxes()}
+        sandboxes = {sb.name: sb for sb in k8s.list_sandboxes()}
     except Exception:  # noqa: BLE001
         logger.warning(
             "list_sandboxes failed", extra={**_C, "skipped": "drift-repair"}, exc_info=True
         )
-        sandbox_modes = {}
-    running = {ref for ref, mode in sandbox_modes.items() if mode != "Suspended"}
+        sandboxes = {}
+    running = {ref for ref, sb in sandboxes.items() if sb.operating_mode != "Suspended"}
     states = rows.list_states(running, set(_zombie_progress))
     if states is None:
         logger.warning("skipping reconcile: conversations rows unreadable", extra=_C)
         return []
     ip_of = {p.name: p.ip for p in pods}
-    convs = [_row_state(r, sandbox_modes, ip_of) for r in states]
+    convs = [_row_state(r, sandboxes, ip_of) for r in states]
 
     # Seed load from conversations currently assigned to a still-ready pod.
     load: dict[str, int] = {}
@@ -172,6 +176,16 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
                 results.append((c.name, "zombie-escalated"))
                 continue
 
+            # Patch only the Sandbox as read; a later revive wins.
+            sb = sandboxes.get(c.sandbox_ref) if c.sandbox_ref else None
+            rv = sb.resource_version if sb else None
+            if c.sandbox_ref and not k8s.suspend_sandbox(c.sandbox_ref, rv):
+                logger.info(
+                    "zombie suspend skipped: the Sandbox changed since it was read",
+                    extra={**_C, "conversation_id": c.name, "sandbox": c.sandbox_ref},
+                )
+                results.append((c.name, "suspend-sandbox-conflict"))
+                continue
             prog.suspends += 1
             prog.cooldown = _ZOMBIE_SUSPEND_BACKOFF_TICKS
             logger.warning(
@@ -185,8 +199,6 @@ def reconcile_once(k8s, cap: int, rows) -> list[tuple[str, str]]:
                     "reason": action.reason,
                 },
             )
-            if c.sandbox_ref:
-                k8s.suspend_sandbox(c.sandbox_ref)
             results.append((c.name, "suspend-sandbox"))
             continue
         if isinstance(action, Detach):
