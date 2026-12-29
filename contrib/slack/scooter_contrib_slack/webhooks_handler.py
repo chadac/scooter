@@ -265,7 +265,7 @@ async def _handle_mention(event: dict, workspace: str = ""):
 
     if is_pending(existing):
         forward_msg = _format_forwarded_message(comment_text, channel, thread_ts, has_mention=True)
-        await db.store_pending_message("slack", "thread", res_id, forward_msg, sender)
+        await _queue_or_forward(res_id, forward_msg, images=images, files=files, sender=sender)
         return
 
     if existing:
@@ -348,7 +348,7 @@ async def _handle_thread_message(event: dict, workspace: str = ""):
 
     if is_pending(existing):
         forward_msg = _format_forwarded_message(comment_text, channel, thread_ts, has_mention=False)
-        await db.store_pending_message("slack", "thread", res_id, forward_msg, sender)
+        await _queue_or_forward(res_id, forward_msg, images=dl.images, files=dl.file_parts, sender=sender)
         return
 
     # Forward off the request path, since send_message blocks for the whole agent turn.
@@ -356,6 +356,29 @@ async def _handle_thread_message(event: dict, workspace: str = ""):
     asyncio.create_task(
         # Unmentioned replies interrupt too: queued until the run ends, they arrive out of order with the thread.
         _background_forward(existing, forward_msg, priority=True, images=dl.images, files=dl.file_parts, sender=sender)
+    )
+
+
+async def _queue_or_forward(
+    res_id: str,
+    forward_msg: str,
+    *,
+    images: list[dict] | None = None,
+    files: list[dict] | None = None,
+    sender: Sender | None = None,
+) -> None:
+    """Queue for the pending conversation, or forward once it is mapped."""
+    if await db.store_pending_message("slack", "thread", res_id, forward_msg, sender):
+        return
+    conversation = await db.lookup_conversation("slack", "thread", res_id)
+    if not conversation or is_pending(conversation):
+        logger.warning(
+            "thread has no conversation to forward to, dropping the message",
+            extra={**_C, "source": "slack", "resource_id": res_id},
+        )
+        return
+    asyncio.create_task(
+        _background_forward(conversation, forward_msg, priority=True, images=images, files=files, sender=sender)
     )
 
 
