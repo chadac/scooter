@@ -243,6 +243,13 @@ scooter = {
 };
 ```
 
+Each preset reserves its full `cpu` and `memory` on a node (requests == limits), so idle
+workspaces hold whole cores. To pack more workspaces onto a cluster, lower a preset's
+requests: `large = { cpu = "4"; memory = "16Gi"; requests.cpu = "1"; };` reserves one core
+and bursts up to four when the node has spare CPU. `requests.memory` works the same way,
+but a node short on memory evicts or OOM-kills workspaces using more than they requested,
+so lower it with care. A GPU is always reserved in full.
+
 ### Storage on single-node clusters
 
 The agent-host stores uploaded files on a volume shared by all its replicas, so it needs

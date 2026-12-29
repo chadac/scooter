@@ -499,6 +499,8 @@ async function postForError(config: AgentHostConfig, path: string): Promise<stri
 export interface WorkspaceSizePreset {
   cpu: string;
   memory: string;
+  /** Requests below their limit (Burstable); an absent one equals its limit. */
+  requests?: { cpu?: string; memory?: string };
   gpu?: number;
   /** Deployment guidance for when to pick this size. */
   hint?: string;

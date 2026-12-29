@@ -9,6 +9,45 @@ let
   cfg = config.scooter;
   gitIdentityGuard = import ./git-identity-env-guard.nix { inherit lib; };
 
+  # A cpu or memory quantity as a number in its smallest unit (millicores, bytes), or
+  # null when it is not a form the agent-host accepts.
+  quantity = kind: q:
+    let
+      cpu = builtins.match "([0-9]+)(m?)" q;
+      mem = builtins.match "([0-9]+)(Ki|Mi|Gi|Ti|Pi|Ei|K|M|G|T|P|E)?" q;
+      scale = {
+        "" = 1; K = 1000; M = 1000000; G = 1000000000; T = 1000000000000;
+        P = 1000000000000000; E = 1000000000000000000;
+        Ki = 1024; Mi = 1048576; Gi = 1073741824; Ti = 1099511627776;
+        Pi = 1125899906842624; Ei = 1152921504606846976;
+      };
+    in
+    if kind == "cpu" then
+      (if cpu == null then null else lib.toInt (lib.elemAt cpu 0) * (if lib.elemAt cpu 1 == "m" then 1 else 1000))
+    else if mem == null then null
+    else lib.toInt (lib.elemAt mem 0) * scale.${if lib.elemAt mem 1 == null then "" else lib.elemAt mem 1};
+
+  # A preset's explicit requests, each checked against its limit. A `throw` rather than
+  # an assertion, because kubenix's module system has no `assertions` option.
+  presetRequests = name: preset:
+    lib.mapAttrs (kind: req:
+      let r = quantity kind req; l = quantity kind preset.${kind};
+      in if r == null || l == null then
+        throw "scooter.workspace.sizes.${name}: ${kind} \"${preset.${kind}}\" and requests.${kind} \"${req}\" must be valid ${kind} quantities."
+      else if r > l then
+        throw "scooter.workspace.sizes.${name}: requests.${kind} \"${req}\" is above ${kind} \"${preset.${kind}}\"; k8s rejects a request above its limit."
+      else req)
+    (lib.filterAttrs (_: v: v != null) preset.requests);
+
+  # A preset as a k8s resources block: cpu and memory are the limits, and each request
+  # defaults to its limit. A GPU renders under its extended-resource name on both
+  # sides, since k8s rejects a GPU request that differs from its limit.
+  presetResources = name: preset:
+    let
+      gpu = lib.optionalAttrs (preset.gpu != null) { ${cfg.workspace.gpuResource} = toString preset.gpu; };
+      limits = { inherit (preset) cpu memory; } // gpu;
+    in { inherit limits; requests = limits // presetRequests name preset; };
+
   # Every contrib's declaration and deployment half, imported whether or not it is
   # enabled, since `enable` only gates what ships.
   contribDecls = lib.filter (p: lib.hasSuffix "/contrib.nix" (toString p))
@@ -628,8 +667,26 @@ in
     workspace.sizes = mkOption {
       type = types.attrsOf (types.submodule {
         options = {
-          cpu = mkOption { type = types.str; description = "CPU quantity (requests == limits for Guaranteed QoS), e.g. \"2\" or \"500m\"."; };
-          memory = mkOption { type = types.str; description = "Memory quantity (requests == limits for Guaranteed QoS), e.g. \"4Gi\" or \"512Mi\"."; };
+          cpu = mkOption { type = types.str; description = "CPU limit, and the request unless `requests.cpu` is set, e.g. \"2\" or \"500m\"."; };
+          memory = mkOption { type = types.str; description = "Memory limit, and the request unless `requests.memory` is set, e.g. \"4Gi\" or \"512Mi\"."; };
+          requests = {
+            cpu = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "500m";
+              description = "CPU request at or below `cpu`; null = the same as `cpu`.";
+            };
+            memory = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "2Gi";
+              description = ''
+                Memory request at or below `memory`; null = the same as `memory`. A node
+                short on memory evicts or OOM-kills pods using more than they requested,
+                so lowering this risks the workspace more than lowering `requests.cpu`.
+              '';
+            };
+          };
           gpu = mkOption {
             type = types.nullOr types.ints.unsigned;
             default = null;
@@ -674,13 +731,20 @@ in
         large = { cpu = "4"; memory = "16Gi"; };
         xlarge = { cpu = "8"; memory = "32Gi"; };
         gpu-small = { cpu = "4"; memory = "16Gi"; gpu = 1; };
+        # Reserves one core, bursts to eight.
+        burst = { cpu = "8"; memory = "16Gi"; requests.cpu = "1"; };
       };
       description = ''
-        Named workspace size presets — a map of preset-name → {cpu, memory}. Each
-        preset sets BOTH requests and limits to the same value (Guaranteed QoS), so
-        a workspace at that size is hard-capped and cannot burst into its neighbours'
-        resources. The agent can request a preset by name (via set_workspace_resources),
-        and the UI shows a dropdown. Requests == limits for all presets.
+        Named workspace size presets — a map of preset-name → {cpu, memory}. By
+        default each preset sets BOTH requests and limits to the same value
+        (Guaranteed QoS), so a workspace at that size is hard-capped and cannot burst
+        into its neighbours' resources. The agent can request a preset by name (via
+        set_workspace_resources), and the UI shows a dropdown.
+
+        To overcommit, give a preset `requests.cpu` (or `requests.memory`) below its
+        limit: an idle workspace then reserves only the request on its node, and a
+        busy one bursts up to the limit when the node has room (Burstable QoS). A GPU
+        always renders requests == limits, as k8s requires.
 
         The built-in table ships only `tiny` and `medium`, because every preset is a
         promise that the cluster can schedule that shape — which the platform can't
@@ -723,6 +787,18 @@ in
         deployment offers no presets. Read by the agent-host (WORKSPACE_DEFAULT_SIZE_NAME + WORKSPACE_RESOURCES)
         and by conversation.nix. Not settable —
         declare the default on the preset.
+      '';
+    };
+    workspace.defaultPresetResources = mkOption {
+      type = types.nullOr (types.attrsOf (types.attrsOf types.str));
+      internal = true;
+      readOnly = true;
+      default =
+        if cfg.workspace.defaultSizeName == null then null
+        else presetResources cfg.workspace.defaultSizeName cfg.workspace.sizes.${cfg.workspace.defaultSizeName};
+      description = ''
+        The default preset as a k8s resources block, read by the agent-host
+        (WORKSPACE_RESOURCES) and conversation.nix so both render it the same way.
       '';
     };
     # Generic deployment-parameterized tool injection: a deployment fills these with
@@ -2296,18 +2372,10 @@ in
                     { name = "GOOSE_BIN"; value = lib.getExe agentCommand; })
                 ++ lib.optional (cfg.workspace.resources != null || cfg.workspace.defaultSizeName != null)
                   # The default size a new workspace comes up at as a rendered k8s resources
-                  # block; the internal workspace.resources override wins because the test
-                  # size is Burstable, which a preset cannot express.
+                  # block; the internal workspace.resources override wins.
                   { name = "WORKSPACE_RESOURCES";
-                    value = if cfg.workspace.resources != null then builtins.toJSON cfg.workspace.resources
-                    else
-                    let
-                      preset = cfg.workspace.sizes.${cfg.workspace.defaultSizeName};
-                      # A GPU renders under its extended-resource name on both sides, since
-                      # k8s rejects a GPU request that differs from its limit.
-                      side = { cpu = preset.cpu; memory = preset.memory; }
-                        // lib.optionalAttrs (preset.gpu != null) { ${cfg.workspace.gpuResource} = toString preset.gpu; };
-                    in builtins.toJSON { requests = side; limits = side; };
+                    value = builtins.toJSON (if cfg.workspace.resources != null then cfg.workspace.resources
+                      else cfg.workspace.defaultPresetResources);
                   }
                 ++ lib.optional (cfg.workspace.gpuResource != "nvidia.com/gpu")
                   { name = "WORKSPACE_GPU_RESOURCE"; value = cfg.workspace.gpuResource; }
@@ -2393,8 +2461,10 @@ in
                   # The named size catalog and which preset is the default, behind the UI
                   # dropdown and the agent's size discovery.
                   { name = "WORKSPACE_SIZES_JSON";
-                    value = builtins.toJSON (lib.mapAttrs (_name: preset:
+                    value = builtins.toJSON (lib.mapAttrs (name: preset:
                       { cpu = preset.cpu; memory = preset.memory; }
+                      # Only the requests that differ from their limit.
+                      // (let r = presetRequests name preset; in lib.optionalAttrs (r != { }) { requests = r; })
                       // lib.optionalAttrs (preset.gpu != null) { gpu = preset.gpu; }
                       # Omit an empty hint, since the agent and the dropdown branch on presence.
                       // lib.optionalAttrs (preset.hint != "") { hint = preset.hint; }

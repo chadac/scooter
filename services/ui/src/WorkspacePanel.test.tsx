@@ -204,6 +204,20 @@ describe("WorkspacePanelView — size picker", () => {
     expect(html).not.toMatch(/<option value="big" selected="">/);
   });
 
+  it("tells apart presets that share limits but reserve different amounts", () => {
+    const html = renderToStaticMarkup(
+      createElement(WorkspacePanelView, {
+        ...base,
+        state: "running",
+        sizes: { ...sizes, "medium-burst": { cpu: "2", memory: "4Gi", requests: { cpu: "500m" } } },
+        onSelectSize: noop,
+        resources: { requests: { cpu: "500m", memory: "4Gi" }, limits: { cpu: "2", memory: "4Gi" } },
+      }),
+    );
+    expect(html).toMatch(/<option value="medium-burst" selected="">/);
+    expect(html).not.toMatch(/<option value="medium" selected="">/);
+  });
+
   it("shows Custom when the applied size matches no preset (agent-set raw values)", () => {
     const html = renderToStaticMarkup(
       createElement(WorkspacePanelView, {

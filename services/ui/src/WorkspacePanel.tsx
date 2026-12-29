@@ -206,10 +206,14 @@ export function matchPreset(
 ): string {
   const limits = resources?.limits;
   if (!limits) return "";
+  const requests = resources?.requests;
   return (
     Object.keys(sizes).find((name) => {
       const p = sizes[name];
-      return p.cpu === limits.cpu && p.memory === limits.memory && (p.gpu ?? undefined) === (limits.gpu ?? undefined);
+      return p.cpu === limits.cpu && p.memory === limits.memory && (p.gpu ?? undefined) === (limits.gpu ?? undefined)
+        // Two presets may share limits and differ only in what they reserve.
+        && (p.requests?.cpu ?? p.cpu) === (requests?.cpu ?? limits.cpu)
+        && (p.requests?.memory ?? p.memory) === (requests?.memory ?? limits.memory);
     }) ?? ""
   );
 }
@@ -663,7 +667,7 @@ export function WorkspacePanel({ status: s, children }: WorkspacePanelProps) {
         setSizePendingRestart(true);
         // Reflect the pick immediately, because re-reading /resources would return the old size until the next restart.
         setResources({
-          requests: { cpu: preset.cpu, memory: preset.memory, gpu: preset.gpu },
+          requests: { cpu: preset.requests?.cpu ?? preset.cpu, memory: preset.requests?.memory ?? preset.memory, gpu: preset.gpu },
           limits: { cpu: preset.cpu, memory: preset.memory, gpu: preset.gpu },
         });
       });

@@ -547,6 +547,53 @@ let
     ++ (if renderSizes { a = { cpu = "1"; memory = "2Gi"; default = true; }; b = { cpu = "2"; memory = "4Gi"; default = true; }; }
         then [ "a catalog with TWO `default = true` rendered — the guard is a no-op" ] else [ ]);
 
+  # `requests` lower only what they name, on both Sandbox-creating paths. Clears the
+  # example's workspace.resources, which would shadow the default preset.
+  sizedPlatform = defaultName: evalPlatform {
+    module = { lib, ... }: {
+      imports = [ ./kubenix-config.nix ../modules/conversation.nix ];
+      scooter.workspace.resources = lib.mkForce null;
+      scooter.workspace.sizes = lib.mkForce {
+        burst = { cpu = "4"; memory = "8Gi"; requests.cpu = "500m"; default = defaultName == "burst"; };
+        lean = { cpu = "2"; memory = "4Gi"; requests.memory = "1Gi"; default = defaultName == "lean"; };
+        flat = { cpu = "2"; memory = "4Gi"; default = defaultName == "flat"; };
+      };
+    };
+  };
+  burstPlatform = sizedPlatform "burst";
+  burstHostVal = p: name:
+    let
+      env = builtins.concatMap (c: c.env or [ ])
+        (builtins.attrValues (p.config.kubernetes.resources.deployments.agent-host.spec.template.spec.containers or { }));
+      m = builtins.filter (e: e.name == name) env;
+    in if m == [ ] then null else builtins.fromJSON (builtins.head m).value;
+  burstWant = { requests = { cpu = "500m"; memory = "8Gi"; }; limits = { cpu = "4"; memory = "8Gi"; }; };
+  burstConv = (builtins.head (builtins.filter (o: (o.kind or "") == "Sandbox")
+    (builtins.attrValues (burstPlatform._module.args.mkConversation { id = "x"; })))).spec.podTemplate.spec.containers;
+  burstSizes = burstHostVal burstPlatform "WORKSPACE_SIZES_JSON";
+  requestsProblems =
+    (if burstHostVal burstPlatform "WORKSPACE_RESOURCES" == burstWant then [ ]
+     else [ "WORKSPACE_RESOURCES for a default preset with requests.cpu is not Burstable: ${builtins.toJSON (burstHostVal burstPlatform "WORKSPACE_RESOURCES")}" ])
+    ++ (if (builtins.head burstConv).resources == burstWant then [ ]
+        else [ "mkConversation renders a preset with requests.cpu as ${builtins.toJSON (builtins.head burstConv).resources}" ])
+    ++ (if burstSizes.burst.requests or null == { cpu = "500m"; } && burstSizes.lean.requests or null == { memory = "1Gi"; }
+          && !(burstSizes.flat ? requests) then [ ]
+        else [ "WORKSPACE_SIZES_JSON does not carry requests only where set: ${builtins.toJSON burstSizes}" ])
+    ++ (let r = burstHostVal (sizedPlatform "lean") "WORKSPACE_RESOURCES"; in
+        if r == { requests = { cpu = "2"; memory = "1Gi"; }; limits = { cpu = "2"; memory = "4Gi"; }; } then [ ]
+        else [ "requests.memory did not lower only the memory request: ${builtins.toJSON r}" ])
+    ++ (let r = burstHostVal (sizedPlatform "flat") "WORKSPACE_RESOURCES"; in
+        if r == { requests = { cpu = "2"; memory = "4Gi"; }; limits = { cpu = "2"; memory = "4Gi"; }; } then [ ]
+        else [ "a preset without requests no longer renders requests == limits: ${builtins.toJSON r}" ])
+    ++ (if renderSizes { a = { cpu = "1"; memory = "2Gi"; requests.cpu = "1500m"; default = true; }; }
+        then [ "a preset with requests.cpu above cpu rendered — k8s would reject every Sandbox" ] else [ ])
+    ++ (if renderSizes { a = { cpu = "1"; memory = "1Gi"; requests.memory = "1025Mi"; default = true; }; }
+        then [ "a preset with requests.memory above memory rendered" ] else [ ])
+    ++ (if renderSizes { a = { cpu = "1"; memory = "1Gi"; requests.memory = "1024Mi"; default = true; }; }
+        then [ ] else [ "a preset with requests.memory equal to memory in other units failed to render" ])
+    ++ (if renderSizes { a = { cpu = "1"; memory = "2Gi"; default = true; }; b = { cpu = "2"; memory = "4Gi"; requests.cpu = "half"; }; }
+        then [ "a preset with a malformed requests.cpu rendered" ] else [ ]);
+
   # A manifest on the removed `agentSandbox.*` root must fail to render; rendered
   # rather than asserted on the option, because the forcing is what can silently break.
   renders = extra:
@@ -2609,7 +2656,7 @@ let
     ++ (if builtins.length sandboxAliasEval.config.warnings == 3 then [ ]
         else [ "the scooter.sandbox* aliases stopped warning (scooter.warnings has ${toString (builtins.length sandboxAliasEval.config.warnings)})" ]);
 
-  allProblems = sandboxAliasProblems ++ commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ onboardingProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ recipeProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
+  allProblems = sandboxAliasProblems ++ commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ anchorProblems ++ onboardingProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ recipeProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ requestsProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ callerAuthProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; workspace-shaping env is agent-host-only (one provisioning entrypoint); workspace size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

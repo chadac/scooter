@@ -18,16 +18,9 @@ let
   mkConversation = { id, workspaceImage ? cfg.workspace.image, brokerAudience ? "agent-broker", overlayStore ? false
     # From scooter.workspace.volumes, keyed by claim name.
   , volumeClaims ? cfg.workspace.renderedVolumeClaims
-    # The default size preset rendered with requests == limits (Guaranteed QoS), including a GPU under its extended-resource name on both sides.
-  , workspaceResources ? let
-      defaultPreset =
-        if cfg.workspace.defaultSizeName == null
-        # Mirrors the broker's PLATFORM_DEFAULT so both Sandbox-creating paths agree.
-        then { cpu = "2"; memory = "4Gi"; gpu = null; }
-        else cfg.workspace.sizes.${cfg.workspace.defaultSizeName};
-      side = { cpu = defaultPreset.cpu; memory = defaultPreset.memory; }
-        // lib.optionalAttrs (defaultPreset.gpu != null) { ${cfg.workspace.gpuResource} = toString defaultPreset.gpu; };
-    in { requests = side; limits = side; }
+    # Else the agent-host's PLATFORM_DEFAULT, so both Sandbox-creating paths agree.
+  , workspaceResources ? if cfg.workspace.defaultPresetResources != null then cfg.workspace.defaultPresetResources
+      else let side = { cpu = "2"; memory = "4Gi"; }; in { requests = side; limits = side; }
   }: {
     # Unique per conversation; the broker identity.
     serviceAccount = {

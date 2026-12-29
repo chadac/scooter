@@ -95,7 +95,9 @@ export async function handleShowWorkspaceResources(
               const isDefault = n === defaultName ? "  (default)" : "";
               // The deployment's hint is carried through verbatim.
               const hint = p.hint ? ` — ${p.hint}` : "";
-              return `- ${n}: ${p.cpu} CPU, ${p.memory}${gpu}${isDefault}${hint}`;
+              // A lowered request is all the node guarantees, so name it beside the limit.
+              const reserved = (q: string, r?: string) => (r ? `${q} (${r} reserved)` : q);
+              return `- ${n}: ${reserved(`${p.cpu} CPU`, p.requests?.cpu)}, ${reserved(p.memory, p.requests?.memory)}${gpu}${isDefault}${hint}`;
             })
             .join("\n");
       }

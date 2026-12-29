@@ -114,8 +114,12 @@ export function unrenderResources(block: RenderedResources | undefined): Workspa
 
 /** A named size preset from the deployment's catalog (WORKSPACE_SIZES_JSON). */
 export interface WorkspaceSizePreset {
+  /** The CPU limit, and the request unless requests.cpu is set. */
   cpu: string;
+  /** The memory limit, and the request unless requests.memory is set. */
   memory: string;
+  /** Requests below their limit (Burstable QoS); an unset one equals its limit. */
+  requests?: { cpu?: string; memory?: string };
   gpu?: number;
   /** Deployment guidance for when to pick this size, shown to the agent and under the UI dropdown. */
   hint?: string;
@@ -135,9 +139,33 @@ export function parsePresets(raw: string | undefined): Record<string, WorkspaceS
   }
 }
 
-/** A preset -> the friendly shape with requests == limits, validated so a malformed preset fails
- *  where it can be reported. */
+const MEMORY_SCALE: Record<string, number> = {
+  "": 1, K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18,
+  Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50, Ei: 2 ** 60,
+};
+
+/** A quantity validateResources accepted, in millicores or bytes, so a request can be compared
+ *  with its limit. */
+function quantity(kind: "cpu" | "memory", q: string): number {
+  if (kind === "cpu") return q.endsWith("m") ? Number(q.slice(0, -1)) : Number(q) * 1000;
+  const [, n, unit = ""] = /^(\d+)([A-Za-z]*)$/.exec(q)!;
+  return Number(n) * MEMORY_SCALE[unit]!;
+}
+
+/** A preset -> the friendly shape, with each request equal to its limit unless the preset lowers
+ *  it, validated so a malformed preset fails where it can be reported. */
 export function presetToResources(p: WorkspaceSizePreset): WorkspaceResources {
   const side = { cpu: p.cpu, memory: p.memory, ...(p.gpu !== undefined && p.gpu !== null ? { gpu: p.gpu } : {}) };
-  return validateResources({ requests: { ...side }, limits: { ...side } });
+  const r = validateResources({
+    requests: { ...side, ...(p.requests?.cpu ? { cpu: p.requests.cpu } : {}), ...(p.requests?.memory ? { memory: p.requests.memory } : {}) },
+    limits: { ...side },
+  });
+  for (const kind of ["cpu", "memory"] as const) {
+    const req = r.requests![kind]!;
+    const lim = r.limits![kind]!;
+    if (quantity(kind, req) > quantity(kind, lim)) {
+      throw new InvalidResourceError(`requests.${kind}`, req, `requests.${kind} "${req}" is above ${kind} "${lim}"`);
+    }
+  }
+  return r;
 }

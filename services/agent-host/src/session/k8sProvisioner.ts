@@ -174,7 +174,7 @@ export interface K8sProvisionerOptions {
    *  (2) and memory (4Gi) for Guaranteed QoS, so a runaway workspace is hard-capped rather than
    *  starving its neighbours. */
   workspaceResources?: RenderedResources;
-  /** The deployment's named size catalog as JSON (WORKSPACE_SIZES_JSON), name -> {cpu, memory, gpu?,
+  /** The deployment's named size catalog as JSON (WORKSPACE_SIZES_JSON), name -> {cpu, memory, requests?, gpu?,
    *  hint?}; empty means no presets. */
   sizePresetsJson?: string;
   /** Which preset is the default (WORKSPACE_DEFAULT_SIZE_NAME), shown in the UI; the rendered default

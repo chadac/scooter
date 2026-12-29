@@ -34,12 +34,15 @@ triggers:
 
 Your workspace runs with a fixed CPU + memory size, set by your deployment —
 `show_workspace_resources` reports the actual numbers, and the platform's own fallback
-is `cpu: 2`, `memory: 4Gi`. **Whatever the value, requests == limits (Guaranteed
-QoS).** That means the size is a HARD cap: you are throttled at your CPU limit and
-**OOM-killed** past your memory limit. It also means you can't "borrow" spare
-capacity from the node — you get
-exactly what you reserved, and so does everyone else (that isolation is deliberate:
-it stops one runaway workspace from starving its neighbours).
+is `cpu: 2`, `memory: 4Gi`. **The limits are a HARD cap**: you are throttled at
+your CPU limit and **OOM-killed** past your memory limit. Usually requests == limits
+(Guaranteed QoS), so you get exactly what you reserved, and so does everyone else
+(that isolation is deliberate: it stops one runaway workspace from starving its
+neighbours). A deployment may give a preset requests below its limits
+(`show_workspace_resources` then says how much is "reserved"): you can burst up to
+the limit when the node is idle, but only the request is guaranteed. A busy node
+may give you less CPU, and if memory runs short there, a workspace using more than
+its memory request is the first to be killed.
 
 So if you're about to do something heavy, **size up first**. Don't wait to get
 killed and retry.
