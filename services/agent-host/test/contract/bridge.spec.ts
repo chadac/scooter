@@ -2101,6 +2101,34 @@ describe("bridge auto-resume after a lost agent container", () => {
     await bridge.stop();
   });
 
+  it("settles a question left open by the lost container before resuming", async () => {
+    const agent = createFakeAcpAgent();
+    const bridge = mkBridge(agent);
+    const persisted = collectPersist(bridge);
+    agent.setScript([
+      chunk,
+      {
+        requestPermission: { toolCallId: "q1", title: "pick", options: [{ optionId: "answer", name: "Answer", kind: "allow_once" }] },
+        detached: true,
+      },
+    ]);
+    agent.gate();
+    await bridge.start();
+    void bridge.prompt({ threadId: "t1", text: "do the task" });
+    await tick(10);
+    agent.failNext("container disconnected mid-run");
+    agent.setScript([{ finish: { stopReason: "end_turn" } }]);
+    agent.releaseGate();
+    await tick(40);
+
+    // The resumed agent re-asks, so the old card must close.
+    expect(bridge.answerPermission("q1", "answer")).toBe(false);
+    expect(persisted).toContainEqual(expect.objectContaining({ type: "PERMISSION_RESOLVED", toolCallId: "q1", optionId: null }));
+    const resume = persisted.find((e) => e.type === "SYSTEM_MESSAGE" && e.source === "agent-host") as { text: string } | undefined;
+    expect(resume?.text).toBe(RESUME_AFTER_DISCONNECT);
+    await bridge.stop();
+  });
+
   it("waits out a container that is still gone, via the retry backoff", async () => {
     const agent = createFakeAcpAgent();
     const bridge = mkBridge(agent);

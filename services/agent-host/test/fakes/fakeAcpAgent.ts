@@ -12,7 +12,7 @@ export type ScriptStep =
   | { callTerminal: { command: string; args: string[] } }
   | { callFsRead: { path: string } }
   | { callFsWrite: { path: string; content: string } }
-  | { requestPermission: Omit<PermissionRequest, "sessionId"> }
+  | { requestPermission: Omit<PermissionRequest, "sessionId">; detached?: boolean }
   | { finish: { stopReason: string } };
 
 /** The transport side the AcpClient talks to; the fake plays its script when `prompt` is called. */
@@ -91,7 +91,9 @@ export function createFakeAcpAgent(): FakeAcpAgent {
           handlers.onUpdate(step.emit);
         } else if ("requestPermission" in step) {
           if (handlers.onPermission) {
-            await handlers.onPermission({ sessionId, ...step.requestPermission });
+            // Detached leaves the request open while the prompt goes on.
+            const asked = handlers.onPermission({ sessionId, ...step.requestPermission });
+            if (!step.detached) await asked;
           }
         } else if ("finish" in step) {
           stopReason = step.finish.stopReason;

@@ -1756,8 +1756,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           // A dead remote session fails identically on every retry, so drop the cached session
           // and let the next attempt re-initialize (and re-seed history).
           if (lostContainer && currentProviderId) {
-            debug("[bridge] remote session invalid (%s) — dropping cached session for %s", raw, currentProviderId);
-            readySessions.delete(currentProviderId);
+            // Settles open questions too; the resumed turn re-asks them.
+            dropCachedSession("the agent container was lost");
           }
         }
       }
