@@ -219,6 +219,23 @@ done \
 echo "[phase] image-blob-copy=$(( $(date +%s) - _push_copy_t0 ))s"
 echo "All images pushed successfully!"
 
+phase "nix-store-trim"
+# --- nix store trim ----------------------------------------------------------
+# Rollout's image pulls share /nix with the deps build's leftover build closure.
+min_free=${K3D_MIN_FREE_GB:-35}
+nix_free() { df -Pk /nix | awk 'NR==2 { printf "%d", $4 / 1048576 }'; }
+free_before=$(nix_free)
+if [ "${free_before:-0}" -lt "$min_free" ]; then
+  # Rooted so the next run reuses the deps closure.
+  deps_root=$(mktemp -u)
+  if nix-store --add-root "$deps_root" -r "$deps" >/dev/null; then
+    timeout 240 nix store gc --max "$((min_free - free_before))G" >/dev/null \
+      || echo "::warning title=nix store trim::nix store gc failed or timed out"
+    rm -f "$deps_root"
+  fi
+  echo "::notice title=nix store trim::${free_before}G free on /nix before rollout, floor ${min_free}G; now $(nix_free)G"
+fi
+
 phase "platform-rollout"
 # --- the platform itself -----------------------------------------------------
 # From the single build in the push phase.
