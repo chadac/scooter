@@ -1,9 +1,15 @@
 # Scooter's own workflows, rendered by first-ci-kit.
 _:
 let
-  secret = n: "\${{ secrets.${n} }}";
+  inherit (import ./lib.nix) secret;
 in
 {
+  imports = [
+    ./docs.nix
+    ./release.nix
+    ./update-flake-lock.nix
+  ];
+
   perSystem =
     { config, pkgs, ... }:
     {

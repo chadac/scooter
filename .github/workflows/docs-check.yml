@@ -1,35 +1,31 @@
-name: Docs validation (PR check)
-
-# Validate that mkdocs builds on PRs; deployment happens only on main via docs.yml.
-on:
-  pull_request:
-    paths:
-      - "docs/**"
-      - "mkdocs.yml"
-      - "modules/**"          # the option reference derives from these
-      - "flake.nix"
-      - ".github/workflows/docs.yml"
-      - ".github/workflows/docs-check.yml"
-
+# Generated from nix/ci by first-ci-kit: edit there, then run `just ci-workflows`.
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: nixbuild/nix-quick-install-action@v30
       - uses: cachix/cachix-action@v15
         with:
-          name: scooter
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
+          name: scooter
       - name: generate the option reference from the modules
         run: |
           nix build .#options-doc -o options-result
           SCOOTER_OPTIONS_JSON=options-result/share/doc/nixos/options.json \
             python3 docs/gen_options.py
           echo "generated $(ls docs/reference/options/*.md | wc -l) option pages"
-
-      - name: validate mkdocs build
+      - name: build the site
         run: |
           pip install mkdocs-material mkdocs-awesome-pages-plugin
           mkdocs build --strict
+name: Docs validation (PR check)
+"on":
+  pull_request:
+    paths:
+      - docs/**
+      - mkdocs.yml
+      - modules/**
+      - flake.nix
+      - .github/workflows/docs.yml
+      - .github/workflows/docs-check.yml
