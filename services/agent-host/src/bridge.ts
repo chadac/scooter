@@ -565,6 +565,8 @@ export interface BridgeDeps {
   workspaceReady?: () => Promise<void>;
   /** Awaited before each run; holds runs while the workspace cycles. */
   runGate?: () => Promise<void>;
+  /** Awaited once a run's messages persist, before the agent starts. */
+  workspaceGate?: () => Promise<void>;
   /** Why the pod wait failed; retries can't help while set. */
   workspaceNotReady?: () => string | undefined;
   /** The pod wait in progress, e.g. "the workspace pod has not been Ready for 5m (…)". */
@@ -1506,6 +1508,11 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     };
 
     try {
+      // Waits for the pod, so only after the message lands.
+      if (deps.workspaceGate) {
+        await Promise.race([deps.workspaceGate().catch(() => {}), wedged]);
+        if (st.terminated) return endedBeforeSend();
+      }
       const fresh = !started;
       if (!started) {
         const starting = self.start();

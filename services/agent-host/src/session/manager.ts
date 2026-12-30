@@ -543,6 +543,8 @@ export type BridgeFactory = (args: {
   workspaceReady?: () => Promise<void>;
   /** Settles once no restart, stop or suspend holds the workspace. */
   runGate?: () => Promise<void>;
+  /** Takes the workspace over once a run's messages persist. */
+  workspaceGate?: () => Promise<void>;
 }) => SessionBridge | undefined;
 
 export interface SessionManagerDeps {
@@ -1570,12 +1572,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return killed;
   };
 
-  const runGate = (id: SessionId) => async (): Promise<void> => {
-    await workspaceFree(id);
-    await takeOver(id).catch((err: unknown) =>
-      log.warn("workspace takeover failed", { conversation_id: id, error: formatError(err) }),
-    );
-  };
+  /** A bridge's run gate and workspace takeover gate. */
+  const gates = (id: SessionId) => ({
+    runGate: () => workspaceFree(id),
+    workspaceGate: async (): Promise<void> => {
+      await takeOver(id).catch((err: unknown) =>
+        log.warn("workspace takeover failed", { conversation_id: id, error: formatError(err) }),
+      );
+    },
+  });
 
   /** Counts a prompt as busy until the bridge has queued it. */
   const accept = (e: Entry): (() => void) => {
@@ -1682,7 +1687,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (!predicted) {
         const { fresh: _new, ...created } = await provisioner.create(key, threadId);
         entry.sandbox = created;
-        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: runGate(id) });
+        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, ...gates(id) });
         wireEventLog(entry); // after the bridge exists
         // Re-persist with the real workspace ref so a crash mid-provision leaves a resumable entry.
         await saveMeta(entry);
@@ -1692,7 +1697,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       entry.sandbox = predicted;
       const provisioning = provisioner.create(key, threadId);
       const early = bridgeFactory?.({
-        conversationId: id, sandbox: predicted, model, owner: entry.owner, runGate: runGate(id),
+        conversationId: id, sandbox: predicted, model, owner: entry.owner, ...gates(id),
         workspaceReady: async () => {
           const ref = await provisioning;
           if (!sameRef(ref, predicted)) throw new Error(`workspace created as ${ref.namespace}/${ref.name}, not ${predicted.namespace}/${predicted.name}`);
@@ -1750,7 +1755,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         creatorPod: deps.selfPod, // placement hint for the controller
       });
 
-      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, runGate: runGate(id) });
+      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, ...gates(id) });
       wireEventLog(entry);
       // A session waits for its first message, reporting nowhere.
       if (args.kind === "session") return toConversation(entry);
@@ -1800,7 +1805,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           entry.launchModel = undefined;
           entry.bridge = bridgeFactory?.({
             conversationId: id, sandbox: entry.sandbox, model, pickedProvider: entry.pickedProvider,
-            owner: entry.owner, workspaceReady, runGate: runGate(id),
+            owner: entry.owner, workspaceReady, ...gates(id),
           }) ?? entry.bridge;
           wireEventLog(entry);
           return entry.bridge;

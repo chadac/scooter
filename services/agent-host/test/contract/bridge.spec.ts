@@ -2235,4 +2235,40 @@ describe("the bridge's run gate", () => {
     await run;
     expect(prompts).toHaveLength(1);
   });
+
+  it("persists the user's message before the workspace gate opens", async () => {
+    const prompts: unknown[] = [];
+    const agent: AcpClient = {
+      initialize: async () => ({ protocolVersion: 1 }),
+      newSession: async () => ({ sessionId: "acp-1" }),
+      prompt: async (p) => (prompts.push(p), { stopReason: "end_turn" }),
+      cancel: async () => {},
+      killActiveTerminals: async () => {},
+      isAlive: () => true,
+      onSessionUpdate: () => () => {},
+      onTerminalCreated: () => () => {},
+      onPermissionRequest: () => {},
+      close: async () => {},
+    };
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const bridge = createSessionBridge({
+      config,
+      exec: createWorkspaceExecBackend(createFakeSandboxApi()),
+      acpClient: agent,
+      firstActivityTimeoutMs: 0,
+      livenessProbeMs: 0,
+      workspaceGate: () => gate,
+    });
+    const persisted: AguiEvent[] = [];
+    bridge.onPersist((e) => persisted.push(e));
+    const run = bridge.prompt({ threadId: "t", text: "hi" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(persisted).toContainEqual(expect.objectContaining({ type: "TEXT_MESSAGE_CONTENT", delta: "hi" }));
+    expect(prompts).toEqual([]);
+
+    open();
+    await run;
+    expect(prompts).toHaveLength(1);
+  });
 });

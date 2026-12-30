@@ -1058,10 +1058,10 @@ export async function main(
             return parseTakeover(res.stdout);
           }
         : undefined,
-    bridgeFactory: ({ conversationId, sandbox, model, pickedProvider, owner, workspaceReady, runGate }) => {
+    bridgeFactory: ({ conversationId, sandbox, model, pickedProvider, owner, workspaceReady, runGate, workspaceGate }) => {
       // Exec + ACP client are connected lazily/asynchronously; the bridge is
       // created synchronously and starts the connection in start().
-      const bridge = makeBridge(conversationId, sandbox, config, model, metrics, owner, pickedProvider, workspaceReady, runGate);
+      const bridge = makeBridge(conversationId, sandbox, config, model, metrics, owner, pickedProvider, workspaceReady, runGate, workspaceGate);
       // The agent names the conversation with a <title>…</title> marker; a later one renames.
       bridge.onTitle((title, rename) => sessions.setTitle(conversationId, title, { rename }));
       return bridge;
@@ -2753,6 +2753,7 @@ export async function main(
     pickedProvider?: string,
     workspaceReady?: () => Promise<void>,
     runGate?: () => Promise<void>,
+    workspaceGate?: () => Promise<void>,
   ) {
     // Tool calls run as local subprocesses in fake mode and exec into the workspace pod via
     // the K8s exec API otherwise.
@@ -3082,6 +3083,7 @@ export async function main(
       conversationId,
       workspaceReady,
       runGate,
+      workspaceGate,
       workspaceNotReady: () => failedPodWait(sandbox),
       workspaceWaiting: () => {
         const w = podWaitStatus(sandbox);

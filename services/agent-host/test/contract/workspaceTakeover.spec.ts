@@ -60,8 +60,8 @@ async function harness(takeover: (id: SessionId, workspace: unknown, gen: number
     store: store(),
     ownershipGuard: g.guard,
     workspaceTakeover,
-    bridgeFactory: ({ runGate }) => {
-      gate = runGate;
+    bridgeFactory: ({ workspaceGate }) => {
+      gate = workspaceGate;
       return fakeBridge() as never;
     },
   });
