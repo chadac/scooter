@@ -21,7 +21,7 @@ let
 in
 {
   push = pkgs.writeShellApplication {
-    name = "ci-deploy-push-${name}";
+    name = "image-deploy-push-${name}";
     runtimeInputs = [ pkgs.skopeo ];
     text = preamble + ''
       archtag="$tag-''${1:?usage: push <docker-arch>}"
@@ -34,7 +34,7 @@ in
   };
 
   manifest = pkgs.writeShellApplication {
-    name = "ci-deploy-manifest-${name}";
+    name = "image-deploy-manifest-${name}";
     runtimeInputs = [ pkgs.skopeo pkgs.manifest-tool ];
     text = preamble + ''
       # ARCH, not ARCHVARIANT, which expands arm64 to arm64v8.

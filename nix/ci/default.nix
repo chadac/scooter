@@ -24,7 +24,7 @@ in
       '';
     };
 
-  scooter.ci-deploy = {
+  scooter.ci.image-deploy = {
     enable = true;
     pipeline = "publish-images";
     extraImages = {

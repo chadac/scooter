@@ -1,9 +1,9 @@
-# flakeModules.ci-deploy: a first-ci-kit pipeline that publishes scooter.images.
+# flakeModules.ci-image-deploy: a first-ci-kit pipeline that publishes scooter.images.
 { first-ci-kit, evalPlatformWith }:
 { config, lib, self, ... }:
 let
   inherit (lib) mkOption types;
-  cfg = config.scooter.ci-deploy;
+  cfg = config.scooter.ci.image-deploy;
 
   # Every arch shares the x86_64 content tag manifests name.
   refPlatform = evalPlatformWith {
@@ -35,12 +35,12 @@ in
 {
   imports = [ first-ci-kit.flakeModule ];
 
-  options.scooter.ci-deploy = {
+  options.scooter.ci.image-deploy = {
     enable = lib.mkEnableOption "the image publishing pipeline";
 
     pipeline = mkOption {
       type = types.str;
-      default = "deploy";
+      default = "image-deploy";
       description = "first-ci-kit pipeline name, so also the workflow file name.";
     };
 
@@ -162,7 +162,7 @@ in
           };
       in
       {
-        legacyPackages.ci-deploy = lib.genAttrs names mkScripts;
+        legacyPackages.image-deploy = lib.genAttrs names mkScripts;
       };
 
     first-ci-kit.pipelines.${cfg.pipeline} =
@@ -174,7 +174,7 @@ in
           lib.optionalString (lib.any isUnfree names) ''
             if [ "${v "unfree"}" = true ]; then export NIXPKGS_ALLOW_UNFREE=1; set -- --impure; fi
           ''
-          + ''nix run "$@" ".#ci-deploy.${v "image_name"}.${script}" -- ${args}'';
+          + ''nix run "$@" ".#image-deploy.${v "image_name"}.${script}" -- ${args}'';
         nixConfig = "experimental-features = nix-command flakes";
         imageVars = n: {
           image_name = n;

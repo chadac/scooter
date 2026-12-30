@@ -19,7 +19,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # uv patched to work under Nix
-    # CI pipelines as Nix modules (flakeModules.ci-deploy, .github/workflows).
+    # CI pipelines as Nix modules (flakeModules.ci-image-deploy, .github/workflows).
     first-ci-kit.url = "github:chadac-me/first-ci-kit";
     uv-nix = {
       url = "github:chadac/uv-nix/bin";
@@ -51,8 +51,8 @@
         };
       };
 
-      # flakeModules.ci-deploy: publishes a deployment's images (nix/ci-deploy).
-      ciDeployModule = import ./nix/ci-deploy { inherit first-ci-kit evalPlatformWith; };
+      # flakeModules.ci-image-deploy: publishes a deployment's images (nix/ci/image-deploy).
+      imageDeployModule = import ./nix/ci/image-deploy { inherit first-ci-kit evalPlatformWith; };
 
       # k3d's registry: `.localhost` resolves on host and in-cluster.
       k3dRegistry = "k3d-scooter-reg.localhost:5800/";
@@ -122,7 +122,7 @@
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
 
-      imports = [ ciDeployModule ./nix/ci ];
+      imports = [ imageDeployModule ./nix/ci ];
 
       perSystem = { system, lib, ... }:
         let
@@ -901,7 +901,7 @@
           evalPlatformWith { inherit system buildSystem; modules = [ module ]; };
 
         # kubenix modules
-        flakeModules.ci-deploy = ciDeployModule;
+        flakeModules.ci-image-deploy = imageDeployModule;
 
         kubenixModules.scooter = ./modules;
         # The platform module, with the inputs its packages build from

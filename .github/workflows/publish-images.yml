@@ -27,7 +27,7 @@ jobs:
           name: scooter
       - run: |-
           if [ "${{ matrix.unfree }}" = true ]; then export NIXPKGS_ALLOW_UNFREE=1; set -- --impure; fi
-          nix run "$@" ".#ci-deploy.${{ matrix.image_name }}.manifest" -- "${VERSION:-}"
+          nix run "$@" ".#image-deploy.${{ matrix.image_name }}.manifest" -- "${VERSION:-}"
     strategy:
       fail-fast: false
       matrix:
@@ -115,7 +115,7 @@ jobs:
           name: scooter
       - run: |-
           if [ "${{ matrix.unfree }}" = true ]; then export NIXPKGS_ALLOW_UNFREE=1; set -- --impure; fi
-          nix run "$@" ".#ci-deploy.${{ matrix.image_name }}.push" -- ${{ matrix.arch }}
+          nix run "$@" ".#image-deploy.${{ matrix.image_name }}.push" -- ${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:

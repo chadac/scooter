@@ -13,13 +13,13 @@ mapfile -t referenced < <(
   grep -rhoE '\$\{cfg\.registryPrefix\}[a-z-]+' modules/*.nix \
     | sed 's/${cfg.registryPrefix}//' | sort -u
 )
-# What CI publishes: "<image> <flake attr>" per ci-deploy image (nix/ci).
+# What CI publishes: "<image> <flake attr>" per image-deploy image (nix/ci).
 mapfile -t published_attrs < <(
-  nix eval --raw .#legacyPackages.x86_64-linux.ci-deploy \
+  nix eval --raw .#legacyPackages.x86_64-linux.image-deploy \
     --apply 'm: builtins.concatStringsSep "\n" (map (n: "${n} ${m.${n}.attr}") (builtins.attrNames m))' \
     2>/dev/null
 )
-[ "${#published_attrs[@]}" -gt 0 ] || { echo "could not evaluate .#ci-deploy"; exit 1; }
+[ "${#published_attrs[@]}" -gt 0 ] || { echo "could not evaluate .#image-deploy"; exit 1; }
 mapfile -t published < <(printf '%s\n' "${published_attrs[@]}" | cut -d' ' -f1)
 # What the size benchmark measures, keyed by flake attr, since stripping "-image"
 # breaks on agent-host-image-claude.

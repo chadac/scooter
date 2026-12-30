@@ -178,14 +178,14 @@ and the weekly update workflow now tracks your fork.
 
 ### Pushing to a registry other than GHCR
 
-`flakeModules.ci-deploy` generates a publishing pipeline for any registry, for GitHub
+`flakeModules.ci-image-deploy` generates a publishing pipeline for any registry, for GitHub
 Actions and GitLab CI. It publishes every image your config builds to `registryPrefix`,
 using the same tags as your render. Import it in your deployment flake:
 
 ```nix
 # flake.nix (flake-parts, with a nixpkgs input)
-imports = [ inputs.scooter.flakeModules.ci-deploy ];
-scooter.ci-deploy = {
+imports = [ inputs.scooter.flakeModules.ci-image-deploy ];
+scooter.ci.image-deploy = {
   enable = true;
   module = ./scooter.nix;   # the module you pass to evalPlatform
   jobDefaults = {
@@ -197,20 +197,20 @@ scooter.ci-deploy = {
 ```
 
 Then build `.#ci-pipelines-github-actions` or `.#ci-pipelines-gitlab-ci` and commit the
-`deploy.yml` it contains as your workflow (`.github/workflows/`) or as `.gitlab-ci.yml`.
+`image-deploy.yml` it contains as your workflow (`.github/workflows/`) or as `.gitlab-ci.yml`.
 Each image is built natively on x86_64 and arm64 runners, skipped if the registry already
 has it, and joined into a multi-arch tag. `latest` then points at that tag.
 
 To push by hand instead, run each image's scripts on each arch, then join them:
 
 ```bash
-nix run .#ci-deploy.agent-host.push -- amd64    # on x86_64; arm64 on arm64
-nix run .#ci-deploy.agent-host.manifest
+nix run .#image-deploy.agent-host.push -- amd64    # on x86_64; arm64 on arm64
+nix run .#image-deploy.agent-host.manifest
 ```
 
 The two Claude images (`agent-host-claude` and `remote-agent`) bundle unfree software and
 aren't in `scooter.images`, so they're not published by default. Add them with
-`scooter.ci-deploy.extraImages` (see `nix/ci/default.nix`) if you use the claude-code
+`scooter.ci.image-deploy.extraImages` (see `nix/ci/default.nix`) if you use the claude-code
 provider or bring-your-own-Claude.
 
 ### Keeping the fork current
