@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-/** The phone Chats list: a row's age, and where a touch drop files a conversation. */
+/** The Chats list: a row's age, touch drops, and focus after a menu hands off. */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const moveTo = vi.fn(async () => true);
 vi.mock("./folders.js", async (orig) => ({ ...(await orig<typeof import("./folders.js")>()), moveTo }));
 
-const { ago, dropConversation } = await import("./Sidebar.js");
+const { ago, dropConversation, keepHandedOffFocus } = await import("./Sidebar.js");
 const { sessionStore } = await import("./sessions.js");
 
 const withTarget = (v: string) => {
@@ -40,5 +40,25 @@ describe("dropConversation", () => {
     const id = sessionStore.newSession();
     dropConversation(id, document.createElement("div"));
     expect(moveTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("keepHandedOffFocus", () => {
+  const close = () => new Event("focusScope.autoFocusOnUnmount", { cancelable: true });
+
+  it("returns focus to the trigger when nothing else holds it", () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const e = close();
+    keepHandedOffFocus(e);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("keeps focus in a surface the menu opened before it closed", () => {
+    const input = document.body.appendChild(document.createElement("input"));
+    input.focus();
+    const e = close();
+    keepHandedOffFocus(e);
+    expect(e.defaultPrevented).toBe(true);
+    input.remove();
   });
 });

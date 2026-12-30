@@ -558,6 +558,12 @@ function DropZone({
 const menuItem =
   "cursor-pointer rounded px-2 py-1 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[state=open]:bg-accent";
 const menuContent = "z-50 min-w-36 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md";
+/** Skip focus return when an opened surface already has focus. */
+export function keepHandedOffFocus(e: Event): void {
+  const at = document.activeElement;
+  if (at && at !== document.body) e.preventDefault();
+}
+
 const rowMenuItem =
   "flex min-h-11 cursor-pointer items-center gap-2.5 rounded px-3 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
@@ -797,7 +803,7 @@ function FolderSectionView({
                   </button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
-                  <DropdownMenu.Content align="start" sideOffset={4} className={menuContent}>
+                  <DropdownMenu.Content align="start" sideOffset={4} onCloseAutoFocus={keepHandedOffFocus} className={menuContent}>
                     <DropdownMenu.Item onSelect={() => setTimeout(() => setRenaming(true))} className={menuItem}>
                       Rename
                     </DropdownMenu.Item>
