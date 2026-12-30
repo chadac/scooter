@@ -56,15 +56,19 @@ def _resource_id(repo: str, resource_type: str, iid: int) -> str:
     return f"{repo}{sep}{iid}"
 
 
+# Max tickets per lookup, so a huge MR stays cheap.
+_TICKET_BATCH = 100
+
+
 async def _infer_conversation_from_tickets(
     tickets: list[IssueRef], gitlab_resource_type: str, gitlab_resource_id: str,
 ) -> str | None:
-    for t in tickets:
-        conv_id = (
-            await db.lookup_conversation(t.source, t.resource_type, t.key)
-            or await db.get_conversation_for_resource(t.source, t.resource_type, t.key)
-        )
-        if conv_id:
+    for start in range(0, len(tickets), _TICKET_BATCH):
+        batch = tickets[start:start + _TICKET_BATCH]
+        convs = await db.conversations_for([(t.source, t.resource_type, t.key) for t in batch])
+        hit = next(((t, c) for t, c in zip(batch, convs) if c), None)
+        if hit:
+            t, conv_id = hit
             await db.link_resource(conv_id, "gitlab", gitlab_resource_type, gitlab_resource_id)
             logger.info(
                 "auto-linked gitlab resource to conversation via a ticket",
