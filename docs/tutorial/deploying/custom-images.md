@@ -178,39 +178,40 @@ and the weekly update workflow now tracks your fork.
 
 ### Pushing to a registry other than GHCR
 
-To publish somewhere else, build and push each image the way the workflow does. Each image
-has a flake attribute with a `copyTo` runner, and its tag is the first 12 characters of its
-x86_64 store path:
+`flakeModules.ci-image-deploy` generates a publishing pipeline for any registry, for GitHub
+Actions and GitLab CI. It publishes every image your config builds to `registryPrefix`,
+using the same tags as your render. Import it in your deployment flake:
 
-```bash
-# Run on x86_64 Linux, from your fork's checkout.
-registry=registry.example.com/scooter
-while read -r name attr; do
-  out=$(nix eval --raw ".#packages.x86_64-linux.$attr.outPath")
-  tag=$(basename "$out" | cut -c1-12)
-  nix run ".#$attr.copyTo" -- "docker://$registry/$name:$tag"
-done <<'EOF'
-agent-host agent-host-image
-agent-ui ui-image
-agent-broker broker-image
-agent-scheduler scheduler-image
-agent-webhooks webhooks-image
-agent-db-migrator db-migrator-image
-agent-workspace-os workspace-os-image
-byoc-controller byoc-controller-image
-conversation-controller conversation-controller-image
-conversation-router conversation-router-image
-warm-store-controller warm-store-controller-image
-EOF
+```nix
+# flake.nix (flake-parts, with a nixpkgs input)
+imports = [ inputs.scooter.flakeModules.ci-image-deploy ];
+scooter.ci.image-deploy = {
+  enable = true;
+  module = ./scooter.nix;   # the module you pass to evalPlatform
+  jobDefaults = {
+    env.REGISTRY_USER = "ci";
+    # On GitLab, set REGISTRY_PASSWORD as a masked CI/CD variable instead.
+    github-actions.env.REGISTRY_PASSWORD = "\${{ secrets.REGISTRY_PASSWORD }}";
+  };
+};
 ```
 
-`copyTo` uses the credentials from `skopeo login` (or `docker login`). This pushes x86_64
-images only. For arm64 nodes too, build each image on an arm64 machine as well and join
-the two into a multi-arch tag, as the `manifest` job in `publish-images.yml` does.
+Then build `.#ci-pipelines-github-actions` or `.#ci-pipelines-gitlab-ci` and commit the
+`image-deploy.yml` it contains as your workflow (`.github/workflows/`) or as `.gitlab-ci.yml`.
+Each image is built natively on x86_64 and arm64 runners, skipped if the registry already
+has it, and joined into a multi-arch tag. `latest` then points at that tag.
 
-The two Claude images (`agent-host-claude` and `remote-agent`) bundle unfree software, so
-building them needs `NIXPKGS_ALLOW_UNFREE=1` and `--impure`. Leave them out unless you use
-the claude-code provider or bring-your-own-Claude.
+To push by hand instead, run each image's scripts on each arch, then join them:
+
+```bash
+nix run .#image-deploy.agent-host.push -- amd64    # on x86_64; arm64 on arm64
+nix run .#image-deploy.agent-host.manifest
+```
+
+The two Claude images (`agent-host-claude` and `remote-agent`) bundle unfree software and
+aren't in `scooter.images`, so they're not published by default. Add them with
+`scooter.ci.image-deploy.extraImages` (see `nix/ci/default.nix`) if you use the claude-code
+provider or bring-your-own-Claude.
 
 ### Keeping the fork current
 

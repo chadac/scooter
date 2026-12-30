@@ -504,6 +504,14 @@ check-npm-hashes:
 check-image-coverage:
     @scripts/check-image-coverage.sh
 
+# Regenerate the workflows nix/ci renders (.github/workflows).
+ci-workflows:
+    cp --no-preserve=all "$(nix build --no-link --print-out-paths .#ci-workflows)"/*.yml .github/workflows/
+
+# Fail if a generated workflow drifts from nix/ci.
+check-ci-workflows:
+    nix build --no-link .#checks.x86_64-linux.ci-workflows-up-to-date
+
 # `bash -n` the CI scripts, which shellcheck cannot parse inside their
 # `bash -c '...'` blocks and which otherwise fail only minutes into a cluster job.
 check-shell-syntax:
@@ -630,7 +638,7 @@ ci-eval: check-flakehub check-manifests
 ci-node: check-lockfiles lint test-unit
 
 # Repo consistency: stubs, npm hashes, generated code, migrations.
-ci-repo: check-stubs check-image-coverage check-contrib-coverage check-contrib-deps check-skill-lock check-conv-token-vector check-user-grants check-pr-split check-npm-hashes check-retired-terms check-shell-syntax db-generate-check db-migrate-check
+ci-repo: check-stubs check-image-coverage check-ci-workflows check-contrib-coverage check-contrib-deps check-skill-lock check-conv-token-vector check-user-grants check-pr-split check-npm-hashes check-retired-terms check-shell-syntax db-generate-check db-migrate-check
 
 # Build + serve the docs site locally (mkdocs + the generated kubenix option pages).
 docs:

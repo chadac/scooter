@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-image-coverage.sh — every image a module tells a deploy to pull must be
-# published, every published image must be size-benchmarked, built on PRs and in the multi-arch
-# manifest job, and every cluster image must have a ghcrImages content-tag ref.
+# published, and every published image must be size-benchmarked, built on PRs and
+# have a ghcrImages content-tag ref.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit
 
@@ -13,12 +13,14 @@ mapfile -t referenced < <(
   grep -rhoE '\$\{cfg\.registryPrefix\}[a-z-]+' modules/*.nix \
     | sed 's/${cfg.registryPrefix}//' | sort -u
 )
-# What CI publishes to ghcr: the publish job's `image:` axis; the manifest job's
-# own `{ image: … }` list is cross-checked below.
-mapfile -t published < <(
-  grep -oE '\{ name: [a-z-]+' .github/workflows/publish-images.yml \
-    | sed 's/{ name: //' | sort -u
+# What CI publishes: "<image> <flake attr>" per image-deploy image (nix/ci).
+mapfile -t published_attrs < <(
+  nix eval --raw .#legacyPackages.x86_64-linux.image-deploy \
+    --apply 'm: builtins.concatStringsSep "\n" (map (n: "${n} ${m.${n}.attr}") (builtins.attrNames m))' \
+    2>/dev/null
 )
+[ "${#published_attrs[@]}" -gt 0 ] || { echo "could not evaluate .#image-deploy"; exit 1; }
+mapfile -t published < <(printf '%s\n' "${published_attrs[@]}" | cut -d' ' -f1)
 # What the size benchmark measures, keyed by flake attr, since stripping "-image"
 # breaks on agent-host-image-claude.
 mapfile -t benchmarked < <(
@@ -30,7 +32,7 @@ echo "referenced by modules: ${#referenced[@]} | published: ${#published[@]} | b
 echo "modules reference an image that is never published:"
 for r in "${referenced[@]}"; do
   # agent-workspace-os is the workspace image; it publishes under that exact name.
-  printf '%s\n' "${published[@]}" | grep -qx "$r" || note "$r (add it to publish-images.yml's matrix)"
+  printf '%s\n' "${published[@]}" | grep -qx "$r" || note "$r (give its scooter.images entry a package, or add it to nix/ci extraImages)"
 done
 [ "$fail" = 0 ] && echo "  (none)"
 
@@ -42,8 +44,7 @@ while read -r img attr; do
   printf '%s\n' "${benchmarked[@]}" | grep -qx "$attr" || {
     echo "  - $img (attr $attr not in scripts/image-sizes.sh KIND map)"; missing_bench=1; fail=1
   }
-done < <(grep -oE '\{ name: [a-z-]+, attr: [a-z-]+' .github/workflows/publish-images.yml \
-          | sed 's/{ name: //;s/, attr:/ /')
+done < <(printf '%s\n' "${published_attrs[@]}")
 [ "$missing_bench" = 0 ] && echo "  (none)"
 
 # Every published image must also be built on PRs (ci.yml's image-build matrix),
@@ -58,24 +59,8 @@ while read -r img attr; do
   printf '%s\n' "${pr_built[@]}" | grep -qx "$attr" || {
     echo "  - $img (add attr $attr to ci.yml's image-build matrix)"; missing_pr=1; fail=1
   }
-done < <(grep -oE '\{ name: [a-z-]+, attr: [a-z-]+' .github/workflows/publish-images.yml \
-          | sed 's/{ name: //;s/, attr:/ /')
+done < <(printf '%s\n' "${published_attrs[@]}")
 [ "$missing_pr" = 0 ] && echo "  (none)"
-
-# Every published image must also be in the manifest job, or its per-arch tags are
-# pushed and never joined into the shared tag.
-echo "published images missing from the multi-arch manifest job:"
-mapfile -t manifested < <(
-  awk '/^  manifest:/,0' .github/workflows/publish-images.yml \
-    | grep -oE '\{ image: [a-z-]+' | sed 's/{ image: //' | sort -u
-)
-missing_manifest=0
-for img in "${published[@]}"; do
-  printf '%s\n' "${manifested[@]}" | grep -qx "$img" || {
-    echo "  - $img (add it to the manifest job's matrix)"; missing_manifest=1; fail=1
-  }
-done
-[ "$missing_manifest" = 0 ] && echo "  (none)"
 
 # Every published image must have a content-tagged ref in ghcrImages, or the ghcr
 # render falls back to the module default `:latest`.
