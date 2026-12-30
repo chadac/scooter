@@ -1,61 +1,53 @@
-name: Docs (GitHub Pages)
-
-# Build the mkdocs site with the generated kubenix option reference
-# (`nix build .#options-doc`) and publish it to Pages; one-time repo setup is
-# Settings → Pages → Source = "GitHub Actions".
-on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - "mkdocs.yml"
-      - "modules/**"          # the option reference derives from these
-      - "flake.nix"
-      - ".github/workflows/docs.yml"
-  workflow_dispatch: {}
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
+# Generated from nix/ci by first-ci-kit: edit there, then run `just ci-workflows`.
 concurrency:
-  group: docs-pages
   cancel-in-progress: true
-
+  group: docs-pages
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: nixbuild/nix-quick-install-action@v30
       - uses: cachix/cachix-action@v15
         with:
-          name: scooter
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
+          name: scooter
       - name: generate the option reference from the modules
         run: |
           nix build .#options-doc -o options-result
           SCOOTER_OPTIONS_JSON=options-result/share/doc/nixos/options.json \
             python3 docs/gen_options.py
           echo "generated $(ls docs/reference/options/*.md | wc -l) option pages"
-
       - name: build the site
         run: |
           pip install mkdocs-material mkdocs-awesome-pages-plugin
           mkdocs build --strict
-
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
-
   deploy:
-    needs: build
-    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    needs:
+      - build
+    runs-on: ubuntu-latest
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+name: Docs (GitHub Pages)
+"on":
+  push:
+    branches:
+      - main
+    paths:
+      - docs/**
+      - mkdocs.yml
+      - modules/**
+      - flake.nix
+      - .github/workflows/docs.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  id-token: write
+  pages: write

@@ -1,39 +1,17 @@
-name: update-flake-lock
-
-# Weekly `nix flake update` that opens a PR bumping flake.lock, as chadac-bot.
-# The job uses its PAT (CHADAC_BOT_TOKEN, in the main-only `chadac-bot`
-# environment) because a PR opened by GITHUB_TOKEN triggers no other
-# workflows, so ci.yml would never run on the bump.
-# `nix flake update` runs here directly so stubs.lock can be regenerated in the
-# same tree as the bumped flake.lock.
-
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: "0 0 * * 0" # weekly, Sunday 00:00 UTC
-
-permissions:
-  contents: write
-  pull-requests: write
-
+# Generated from nix/ci by first-ci-kit: edit there, then run `just ci-workflows`.
 jobs:
   lockfile:
-    runs-on: ubuntu-latest
     environment: chadac-bot
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: nixbuild/nix-quick-install-action@v30
-
-      # Pulls expensive closures from the shared cache so the post-update
-      # evaluation is fast.
       - uses: cachix/cachix-action@v15
         with:
-          name: scooter
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
-      - name: Update flake.lock
-        id: update
+          name: scooter
+      - id: update
+        name: Update flake.lock
         run: |
           set -euo pipefail
           nix flake update 2>&1 | tee /tmp/flake-update.log
@@ -42,31 +20,16 @@ jobs:
             sed -n '/Updated input/,$p' /tmp/flake-update.log
             echo 'FLAKE_UPDATE_EOF'
           } >> "$GITHUB_OUTPUT"
-
-      # Every stubs.lock must match the bumped flake.lock, or eval fails.
       - name: Regenerate every stubs.lock against the bumped nixpkgs
         run: |
-          # Every set in `stubSets`, as `just stubs` does.
           nix run --inputs-from . nix-stubs#nix-stubs -- gen \
             --system x86_64-linux --system aarch64-linux --system aarch64-darwin
-
-      # Mirrors `just check-flake`; advisory, since CI on the PR is the real gate.
-      - name: nix flake show (post-update evaluation sanity)
-        continue-on-error: true
+      - continue-on-error: true
+        name: nix flake show (post-update evaluation sanity)
         run: nix flake show
-
       - name: Open the bump PR
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
         with:
-          # PAT so the opened PR triggers ci.yml.
-          token: ${{ secrets.CHADAC_BOT_TOKEN }}
-          branch: update_flake_lock_action
-          delete-branch: true
-          title: "chore: update flake.lock"
-          commit-message: "chore: update flake.lock"
-          labels: |
-            dependencies
-            automated
           add-paths: |
             flake.lock
             modules/workspace-os/stubs.lock
@@ -81,3 +44,19 @@ jobs:
             ```
             ${{ steps.update.outputs.summary }}
             ```
+          branch: update_flake_lock_action
+          commit-message: 'chore: update flake.lock'
+          delete-branch: true
+          labels: |
+            dependencies
+            automated
+          title: 'chore: update flake.lock'
+          token: ${{ secrets.CHADAC_BOT_TOKEN }}
+name: update-flake-lock
+"on":
+  schedule:
+    - cron: 0 0 * * 0
+  workflow_dispatch: {}
+permissions:
+  contents: write
+  pull-requests: write
