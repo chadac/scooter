@@ -4,6 +4,204 @@ Each release's section becomes its GitHub Release notes. Images keep their
 content tags and also gain `vX.Y.Z`; the flake is published to
 [FlakeHub](https://flakehub.com/flake/chadac-me/scooter).
 
+## v1.7.0
+
+### Upgrading
+
+- **Workspace confinement is required.** Workspaces now run in a user
+  namespace by default, and evaluation fails unless
+  `scooter.workspace.runtimeClass` is set (for example `"crun"`, on
+  Kubernetes 1.33 or later). To keep the old unconfined posture, set
+  `scooter.workspace.userNamespace = false` and
+  `scooter.workspace.allowUnconfined = true`. (#1575) A manifest overlay can no
+  longer loosen a workspace's confinement: the render re-asserts those fields
+  (#1576), and a pod spec that adds privileged settings, capabilities,
+  `hostPath` or `hostPort` is refused (#1583).
+- **The default namespace is now `scooter`**, not `agent-sandbox`. A deployment
+  that never set `scooter.namespace` moves, PVCs included. To stay put, set
+  `scooter.namespace = "agent-sandbox"`. (#1619)
+- **"sandbox" is renamed to "workspace"** everywhere operators and agents see it
+  (#1609, #1611, #1612, #1615, #1617, #1619, #1620, #1645):
+  - Nix options: `scooter.sandbox*` becomes `scooter.workspace.*`, for example
+    `sandboxImage` becomes `workspace.image`, and `contribs.<name>.sandbox`
+    becomes `contribs.<name>.workspace`. The old names still work for this
+    release, with an eval warning. (#1612)
+  - Images: `agent-sandbox-os` is now `agent-workspace-os` and
+    `agent-sandbox-ui` is now `agent-ui`. Mirrors and pull-through caches need
+    the new GHCR repositories. `.#sandbox-os-image` and the old
+    `scooter.images.*` keys forward for one release. (#1615, #1619)
+  - Env vars: `SANDBOX_*` becomes `WORKSPACE_*`. Services still read an old
+    name for one release, with a logged warning. (#1619)
+  - Mounts: `/etc/agent-sandbox/*` moves to `/etc/scooter/*`, and the
+    deployment's `.scooter` directory to `/etc/scooter/deployment`. Workspaces
+    keep links at the old paths for one release. (#1617)
+  - Agent tools have no aliases: `mcp__sandbox__*` becomes `mcp__workspace__*`,
+    and `stop_sandbox`, `restart_sandbox`, `wait_for_sandbox` and
+    `show/set_sandbox_resources` become `*_workspace*`. Hooks or skills that
+    name the old tools need updating. (#1611)
+- **`scooter.auth.userAssertionSecret` is required** with the default
+  `auth.enforce = true`. Without it the broker can't prove who approved a
+  request, so evaluation fails. (#1579)
+- **agent-host authenticates its callers.** The router and
+  conversation-controller present a ServiceAccount token, and agent-host now
+  refuses requests without one (`scooter.auth.callerAuth`, default `enforce`).
+  (#1574, #1584, #1668) The scheduler's `/tasks` API checks agent-host's token
+  the same way, and a NetworkPolicy narrows who can reach it. Scheduled-task
+  tools may return 401 for a minute while agent-host pods roll. (#1655)
+- **The broker refuses to start on a stale permissions file**, so a new deny
+  rule is never half-enforced during a rollout. (#1598)
+- **Fail-closed permissions**: an `ask` rule whose approvers are only roles
+  with no members, and no admin to fill them, is an eval error. A k8s secret
+  reveal approval covers only the keys on its card. (#1579)
+- **Removed**: the webhooks service's unused `POST /conversations/link` and its
+  `RELAY_API_KEY` setting (#1666), and the Approvals sidebar page, whose links
+  now open Needs attention (#1648).
+- **Migrations**: new tables for user hooks (#1627), bus subscriptions and
+  notifications (#1564, #1701), Slack event dedupe (#1689), ACP agents' memory
+  files (#1656) and the onboarding tour (#1586, #1591, #1594). New columns record sealed
+  conversations (#1566), approval and AWS request summaries (#1606, #1610) and
+  MCP server descriptions (#1629).
+
+### Features
+
+- **A notification bus**: jobs, subagents, GitHub, GitLab, Jira, kanban and
+  files publish events, and agents `subscribe`, `wait_for_notification` and
+  `list_notifications` instead of polling. (#1564, #1569, #1673, #1701)
+- **Needs attention**: one page lists the conversations waiting on you, their
+  approvals answerable in place, and others' requests you may decide. It
+  replaces the Approvals page. Agents can write a task summary for approvers
+  who can't see the conversation, and requests raised without one are
+  summarized for them. (#1606, #1610, #1613, #1614, #1628, #1648, #1663, #1717)
+- **Phones and tablets**: a GitHub-app style layout with a tab bar, Home, Chats
+  and Boards, and Scooter installs as an app. (#1679) Navigation moved from the
+  header into the sidebar (#1607), and Settings is grouped into headed
+  sections, with Users and Roles as separate tabs (#1618, #1623).
+- **Onboarding tour**: `/getting-started` opens a private Getting started
+  conversation where the agent shows users around, pointing at parts of the
+  app with coachmarks. Contribs add their own steps, and `contribs.tour.teams`
+  and `contribs.tour.intro` fit it to a deployment. (#1578, #1585, #1586,
+  #1589, #1590, #1591, #1592, #1594, #1596)
+- **Sealed conversations**: `seal_conversation` makes a conversation private
+  for good, once its owner approves. Permission rules can `require` a private,
+  untainted or sealed conversation. (#1560, #1566)
+- **Agents propose, the user approves**: personal skills and skill sources
+  (#1630), MCP servers (#1629) and settings, which open as a card in a sealed
+  chat (#1568). Each card shows exactly what Approve installs.
+- **Users' own hooks** run after the deployment's, and can never override them.
+  (#1627)
+- **Wiki**: a new `otterwiki` contrib runs a self-hosted wiki. Agents read and
+  write it as the conversation owner with `wiki_*` tools, permission rules
+  decide who may write, and `/workspace/wiki` syncs to it. Design docs go to
+  `Designs/<YYYY-MM>/`. (#1624, #1625, #1633, #1639, #1690)
+- **Extra ACP agents**: `scooter.agent.acpAgents` runs any CLI that serves ACP
+  as a provider, picked by model. The new `hermes` contrib adds Hermes Agent
+  with a tool allowlist. (#1656, #1712)
+- **New contribs**: Snowflake SQL (read-only by default, #1545), Airflow (writes
+  ask by default, #1547), and recipe cards with a servings stepper (#1631).
+- **Kanban**: move a card to another board (#1684), the sidebar search narrows
+  a board's cards (#1640, #1707), and API keys can list boards and file cards
+  (#1680), but never pass an approval gate (#1683).
+- **Workspace presets** can set CPU and memory requests below their limits.
+  (#1674)
+- **OOM kills are named**: an agent whose command, background job or whole
+  workspace is killed for memory is told so, with the limit and how to scale
+  up. (#1657, #1659, #1661)
+- **Files**: download a file, or a folder as a zip (#1558), and render UI
+  mockups in markdown docs (#1605).
+- **Themes**: workspace web services follow the viewer's Scooter theme. (#1549)
+- **Questions sit in the thread**: `AskUserQuestion` cards appear at the end of
+  the chat, with an "Open question" chip when scrolled away, and
+  `ask_checklist` asks for ticks from a long list. (#1559, #1588)
+- **Attached images** are saved to `/workspace/uploads` so agents can run tools
+  on them. (#1641)
+- **Permissions**: cluster-wide Helm release lists have their own k8s
+  capability, `secrets.helm.all` (#1548), and contribs can register tokenproxy
+  credential sources by name (#1546).
+- **Databricks** signs in again when a workspace token expires, and accepts a
+  personal access token (`auth = "pat"`). (#1529)
+- **PR links** show their state without webhooks. (#1562, #1567)
+- `version.json` reports the release for API clients (#1601), and list rows say
+  which conversations are one-shots (#1600).
+- **Contrib SDK**: contribs can place in-chat cards in the thread and require
+  a private, untainted or sealed conversation for them (#1571), name UI anchors
+  agents can point at (#1577), and nest a settings tab inside a built-in one
+  (#1626).
+- **`flakeModules.ci-deploy`**: a deployment's own image-publishing pipeline
+  for GitHub Actions and GitLab CI. (#1724)
+
+### Security
+
+- **The broker parses requests the way upstreams do.** It refuses method
+  overrides (`X-HTTP-Method-Override`, `_method` and the rest), drops rewrite
+  headers and fails GraphQL closed (#1572). Permission globs match
+  case-insensitively, and ambiguous repeated params or paths are refused
+  (#1573).
+- **k8s secret reveals and exec output** stay out of the conversation's
+  history. (#1604)
+- `/users/by-email` answers only platform services and admins. (#1667)
+- Jira webhooks document their secret, log why a delivery is refused, and warn
+  when no secret is set. (#1563)
+
+### Bug fixes
+
+- **Messages are no longer lost or run twice.** Queued prompts survive crashes,
+  suspends, rollouts and hand-offs (#1556, #1691, #1708), a failed durable write
+  re-queues its prompt (#1650), and a prompt runs once, on the model it named
+  (#1688, #1692).
+- **One host per conversation**: runs, phase writes, the controller's zombie and
+  drift repair, and workspace commands are fenced on the host generation they
+  started under, so a conversation that moves between pods doesn't get two
+  writers. (#1555, #1687, #1693, #1696, #1723)
+- **Shared workspaces**: five races between a conversation and its subagents
+  are closed. (#1697) Warm-store releases tie to the PVC version they judged,
+  and a resumed workspace never starts with its release pending. (#1702,
+  #1703)
+- **Approvals** answered on a pod that doesn't host the conversation stay
+  pending instead of being lost. (#1643)
+- **Slack** retries and concurrent first mentions are deduped across webhook
+  replicas, and a message that lands while its conversation is being created is
+  still delivered. (#1689, #1699, #1719)
+- **Scheduled system tasks** no longer start twice when two replicas fire at
+  once. (#1698)
+- **goose on Bedrock**: a session whose history Bedrock rejects is rebuilt
+  instead of staying stuck. (#1603)
+- **Claude-path agents** talk to the user in text, not in thinking blocks.
+  (#1599, #1646)
+- **Titles**: a later `<title>` marker renames the conversation instead of
+  showing as text. (#1616)
+- **Exec**: a restarting workspace container is waited out instead of failing
+  every command (#1647), and a k8s exec that never started says why (#1582).
+- **The first prompt** on a cold workspace no longer waits ~25s for skills.
+  (#1595)
+- **An open question closes** when the agent container is lost, so it isn't
+  asked twice. (#1686)
+- **PgBouncer** drains with SIGINT, so a pooler roll doesn't drop queries.
+  (#1553)
+- **A still-streaming message** stays in the replay snapshot, so it renders and
+  "Sending…" clears. (#1554)
+- **UI**: typing in a long conversation no longer re-renders every message
+  (#1593), and phone and folder menus no longer close the picker they open
+  (#1552, #1726).
+- **GitLab** finds an MR's Jira tickets without depending on the jira contrib,
+  in batched queries. (#1709, #1718, #1720, #1722)
+- **Dependencies**: nixpkgs is updated. (#1597, #1672)
+
+### Docs, tests and CI
+
+- `INVARIANTS.md` states the rules every PR is judged against, with an advisory
+  check per rule. (#1671, #1715, #1716, #1721)
+- Test and local k3d clusters run workspaces confined, as production does.
+  (#1580)
+- CI tests only the touched contribs on a contrib-only change, and contribs
+  declare their dependencies in `dependsOn`. (#1608, #1635)
+- The release, docs and flake-lock workflows are generated from `nix/ci`.
+  (#1725)
+- Flake fixes follow a reproduce-first lifecycle, with repro scripts, built-in
+  knobs and sharded runs. (#1550, #1561, #1565, #1570, #1694, #1695)
+- CI keeps the patched goose cached (#1636, #1711) and leaves more disk for k3d
+  (#1669). Other CI and test fixes: #1538, #1621, #1634, #1638, #1644, #1658,
+  #1660, #1685, #1700, #1704, #1710, #1713.
+
 ## v1.6.0
 
 ### Upgrading
