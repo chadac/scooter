@@ -13,6 +13,7 @@ from .auth import authenticate, authenticate_mcp, set_role_directory
 from .authz import FgaAuthorizer, authorizer_from_settings
 from .roles import RoleSync, build_directory
 from .db_unavailable import install_db_unavailable_handler
+from .keep_alive import KEEP_ALIVE_SECONDS, KeepAliveHint
 from ..config import refresh_settings, settings
 from scooter_broker_lib.autolink import Link, create_link, list_links
 from scooter_broker_lib.commit_identity import resolve as resolve_commit_identity
@@ -134,6 +135,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="kubenix-agent-manager broker", lifespan=lifespan)
     install_db_unavailable_handler(app)
+    app.add_middleware(KeepAliveHint)
 
     # Deployment-default modules at GET /modules/default.tar.gz, unauthenticated since the
     # pod fetches them at boot and module Nix is not a secret.
@@ -212,5 +214,6 @@ def main() -> None:
         create_app(),
         host="0.0.0.0",
         port=settings.port,
+        timeout_keep_alive=KEEP_ALIVE_SECONDS,
         log_config=None,  # uvicorn's default dictConfig would replace the root handler
     )

@@ -168,6 +168,33 @@ async def test_the_agent_host_fetcher_reads_the_conversation_view():
     assert await r.acting_user(ident("gone")) is None
 
 
+async def test_the_agent_host_fetcher_keeps_one_client(monkeypatch):
+    import scooter_broker_lib.owner as owner_mod
+
+    built: list[httpx.AsyncClient] = []
+
+    class Counting(httpx.AsyncClient):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            built.append(self)
+
+    tokens = iter(["one", "two"])
+    monkeypatch.setattr(owner_mod.httpx, "AsyncClient", Counting)
+    monkeypatch.setattr(owner_mod, "router_headers", lambda: {"Authorization": f"Bearer {next(tokens)}"})
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers["authorization"])
+        return httpx.Response(200, json={"owner": "alice", "visibility": "private", "authors": []})
+
+    fetch = agent_host_fetcher("http://agent-host", transport=httpx.MockTransport(handler))
+    await fetch("a")
+    await fetch("b")
+    assert len(built) == 1
+    # A rotated router token is read on every lookup.
+    assert seen == ["Bearer one", "Bearer two"]
+
+
 async def test_a_5xx_from_the_agent_host_acts_as_nobody():
     fetch = agent_host_fetcher("http://agent-host", transport=httpx.MockTransport(lambda _: httpx.Response(502)))
     assert await OwnerResolver(fetch).acting_user(ident("priv")) is None

@@ -90,6 +90,9 @@ export function useContribTopic<T>(contrib: string, opts: TopicOptions<T> = {}):
 
 export type { TopicOptions };
 
+/** Interval polling, paused while the tab is hidden. */
+export { pollWhileVisible } from "../visiblePoll.js";
+
 /** Changes when the user opens another conversation, for a panel's effect deps. */
 export function useConversationKey(): string {
   return useSessions().currentId;

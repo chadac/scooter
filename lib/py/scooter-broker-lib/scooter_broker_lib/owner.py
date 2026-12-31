@@ -79,12 +79,26 @@ def _sealed(view: dict[str, Any]) -> bool | None:
 
 def agent_host_fetcher(agent_host_url: str, *, timeout: float = 10.0, transport: httpx.AsyncBaseTransport | None = None) -> ConversationFetcher:
     """A fetcher reading GET /conversations/{id} from the agent-host (or the router in front of it)."""
+    # One client: a new one costs a DNS lookup and connect.
+    held: tuple[asyncio.AbstractEventLoop, httpx.AsyncClient] | None = None
+
+    def client() -> httpx.AsyncClient:
+        nonlocal held
+        loop = asyncio.get_running_loop()
+        # Pooled connections belong to the loop that opened them.
+        if held is None or held[0] is not loop:
+            held = (loop, httpx.AsyncClient(
+                base_url=agent_host_url.rstrip("/"),
+                timeout=timeout,
+                transport=transport,
+                # Outlives the 15 s poll; the router never drops idle ones.
+                limits=httpx.Limits(keepalive_expiry=60.0),
+            ))
+        return held[1]
 
     async def fetch(conversation_id: str) -> dict[str, Any] | None:
-        async with httpx.AsyncClient(
-            base_url=agent_host_url.rstrip("/"), timeout=timeout, headers=router_headers(), transport=transport
-        ) as client:
-            resp = await client.get(f"/conversations/{conversation_id}")
+        # Per request, so a rotated router token is used.
+        resp = await client().get(f"/conversations/{conversation_id}", headers=router_headers())
         if resp.status_code == 404:
             return None
         resp.raise_for_status()
